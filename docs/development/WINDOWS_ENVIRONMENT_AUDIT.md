@@ -1,78 +1,79 @@
 # Windows Local Environment Audit
 
-**Status:** Partially executed; Rust toolchain unavailable in the reported terminal session  
+**Status:** Core CLI and Rust MSVC compiler/linker smoke test passed; desktop prerequisites still pending  
 **Target:** Windows x64, native toolchain, no Docker.  
-**Evidence source:** User-reported PowerShell output on 2026-11-15.
+**Latest user-reported verification:** 2026-11-15.
 
-## 1. Observed results
+## 1. Verified local results
 
-| Tool | Detected version/result | Status | Notes |
+| Tool | Detected version/result | Status | Evidence |
 |---|---|---|---|
-| Git | 2.48.1.windows.1 | available | Version reported by user |
-| Codex | 0.169.0-alpha.11.1 | available | Version reported by user |
-| Node.js | v22.19.0 | available | Version reported by user |
-| pnpm | 11.7.0 | available | Version reported by user |
-| rustc | command not found | blocked | Does not yet prove Rust is absent; PATH/session installation state must be checked |
-| cargo | command not found | blocked | Does not yet prove Rust is absent; PATH/session installation state must be checked |
-| rustup | not reported | unknown | Need `Get-Command rustup` / `where.exe rustup` |
-| MSVC Build Tools | not reported | pending | Need `where.exe cl` in Developer PowerShell or inspect Visual Studio Installer |
-| WebView2 | not reported | pending | Must verify runtime installation |
-| Tauri CLI | not reported | pending | No Tauri project exists yet; not a current failure |
+| Git | 2.48.1.windows.1 | passed | User-reported PowerShell output |
+| Codex | 0.169.0-alpha.11.1 | passed | User-reported PowerShell output |
+| Node.js | v22.19.0 | passed | User-reported PowerShell output |
+| pnpm | 11.7.0 | passed | User-reported PowerShell output |
+| rustup | 1.29.3 | passed | Official Rustup stable MSVC installation |
+| rustc | 1.100.0 | passed | User-reported compiler version |
+| cargo | 1.100.0 | passed | User-reported Cargo version |
+| Rust target | x86_64-pc-windows-msvc | passed | Explicit target compile/link/run smoke test passed |
+| Rust installation profile | minimal, stable-x86_64-pc-windows-msvc | passed | User-reported installation |
+| Rust PATH | C:\Users\Lenovo\.cargo\bin | configured | Added to user PATH; current PowerShell session temporarily loaded it |
+| MSVC Build Tools | compiler/linker usable for Rust smoke test | partially verified | Rust compile, link and execution passed; full Tauri prerequisites still need review |
+| WebView2 Runtime | not reported | pending | Verify before Tauri desktop initialization |
+| Tauri CLI | not reported | pending | Tauri project not initialized yet |
 
-## 2. Git baseline
+## 2. Git and repository baseline
 
 - Local repository: `F:\Visual_Story_Studio`
 - Branch: `foundation/bootstrap`
 - Upstream: `origin/foundation/bootstrap`
 - Working tree: clean
-- Latest reported commit at time of audit: `dd5b265`
-- User confirms local repository and Codex local/cloud repository configuration already exist.
-- Do not reclone or repeat repository connection setup.
+- User-reported local branch fast-forwarded to commit `2921b63` and matches the remote tracking branch.
+- Existing local repository and Codex local/cloud repository configuration are already established. Do not reclone or repeat repository connection setup.
 
-## 3. Foundation validation script incident
+## 3. Foundation validator
 
-The first execution failed because the script checked for the literal English phrase `No Docker`, while the baseline used Chinese wording under `无 Docker 政策`.
+The first run failed because the validator required the literal English phrase `No Docker`, while the baseline correctly expressed the policy in Chinese as `无 Docker 政策`.
 
-This was a validator defect, not a policy omission. The validator has been updated on the Foundation branch to recognize the policy meaning in Chinese or English. The corrected script still requires actual local execution before it can be marked passed.
+The validator was corrected to recognize Chinese or English wording. User subsequently reports:
+- exit code 0;
+- all 8 required files passed;
+- 30 unique agent IDs passed;
+- Windows-native and no-Docker policy passed.
 
-## 4. Next diagnostics
+This is accepted as a user-reported local execution result. GitHub Actions execution is a separate check and remains unverified.
 
-Run the following commands in the same PowerShell session and capture all output:
+## 4. Rust toolchain diagnosis and resolution
 
-```powershell
-Write-Host "=== Rustup command resolution ==="
-Get-Command rustup -ErrorAction SilentlyContinue | Format-List Source,CommandType
-where.exe rustup
+The earlier terminal could not resolve `rustc` and `cargo`. The user installed the official Rustup stable MSVC toolchain using the minimal profile.
 
-Write-Host "=== Rust compiler / Cargo resolution ==="
-Get-Command rustc,cargo -ErrorAction SilentlyContinue | Format-Table Name,Source
-where.exe rustc
-where.exe cargo
+Observed:
+- rustup 1.29.3
+- rustc 1.100.0
+- cargo 1.100.0
+- target x86_64-pc-windows-msvc
+- a temporary Rust program compiled, linked, and ran successfully.
 
-Write-Host "=== Rustup installation directories ==="
-$env:USERPROFILE
-Test-Path "$env:USERPROFILE\.cargo\bin"
-Get-ChildItem "$env:USERPROFILE\.cargo\bin" -ErrorAction SilentlyContinue |
-  Where-Object { $_.Name -in @("rustup.exe","rustc.exe","cargo.exe") } |
-  Select-Object Name,FullName
+The user added `C:\Users\Lenovo\.cargo\bin` to the user PATH and temporarily loaded it in the validation PowerShell session. If an already-running Codex terminal still cannot find Cargo, restart Codex to inherit the updated PATH.
 
-Write-Host "=== PATH entries relevant to Rust ==="
-$env:PATH -split ';' | Where-Object { $_ -match '\\.cargo\\bin|Rust' }
+Official installation reference: https://rust-lang.org/tools/install/
 
-Write-Host "=== MSVC compiler ==="
-where.exe cl
-```
+## 5. Remaining checks before Tauri engineering is considered ready
 
-If rustup is installed but `%USERPROFILE%\.cargo\bin` is missing from PATH, repair the user PATH and open a new terminal. If Rust is not installed, install Rustup using the official Rust installation instructions and the MSVC toolchain appropriate for Tauri. Do not run an installation automatically without confirming the machine state.
+1. Open a fresh PowerShell and Codex terminal; confirm `rustc --version`, `cargo --version`, and `rustup show` work without manually modifying PATH in-session.
+2. Verify the installed MSVC C++ Build Tools workload and Windows SDK against the selected Tauri version.
+3. Verify WebView2 Runtime.
+4. After the Tauri project is initialized, run a real Tauri build and desktop launch smoke test.
+5. Pin Rust toolchain and package-manager versions after compatibility review.
 
-## 5. Safety
+## 6. Safety
 
 - Do not install Docker or WSL as a prerequisite.
 - Do not run commands against real creative project databases.
 - Do not silently alter system PATH or install software.
 - SQLite CLI is optional.
-- Pin Rust, Node, pnpm and Tauri versions only after compatibility review.
+- Do not claim Tauri desktop compilation has passed based only on a standalone Rust program.
 
-## 6. Remaining acceptance
+## 7. Current conclusion
 
-Local environment audit remains incomplete until Rust/Cargo, MSVC, WebView2, and the selected toolchain compatibility have been checked and recorded.
+The Windows-native Rust compiler/linker path is operational. The earlier missing-command issue has been resolved in the tested PowerShell session. Full desktop toolchain readiness remains pending WebView2 and Tauri-specific validation.
