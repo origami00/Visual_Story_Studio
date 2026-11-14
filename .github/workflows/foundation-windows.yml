@@ -1,0 +1,25 @@
+name: Foundation Windows Validation
+
+on:
+  push:
+    branches:
+      - "foundation/**"
+  pull_request:
+    branches:
+      - main
+      - develop
+      - "foundation/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-foundation:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Validate Foundation baseline
+        shell: pwsh
+        run: ./scripts/validate-foundation.ps1
