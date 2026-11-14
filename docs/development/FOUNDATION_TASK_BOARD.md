@@ -12,7 +12,7 @@
 | FND-001 | Remote repository audit | A02 | G01 | — | accepted | FOUNDATION_REPOSITORY_AUDIT.md |
 | FND-002 | Establish agent-wide instructions | A01 | G01 | FND-001 | review | AGENTS.md |
 | FND-003 | Register 30 roles | A01/H01 | G01 | FND-002 | review | AGENT_ROSTER.md; 30 unique IDs |
-| FND-004 | Validate candidate model IDs and availability | A01 | G01 | FND-003 | ready | MODEL_VALIDATION_MATRIX.md |
+| FND-004 | Validate candidate model IDs and availability | A01 | G01 | FND-003 | validation | Official IDs and public reasoning options researched; live Codex picker/account availability and benchmark pending |
 | FND-005 | Audit local Windows toolchain | E03 | F03 | FND-001 | validation | Git/Codex/Node/pnpm and standalone Rust MSVC compile-link-run verified; WebView2 and Tauri-specific checks pending |
 | FND-006 | Validate Codex cloud repository access | A01 | A02 | FND-001 | ready | CLOUD_CODEX_SMOKE_TEST.md |
 | FND-007 | Define Git branch and PR governance | F01 | G01 | FND-001 | ready | GIT_WORKFLOW.md |
@@ -34,7 +34,7 @@
 - GitHub Actions `Foundation Windows Validation` passed twice on `windows-latest` for commit `5b41780`: push run [43636964518](https://github.com/origami00/Visual_Story_Studio/actions/runs/43636964518) and pull-request run [43636969747](https://github.com/origami00/Visual_Story_Studio/actions/runs/43636969747). User verified both `Validate Foundation baseline` steps succeeded. FND-008 accepted.
 - The Foundation PR remains a draft and has not been merged into `main`.
 
-## Immediate next execution order
+## Model validation update — 2026-11-15\n\n- Public OpenAI documentation confirms candidate IDs: `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, and `gpt-6-luna`.\n- Publicly documented reasoning options are recorded in `MODEL_VALIDATION_MATRIX.md`.\n- These public IDs do not prove that each model is enabled in the user's Codex client/account. The live model picker or App Server `model/list` response must confirm availability.\n- Next: capture the actual Codex model selector, then run the same read-only repository benchmark on each model that is selectable.\n\n## Immediate next execution order
 
 1. Confirm fresh PowerShell and Codex process resolve Rustup, rustc and cargo without temporary PATH changes.
 2. Check MSVC Build Tools / Windows SDK and WebView2 prerequisites for the selected Tauri version.
