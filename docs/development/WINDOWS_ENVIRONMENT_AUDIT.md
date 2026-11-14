@@ -1,58 +1,78 @@
 # Windows Local Environment Audit
 
-**Status:** Not yet executed  
-**Target:** Windows x64, native toolchain, no Docker.
+**Status:** Partially executed; Rust toolchain unavailable in the reported terminal session  
+**Target:** Windows x64, native toolchain, no Docker.  
+**Evidence source:** User-reported PowerShell output on 2026-11-15.
 
-## Required checks
+## 1. Observed results
 
-Run from PowerShell and record the complete output and version numbers.
+| Tool | Detected version/result | Status | Notes |
+|---|---|---|---|
+| Git | 2.48.1.windows.1 | available | Version reported by user |
+| Codex | 0.169.0-alpha.11.1 | available | Version reported by user |
+| Node.js | v22.19.0 | available | Version reported by user |
+| pnpm | 11.7.0 | available | Version reported by user |
+| rustc | command not found | blocked | Does not yet prove Rust is absent; PATH/session installation state must be checked |
+| cargo | command not found | blocked | Does not yet prove Rust is absent; PATH/session installation state must be checked |
+| rustup | not reported | unknown | Need `Get-Command rustup` / `where.exe rustup` |
+| MSVC Build Tools | not reported | pending | Need `where.exe cl` in Developer PowerShell or inspect Visual Studio Installer |
+| WebView2 | not reported | pending | Must verify runtime installation |
+| Tauri CLI | not reported | pending | No Tauri project exists yet; not a current failure |
+
+## 2. Git baseline
+
+- Local repository: `F:\Visual_Story_Studio`
+- Branch: `foundation/bootstrap`
+- Upstream: `origin/foundation/bootstrap`
+- Working tree: clean
+- Latest reported commit at time of audit: `dd5b265`
+- User confirms local repository and Codex local/cloud repository configuration already exist.
+- Do not reclone or repeat repository connection setup.
+
+## 3. Foundation validation script incident
+
+The first execution failed because the script checked for the literal English phrase `No Docker`, while the baseline used Chinese wording under `无 Docker 政策`.
+
+This was a validator defect, not a policy omission. The validator has been updated on the Foundation branch to recognize the policy meaning in Chinese or English. The corrected script still requires actual local execution before it can be marked passed.
+
+## 4. Next diagnostics
+
+Run the following commands in the same PowerShell session and capture all output:
 
 ```powershell
-$ErrorActionPreference = "Continue"
-Write-Host "=== OS ==="
-Get-ComputerInfo | Select-Object WindowsProductName, WindowsVersion, OsBuildNumber
-Write-Host "=== Git ==="
-git --version
-Write-Host "=== Codex ==="
-codex --version
-Write-Host "=== Node ==="
-node --version
-npm --version
-Write-Host "=== pnpm ==="
-pnpm --version
-Write-Host "=== Rust ==="
-rustc --version
-cargo --version
-rustup show
-Write-Host "=== Tauri CLI ==="
-cargo tauri --version
-Write-Host "=== C++ Build Tools ==="
+Write-Host "=== Rustup command resolution ==="
+Get-Command rustup -ErrorAction SilentlyContinue | Format-List Source,CommandType
+where.exe rustup
+
+Write-Host "=== Rust compiler / Cargo resolution ==="
+Get-Command rustc,cargo -ErrorAction SilentlyContinue | Format-Table Name,Source
+where.exe rustc
+where.exe cargo
+
+Write-Host "=== Rustup installation directories ==="
+$env:USERPROFILE
+Test-Path "$env:USERPROFILE\.cargo\bin"
+Get-ChildItem "$env:USERPROFILE\.cargo\bin" -ErrorAction SilentlyContinue |
+  Where-Object { $_.Name -in @("rustup.exe","rustc.exe","cargo.exe") } |
+  Select-Object Name,FullName
+
+Write-Host "=== PATH entries relevant to Rust ==="
+$env:PATH -split ';' | Where-Object { $_ -match '\\.cargo\\bin|Rust' }
+
+Write-Host "=== MSVC compiler ==="
 where.exe cl
-Write-Host "=== WebView2 ==="
-Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\*" -ErrorAction SilentlyContinue |
-  Select-Object name, pv
-Write-Host "=== SQLite CLI (optional) ==="
-sqlite3 --version
 ```
 
-## Interpretation
+If rustup is installed but `%USERPROFILE%\.cargo\bin` is missing from PATH, repair the user PATH and open a new terminal. If Rust is not installed, install Rustup using the official Rust installation instructions and the MSVC toolchain appropriate for Tauri. Do not run an installation automatically without confirming the machine state.
 
-- Missing tools are reported as missing; do not silently install or alter PATH.
-- SQLite CLI is optional; Rust SQLite libraries may be used by the application.
-- Tauri CLI may not be installed yet because the repository has no Tauri project. Record this as pending rather than a failure.
-- C++ Build Tools and WebView2 requirements must be confirmed against the selected Tauri version.
+## 5. Safety
+
 - Do not install Docker or WSL as a prerequisite.
 - Do not run commands against real creative project databases.
+- Do not silently alter system PATH or install software.
+- SQLite CLI is optional.
+- Pin Rust, Node, pnpm and Tauri versions only after compatibility review.
 
-## Result template
+## 6. Remaining acceptance
 
-| Tool | Detected version | Required version | Status | Notes |
-|---|---|---|---|---|
-| Windows | TBD | x64 supported Windows | pending | |
-| Git | TBD | TBD | pending | |
-| Codex | TBD | current supported client | pending | |
-| Node.js | TBD | selected LTS | pending | |
-| pnpm | TBD | pinned by project | pending | |
-| Rust | TBD | pinned toolchain | pending | |
-| MSVC Build Tools | TBD | compatible toolchain | pending | |
-| WebView2 | TBD | supported runtime | pending | |
+Local environment audit remains incomplete until Rust/Cargo, MSVC, WebView2, and the selected toolchain compatibility have been checked and recorded.
