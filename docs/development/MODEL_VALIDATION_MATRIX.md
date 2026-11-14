@@ -57,9 +57,9 @@ Scores are qualitative expert judgments from the submitted text, not automated m
 | Model | Facts /30 | Architecture /20 | Risks /20 | Planning /15 | Rigor /15 | Total /100 |
 |---|---:|---:|---:|---:|---:|---:|
 | GPT-6 Astra | 29 | 19 | 19 | 14 | 13 | **94** |
-| GPT-6.1 Terra | 28 | 19 | 20 | 14 | 12 | **93** |
+| GPT-6.1 Terra | 28 | 19 | 20 | 14 | 11 | **92** |
 | GPT-6.1 Sol | 27 | 18 | 17 | 14 | 13 | **89** |
-| GPT-6 Luna | 23 | 17 | 15 | 13 | 14 | **82** |
+| GPT-6 Luna | 24 | 17 | 15 | 13 | 14 | **83** |
 
 ### Comparative observations
 
