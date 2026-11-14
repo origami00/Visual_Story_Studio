@@ -12,7 +12,7 @@
 | FND-001 | Remote repository audit | A02 | G01 | — | accepted | FOUNDATION_REPOSITORY_AUDIT.md |
 | FND-002 | Establish agent-wide instructions | A01 | G01 | FND-001 | review | AGENTS.md |
 | FND-003 | Register 30 roles | A01/H01 | G01 | FND-002 | review | AGENT_ROSTER.md; 30 unique IDs |
-| FND-004 | Validate candidate model IDs and availability | A01 | G01 | FND-003 | validation | Screenshot confirms recent GPT-6.1 Sol (Max/快速 and Max/标准) and GPT-6 Astra (高/标准); full catalog, fresh selection and benchmark pending |
+| FND-004 | Validate candidate model IDs and availability | A01 | G01 | FND-003 | validation | User confirms Astra, Sol, Terra, Luna and all reasoning tiers selectable in Codex desktop; comparative benchmark pending |
 | FND-005 | Audit local Windows toolchain | E03 | F03 | FND-001 | validation | Git/Codex/Node/pnpm and standalone Rust MSVC compile-link-run verified; WebView2 and Tauri-specific checks pending |
 | FND-006 | Validate Codex cloud repository access | A01 | A02 | FND-001 | ready | CLOUD_CODEX_SMOKE_TEST.md |
 | FND-007 | Define Git branch and PR governance | F01 | G01 | FND-001 | ready | GIT_WORKFLOW.md |
@@ -34,14 +34,15 @@
 - GitHub Actions `Foundation Windows Validation` passed twice on `windows-latest` for commit `5b41780`: push run [43636964518](https://github.com/origami00/Visual_Story_Studio/actions/runs/43636964518) and pull-request run [43636969747](https://github.com/origami00/Visual_Story_Studio/actions/runs/43636969747). User verified both `Validate Foundation baseline` steps succeeded. FND-008 accepted.
 - The Foundation PR remains a draft and has not been merged into `main`.
 
-## Model validation update — 2026-11-15\n\n- Public OpenAI documentation confirms candidate IDs: `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, and `gpt-6-luna`.\n- Publicly documented reasoning options are recorded in `MODEL_VALIDATION_MATRIX.md`.\n- These public IDs do not prove that each model is enabled in the user's Codex client/account. The live model picker or App Server `model/list` response must confirm availability.\n- Next: capture the actual Codex model selector, then run the same read-only repository benchmark on each model that is selectable.\n\n## Live model selector evidence — 2026-11-15\n\n- User supplied a screenshot of the `最近使用的模型` subsection. It shows GPT-6.1 Sol with Max / 快速, GPT-6.1 Sol with Max / 标准, and GPT-6 Astra with 高 / 标准.\n- This is recent-use evidence, not a full catalog listing and not proof of fresh selection or successful benchmark execution. Terra and Luna were not shown; their availability remains unknown.\n- The model validation matrix now records this evidence and explicitly separates reasoning effort from the displayed 快速 / 标准 mode.\n\n## Immediate next execution order
+## Model validation update — 2026-11-15\n\n- Public OpenAI documentation confirms candidate IDs: `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, and `gpt-6-luna`.\n- Publicly documented reasoning options are recorded in `MODEL_VALIDATION_MATRIX.md`.\n- These public IDs do not prove that each model is enabled in the user's Codex client/account. The live model picker or App Server `model/list` response must confirm availability.\n- Next: capture the actual Codex model selector, then run the same read-only repository benchmark on each model that is selectable.\n\n## Live model selector evidence — 2026-11-15\n\n- User supplied a screenshot of the `最近使用的模型` subsection. It shows GPT-6.1 Sol with Max / 快速, GPT-6.1 Sol with Max / 标准, and GPT-6 Astra with 高 / 标准.\n- This is recent-use evidence, not a full catalog listing and not proof of fresh selection or successful benchmark execution. Terra and Luna were not shown; their availability remains unknown.\n- User subsequently confirmed that GPT-6 Astra, GPT-6.1 Sol, GPT-6.1 Terra, and GPT-6 Luna are all selectable in the Codex desktop app, with all reasoning tiers available for all four.\n- The model validation matrix records this user-confirmed availability. Comparative task benchmarks are still pending.\n\n## Immediate next execution order
 
-1. Confirm fresh PowerShell and Codex process resolve Rustup, rustc and cargo without temporary PATH changes.
-2. Check MSVC Build Tools / Windows SDK and WebView2 prerequisites for the selected Tauri version.
-3. Validate exact candidate model IDs, model availability and reasoning settings from the actual Codex model selector; do not assume display labels are valid config IDs.
-4. Perform cloud Codex smoke test: read repository, create isolated task branch/workspace, make a harmless documentation-only change, run checks and open a PR.
-5. Complete environment isolation policy and a multi-agent parallel pilot.
-6. Conduct independent review and Foundation acceptance.
+1. Run the same read-only repository benchmark with Astra, Sol, Terra and Luna in Codex desktop, using identical reasoning effort and prompt.
+2. Score outputs independently for factual correctness, architecture compliance, risk detection, grounding, instruction compliance, latency and usage.
+3. Perform representative engineering benchmarks in disposable branches for the strongest role-specific candidates.
+4. Confirm fresh PowerShell and Codex resolve Rustup, rustc and cargo without temporary PATH changes.
+5. Check MSVC Build Tools / Windows SDK and WebView2 prerequisites for the selected Tauri version.
+6. Perform cloud Codex smoke test and complete environment isolation policy.
+7. Run a multi-agent parallel pilot, independent review and Foundation acceptance.
 
 ## Definition of done
 
