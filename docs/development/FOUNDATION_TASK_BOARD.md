@@ -1,0 +1,41 @@
+# Foundation Task Board
+
+**Baseline:** WebCoding Foundation V1.0  
+**Branch:** foundation/bootstrap  
+**Status:** In progress  
+**Policy:** No Docker. Windows-native first. Do not begin business feature development until Foundation exit criteria are met.
+
+## Work packages
+
+| ID | Task | Owner | Reviewer | Dependencies | Status | Acceptance evidence |
+|---|---|---|---|---|---|---|
+| FND-001 | Remote repository audit | A02 | G01 | — | accepted | FOUNDATION_REPOSITORY_AUDIT.md |
+| FND-002 | Establish agent-wide instructions | A01 | G01 | FND-001 | review | AGENTS.md |
+| FND-003 | Register 30 roles | A01/H01 | G01 | FND-002 | review | AGENT_ROSTER.md; 30 unique IDs |
+| FND-004 | Validate candidate model IDs and availability | A01 | G01 | FND-003 | ready | MODEL_VALIDATION_MATRIX.md |
+| FND-005 | Audit local Windows toolchain | E03 | F03 | FND-001 | blocked | WINDOWS_ENVIRONMENT_AUDIT.md |
+| FND-006 | Validate Codex cloud repository access | A01 | A02 | FND-001 | ready | CLOUD_CODEX_SMOKE_TEST.md |
+| FND-007 | Define Git branch and PR governance | F01 | G01 | FND-001 | ready | GIT_WORKFLOW.md |
+| FND-008 | Add baseline no-Docker CI | F01 | G05 | FND-002, FND-003 | in_progress | workflow run URL and green result |
+| FND-009 | Define local environment isolation | F02/E02 | G01 | FND-005 | ready | ENVIRONMENT_ISOLATION.md |
+| FND-010 | Multi-agent parallel pilot | A01 | G01/G05 | FND-004, FND-006, FND-007, FND-008 | blocked | pilot report |
+| FND-011 | Foundation acceptance | A01 | G05 + human owner | FND-001..010 | blocked | signed acceptance report |
+
+## Immediate next execution order
+
+1. Run FND-008 baseline CI on a Windows-hosted runner.
+2. Complete FND-004 model validation from the actual Codex model selector and representative tasks.
+3. Complete FND-005 local Windows audit using the supplied PowerShell script.
+4. Verify FND-006 cloud Codex can clone, read, edit a task branch, run checks, and submit a PR.
+5. Finish FND-007 and FND-009, then run FND-010.
+
+## Definition of done
+
+A task is done only when:
+- its deliverables exist on a branch;
+- required commands were actually executed;
+- an independent reviewer checked the result;
+- evidence is linked in the task record;
+- no unapproved architecture change was introduced.
+
+Never mark an item complete based only on a generated plan or configuration file.
