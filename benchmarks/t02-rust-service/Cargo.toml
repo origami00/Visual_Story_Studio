@@ -1,0 +1,12 @@
+[package]
+name = "vss_t02_task_ledger"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+
+[dev-dependencies]
