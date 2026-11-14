@@ -16,7 +16,7 @@
 | FND-005 | Audit local Windows toolchain | E03 | F03 | FND-001 | validation | Git/Codex/Node/pnpm and standalone Rust MSVC compile-link-run verified; WebView2 and Tauri-specific checks pending |
 | FND-006 | Validate Codex cloud repository access | A01 | A02 | FND-001 | ready | CLOUD_CODEX_SMOKE_TEST.md |
 | FND-007 | Define Git branch and PR governance | F01 | G01 | FND-001 | ready | GIT_WORKFLOW.md |
-| FND-008 | Add baseline no-Docker CI | F01 | G05 | FND-002, FND-003 | validation | User reports local validator exit code 0; GitHub Actions run/status still unverified |
+| FND-008 | Add baseline no-Docker CI | F01 | G05 | FND-002, FND-003 | accepted | User verified push run #14 and PR run #15 on windows-latest both successful |
 | FND-009 | Define local environment isolation | F02/E02 | G01 | FND-005 | ready | ENVIRONMENT_ISOLATION.md |
 | FND-010 | Multi-agent parallel pilot | A01 | G01/G05 | FND-004, FND-006, FND-007, FND-008 | blocked | pilot report |
 | FND-011 | Foundation acceptance | A01 | G05 + human owner | FND-001..010 | blocked | signed acceptance report |
@@ -31,19 +31,17 @@
 - Local Foundation validator exited 0: 8 required files, 30 unique role IDs, Windows-native and no-Docker policy passed.
 - Initial validator failure was a false negative: script required literal English `No Docker` while the baseline used Chinese `无 Docker 政策`. The script was corrected to recognize Chinese or English policy wording.
 - Standalone Rust toolchain validation does not prove a Tauri application build. WebView2 and Tauri-specific prerequisites remain pending.
-- The GitHub Actions workflow has been committed, but no successful workflow run or check status has yet been verified.
+- GitHub Actions `Foundation Windows Validation` passed twice on `windows-latest` for commit `5b41780`: push run [43636964518](https://github.com/origami00/Visual_Story_Studio/actions/runs/43636964518) and pull-request run [43636969747](https://github.com/origami00/Visual_Story_Studio/actions/runs/43636969747). User verified both `Validate Foundation baseline` steps succeeded. FND-008 accepted.
 - The Foundation PR remains a draft and has not been merged into `main`.
 
 ## Immediate next execution order
 
-1. Verify the corrected Foundation script result is represented in the local branch and confirm the current branch is synchronized.
-2. Verify the Windows GitHub Actions workflow actually runs and passes; investigate if no run is triggered.
-3. Verify a fresh PowerShell and Codex process can resolve Rustup, rustc and cargo without temporary PATH changes.
-4. Check MSVC Build Tools / Windows SDK and WebView2 prerequisites for the selected Tauri version.
-5. Validate exact candidate model IDs, model availability and reasoning settings from the actual Codex model selector; do not assume display labels are valid config IDs.
-6. Perform cloud Codex smoke test: read repository, create isolated task branch/workspace, make a harmless documentation-only change, run checks and open a PR.
-7. Complete environment isolation policy and a multi-agent parallel pilot.
-8. Conduct independent review and Foundation acceptance.
+1. Confirm fresh PowerShell and Codex process resolve Rustup, rustc and cargo without temporary PATH changes.
+2. Check MSVC Build Tools / Windows SDK and WebView2 prerequisites for the selected Tauri version.
+3. Validate exact candidate model IDs, model availability and reasoning settings from the actual Codex model selector; do not assume display labels are valid config IDs.
+4. Perform cloud Codex smoke test: read repository, create isolated task branch/workspace, make a harmless documentation-only change, run checks and open a PR.
+5. Complete environment isolation policy and a multi-agent parallel pilot.
+6. Conduct independent review and Foundation acceptance.
 
 ## Definition of done
 
