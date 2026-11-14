@@ -148,3 +148,22 @@ These are test priorities, not final production assignments. Do not create all 3
 ## 9. Final conclusion
 
 The four models are available in the user's Codex desktop app. T01 suggests Astra and Terra are strongest for architecture and review, Sol is a strong general engineering candidate, and Luna is promising for bounded support work. No model is yet approved as the universal coding model or assigned permanently to all roles. The next decisive evidence must come from actual coding, debugging, and test execution tasks.
+
+
+## 10. T02 Rust implementation benchmark — prepared
+
+**Fixture branch:** `benchmark/t02-rust-service`  
+**Fixture commit:** `97c862b03daea0937d5a1a404a9300313a583d8b`  
+**Benchmark path:** `benchmarks/t02-rust-service`  
+**Candidate branches (all created from the exact same fixture commit):**
+
+| Candidate | Branch |
+|---|---|
+| GPT-6 Astra | `benchmark/t02-astra` |
+| GPT-6.1 Sol | `benchmark/t02-sol` |
+| GPT-6.1 Terra | `benchmark/t02-terra` |
+| GPT-6 Luna | `benchmark/t02-luna` |
+
+The benchmark crate is dependency-free and isolated from production application code. It contains a fixed public API, starter implementation skeleton, contract tests and a detailed task/acceptance protocol. Each candidate may modify only `benchmarks/t02-rust-service/src/lib.rs`.
+
+**Execution status:** Harness and four isolated remote branches prepared. No candidate implementation has been run or evaluated yet. The coordinator has not claimed Cargo tests, Clippy, or formatting checks passed.
