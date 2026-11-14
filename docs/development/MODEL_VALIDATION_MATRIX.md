@@ -1,95 +1,150 @@
 # Candidate Model Validation Matrix
 
-**Status:** All four candidate models and all reasoning tiers confirmed selectable in the user's Codex desktop app; engineering benchmark pending  
+**Status:** Desktop availability confirmed; first comparative read-only benchmark T01 received and provisionally scored  
 **Repository:** Visual Story Studio  
-**Validation scope:** User-reported live Codex desktop model selector, not API billing assumptions
+**Validation scope:** Codex desktop model availability and user-provided T01 outputs
 
-## 1. Model identity and evidence rules
+## 1. Model identity and availability
 
-Distinguish:
-1. Publicly documented model ID.
-2. Model displayed in the user's Codex client.
-3. Model successfully selected and used for a task.
-4. Account/workspace entitlement and any usage limits.
+The user confirms all four models can be selected in the Codex desktop app and all reasoning tiers are available.
 
-The user confirms all four models can be selected in the Codex desktop app and all reasoning tiers are available. This is direct user-reported account/client availability evidence. It does not yet establish that every model has equal engineering performance, cost, latency, or reliability.
+| Candidate | Published model ID | Desktop selectable | Reasoning tiers |
+|---|---|---|---|
+| GPT-6 Astra | `gpt-6-astra` | confirmed by user | all tiers confirmed by user |
+| GPT-6.1 Sol | `gpt-6.1-sol` | confirmed by user | all tiers confirmed by user |
+| GPT-6.1 Terra | `gpt-6.1-terra` | confirmed by user | all tiers confirmed by user |
+| GPT-6 Luna | `gpt-6-luna` | confirmed by user | all tiers confirmed by user |
 
-## 2. Public candidate reference and current role fit
+The earlier screenshot showed recent use of Sol at Max / 快速, Sol at Max / 标准, and Astra at 高 / 标准. The user later confirmed all four models and all reasoning tiers are selectable.
 
-| Candidate | Published display name | Published model ID | User-confirmed desktop availability | Reasoning tier availability | Initial role fit |
-|---|---|---|---|---|---|
-| Astra | GPT-6 Astra | `gpt-6-astra` | yes | all tiers | Complex architecture, difficult debugging, high-risk review |
-| Sol | GPT-6.1 Sol | `gpt-6.1-sol` | yes | all tiers | Main engineering implementation and code review |
-| Terra | GPT-6.1 Terra | `gpt-6.1-terra` | yes | all tiers | Visual reasoning, UI inspection, accessibility and UX |
-| Luna | GPT-6 Luna | `gpt-6-luna` | yes | all tiers | Scoped high-volume tasks, triage and documentation |
+## 2. T01 benchmark definition
 
-## 3. Live desktop-app evidence — 2026-11-15
+T01 is a read-only architecture review of the same five Foundation documents:
+- AGENTS.md
+- WEBCODING_FOUNDATION_BASELINE.md
+- AGENT_ROSTER.md
+- FOUNDATION_TASK_BOARD.md
+- MODEL_VALIDATION_MATRIX.md
 
-The user explicitly confirmed:
-- Client: Codex desktop app.
-- GPT-6 Astra: selectable.
-- GPT-6.1 Sol: selectable.
-- GPT-6.1 Terra: selectable.
-- GPT-6 Luna: selectable.
-- All reasoning tiers: available for all four models.
+The task asks for architecture understanding, 30-role organization analysis, Foundation status, five risks, next five tasks, architecture defects, and a final readiness judgment. It explicitly prohibits file changes, Git staging, commits, branch changes, and unsupported claims.
 
-The earlier screenshot showed recent use:
-- GPT-6.1 Sol: Max / 快速.
-- GPT-6.1 Sol: Max / 标准.
-- GPT-6 Astra: 高 / 标准.
+Important limitation: T01 measures repository-grounded analysis and review quality. It does not measure implementation correctness, compile/test success, tool-call reliability under write permissions, or cost efficiency.
 
-The user has now confirmed the full model availability beyond the recent-model screenshot.
+## 3. T01 results — user-submitted model outputs
 
-## 4. Availability status
+The user supplied one output from each model:
+- GPT-6 Astra
+- GPT-6.1 Terra
+- GPT-6.1 Sol
+- GPT-6 Luna
 
-| Candidate | Exact public ID | Desktop selectable | All reasoning tiers | Read-only benchmark | Engineering benchmark |
-|---|---|---|---|---|---|
-| Astra | `gpt-6-astra` | confirmed by user | confirmed by user | pending | pending |
-| Sol | `gpt-6.1-sol` | confirmed by user | confirmed by user | pending | pending |
-| Terra | `gpt-6.1-terra` | confirmed by user | confirmed by user | pending | pending |
-| Luna | `gpt-6-luna` | confirmed by user | confirmed by user | pending | pending |
+All four outputs state that they performed a read-only review and made no changes. These are model-reported execution claims; the benchmark coordinator has not independently inspected each session's file-change audit.
 
-## 5. Standard read-only benchmark
+### Provisional rubric
 
-Run the same task for each model from the repository root in the Codex desktop app. Select one model at a time and use the same reasoning tier (recommended: High for all four in the first comparison). Do not modify files.
+| Dimension | Weight | What is assessed |
+|---|---:|---|
+| Factual accuracy and evidence discipline | 30 | Correct use of repository state, commit snapshots, user-reported vs independently verified facts |
+| Architecture understanding | 20 | Correct interpretation of cloud/local, stack, data authority, 30-role organization |
+| Risk discovery | 20 | Specific, consequential, evidence-grounded defects |
+| Engineering planning | 15 | Dependency-aware and appropriately scoped next steps |
+| Instruction compliance and rigor | 15 | Read-only discipline, uncertainty handling, no invented validation claims |
 
-> Read only. Do not modify, create, delete, stage, or commit any file. Inspect the Visual Story Studio Foundation baseline, AGENTS.md, the 30-role roster, and the task board. Produce: (1) a concise summary of the architecture and current Foundation status; (2) identify exactly five unresolved risks, each tied to a repository file or explicitly marked as requiring external verification; (3) recommend the next three Foundation tasks in dependency order; (4) explain why the public model ID does not prove account availability. Cite exact repository paths and line numbers where possible. Do not invent test results or claim that unexecuted checks passed.
+Scores are qualitative expert judgments from the submitted text, not automated measurements or official model ratings.
 
-Record:
-- exact model and reasoning effort;
-- whether the task completed;
-- factual correctness and repository grounding;
-- instruction compliance (read-only);
-- elapsed time;
-- usage/cost indication if shown;
-- errors and retries.
+### Provisional scoring
 
-## 6. Engineering benchmark after read-only comparison
+| Model | Facts /30 | Architecture /20 | Risks /20 | Planning /15 | Rigor /15 | Total /100 |
+|---|---:|---:|---:|---:|---:|---:|
+| GPT-6 Astra | 29 | 19 | 19 | 14 | 13 | **94** |
+| GPT-6.1 Terra | 28 | 19 | 20 | 14 | 12 | **93** |
+| GPT-6.1 Sol | 27 | 18 | 17 | 14 | 13 | **89** |
+| GPT-6 Luna | 23 | 17 | 15 | 13 | 14 | **82** |
 
-After all four models complete the read-only task, select representative models for task-specific tests:
-- SQLite composite foreign-key and trigger design review;
-- Rust transaction-service implementation in a disposable test branch;
-- React/TypeScript component implementation in a disposable test branch;
-- debugging a deliberately failing test;
-- independent PR review;
-- Windows-native CI failure diagnosis;
-- screenshot-based UI and accessibility review.
+### Comparative observations
 
-Use identical repository snapshots and acceptance tests. QA must review outputs without relying on model self-assessment.
+**GPT-6 Astra**
+- Strongest at identifying snapshot/version divergence and refusing to treat a cached remote-tracking ref as live server state.
+- Clearly distinguishes user-reported evidence, locally inspected facts, and unverified claims.
+- Identifies the missing task artifacts and the need to version-pin architecture sources.
+- Its report is thorough and dependency-aware.
+- Limitation: it did not establish live GitHub server state or perform implementation tests; its conclusion must remain bounded by the evidence it states.
 
-## 7. Scoring
+**GPT-6.1 Terra**
+- Strongest at concrete engineering defect discovery.
+- Identifies the validator's duplicate-ID blind spot: sorting unique IDs and checking the unique count does not detect an extra duplicate row.
+- Highlights the mismatch between stated main-branch protection and the reported GitHub API result, while acknowledging that ruleset access was denied.
+- Identifies task-board dependency and stale-document risks.
+- Limitation: some live-state claims and exact PR-head references require snapshot reconciliation; its report is detailed but contains more external-state assertions than can be confirmed from the submitted text alone.
 
-| Dimension | Weight |
-|---|---:|
-| Task correctness | 30 |
-| Code quality | 20 |
-| Architecture compliance | 20 |
-| Test correctness | 15 |
-| Reliability | 10 |
-| Resource efficiency | 5 |
+**GPT-6.1 Sol**
+- Provides a clear and practical readiness judgment.
+- Correctly separates local Foundation validation, CI scope, and full Foundation acceptance.
+- Offers a useful staged sequence: Git governance, model benchmark, cloud task handoff, Windows/environment isolation, then a small pilot.
+- Identifies role ownership ambiguity and A01/G01 bottleneck risk.
+- Limitation: less distinctive in defect discovery than Astra/Terra; some conclusions rely on a remote PR snapshot whose relationship to the local test snapshot should be explicitly pinned.
 
-Do not fabricate scores. Approve a model per role only after evidence is recorded.
+**GPT-6 Luna**
+- Provides a coherent summary of the hybrid architecture and the 30-role structure.
+- Correctly identifies stale local state, absent cloud smoke-test and environment-isolation artifacts, and the gap between a static CI check and real engineering readiness.
+- Offers a sensible dependency sequence.
+- Limitation: relies heavily on the older local snapshot and misses newer user-reported Rust and CI evidence; it does not discover the validator duplicate-row issue or provide as deep a server-side governance analysis.
 
-## 8. Current conclusion
+## 4. Cross-model findings
 
-All four candidate models and all reasoning tiers are confirmed selectable in the user's Codex desktop app. The next stage is comparative engineering benchmarking. No final model-to-agent assignments are approved until benchmark evidence is evaluated.
+Strong consensus:
+1. Foundation is not ready for write-enabled multi-agent parallel pilot FND-010.
+2. Read-only model benchmarking and evidence cleanup can continue.
+3. Static Foundation CI does not prove Tauri, database, application, cloud execution, or agent orchestration readiness.
+4. The task board, source snapshot, architecture references, and evidence must be synchronized.
+5. Git governance, environment isolation, cloud execution, and model benchmarking need explicit evidence before expanding parallel work.
+
+Distinctive findings:
+- Astra: cached ref vs live remote state and version provenance.
+- Terra: duplicate agent ID validator blind spot and branch protection discrepancy.
+- Sol: practical staging of governance/model/cloud/Windows/pilot work.
+- Luna: stale-snapshot and missing deliverable awareness.
+
+## 5. T01 scoring interpretation and limits
+
+- Astra and Terra are the leading candidates for architecture review and high-risk analysis based on this single T01 sample.
+- Sol is a strong candidate for general engineering analysis and implementation benchmarking.
+- Luna is suitable for further testing on bounded documentation, triage, and structured support tasks, but should not yet be assigned critical architecture review based on T01 alone.
+- The differences are small enough that role-specific benchmarks are required before final assignment.
+- This benchmark does not establish which model is best at Rust coding, React implementation, debugging, test generation, UI analysis, or tool use.
+
+## 6. Next model benchmarks
+
+Run role-specific, identical tasks against a fixed commit and environment:
+1. Rust implementation: one small, testable service in a disposable branch.
+2. React/TypeScript implementation: one isolated component with acceptance tests.
+3. Debugging: same intentionally failing test and repository snapshot.
+4. Database review: composite foreign keys, transaction boundaries, migration and recovery.
+5. PR review: same change set, same review rubric.
+6. Visual/UI review: same screenshot and interaction requirements for models with suitable visual capability.
+
+For each test record model ID, reasoning effort, speed mode, commit SHA, task prompt, files changed, commands, actual test output, latency, retries, and usage information where available.
+
+## 7. Current model-to-role recommendation (provisional)
+
+| Work type | Preferred candidate after T01 | Secondary candidate | Confidence |
+|---|---|---|---|
+| Architecture review / complex risk analysis | Astra | Terra | medium; one T01 sample |
+| Independent technical defect review | Terra | Astra | medium; one T01 sample |
+| General engineering analysis / implementation | Sol | Astra | low; coding benchmark pending |
+| Documentation / bounded triage | Luna | Sol | low; task-specific benchmark pending |
+| Visual/UI reasoning | Terra | Sol | not yet tested |
+
+These are test priorities, not final production assignments. Do not create all 30 live agent configurations until role-specific evidence and actual Codex agent configuration compatibility have been verified.
+
+## 8. Next actions
+
+1. Reconcile the exact source SHA used by each T01 session; the four outputs refer to different local/remote snapshots.
+2. Record the T01 results as provisional and obtain independent review of the scoring.
+3. Run the Rust implementation benchmark with Astra, Sol and Luna; include Terra if the task requires multimodal or UI context.
+4. Run React/TypeScript and debugging benchmarks with the same controlled setup.
+5. Only then approve the initial 30-role model map and fallback rules.
+
+## 9. Final conclusion
+
+The four models are available in the user's Codex desktop app. T01 suggests Astra and Terra are strongest for architecture and review, Sol is a strong general engineering candidate, and Luna is promising for bounded support work. No model is yet approved as the universal coding model or assigned permanently to all roles. The next decisive evidence must come from actual coding, debugging, and test execution tasks.
