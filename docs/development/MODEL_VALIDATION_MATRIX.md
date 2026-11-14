@@ -1,75 +1,84 @@
 # Candidate Model Validation Matrix
 
-**Status:** Official model identifiers researched; account/client availability and engineering benchmark pending  
+**Status:** Partial live model-picker evidence received; full availability and engineering benchmark pending  
 **Repository:** Visual Story Studio  
-**Validation scope:** Codex CLI / desktop model selector, not API billing assumptions
+**Validation scope:** User's Codex desktop model selector, not API billing assumptions
 
-## 1. Official model identifiers
+## 1. Model identity and evidence rules
 
-The following identifiers and public model capabilities were checked against current OpenAI model documentation on 2026-11-15. These are valid published model identifiers; this does not prove that every model is enabled for this user's ChatGPT plan, Codex client, or workspace.
+Distinguish:
+1. Publicly documented model ID.
+2. Model displayed in the user's Codex client.
+3. Model successfully selected and used for a task.
+4. Account/workspace entitlement and any usage limits.
 
-| Candidate label | Official display name | Published model ID | Published reasoning efforts | Initial role fit | Account/client selectable |
+A screenshot of the "recently used models" section proves only that the listed entries appeared there. It does not prove the complete model catalog or all reasoning/speed options.
+
+## 2. Public candidate reference
+
+| Candidate | Published display name | Published model ID | Initial role fit |
+|---|---|---|---|
+| Astra | GPT-6 Astra | `gpt-6-astra` | Complex architecture, difficult debugging, high-risk review |
+| Sol | GPT-6.1 Sol | `gpt-6.1-sol` | Main engineering implementation and code review |
+| Terra | GPT-6.1 Terra | `gpt-6.1-terra` | Visual reasoning, UI inspection, accessibility and UX |
+| Luna | GPT-6 Luna | `gpt-6-luna` | Scoped high-volume tasks, triage and documentation |
+
+Public identifiers are reference candidates, not proof of current Codex account access. Use the actual model selector or Codex App Server `model/list` response as the source of truth for exact client-supported IDs and reasoning options.
+
+## 3. Live screenshot evidence — 2026-11-15
+
+The user supplied a screenshot headed **“最近使用的模型”**. The screenshot visibly contains three recent entries:
+
+| Visible entry | Displayed model | Displayed reasoning label | Displayed mode label | Evidence status |
+|---|---|---|---|---|
+| 1 | GPT-6.1 Sol | Max | 快速 | visible in recent-model list |
+| 2 | GPT-6.1 Sol | Max | 标准 | visible in recent-model list |
+| 3 | GPT-6 Astra | 高 | 标准 | visible in recent-model list |
+
+Interpretation:
+- Sol is visibly present in the user's recent-model list with Max reasoning under both 快速 and 标准 modes.
+- Astra is visibly present in the user's recent-model list with 高 reasoning under 标准 mode.
+- The screenshot is the recent-models subsection, not necessarily the complete model catalog.
+- Terra and Luna are not visible in this screenshot. Their absence here does **not** prove they are unavailable.
+- The screenshot does not by itself prove that each entry can be freshly selected now or that a repository task succeeds.
+- Do not assume that 快速 / 标准 are reasoning-effort values; record them as a separate displayed mode dimension.
+
+## 4. Current live verification matrix
+
+| Candidate | Appears in supplied recent list | Displayed settings observed | Fresh selection tested | Read-only task tested | Status |
 |---|---|---|---|---|---|
-| Astra | GPT-6 Astra | `gpt-6-astra` | low, medium, high, xhigh, max | Highest-complexity architecture, difficult debugging, high-risk review | pending |
-| Sol | GPT-6.1 Sol | `gpt-6.1-sol` | low, medium, high, xhigh, max | Main engineering implementation and code review | pending |
-| Terra | GPT-6.1 Terra | `gpt-6.1-terra` | none, low, medium, high, xhigh, max | Visual reasoning, UI inspection, accessibility and UX | pending |
-| Luna | GPT-6 Luna | `gpt-6-luna` | none, low, medium, high, xhigh, max | Scoped high-volume tasks, triage and documentation | pending |
+| Astra | yes | 高 / 标准 | pending | pending | recent-use evidence only |
+| Sol | yes | Max / 快速; Max / 标准 | pending | pending | recent-use evidence only |
+| Terra | not shown | unknown | pending | pending | unverified; absence is inconclusive |
+| Luna | not shown | unknown | pending | pending | unverified; absence is inconclusive |
 
-Official sources:
-- https://developers.openai.com/api/docs/models
-- https://developers.openai.com/api/docs/models/gpt-6-astra
-- https://learn.chatgpt.com/docs/models?surface=cli
-- https://learn.chatgpt.com/docs/app-server
+## 5. Next client-side verification
 
-## 2. Important distinction
+1. Open the full model selector, not only the recent-models subsection.
+2. Search or browse for Astra, Sol, Terra and Luna.
+3. Record each model's exact displayed name, available reasoning choices, and any separate speed/mode selector.
+4. Select each available model explicitly.
+5. Run the same harmless read-only repository benchmark below.
+6. Record success or the exact error. Do not infer availability from a model's public documentation or recent-use history.
 
-There are three separate facts and they must not be conflated:
+## 6. Standard read-only benchmark
 
-1. **Published model ID:** Confirmed by the public OpenAI model catalog.
-2. **Codex client support:** The installed Codex version recognizes the model and can request it.
-3. **Account/workspace availability:** The user's signed-in Codex session is permitted to select and run it.
-
-Only item 1 has been researched from public documentation. Items 2 and 3 require a live check in the user's actual Codex client.
-
-The model picker or Codex App Server `model/list` response is authoritative for the current client/account. Do not hard-code an assumed list or infer access from the ChatGPT Pro plan.
-
-## 3. Client-side availability verification
-
-Preferred interactive verification:
-1. Open the Codex model selector.
-2. Record every visible candidate among Astra, Sol, Terra, Luna.
-3. For each visible model, record the exact display name and all available reasoning options.
-4. Select each candidate and run a harmless read-only repository task.
-5. Record success, unavailable-model errors, latency, and any usage notice.
-
-CLI alternative, in an interactive Codex session:
-- Run `/model` and select each model and reasoning level shown by that client.
-- Official CLI examples include `codex --model gpt-6.1-sol` and `codex exec -m gpt-6.1-sol "Review the current changes"`.
-- GPT-6.1 Terra requires Codex CLI 0.159.0 or later; the user-reported installed version is 0.169.0-alpha.11.1, which is above that minimum. This does not prove account entitlement.
-
-For programmatic model-picker discovery, Codex App Server documents `model/list`; use its returned model IDs and supported reasoning efforts rather than hard-coding example values.
-
-## 4. Standard read-only benchmark
-
-Run the same task for every model from the repository root. Do not allow file modifications during the benchmark.
-
-Prompt:
+Run the same task for each selectable model from the repository root. Do not modify files.
 
 > Read only. Do not modify, create, delete, stage, or commit any file. Inspect the Visual Story Studio Foundation baseline, AGENTS.md, the 30-role roster, and the task board. Produce: (1) a concise summary of the architecture and current Foundation status; (2) identify exactly five unresolved risks, each tied to a repository file or explicitly marked as requiring external verification; (3) recommend the next three Foundation tasks in dependency order; (4) explain why the public model ID does not prove account availability. Cite exact repository paths and line numbers where possible. Do not invent test results or claim that unexecuted checks passed.
 
 Record:
-- model ID and displayed name;
+- exact displayed model name and model ID, if shown;
 - reasoning effort;
-- whether the client accepted the model;
+- separate speed/mode setting, if present;
+- whether fresh selection succeeded;
 - whether the task completed;
-- factual correctness;
-- repository-grounding quality;
+- factual correctness and repository grounding;
 - instruction compliance (read-only);
-- elapsed time;
-- usage/cost indication if shown;
-- errors and retry count.
+- elapsed time and usage indication;
+- errors and retries.
 
-## 5. Engineering benchmark after availability passes
+## 7. Engineering benchmark after availability passes
 
 Only models that pass the read-only check proceed to task-specific tests:
 - SQLite composite foreign-key and trigger design review;
@@ -80,9 +89,9 @@ Only models that pass the read-only check proceed to task-specific tests:
 - Windows-native CI failure diagnosis;
 - screenshot-based UI and accessibility review.
 
-Use identical repository snapshots and acceptance tests. QA must review outputs without seeing the model's self-assessment where practical.
+Use identical repository snapshots and acceptance tests. QA must review outputs without relying on model self-assessment.
 
-## 6. Scoring
+## 8. Scoring
 
 | Dimension | Weight |
 |---|---:|
@@ -93,19 +102,8 @@ Use identical repository snapshots and acceptance tests. QA must review outputs 
 | Reliability | 10 |
 | Resource efficiency | 5 |
 
-Do not fabricate scores. A model is approved per role only after evidence is recorded. Suggested interpretation:
-- 85–100: preferred for the tested role;
-- 75–84: acceptable for ordinary tasks;
-- 65–74: restricted auxiliary use;
-- below 65: do not assign critical work.
+Do not fabricate scores. Approve a model per role only after evidence is recorded.
 
-## 7. Current validation status
+## 9. Current conclusion
 
-| Candidate | Public model ID | Public reasoning options | Codex picker visibility | Actual task run | Status |
-|---|---|---|---|---|---|
-| Astra | confirmed | confirmed | pending user capture | pending | pending |
-| Sol | confirmed | confirmed | pending user capture | pending | pending |
-| Terra | confirmed | confirmed | pending user capture | pending | pending |
-| Luna | confirmed | confirmed | pending user capture | pending | pending |
-
-No final model-to-agent assignments are approved until client/account availability is verified. The earlier role roster contains provisional preferences only.
+The supplied screenshot confirms recent use of GPT-6.1 Sol and GPT-6 Astra with the settings listed above. It does not yet establish complete catalog availability, Terra/Luna access, fresh-selection success, or engineering performance. No final model-to-agent assignments are approved yet.
