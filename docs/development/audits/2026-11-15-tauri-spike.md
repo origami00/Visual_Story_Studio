@@ -1,6 +1,6 @@
 # FND-005 Windows x64 Tauri 验证
 
-FND-005-TAURI · E01 · in_progress。分支 `codex/fnd005-tauri`，基线 `51872e8`。隔离的工具链验证使用[已审计版本](../toolchain-spike-versions.json)和两份锁文件。
+FND-005-TAURI · E01 · validation。分支 `codex/fnd005-tauri`，基线 `51872e8`。隔离的工具链验证使用[已审计版本](../toolchain-spike-versions.json)和两份锁文件。
 
 ## 验证范围
 
@@ -28,4 +28,8 @@ FND-005-TAURI · E01 · in_progress。分支 `codex/fnd005-tauri`，基线 `5187
 - `node --version`、`pnpm --version`、`rustc -vV`、`cargo --version`：均退出 0；版本为 v22.19.0、11.7.0、1.100.0、1.100.0，Rust host 为 `x86_64-pc-windows-msvc`。
 - `pnpm install`、`pnpm install --frozen-lockfile`、`cargo generate-lockfile --manifest-path src-tauri/Cargo.toml`：均退出 0。核对了 9 个前端直接版本与锁定的 Tauri、tauri-build 版本，均符合审计。
 - Tauri 的 `pnpm run build` 前置步骤执行成功，TypeScript 检查通过，Vite 8.3.8 构建 16 个模块。
-- Debug 原生编译仍在执行，尚无可执行文件、运行或 UI 结论。Release、分发安装包和签名未验证。
+- `cargo fmt --manifest-path spikes/tauri-windows/src-tauri/Cargo.toml --check` 退出 0。
+- 在 spike 目录运行 `node_modules/.bin/tauri.CMD build --debug --no-bundle --target x86_64-pc-windows-msvc -- --locked`，退出 0。Cargo 实际接收 `build --locked --bins --features tauri/custom-protocol --target x86_64-pc-windows-msvc`，输出 `dev [unoptimized + debuginfo]`。Cargo 耗时 29 分 16 秒，CLI 共 29 分 23.44 秒。在几次新构建脚本进程启动时观测到约 40–60 秒等待，期间依赖产物持续更新；具体原因未确认。
+- EXE 位于 `spikes/tauri-windows/src-tauri/target/x86_64-pc-windows-msvc/debug/vss-fnd005-tauri-spike.exe`，12,383,232 字节，PE 机器字段 `0x8664`（x64），SHA-256 `B4120101A7A664EF95404F7D929BD37933CD9AE71AA7F23D1746F2A70F5D73FB`。同目录的 `vss_fnd005_tauri_spike.pdb` 为 109,826,048 字节。
+- `./scripts/toolchain/Invoke-TauriSpike.ps1 -LaunchOnly -StartupTimeoutSeconds 180` 退出 0，7.36 秒取得回执 `Rust replied: FND-005 ping OK (PID 282824)`。临时运行目录名为 `vss-fnd005-tauri-91f59a47900b40b99dcccc293272c396`，内有回执文件及 WebView2 创建的 `webview/EBWebView`。应用的 WebView2 子进程为 157.0.4341.46，启动参数包含这次运行的独立目录。Windows 进程查询返回相同 PID、非零窗口句柄和标题 `FND-005 Tauri validation`。独立界面核验另外记录。
+- Release 构建及运行、安装包、签名与其他 Windows 主机安装未验证；本次验证只涵盖该机器上的原生 debug 构建与启动。
