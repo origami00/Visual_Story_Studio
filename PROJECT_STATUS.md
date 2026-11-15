@@ -1,6 +1,10 @@
 # Visual Story Studio 项目状态
 
-2026-11-15 当前任务为 FND-006，A01 主责，A02 负责复验，状态为 `review`。实施依据见[统一路线图](docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md)。
+2026-11-15 当前任务为 FND-009，由 F02 主责，G01 待审，状态为 `review`。实施依据见[统一路线图](docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md)。
+
+## FND-009 Windows 环境隔离
+
+Development、Staging、Production 已在 Foundation 隔离层绑定不同的 Windows 应用身份和各自目录。Windows 本机和 CI 的 6 项合成集成测试通过。配置、SQLite、日志、资产的 48 次跨环境请求均被拒绝，拒绝后的本环境数据通过重读核验。[隔离规范](docs/development/ENVIRONMENT_ISOLATION.md) · [开发报告](docs/development/reports/2026-11-15-fnd009-development-report.md) · [Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7)
 
 ## FND-006 云端交付演练
 
@@ -26,7 +30,7 @@
 |---|---|---|---|
 | A 主应用 | in_progress | P0-01 accepted；P0-02 仅有资料空间固定基线验证。仓库尚无主应用、Rust 服务、全局 DDL | FND-011 + 工具链审计/锁定 → MigrationRunner |
 | B 开发驾驶舱 | proposed | 完整设计 V1.0；本轮建立过渡证据导出，不是已运行 Web 服务 | DDP-00 详细设计/独立审查 → DDP-01 |
-| C 多智能体研发 | in_progress | FND-003-DEPLOY 与 FND-006 为 review。已验证本机岗位发现与代表岗位启动，以及云端单任务交付至本地复验 | 独立 PR 审查、治理与环境隔离 → FND-010/011 |
+| C 多智能体研发 | in_progress | FND-003-DEPLOY、FND-006 与 FND-009 为 review。完成本机岗位验证、云端交付演练与 Windows 三环境合成验证 | 独立 PR 审查与分支治理 → FND-010/011 |
 
 ## Git 与质量快照
 
@@ -42,4 +46,4 @@
 - 67/67、22 表/64 触发器/53 显式索引是 P0+D10 002/003 的历史报告，本轮未重跑，不等于全局数据库或 Rust 就绪。
 - Foundation 未正式验收。当前并行工作是隔离取证/辅助工程，不等于 FND-010 accepted。
 - FND-005-R1 实测与源码覆盖报告在 docs/development/audits；本轮报告在 docs/development/reports。
-- 本轮记录在 `F:/VSS-Worktrees/fnd006-evidence` 的 `codex/fnd006-evidence` 分支。Windows 复验工作树为 `F:/VSS-Worktrees/fnd006-cloud-smoke`。
+- 本轮记录在 `F:/VSS-Worktrees/fnd009-isolation` 的 `codex/fnd009-isolation` 分支。云端交付演练的复验快照保留在 `F:/VSS-Worktrees/fnd006-cloud-smoke`。

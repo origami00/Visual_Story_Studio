@@ -24,7 +24,7 @@
 | FND-006 | C | A01 | A02 | review | FND-001 | 云端单文件 [Draft PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5)，提交 `689b793` 的 [CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43695570227) 和 Windows 本地复验均通过。见[开发报告](docs/development/reports/2026-11-15-fnd006-development-report.md) |
 | FND-007 | C | F01 | G01 | blocked | 所有者治理处理 | GIT_WORKFLOW.md/证据；强制保护与必过检查、独立审查 |
 | FND-008 | C | F01 | G05 | accepted | FND-002/003 | Foundation 静态 CI；新增代码检查另行验收 |
-| FND-009 | A/C | F02 | G01 | ready | FND-005 的设计输入 | 隔离规范/合成验证；应用身份与 DB/路径互斥 |
+| FND-009 | A/C | F02 | G01 | review | FND-005 的设计输入 | 三个 Windows 应用身份和配置、SQLite、日志、资产的环境绑定已实现。6 项合成集成测试通过，48 次跨环境请求全部拒绝。[隔离规范](docs/development/ENVIRONMENT_ISOLATION.md) · [Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) |
 | FND-010 | C | A01 | G05 | blocked | FND-004/006/007/008 | 并行试运行报告；两任务、PR、QA、失败恢复 |
 | FND-011 | A/B/C | A01 | G05 | blocked | FND-001..010 | 验收报告；独立审查 + 用户批准 |
 | P0-01 | A | A02 | G01 | accepted | 已冻结 | 不修改冻结规范 |

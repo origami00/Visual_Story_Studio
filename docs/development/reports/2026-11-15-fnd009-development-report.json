@@ -1,0 +1,196 @@
+{
+  "schema": "vss.development-report.bridge",
+  "schema_version": "0.1",
+  "schema_status": "proposed",
+  "task_id": "FND-009",
+  "date": "2026-11-15",
+  "timezone": "Asia/Shanghai",
+  "A": {
+    "session_id": "df1cde77-85ae-4831-83e9-6dfa70f65468",
+    "owner": "F02",
+    "reviewer": "G01",
+    "status": "review",
+    "scope": "Three environment identities and Windows Foundation storage isolation"
+  },
+  "B": {
+    "implementation_paths": [
+      "foundation/environment-isolation/",
+      ".github/workflows/environment-isolation-windows.yml",
+      "docs/development/ENVIRONMENT_ISOLATION.md"
+    ],
+    "audited_inputs": [
+      ".codex/environments/environment.toml",
+      "spikes/tauri-windows/src-tauri/tauri.conf.json",
+      "spikes/tauri-windows/src-tauri/src/main.rs",
+      "spikes/sqlite-backup/Cargo.toml",
+      "docs/development/toolchain-spike-versions.json"
+    ],
+    "profiles": [
+      {
+        "environment": "development",
+        "app_user_model_id": "com.visualstorystudio.desktop.development",
+        "sqlite_application_id": "0x56535301"
+      },
+      {
+        "environment": "staging",
+        "app_user_model_id": "com.visualstorystudio.desktop.staging",
+        "sqlite_application_id": "0x56535302"
+      },
+      {
+        "environment": "production",
+        "app_user_model_id": "com.visualstorystudio.desktop.production",
+        "sqlite_application_id": "0x56535303"
+      }
+    ],
+    "fixture_sqlite_user_version": 1
+  },
+  "C": {
+    "base_branch": "codex/fnd006-evidence",
+    "base_sha": "088d35bd9bf00cda8b328478be8ab47ddbf33364",
+    "branch": "codex/fnd009-isolation",
+    "implementation_commit": "d88b15c4d39ad873fd7983580d5fc6fcf63d4d92",
+    "pr_url": "https://github.com/origami00/Visual_Story_Studio/pull/7",
+    "draft": true,
+    "worktree_clean_after_tests": true
+  },
+  "D": {
+    "local": {
+      "system": "Microsoft Windows 10.0.26100",
+      "arch": "X64",
+      "checked_at_utc": "2026-11-15T09:39:37.9694196+00:00",
+      "rustc": "1.100.0 (0ef1bc386 2026-11-09)",
+      "target": "x86_64-pc-windows-msvc",
+      "rusqlite": "0.42.0",
+      "windows_sys": "0.61.2",
+      "tests": [
+        {
+          "command": "cargo generate-lockfile --offline --manifest-path foundation/environment-isolation/Cargo.toml",
+          "exit_code": 0
+        },
+        {
+          "command": "cargo fmt --manifest-path foundation/environment-isolation/Cargo.toml",
+          "exit_code": 0
+        },
+        {
+          "command": "cargo test --locked --offline --manifest-path foundation/environment-isolation/Cargo.toml --target x86_64-pc-windows-msvc -- --nocapture",
+          "exit_code": 0,
+          "passed": 6,
+          "failed": 0,
+          "ignored": 0,
+          "build_seconds": 417,
+          "integration_seconds": 127.95
+        },
+        {
+          "command": "git diff --check 088d35bd9bf00cda8b328478be8ab47ddbf33364 HEAD",
+          "exit_code": 0
+        },
+        {
+          "command": "pwsh -NoProfile -File scripts/development/Export-DevelopmentSession.ps1",
+          "exit_code": 0,
+          "git_commands": 9,
+          "observed_commit": "d88b15c4d39ad873fd7983580d5fc6fcf63d4d92"
+        }
+      ],
+      "matrix": {
+        "registered_app_user_model_ids": 3,
+        "distinct_state_directories": 18,
+        "own_writes": 24,
+        "persistent_reads": 12,
+        "denied_cross_environment_requests": 48,
+        "denial_exit_code": 2,
+        "databases_integrity_ok": 3
+      },
+      "remaining_synthetic_temp_dirs": 0,
+      "recorded_output_lines": [
+        "test asset_keys_cannot_select_paths ... ok",
+        "test rejects_hardlinked_logs_and_sqlite_sidecars ... ok",
+        "test refuses_unowned_or_wrong_version_data_without_automatic_adoption ... ok",
+        "test rejects_foreign_settings_and_database_without_changing_them ... ok",
+        "FND009_IDENTITY development com.visualstorystudio.desktop.development 0x56535301",
+        "test rejects_an_asset_directory_junction_to_another_environment ... ok",
+        "FND009_IDENTITY staging com.visualstorystudio.desktop.staging 0x56535302",
+        "FND009_IDENTITY production com.visualstorystudio.desktop.production 0x56535303",
+        "FND009_MATRIX 3 environments, 24 writes, 12 persistent reads, 48 cross-environment denials",
+        "test native_process_matrix_reads_and_writes_only_its_environment ... ok",
+        "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 127.95s"
+      ]
+    },
+    "ci": [
+      {
+        "workflow": "FND-009 Windows Environment Isolation",
+        "run_id": 43698451575,
+        "job_id": 132764051094,
+        "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43698451575",
+        "head_sha": "d88b15c4d39ad873fd7983580d5fc6fcf63d4d92",
+        "conclusion": "success",
+        "started_at": "2026-11-15T09:16:32Z",
+        "completed_at": "2026-11-15T09:17:41Z",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Select the audited Rust toolchain",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify formatting",
+            "conclusion": "success"
+          },
+          {
+            "name": "Lint the native isolation crate",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run the three-environment Windows matrix",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "workflow": "Foundation Windows Validation",
+        "run_id": 43698451410,
+        "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43698451410",
+        "head_sha": "d88b15c4d39ad873fd7983580d5fc6fcf63d4d92",
+        "conclusion": "success"
+      }
+    ],
+    "not_run": [
+      "Packaged product installation and upgrade",
+      "Real creative-project migration",
+      "Cross-user Windows ACL acceptance",
+      "Multi-agent parallel worktree pilot"
+    ],
+    "independent_github_reviews_at_capture": 0
+  },
+  "E": {
+    "FND-009": "review",
+    "FND-007": "blocked",
+    "FND-010": "blocked",
+    "FND-011": "blocked"
+  },
+  "F": {
+    "boundary": "The environment-bound application storage layer. Native AppUserModelID does not alter NTFS permissions.",
+    "toolchain_note": "Querying rustc +1.100.0 auto-installed the named version. The stable toolchain used for the Windows test reported the identical Rust release."
+  },
+  "G": {
+    "next": "Independent G01 review of PR #7",
+    "follow_up": [
+      "FND-007 branch governance",
+      "P0-03 product launcher and installer integration"
+    ]
+  }
+}

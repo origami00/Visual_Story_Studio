@@ -1,8 +1,10 @@
 # Visual Story Studio 接续入口
 
-2026-11-15 最新任务为 FND-006，A01 主责，A02 负责复验，状态为 `review`。
+2026-11-15 最新任务为 FND-009，由 F02 主责，G01 待审，状态为 `review`。
 
-云端已从 `foundation/bootstrap` 提交并发布单文件演练。GitHub CI 与 Windows 本地在同一提交 `689b7931663c51d763e8b22c353e2f1bc24769fb` 通过 Foundation 验证。独立审查时按 PR 当前 head 核对。下一项可推进 FND-009 环境隔离，FND-007 的治理门禁另行处理。[Draft PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) · [A–G 开发报告](docs/development/reports/2026-11-15-fnd006-development-report.md)
+Windows 隔离层和三环境原生入口已交付。6 项合成集成测试在本机与 GitHub Windows Runner 通过。审查按 PR 当前 head 核对证据。P0-03 接续正式 Tauri 安装包及 Local AppData 路由。FND-007 治理门禁仍由所有者处理。[Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) · [隔离规范](docs/development/ENVIRONMENT_ISOLATION.md) · [A–G 开发报告](docs/development/reports/2026-11-15-fnd009-development-report.md)
+
+前轮云端单文件演练的 CI 和 Windows 本地复验均对应提交 `689b7931663c51d763e8b22c353e2f1bc24769fb`。[Draft PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) · [FND-006 开发报告](docs/development/reports/2026-11-15-fnd006-development-report.md)
 
 前轮 FND-003-DEPLOY 的本机岗位配置、验证和独立复核保留在 [Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4) 及[部署状态](docs/development/AGENT_DEPLOYMENT_STATUS.md)。
 
@@ -32,6 +34,6 @@
 
 ## 恢复与协作
 
-原仓库 `F:/Visual_Story_Studio` 位于 `foundation/bootstrap`。本轮报告工作树为 `F:/VSS-Worktrees/fnd006-evidence`，复验快照为 `F:/VSS-Worktrees/fnd006-cloud-smoke`。下一轮重新 fetch，核对 PR 当前 head 和各工作树状态，再使用派发的分支与路径。
+原仓库 `F:/Visual_Story_Studio` 位于 `foundation/bootstrap`。本轮工作树为 `F:/VSS-Worktrees/fnd009-isolation`。下一轮重新 fetch，核对 PR 当前 head 和各工作树状态，再使用派发的分支与路径。
 
 未完成项目目标不得自动标记 done。最终报告与 PR 中区分本地测试、内部独立审查、GitHub approval、正式人工验收。高风险迁移、权限变更、正式发布仍需相应批准。
