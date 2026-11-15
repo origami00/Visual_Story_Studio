@@ -1,12 +1,12 @@
 # Visual Story Studio 项目状态
 
-2026-11-15 当前任务为 FND-007，由 A01 协调、F01 主责、G01 待审。治理门禁状态为 `blocked`，隔离验证交付为 `review`。实施依据见[统一路线图](docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md)。
+2026-11-15 A01 协调 FND-006 正式审查准备和 FND-007 验证。FND-007 为 `validation`，G01 已独立复核现有阻断证据。FND-006 与 FND-009 为 `review`。[本轮审查报告](docs/development/reports/2026-11-15-fnd006-007-review-followup.md)
 
 ## FND-007 治理核验与 FND-010 准备
 
-GitHub 返回 `main.protected=false` 和必过检查关闭。保护详情报告连接器权限 403，ruleset 报告私有仓库套餐限制。已实际验证独立 Worktree、推送、草稿 PR 与 CI。GitHub Actions 的 `validate-foundation` 是拟要求的通用检查。[治理方案](docs/development/FND007_GOVERNANCE_PLAN.md) · [Draft PR #8](https://github.com/origami00/Visual_Story_Studio/pull/8)
+所有者开通 GitHub Pro 并授权启用，私有仓库的 [main-governance](https://github.com/origami00/Visual_Story_Studio/rules/27316392) 已于 22:29（Asia/Shanghai）生效，`main.protected=true`。[PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 上 `validate-foundation` 已通过并标为必过，审批 0/1，GitHub 返回 `mergeable_state=blocked`。G01 已复核现有证据，现已请求独立审查者审核 PR #1。待有效批准后在同 SHA 核对审批与 CI。[G01 独立复核](docs/development/reviews/2026-11-15-fnd007-g01-review.md)
 
-FND-010 仍等待 FND-007 门禁与 FND-006 独立审查处置。已有两个互不重叠的任务包，尚未派发。FND-011 保持独立 QA 与人工验收。[试运行准备](docs/development/FND010_PILOT_PLAN.md) · [开发报告](docs/development/reports/2026-11-15-fnd007-development-report.md)
+FND-010 等待 FND-006 的 GitHub 独立审查和 FND-007 验证完成。两个任务包已核对，尚未派发。FND-011 等待全部退出条件、G05 独立 QA 与人工验收。[试运行准备](docs/development/FND010_PILOT_PLAN.md)
 
 ## FND-009 Windows 环境隔离
 
@@ -14,7 +14,7 @@ Development、Staging、Production 已在 Foundation 隔离层绑定不同的 Wi
 
 ## FND-006 云端交付演练
 
-现有 `Visual_Story_Studio` 云环境读取仓库并从 `foundation/bootstrap` 提交独立分支。唯一成果为云端交付演练手册。云端通过已有 GitHub 连接器创建草稿，Windows CI 和本地复验均绑定提交 `689b793`。GitHub 独立审查待完成。[Draft PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) · [Windows CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43695570227) · [开发报告](docs/development/reports/2026-11-15-fnd006-development-report.md)
+现有云环境交付的手册、Windows CI 和本地复验绑定 `689b793`。A02 在独立只读会话复核 PR #5 与 #6，未发现阻断交付的技术问题。经所有者授权，`zatequfar271-eng` 已接受私有仓库的协作者邀请，写权限已核实。PR #5 与 #6 已发出审查请求，等待 GitHub 提交结果。[PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) · [PR #6](https://github.com/origami00/Visual_Story_Studio/pull/6) · [A02 审查记录](docs/development/reviews/2026-11-15-fnd006-a02-review.md)
 
 ## FND-003-DEPLOY 岗位配置
 
@@ -34,15 +34,15 @@ Development、Staging、Production 已在 Foundation 隔离层绑定不同的 Wi
 
 | 主线 | 状态 | 当前事实 | 下一门槛 |
 |---|---|---|---|
-| A 主应用 | in_progress | P0-01 accepted；P0-02 仅有资料空间固定基线验证。仓库尚无主应用、Rust 服务、全局 DDL | FND-011 + 工具链审计/锁定 → MigrationRunner |
+| A 主应用 | in_progress | P0-01 accepted。P0-02 有资料空间固定基线验证。P0-06 已启动 [V0.2 UI 增量设计](https://chatgpt.com/space/page_c44d65c8307881919e38c62c90541459)，仓库尚无主应用工程 | FND-011 与工具链审计/锁定后推进 MigrationRunner |
 | B 开发驾驶舱 | proposed | 完整设计 V1.0；本轮建立过渡证据导出，不是已运行 Web 服务 | DDP-00 详细设计/独立审查 → DDP-01 |
-| C 多智能体研发 | in_progress | FND-003-DEPLOY、FND-006 与 FND-009 为 review。FND-007 完成隔离流程验证，主分支门禁仍为 blocked | 实施并验证分支治理，完成已交付事项的独立审查 |
+| C 多智能体研发 | in_progress | FND-003-DEPLOY、FND-006 与 FND-009 为 review。FND-007 已启用 main 规则并核实 CI 与缺批准的阻断状态 | 等待有独立批准的门禁回读以及已交付事项的独立审查 |
 
 ## Git 与质量快照
 
-本轮起点为 `foundation/bootstrap` 的 `9868b68`，保留原工作区未跟踪文件 `error.log`。远端默认分支 `main` 为 `80bf79b`。PR #1 至 #7 的 base、head、CI 和 GitHub 审查状态见本轮报告。PR #7 的 head 仍为 `70d8b6f`，继续引用同 SHA 的 Windows 和 CI 证据。
+交付分支起点为 PR #8 的 `10ce2f2`。原工作区仍位于 `foundation/bootstrap` 的 `9868b68`，保留未跟踪文件 `error.log`。PR #5 至 #8 的 head、CI 和审查见[本轮报告](docs/development/reports/2026-11-15-fnd006-007-followup.md)。四个 head 均未变化，沿用已验证的本地证据。
 
-[Foundation PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 为 draft，未合并，独立 review 列表为空。最新 [PR CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682059403) 和 [push CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682054281) 成功；范围仅 Foundation 静态验证。GitHub main 分支返回 protected=false；保护详情 integration 403，rulesets 返回私有仓库套餐限制。FND-007 blocked，不宣称强制门禁就绪。
+[Foundation PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 为 draft，HEAD `9868b68`，GitHub 审查列表为空。同 SHA 的 [PR CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682059403/job/132714603396) 和 [push CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682054281/job/132714589756) 成功，此次复用原运行。新规则的检查和审批状态见[启用与实测报告](docs/development/reports/2026-11-15-fnd007-activation.md)。
 
 ## 决策与风险
 
@@ -52,4 +52,4 @@ Development、Staging、Production 已在 Foundation 隔离层绑定不同的 Wi
 - 67/67、22 表/64 触发器/53 显式索引是 P0+D10 002/003 的历史报告，本轮未重跑，不等于全局数据库或 Rust 就绪。
 - Foundation 未正式验收。当前并行工作是隔离取证/辅助工程，不等于 FND-010 accepted。
 - FND-005-R1 实测与源码覆盖报告在 docs/development/audits；本轮报告在 docs/development/reports。
-- 本轮记录在 `F:/VSS-Worktrees/fnd007-governance` 的 `codex/fnd007-governance` 分支。FND-009 与 FND-006 的复验工作树单独保留。
+- 本轮记录在 `F:/VSS-Worktrees/fnd006-007-followup` 的 `codex/fnd006-007-followup` 分支，基于 PR #8。
