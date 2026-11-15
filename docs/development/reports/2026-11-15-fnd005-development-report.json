@@ -61,10 +61,10 @@
     "github_approval": false
   },
   "E": {
-    "FND005": "review",
-    "FND004": "accepted",
-    "FND011": "blocked",
-    "P002": "in_progress"
+    "FND-005": "review",
+    "FND-004": "accepted",
+    "FND-011": "blocked",
+    "P0-02": "in_progress"
   },
   "F": {
     "remaining": [
