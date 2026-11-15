@@ -9,7 +9,7 @@
 - `fix/<task-id>-<slug>`: defect fixes.
 - `chore/<task-id>-<slug>`: engineering maintenance.
 
-The 2026-11-15 FND-007 follow-up verified `main` at `80bf79b` with `protected=false`, status-check enforcement off, and no rulesets in the owner settings. The owner's GitHub Free plan currently prevents enforcement on this private repository. FND-007 stays blocked pending enforceable settings and an eligible reviewer. Foundation PR #1 is the existing PR targeting `main` for readback after activation. The proposed rule requires a PR, one independent approval with stale reviews dismissed, and the GitHub Actions check `validate-foundation`. [Governance audit and proposed settings](FND007_GOVERNANCE_PLAN.md)
+The 2026-11-15 FND-007 activation verified `main` at `80bf79b` with `protected=true`. The active `main-governance` ruleset requires a PR, one independent approval with stale reviews dismissed, and GitHub Actions' `validate-foundation` check. It blocks force pushes and deletion and has an empty bypass list. PR #1 shows successful required CI and 0/1 approvals. Readback after an eligible approval and G01 review remain pending. [Activation evidence](reports/2026-11-15-fnd007-activation.md)
 
 Current task branches may use `codex/<task>` in isolated worktrees. For stacked PRs, review the actual base and head and validate the changes against that base. The proposed main rule applies to pull requests targeting main. [Pilot preparation](FND010_PILOT_PLAN.md)
 

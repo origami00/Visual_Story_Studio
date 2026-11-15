@@ -1,10 +1,10 @@
 # Visual Story Studio 接续入口
 
-2026-11-15 A01 协调 FND-007 及 FND-006 跟进。FND-007 由 F01 主责、G01 待审，状态 `blocked`。FND-006 由 A01 主责、A02 完成只读技术复核，状态 `review`。[本轮 A–G 报告](docs/development/reports/2026-11-15-fnd006-007-followup.md)
+2026-11-15 A01 协调 FND-007 启用与验证。FND-007 由 F01 主责、G01 待审，状态 `validation`。FND-006 由 A01 主责、A02 已完成只读技术复核，状态 `review`。[启用与实测报告](docs/development/reports/2026-11-15-fnd007-activation.md)
 
-所有者当前为 GitHub Free，仓库保持私有。下一步由所有者确认是否授权具备私有分支 Ruleset 能力的套餐和 `main-governance`，并在 Collaborators 认证后确认一个具有写权限的非作者。规则启用后回读实际参数并在目标为 `main` 的 PR #1 验证审批和 CI 门禁。两项前置放行后，A01 确认同一基线再派发 H01、F01，G05 做独立 QA。[治理方案](docs/development/FND007_GOVERNANCE_PLAN.md) · [试运行准备](docs/development/FND010_PILOT_PLAN.md)
+仓库保持私有，[main-governance](https://github.com/origami00/Visual_Story_Studio/rules/27316392) 已生效。[PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 必过 CI 成功、审批 0/1，GitHub 阻止合并。现无协作者，待合格非作者完成 FND-006 GitHub 审查，并补齐 PR #1 有批准后的门禁回读和 G01 复核。两项前置放行后，A01 确认同一基线再派发 H01、F01，G05 做独立 QA。[试运行准备](docs/development/FND010_PILOT_PLAN.md)
 
-Windows 隔离层和三环境原生入口已交付。6 项合成集成测试在本机与 GitHub Windows Runner 通过。审查按 PR 当前 head 核对证据。P0-03 接续正式 Tauri 安装包及 Local AppData 路由。FND-007 治理门禁仍由所有者处理。[Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) · [隔离规范](docs/development/ENVIRONMENT_ISOLATION.md) · [A–G 开发报告](docs/development/reports/2026-11-15-fnd009-development-report.md)
+Windows 隔离层和三环境原生入口已交付。6 项合成集成测试在本机与 GitHub Windows Runner 通过。审查按 PR 当前 head 核对证据。P0-03 接续正式 Tauri 安装包及 Local AppData 路由。FND-007 的停止与放行条件见本页首段。[Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) · [隔离规范](docs/development/ENVIRONMENT_ISOLATION.md) · [A–G 开发报告](docs/development/reports/2026-11-15-fnd009-development-report.md)
 
 云端单文件演练的 CI 和 Windows 复验绑定 `689b7931663c51d763e8b22c353e2f1bc24769fb`。A02 已核对云端提交与 PR #6 记录。GitHub 审查待有写权限的非作者完成。[PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) · [PR #6](https://github.com/origami00/Visual_Story_Studio/pull/6) · [A02 审查记录](docs/development/reviews/2026-11-15-fnd006-a02-review.md)
 
@@ -18,7 +18,7 @@ Windows 隔离层和三环境原生入口已交付。6 项合成集成测试在�
 
 1. FND-004 已 accepted；用户再次确认保留四模型分工，不重开 benchmark。
 2. main 仍是初始提交，Foundation PR #1 draft 未合并；最新静态 CI 成功不等于桌面构建或多智能体验收。
-3. main protected=false，rulesets 有套餐限制。FND-007 blocked；不得自动降低门禁或修改仓库可见性。
+3. main protected=true，FND-007 为 validation。权限及合并继续由所有者授权，项目禁止直接推送 main。
 4. Windows 已检测到 Rust/MSVC/SDK/WebView2，但当前 Codex 派生 PowerShell PATH 与完整调试链接仍需按实测报告处理。
 5. 全局数据库未完成；67 项测试为既有固定基线报告，本轮没有重跑。
 6. 会话导出器是 Dashboard 前置辅助工具，未部署 4310 服务，DDP-01..09 未验收。

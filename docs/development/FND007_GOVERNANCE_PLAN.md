@@ -1,8 +1,16 @@
 # FND-007 GitHub 治理核验与启用方案
 
-2026-11-15 由 A01 协调，F01 主责，G01 待独立审查。FND-007 为 `blocked`。PR #8 保存原治理方案和隔离分支演练，本轮从同一 head 复核 GitHub 和所有者设置。
+2026-11-15 由 A01 协调，F01 主责，G01 待独立审查。FND-007 为 `validation`。
 
-## 当前设置和验证范围
+## 启用后的实际状态
+
+所有者开通 GitHub Pro、授权启用并完成 GitHub Confirm access。规则于 22:29（Asia/Shanghai）保存为 Active，编号 `27316392`。REST 回读确认仅匹配 `refs/heads/main`、绕过名单为空、当前账号没有绕过权限。规则要求 PR、1 个独立批准、新提交撤销旧批准、GitHub Actions 的 `validate-foundation`，并禁止强推和删除。[生效规则](https://github.com/origami00/Visual_Story_Studio/rules/27316392)
+
+`GET /branches/main` 返回 `protected=true`。其经典保护子对象仍显示关停，实际生效的 Ruleset 已从其专用接口核实。[PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 的 `validate-foundation` 标为 Required 且成功，审批为 0/1，REST `mergeable_state=blocked`。已核对缺批准的阻断，仍待具备写权限的非作者批准后的门禁回读和 G01 独立复核。[启用与实测报告](reports/2026-11-15-fnd007-activation.md)
+
+PR #8 保存原治理方案和隔离分支演练。下文保留启用前的观测和 PR #9 的配置依据。
+
+## 启用前的设置与验证范围
 
 仓库 `origami00/Visual_Story_Studio` 属于个人账号 `origami00`，可见性为 private。GitHub API 和 `git ls-remote --symref origin HEAD …` 确认默认分支 `main` 为 `80bf79bd5490c10ec26824bc1f6a59f96237dd76`。所有者账单概览显示 GitHub Free。仓库 Rulesets 页面无已创建条目，新建 Branch Ruleset 表单提示当前私有仓库的规则不会生效。
 
@@ -28,9 +36,9 @@
 
 当前默认分支的树中没有 `.github`。PR #1 已在目标为 main 的 pull_request 事件产生 `validate-foundation`，以该 check run 证明首次落地入口存在。两个原生工作流启用了 `paths`，文档改动会跳过。将这两个名称设置成全量必过会造成与其路径无关的 PR 等不到报告，相关改动由审查时核对本 PR 对应的成功运行。[GitHub 路径过滤对必过检查的影响](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs)
 
-## 待明确授权的最小设置
+## PR #9 获授权的最小设置
 
-保留私有仓库。GitHub 官方资料和 REST 403 提示个人私有仓库的分支 Ruleset 可使用 GitHub Pro。当前 Free 的 Branch Ruleset 表单提示规则不生效，并展示迁往 GitHub Team 组织的入口。若所有者批准并启用 Pro，需回读该仓库的分支规则能力和实际生效设置。套餐变更和周期费用由所有者决定。[账单概览](https://github.com/settings/billing) · [GitHub Ruleset 套餐与权限](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)
+保留私有仓库。启用前，GitHub 官方资料和 REST 403 指向 GitHub Pro，Free 的 Branch Ruleset 表单提示规则不生效。所有者开通 Pro 后，Rulesets 查询恢复，实际规则与 PR 门禁已在本页首段回读。[账单概览](https://github.com/settings/billing) · [GitHub Ruleset 套餐与权限](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)
 
 在 [Collaborators](https://github.com/origami00/Visual_Story_Studio/settings/access) 完成所有者认证并检查现有访问权限。确认有效的非作者 Write 或更高权限账号后，由对方审查 PR #5 和 #6 的当前 head。只有没有适任协作者时才需所有者指定账号并授权授予最低所需权限。应用分支保护也需所有者明确授权，可由所有者在 [Settings → Rulesets → New branch ruleset](https://github.com/origami00/Visual_Story_Studio/settings/rules/new?target=branch) 按下表保存。
 
@@ -46,4 +54,4 @@
 
 启用后回读 `main-governance` 为 Active、目标仅 `refs/heads/main`、空 bypass list、PR 与审批参数、必过检查来源以及强推和删除限制。核对 `main` 的有效规则，连接器权限不足时用所有者设置页回读。真实验证入口为 base 指向 `main` 的 [Foundation PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1)，当前仍为草稿，候选 head `9868b68` 已有 [pull_request 检查](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682059403/job/132714603396)。待该 PR 按流程进入 ready for review，在实际 head 对照审批、必过 CI 与合并门禁。PR #5 至 #8 的 base 均为工作分支，其绿色检查无法证明 `main` 门禁生效。
 
-交给所有者的是部署和回读路径。核实已启用规则及当前真实 PR 的平台门禁后，由 G01 独立复核。`main` 禁止直接推送，实测其门禁以有效规则和真实 PR 为证据。任何合并单独取得授权。
+部署与阻断侧回读已完成。通过路径的回读及 G01 独立复核待补。`main` 禁止直接推送，实测其门禁以有效规则和真实 PR 为证据。任何合并单独取得授权。
