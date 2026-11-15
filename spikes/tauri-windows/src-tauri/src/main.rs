@@ -6,18 +6,25 @@ use tauri::{Manager, State, WebviewUrl, WebviewWindowBuilder};
 struct RunDirectory(PathBuf);
 
 fn run_directory() -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let requested = PathBuf::from(env::var_os("VSS_FND005_RUN_DIR").ok_or("missing run directory")?);
+    let requested =
+        PathBuf::from(env::var_os("VSS_FND005_RUN_DIR").ok_or("missing run directory")?);
     let canonical = requested.canonicalize()?;
     let temp = env::temp_dir().canonicalize()?;
     if canonical.parent() != Some(temp.as_path())
-        || !canonical.file_name().and_then(|name| name.to_str())
+        || !canonical
+            .file_name()
+            .and_then(|name| name.to_str())
             .and_then(|name| name.strip_prefix("vss-fnd005-tauri-"))
-            .is_some_and(|suffix| suffix.len() == 32 && suffix.bytes().all(|b| b.is_ascii_hexdigit()))
+            .is_some_and(|suffix| {
+                suffix.len() == 32 && suffix.bytes().all(|b| b.is_ascii_hexdigit())
+            })
         || !canonical.is_dir()
         || canonical.join("webview").exists()
         || canonical.join("frontend-rust-reply.txt").exists()
     {
-        return Err("expected a fresh VSS FND-005 run directory under the system temp directory".into());
+        return Err(
+            "expected a fresh VSS FND-005 run directory under the system temp directory".into(),
+        );
     }
     Ok(canonical)
 }
