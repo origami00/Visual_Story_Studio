@@ -1,6 +1,6 @@
 # Candidate Model Validation Matrix
 
-**Status:** Desktop availability confirmed; first comparative read-only benchmark T01 received and provisionally scored  
+**Status:** Model allocation confirmed by user; T01 and T02 reviewed; no further model benchmark planned  
 **Repository:** Visual Story Studio  
 **Validation scope:** Codex desktop model availability and user-provided T01 outputs
 
@@ -234,4 +234,21 @@ All four full `cargo fmt --check` commands reportedly failed because the protect
 - Terra is a capable candidate, but requires deeper test-generation evidence.
 - Luna should not independently own dependency scheduling or other invariant-critical logic until the identified gaps are corrected and retested.
 
-These are provisional role-fit conclusions from one Rust benchmark. Do not treat them as final 30-agent model assignments. T03 React/TypeScript, T04 debugging, and independent checkout-level verification remain outstanding.
+The user has confirmed that this four-model division is the intended model allocation. It is adopted as the Visual Story Studio 30-role baseline in `AGENT_ROSTER.md` V1.0. No additional model-selection benchmarks (including T02 hidden tests, T03 React/TypeScript, or T04 debugging) are required or planned unless the user explicitly requests them. Normal engineering QA of actual product code remains mandatory; stopping model comparison does not waive software testing.
+
+
+## 11. Final model-allocation decision
+
+**Decision date:** 2026-11-15  
+**Decision:** Adopt the four-model division as the 30-role baseline; stop further comparative model testing.
+
+| Model | Confirmed role |
+|---|---|
+| GPT-6 Astra | Global architecture, complex reasoning, core Rust, transaction logic and high-risk review |
+| GPT-6.1 Sol | Main engineering implementation and routine Rust/React/business services |
+| GPT-6.1 Terra | Visual/UI/interaction/design system/accessibility and specialist defect analysis |
+| GPT-6 Luna | Documentation, task organization, DevOps assistance and bounded high-frequency support |
+
+The exact role-by-role mapping is maintained in `AGENT_ROSTER.md` V1.0 and is authoritative for initial deployment.
+
+This is a user-approved engineering allocation based on T01/T02 evidence and user preference. It is not a claim that each model has been exhaustively tested across every task category. Do not continue model benchmarking unless the user asks. Continue ordinary software testing, code review, security checks and release validation for all actual product changes.
