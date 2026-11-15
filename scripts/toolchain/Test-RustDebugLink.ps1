@@ -47,7 +47,10 @@ while (-not $p.WaitForExit(250)) {
     foreach ($parentId in @($owned.Keys)) {
         $parent = Get-Process -Id $parentId -ErrorAction SilentlyContinue
         if (-not $parent -or $parent.StartTime -ne $owned[$parentId]) { continue }
-        foreach ($child in @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $parentId")) {
+        $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $parentId")
+        $parentAfterQuery = Get-Process -Id $parentId -ErrorAction SilentlyContinue
+        if (-not $parentAfterQuery -or $parentAfterQuery.StartTime -ne $owned[$parentId]) { continue }
+        foreach ($child in $children) {
             if ($child.CreationDate -ge $owned[$parentId]) {
                 $liveChild = Get-Process -Id $child.ProcessId -ErrorAction SilentlyContinue
                 if ($liveChild -and [math]::Abs(($liveChild.StartTime - $child.CreationDate).TotalMilliseconds) -lt 1) {
@@ -74,6 +77,8 @@ if ($timedOut) {
     [void]$p.WaitForExit(10000)
 }
 $watch.Stop()
+$compileExited = $p.HasExited
+$compileExit = if ($compileExited) { $p.ExitCode } else { $null }
 $streamsComplete = $outTask.Wait(5000) -and $errTask.Wait(5000)
 if ($streamsComplete) {
     Set-Content (Join-Path $root 'stdout.log') $outTask.GetAwaiter().GetResult()
@@ -86,7 +91,7 @@ $runOutput = $null
 $runExit = $null
 $runSeconds = $null
 $runTimedOut = $false
-if (-not $timedOut -and $p.ExitCode -eq 0 -and (Test-Path $exe)) {
+if ($compileExited -and -not $timedOut -and $compileExit -eq 0 -and (Test-Path $exe)) {
     $runPsi = [Diagnostics.ProcessStartInfo]::new($exe)
     $runPsi.UseShellExecute = $false
     $runPsi.CreateNoWindow = $true
@@ -106,8 +111,8 @@ if (-not $timedOut -and $p.ExitCode -eq 0 -and (Test-Path $exe)) {
     Set-Content (Join-Path $root 'run-stderr.log') $runErr.GetAwaiter().GetResult()
     $runExit = $run.ExitCode
 }
-$pass = $streamsComplete -and -not $runTimedOut -and -not $timedOut -and $p.ExitCode -eq 0 -and (Test-Path $pdb) -and (Get-Item $pdb).Length -gt 0 -and $runExit -eq 0 -and $runOutput -eq 'VSS_FND005_RUST_SMOKE_OK'
-$result = [ordered]@{passed=$pass;diagnostic_overrides=($ExtraRustcArguments.Count -gt 0 -or $ChildEnvironment.Count -gt 0);started=$started.ToString('o');seconds=$watch.Elapsed.TotalSeconds;timed_out=$timedOut;exit_code=$p.ExitCode;tool=$tool;arguments=$arguments;output_root=$root;pdb_exists=(Test-Path $pdb);run_seconds=$runSeconds;run_timed_out=$runTimedOut;run_exit=$runExit;run_output=$runOutput;process_samples=$samples}
+$pass = $compileExited -and $streamsComplete -and -not $runTimedOut -and -not $timedOut -and $compileExit -eq 0 -and (Test-Path $pdb) -and (Get-Item $pdb).Length -gt 0 -and $runExit -eq 0 -and $runOutput -eq 'VSS_FND005_RUST_SMOKE_OK'
+$result = [ordered]@{passed=$pass;diagnostic_overrides=($ExtraRustcArguments.Count -gt 0 -or $ChildEnvironment.Count -gt 0);started=$started.ToString('o');seconds=$watch.Elapsed.TotalSeconds;timed_out=$timedOut;exited=$compileExited;log_capture_complete=$streamsComplete;exit_code=$compileExit;tool=$tool;arguments=$arguments;output_root=$root;pdb_exists=(Test-Path $pdb);run_seconds=$runSeconds;run_timed_out=$runTimedOut;run_exit=$runExit;run_output=$runOutput;process_samples=$samples}
 $result | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $root 'result.json')
 $result | ConvertTo-Json -Depth 8
 if (-not $pass) { exit 1 }
