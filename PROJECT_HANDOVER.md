@@ -1,8 +1,10 @@
 # Visual Story Studio 接续入口
 
-最新任务 FND-003-DEPLOY；主责 A01，独立审查 G01；状态 review；日期 2026-11-15。
+2026-11-15 最新任务为 FND-006，A01 主责，A02 负责复验，状态为 `review`。
 
-接续入口：[Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4)、[部署手册](docs/development/CODEX_AGENT_DEPLOYMENT_GUIDE.md)、[30 岗位状态](docs/development/AGENT_DEPLOYMENT_STATUS.md)、[本轮报告](docs/development/reports/2026-11-15-fnd003-development-report.md)。使用保留在 `F:/VSS-Worktrees/fnd003-deploy` 的独立工作树；部署内容不在旧 `foundation/bootstrap` checkout。先确认独立审查、CI 和 PR 当前提交，再推进 FND-006 的云端交付演练。FND-007 和 FND-009 仍是后续门禁，且本机只读验证不代替 FND-010 的独立写任务演练。
+云端已从 `foundation/bootstrap` 提交并发布单文件演练。GitHub CI 与 Windows 本地在同一提交 `689b7931663c51d763e8b22c353e2f1bc24769fb` 通过 Foundation 验证。独立审查时按 PR 当前 head 核对。下一项可推进 FND-009 环境隔离，FND-007 的治理门禁另行处理。[Draft PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) · [A–G 开发报告](docs/development/reports/2026-11-15-fnd006-development-report.md)
+
+前轮 FND-003-DEPLOY 的本机岗位配置、验证和独立复核保留在 [Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4) 及[部署状态](docs/development/AGENT_DEPLOYMENT_STATUS.md)。
 
 前轮 FND-005：[验证入口](docs/development/FND005_NATIVE_VALIDATION.md)、[开发报告](docs/development/reports/2026-11-15-fnd005-development-report.md)、[Draft PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3)。默认 Rust debug 和本地 Tauri debug 构建/真实 UI/IPC/正常退出已验证；FND-005 为 review。历史等待原因与慢启动性能仍未知，Release/打包未跑。每个 Rust exec shell 使用 Initialize-VssToolchain.ps1；实际构建产物位于 fnd005-tauri 工作树。
 
@@ -30,6 +32,6 @@
 
 ## 恢复与协作
 
-原 F:/Visual_Story_Studio 工作树保持 foundation/bootstrap。本轮协调 worktree 为 F:/VSS-Worktrees/unified-roadmap，辅助 worktree 为 source-audit、windows-audit、session-evidence。不得删除或 reset 既有 VSS-T02 用户修改。开始下一轮重新 fetch 并检查全部工作树状态，使用明确任务分支与允许路径。
+原仓库 `F:/Visual_Story_Studio` 位于 `foundation/bootstrap`。本轮报告工作树为 `F:/VSS-Worktrees/fnd006-evidence`，复验快照为 `F:/VSS-Worktrees/fnd006-cloud-smoke`。下一轮重新 fetch，核对 PR 当前 head 和各工作树状态，再使用派发的分支与路径。
 
 未完成项目目标不得自动标记 done。最终报告与 PR 中区分本地测试、内部独立审查、GitHub approval、正式人工验收。高风险迁移、权限变更、正式发布仍需相应批准。

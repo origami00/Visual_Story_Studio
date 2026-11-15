@@ -21,7 +21,7 @@
 | FND-005-DEPS | C | E01 | G01 | review | FND-005-R1 | dependency audit、toolchain-spike-versions.json；官方约束和实际锁定版本 |
 | FND-005-SQLITE | C | B03 | G01 | review | FND-005-DEPS、FND-005-LINK | spikes/sqlite-backup、对应 audit；合成 WAL/JSON/备份恢复与完整性 |
 | FND-005-TAURI | C | E01 | G01 | review | FND-005-PATH、FND-005-LINK、FND-005-DEPS | spikes/tauri-windows、Invoke-TauriSpike.ps1、对应 audit；native debug、UI/IPC/正常退出 |
-| FND-006 | C | A01 | A02 | ready | FND-001 | 单独云端任务协议/报告；实际云端→PR→Windows |
+| FND-006 | C | A01 | A02 | review | FND-001 | 云端单文件 [Draft PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5)，提交 `689b793` 的 [CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43695570227) 和 Windows 本地复验均通过。见[开发报告](docs/development/reports/2026-11-15-fnd006-development-report.md) |
 | FND-007 | C | F01 | G01 | blocked | 所有者治理处理 | GIT_WORKFLOW.md/证据；强制保护与必过检查、独立审查 |
 | FND-008 | C | F01 | G05 | accepted | FND-002/003 | Foundation 静态 CI；新增代码检查另行验收 |
 | FND-009 | A/C | F02 | G01 | ready | FND-005 的设计输入 | 隔离规范/合成验证；应用身份与 DB/路径互斥 |
