@@ -27,6 +27,6 @@
 1. 在桌面选择包含本分支的工作树、新建该项目的本地会话，选择只读权限，按需要关闭可能产生副作用的连接器。受控验证要核对实际 `approval_policy = "never"`。如需非交互运行，使用随桌面安装的 `codex exec --strict-config --sandbox read-only --json`，以 `-c approval_policy='"never"'` 固定本次审批模式；关闭不需要的 MCP、Apps、插件、hooks、记忆与 Web 搜索。
 2. 明确要求调用 `spawn_agent` 的 `agent_type: "vss_a01"`，以不复制父对话的模式启动，不传 model/effort 覆盖；给出读取任务板、报告主责/审查人/依赖、不写文件的任务。等结果返回后关闭子会话。
 3. 由操作员用 App Server `config/read` / `thread/start` 核对配置来源和父会话权限；查本次运行的子会话 `session_meta` 和 `turn_context`，确认角色、实际模型、档位、只读和执行结果。日志只保留必要字段，绝不提交完整会话、认证状态或私有数据。
-4. `python -B tests/development/test-codex-agent-config.py` 检查 30 个 TOML 定义及映射。手动运行 `python -B tests/development/check-codex-agent-discovery.py`，用本机合成响应读取真实客户端发出的角色声明，不调用模型；实际启动与角色发现分开记录。客户端升级后复验两项和 A01 的受控启动。
+4. `python -B tests/development/test-codex-agent-config.py` 检查 30 个 TOML 定义及映射。手动运行 `python -B tests/development/check-codex-agent-discovery.py`，用本机合成响应读取真实客户端发出的角色声明，不调用模型。运行 `python -B tests/development/check-codex-windows-readonly.py`，应读到 AGENTS.md 首行并拒绝创建唯一合成文件；脚本以底层退出码 29、访问拒绝标识和目标未创建三项确认拒写。客户端升级后复验这些检查及 A01 的受控启动。
 
 当前逐岗状态与真实启动范围见[部署状态](AGENT_DEPLOYMENT_STATUS.md)。回退时撤回本 PR 的角色文件、项目默认配置与对应验证入口；已有会话按启动权限运行，应用回退或更新后使用新会话。没有产品数据库迁移。

@@ -4,7 +4,7 @@
 
 ## FND-003-DEPLOY 岗位配置
 
-基于 PR #3 的已验证提交，在独立 `codex/fnd003-deploy` 工作树部署仓库级角色配置。Codex 已发现全部 30 个岗位及其模型/推理档位。A01 真实启动后读取任务板；其余代表岗位和验证范围见[部署状态](docs/development/AGENT_DEPLOYMENT_STATUS.md)和[本轮报告](docs/development/reports/2026-11-15-fnd003-development-report.md)。
+基于 PR #3 的已验证提交，在独立 `codex/fnd003-deploy` 工作树部署仓库级角色配置，提交 [Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4)。Codex 已发现全部 30 个岗位及其模型/推理档位。A01 真实启动后读取任务板；A03、D01、H01 分别完成代表任务，G01 做了内部独立审查；见[部署状态](docs/development/AGENT_DEPLOYMENT_STATUS.md)和[本轮报告](docs/development/reports/2026-11-15-fnd003-development-report.md)。
 
 新会话默认只读；岗位继承父会话权限。受控验证禁用连接器，原生只读探针拒绝创建合成文件。30 岗位可发现不代表 30 个已运行、六并发已经实测或 FND-010/011 已验收。
 

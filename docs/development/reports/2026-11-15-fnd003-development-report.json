@@ -25,7 +25,8 @@
       "PROJECT_STATUS.md",
       "PROJECT_HANDOVER.md",
       "DEVELOPMENT_TASK_BOARD.md",
-      "docs/development/"
+      "docs/development/",
+      "tests/development/check-codex-windows-readonly.py"
     ],
     "product_database_changed": false
   },
@@ -34,7 +35,8 @@
     "base_branch": "codex/fnd005-toolchain",
     "branch": "codex/fnd003-deploy",
     "merged": false,
-    "pr_url": null
+    "pr_url": "https://github.com/origami00/Visual_Story_Studio/pull/4",
+    "implementation_commit": "b3c1e98cef4095e587f18a5fe6c73ba0ffbc67dc"
   },
   "D": {
     "installed_codex_version": "0.169.0-alpha.11.1",
@@ -43,11 +45,13 @@
       "A01",
       "A03",
       "D01",
-      "H01"
+      "H01",
+      "G01"
     ],
     "permissions_write_probe_exit_expected": 29,
     "evidence": [
-      "2026-11-15-fnd003-agent-runtime.json"
+      "2026-11-15-fnd003-agent-runtime.json",
+      "../reviews/2026-11-15-fnd003-g01-review.md"
     ],
     "tests": [
       {
@@ -69,6 +73,13 @@
         "command": "pwsh -NoProfile -File tests/development/test-session-evidence.ps1",
         "exit_code": 0,
         "result": "Session evidence fixture"
+      },
+      {
+        "command": "python -B tests/development/check-codex-windows-readonly.py",
+        "exit_code": 0,
+        "started_at": "2026-11-15T08:10:52.4511319Z",
+        "finished_at": "2026-11-15T08:10:57.6360086Z",
+        "result": "Native read exit 0; native write exit 29 (access denied); target absent"
       }
     ],
     "not_run": [
@@ -76,7 +87,22 @@
       "Six simultaneous Agent sessions",
       "Cloud transfer, authorized write-path trial and production-data access isolation",
       "Rust/Tauri, MigrationRunner, Dashboard build or E2E (outside task)"
-    ]
+    ],
+    "independent_review": {
+      "reviewed_commit": "b3c1e98cef4095e587f18a5fe6c73ba0ffbc67dc",
+      "reviewer_role": "G01",
+      "blocking_findings": 0,
+      "followup": "P3 reproducible read-only probe added and executed locally",
+      "github_approval": false
+    },
+    "github_ci": {
+      "run_id": 43693125312,
+      "commit_sha": "b3c1e98cef4095e587f18a5fe6c73ba0ffbc67dc",
+      "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43693125312",
+      "result": "success",
+      "step": "Validate Codex Agent definitions",
+      "step_conclusion": "success"
+    }
   },
   "E": {
     "FND-003-DEPLOY": "review",
@@ -131,6 +157,11 @@
     {
       "agent_id": "H01",
       "agent_session_id": "01a1de3b-ca66-7091-a90e-06ab344e84d6",
+      "execution_status": "succeeded"
+    },
+    {
+      "agent_id": "G01",
+      "agent_session_id": "01a1de40-31b6-76f3-ae46-bc6eb39d4ec3",
       "execution_status": "succeeded"
     }
   ]

@@ -172,7 +172,7 @@ Foundation 期间允许文档、审计、合成夹具和受控辅助工具并行
 | FND-002 | review | A01 / G01 | AGENTS 独立审查 |
 | FND-003 | review | A01 / G01 | 30 岗位与唯一 ID，配置部署另行验收 |
 | FND-004 | accepted | A01 / G01 | 保留已确认分工；本轮用户再次确认停止选型 |
-| FND-005 | validation | E03 / F03 | fresh PATH、MSVC/SDK、WebView2、隔离 Tauri build/launch 和依赖矩阵 |
+| FND-005 | review | E03 / F03 | 原生 debug 已验证；正式交付审核以 [PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3) 与证据为准 |
 | FND-006 | ready | A01 / A02 | 真正云端任务分支→PR→CI→Windows 复验；不是本地子代理替代 |
 | FND-007 | blocked | F01 / G01 | main 强制门禁目前缺失；平台权限/套餐与独立审查/必过 CI 处理 |
 | FND-008 | accepted | F01 / G05 | 最新静态 CI 已核实；新增代码需新增相应 CI |
@@ -227,6 +227,6 @@ GitHub 不存本地 DB、用户素材和环境秘密。新任务 worktree 从明
 
 本轮 INT-001 交付统一总架构/路线图、真实状态与任务表、来源/决策索引和接续入口。FND-005-R1 执行 Windows 实测复验。INT-002 实现过渡会话证据导出及合成仓库测试，供 Dashboard 后续接入，不代替正式 Dashboard。
 
-下一批最高优先级为 FND-005 桌面依赖与 build/launch 兼容闭环、FND-003-DEPLOY 客户端配置能力核验；并行推进 FND-006 云端交付演练和 FND-009 环境隔离。FND-007 强制门禁问题需仓库所有者处理后才能放行 FND-010/011。DDP-00 的四份详细设计可以继续编制审查；主应用 MigrationRunner 等待 G1 与依赖锁定。
+FND-005 与 FND-003-DEPLOY 已提交 review。下一项可执行任务为 FND-006 云端交付演练；FND-009 环境隔离另行派发。FND-007 强制门禁问题需仓库所有者处理后才能放行 FND-010/011。DDP-00 的四份详细设计可以继续编制审查；主应用 MigrationRunner 等待 G1 与依赖锁定。
 
 本轮正式产物的审查、命令结果、PR 和剩余缺口以仓库 DevelopmentReport 为准。所有阶段保持有证据的状态，不以本文件发布代替任何工程验收。

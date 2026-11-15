@@ -31,7 +31,7 @@
 | F01 | `vss_f01` | `gpt-6-luna` | `low` | 通过 | 未启动 |
 | F02 | `vss_f02` | `gpt-6-astra` | `high` | 通过 | 未启动 |
 | F03 | `vss_f03` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
-| G01 | `vss_g01` | `gpt-6-astra` | `high` | 通过 | 未启动 |
+| G01 | `vss_g01` | `gpt-6-astra` | `high` | 通过 | 已启动；独立复核实现提交 |
 | G02 | `vss_g02` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
 | G03 | `vss_g03` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
 | G04 | `vss_g04` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
@@ -43,4 +43,4 @@
 
 代表角色启动通过桌面随附 CLI，App Server 单独核对默认权限及指令源。A01 真实读取任务板并按继承指令报告分支与 PR 规则；H01 首次启动成功、读文本结果受 PowerShell 输出编码影响，第二次使用 UTF-8 读取后完成。其他岗位的运行能力、并发上限、真实文件写入和云端派发未据此验收。
 
-见 [部署手册](CODEX_AGENT_DEPLOYMENT_GUIDE.md)、[A–G 开发报告](reports/2026-11-15-fnd003-development-report.md) 和 [Agent 运行收据](reports/2026-11-15-fnd003-agent-runtime.json)。运行结束后关闭子会话；任务维持 review。
+截至本轮，5 个不同岗位实际启动，共 6 次会话（含 H01 重试）；G01 复核范围见[审查记录](reviews/2026-11-15-fnd003-g01-review.md)。见[部署手册](CODEX_AGENT_DEPLOYMENT_GUIDE.md)、[A–G 开发报告](reports/2026-11-15-fnd003-development-report.md)和[运行收据](reports/2026-11-15-fnd003-agent-runtime.json)。通过 [Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4) 交付，任务维持 review。

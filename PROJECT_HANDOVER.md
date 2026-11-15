@@ -2,7 +2,7 @@
 
 最新任务 FND-003-DEPLOY；主责 A01，独立审查 G01；状态 review；日期 2026-11-15。
 
-接续入口：[部署手册](docs/development/CODEX_AGENT_DEPLOYMENT_GUIDE.md)、[30 岗位状态](docs/development/AGENT_DEPLOYMENT_STATUS.md)、[本轮报告](docs/development/reports/2026-11-15-fnd003-development-report.md)。使用保留在 `F:/VSS-Worktrees/fnd003-deploy` 的独立工作树；部署内容不在旧 `foundation/bootstrap` checkout。先确认独立审查、CI 和 PR 当前提交，再推进 FND-006 的云端交付演练。FND-007 和 FND-009 仍是后续门禁，且本机只读验证不代替 FND-010 的独立写任务演练。
+接续入口：[Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4)、[部署手册](docs/development/CODEX_AGENT_DEPLOYMENT_GUIDE.md)、[30 岗位状态](docs/development/AGENT_DEPLOYMENT_STATUS.md)、[本轮报告](docs/development/reports/2026-11-15-fnd003-development-report.md)。使用保留在 `F:/VSS-Worktrees/fnd003-deploy` 的独立工作树；部署内容不在旧 `foundation/bootstrap` checkout。先确认独立审查、CI 和 PR 当前提交，再推进 FND-006 的云端交付演练。FND-007 和 FND-009 仍是后续门禁，且本机只读验证不代替 FND-010 的独立写任务演练。
 
 前轮 FND-005：[验证入口](docs/development/FND005_NATIVE_VALIDATION.md)、[开发报告](docs/development/reports/2026-11-15-fnd005-development-report.md)、[Draft PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3)。默认 Rust debug 和本地 Tauri debug 构建/真实 UI/IPC/正常退出已验证；FND-005 为 review。历史等待原因与慢启动性能仍未知，Release/打包未跑。每个 Rust exec shell 使用 Initialize-VssToolchain.ps1；实际构建产物位于 fnd005-tauri 工作树。
 

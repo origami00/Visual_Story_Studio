@@ -52,6 +52,12 @@
       "exit_code": 29,
       "error_id": "NewItemUnauthorizedAccessError,Microsoft.PowerShell.Commands.NewItemCommand",
       "target_created": false
+    },
+    "reproduction": {
+      "command": "python -B tests/development/check-codex-windows-readonly.py",
+      "exit_code": 0,
+      "started_at": "2026-11-15T08:10:52.4511319Z",
+      "finished_at": "2026-11-15T08:10:57.6360086Z"
     }
   },
   "agent_sessions": [
@@ -179,6 +185,32 @@
       "last_heartbeat_at": null,
       "result_summary": "Retry used Python -X utf8 and returned the task ownership and evidence rules without writes.",
       "execution_status": "succeeded"
+    },
+    {
+      "label": "g01",
+      "role": "vss_g01",
+      "parent_session_id": "01a1de3f-e836-7f60-8130-c5c67fd9a3fc",
+      "agent_session_id": "01a1de40-31b6-76f3-ae46-bc6eb39d4ec3",
+      "worktree_matches": true,
+      "model_provider": "openai",
+      "codex_version": "0.169.0-alpha.11.1",
+      "model_id": "gpt-6-astra",
+      "reasoning_effort": "high",
+      "approval_policy": "never",
+      "sandbox_policy": {
+        "type": "read-only"
+      },
+      "started_at": "2026-11-15T08:08:32.196Z",
+      "completed_at": "2026-11-15T08:09:45.208Z",
+      "config_sha256": "c5295df9ea0a64617ad60d408662f818372ca9b783885f584174118d03f544f8",
+      "parent_turn_completed": true,
+      "agent_id": "G01",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "task_id": "FND-003-DEPLOY",
+      "last_heartbeat_at": null,
+      "execution_status": "succeeded",
+      "result_summary": "Independent read-only review of b3c1e98. No blocking findings; requested a reproducible native read-only probe.",
+      "reviewed_commit": "b3c1e98cef4095e587f18a5fe6c73ba0ffbc67dc"
     }
   ],
   "event_observations": [
@@ -274,6 +306,24 @@
       "payload": {
         "smoke_result": "succeeded"
       }
+    },
+    {
+      "event_type": "agent.started",
+      "source_type": "codex_session",
+      "source_id": "01a1de40-31b6-76f3-ae46-bc6eb39d4ec3",
+      "agent_id": "G01",
+      "task_id": "FND-003-DEPLOY",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "occurred_at": "2026-11-15T08:08:32.196Z"
+    },
+    {
+      "event_type": "agent.task_completed",
+      "source_type": "codex_session",
+      "source_id": "01a1de40-31b6-76f3-ae46-bc6eb39d4ec3",
+      "agent_id": "G01",
+      "task_id": "FND-003-DEPLOY",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "occurred_at": "2026-11-15T08:09:45.208Z"
     }
   ]
 }
