@@ -45,7 +45,7 @@ Visual Story Studio 继续沿用已经冻结的产品设计。三条建设主线
 
 本轮开始时本地 `foundation/bootstrap` 与远端 HEAD 均为 `9868b68e078ff526bd1138b8be1778221dd4a696`，工作区干净；`main` 为 `80bf79bd5490c10ec26824bc1f6a59f96237dd76`。Foundation [PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 仍为 draft，未合并，审查列表为空。最新 [PR CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682059403) 与 [push CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682054281) 成功；仅验证 Foundation 文档/岗位/平台政策。
 
-FND-007 已在所有者授权下启用 `main-governance`，仓库仍为私有。`main.protected=true`，PR #1 有必过 CI 成功与审批 0/1 阻断的实测证据。待独立批准后复核门禁通过路径及 G01 审查。[治理核验与配置方案](FND007_GOVERNANCE_PLAN.md)
+FND-007 已在所有者授权下启用 `main-governance`，仓库仍为私有。`main.protected=true`，PR #1 有必过 CI 成功与审批 0/1 阻断的实测证据。G01 已复核生效范围和阻断证据，待独立批准后在同一 head 核对审批及 CI。[G01 复核](reviews/2026-11-15-fnd007-g01-review.md)
 
 用户在本轮再次确认：保留四模型分工、FND-004 accepted，不重开模型选型。正常代码 QA、配置发现验证、并发和任务交付演练继续进行。
 
@@ -174,7 +174,7 @@ Foundation 期间允许文档、审计、合成夹具和受控辅助工具并行
 | FND-004 | accepted | A01 / G01 | 保留已确认分工；本轮用户再次确认停止选型 |
 | FND-005 | review | E03 / F03 | 原生 debug 已验证；正式交付审核以 [PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3) 与证据为准 |
 | FND-006 | review | A01 / A02 | 云端单文件分支与 Windows 同 SHA 复验由 [A02 独立技术复核](reviews/2026-11-15-fnd006-a02-review.md)确认，待有写权限的非作者完成 GitHub 审查 |
-| FND-007 | validation | F01 / G01 | 规则已 Active，PR #1 必过 CI 成功、审批 0/1。独立批准后的通过路径与 G01 复核待补。[启用记录](reports/2026-11-15-fnd007-activation.md) |
+| FND-007 | validation | F01 / G01 | 规则已 Active，PR #1 必过 CI 成功、审批 0/1。G01 已复核现有证据，待独立批准后验证同一提交。[G01 复核](reviews/2026-11-15-fnd007-g01-review.md) |
 | FND-008 | accepted | F01 / G05 | 最新静态 CI 已核实；新增代码需新增相应 CI |
 | FND-009 | review | F02 / G01 | 三环境应用身份、目录、配置、SQLite、日志与资产的合成验证通过。见[隔离规范](ENVIRONMENT_ISOLATION.md)和 [Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) |
 | FND-010 | blocked | A01 / G05 | 等待 FND-006 的正式 GitHub 审查和 FND-007 验证完成。H01/F01 任务包已核对。[试运行准备](FND010_PILOT_PLAN.md) |

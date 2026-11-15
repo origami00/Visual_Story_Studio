@@ -1,10 +1,10 @@
 # Visual Story Studio 项目状态
 
-2026-11-15 A01 协调 FND-007 治理启用与验证。FND-007 由 F01 主责、G01 待审，状态 `validation`。FND-006 与 FND-009 为 `review`。[启用与实测报告](docs/development/reports/2026-11-15-fnd007-activation.md)
+2026-11-15 A01 协调 FND-006 正式审查准备和 FND-007 验证。FND-007 为 `validation`，G01 已独立复核现有阻断证据。FND-006 与 FND-009 为 `review`。[本轮审查报告](docs/development/reports/2026-11-15-fnd006-007-review-followup.md)
 
 ## FND-007 治理核验与 FND-010 准备
 
-所有者开通 GitHub Pro 并授权启用，私有仓库的 [main-governance](https://github.com/origami00/Visual_Story_Studio/rules/27316392) 已于 22:29（Asia/Shanghai）生效，`main.protected=true`。[PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 上 `validate-foundation` 已通过并标为必过，审批 0/1，GitHub 返回 `mergeable_state=blocked`。待合格独立批准并由 G01 复核。
+所有者开通 GitHub Pro 并授权启用，私有仓库的 [main-governance](https://github.com/origami00/Visual_Story_Studio/rules/27316392) 已于 22:29（Asia/Shanghai）生效，`main.protected=true`。[PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 上 `validate-foundation` 已通过并标为必过，审批 0/1，GitHub 返回 `mergeable_state=blocked`。G01 已复核现有证据。待合格独立批准后在同 SHA 核对实际审批与 CI。[G01 独立复核](docs/development/reviews/2026-11-15-fnd007-g01-review.md)
 
 FND-010 等待 FND-006 的 GitHub 独立审查和 FND-007 验证完成。两个任务包已核对，尚未派发。FND-011 等待全部退出条件、G05 独立 QA 与人工验收。[试运行准备](docs/development/FND010_PILOT_PLAN.md)
 
@@ -14,7 +14,7 @@ Development、Staging、Production 已在 Foundation 隔离层绑定不同的 Wi
 
 ## FND-006 云端交付演练
 
-现有云环境交付的手册、Windows CI 和本地复验绑定 `689b793`。A02 在独立只读会话复核 PR #5 与 #6，未发现阻断交付的技术问题。GitHub 两份草稿审查列表为空。所有者已说明当前没有协作者，具备写权限的非作者仍待安排。[PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) · [PR #6](https://github.com/origami00/Visual_Story_Studio/pull/6) · [A02 审查记录](docs/development/reviews/2026-11-15-fnd006-a02-review.md)
+现有云环境交付的手册、Windows CI 和本地复验绑定 `689b793`。A02 在独立只读会话复核 PR #5 与 #6，未发现阻断交付的技术问题。GitHub 两份草稿审查列表为空。所有者设置页已回读为 0 名协作者，PR #5 与 #6 的正式审查仍需有写权限的非作者。[PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) · [PR #6](https://github.com/origami00/Visual_Story_Studio/pull/6) · [A02 审查记录](docs/development/reviews/2026-11-15-fnd006-a02-review.md)
 
 ## FND-003-DEPLOY 岗位配置
 

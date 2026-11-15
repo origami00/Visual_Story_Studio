@@ -1,12 +1,12 @@
 # FND-007 GitHub 治理核验与启用方案
 
-2026-11-15 由 A01 协调，F01 主责，G01 待独立审查。FND-007 为 `validation`。
+2026-11-15 由 A01 协调、F01 主责，G01 已对当前规则和阻断证据完成独立只读复核。FND-007 为 `validation`。[G01 复核](reviews/2026-11-15-fnd007-g01-review.md)
 
 ## 启用后的实际状态
 
 所有者开通 GitHub Pro、授权启用并完成 GitHub Confirm access。规则于 22:29（Asia/Shanghai）保存为 Active，编号 `27316392`。REST 回读确认仅匹配 `refs/heads/main`、绕过名单为空、当前账号没有绕过权限。规则要求 PR、1 个独立批准、新提交撤销旧批准、GitHub Actions 的 `validate-foundation`，并禁止强推和删除。[生效规则](https://github.com/origami00/Visual_Story_Studio/rules/27316392)
 
-`GET /branches/main` 返回 `protected=true`。其经典保护子对象仍显示关停，实际生效的 Ruleset 已从其专用接口核实。[PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 的 `validate-foundation` 标为 Required 且成功，审批为 0/1，REST `mergeable_state=blocked`。已核对缺批准的阻断，仍待具备写权限的非作者批准后的门禁回读和 G01 独立复核。[启用与实测报告](reports/2026-11-15-fnd007-activation.md)
+`GET /branches/main` 返回 `protected=true`。其经典保护子对象仍显示关停，实际生效的 Ruleset 已从其专用接口核实。[PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 的 `validate-foundation` 标为 Required 且成功，审批为 0/1，REST `mergeable_state=blocked`。已核对缺批准的阻断。待有写权限的非作者提交批准后，由 G01 在同一 head 复核审批及 CI。PR #1 保持草稿。[启用与实测报告](reports/2026-11-15-fnd007-activation.md)
 
 PR #8 保存原治理方案和隔离分支演练。下文保留启用前的观测和 PR #9 的配置依据。
 
@@ -54,4 +54,4 @@ PR #8 保存原治理方案和隔离分支演练。下文保留启用前的观�
 
 启用后回读 `main-governance` 为 Active、目标仅 `refs/heads/main`、空 bypass list、PR 与审批参数、必过检查来源以及强推和删除限制。核对 `main` 的有效规则，连接器权限不足时用所有者设置页回读。真实验证入口为 base 指向 `main` 的 [Foundation PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1)，当前仍为草稿，候选 head `9868b68` 已有 [pull_request 检查](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682059403/job/132714603396)。待该 PR 按流程进入 ready for review，在实际 head 对照审批、必过 CI 与合并门禁。PR #5 至 #8 的 base 均为工作分支，其绿色检查无法证明 `main` 门禁生效。
 
-部署与阻断侧回读已完成。通过路径的回读及 G01 独立复核待补。`main` 禁止直接推送，实测其门禁以有效规则和真实 PR 为证据。任何合并单独取得授权。
+部署、阻断回读和 G01 独立复核已完成。待有效独立批准后核对同一提交的审批和 CI 门禁。`main` 禁止直接推送，实测其门禁以有效规则和真实 PR 为证据。任何合并单独取得授权。

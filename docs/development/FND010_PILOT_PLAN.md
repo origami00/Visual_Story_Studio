@@ -6,7 +6,7 @@
 |---|---|---|
 | FND-004 | `accepted`，已批准四模型分工 | 沿用现有岗位配置 |
 | FND-006 | `review`，A02 已复核云端 PR #5、同 SHA 的 CI 与 Windows 复验证据及 PR #6 | 有写权限的非作者完成当前 head 的 GitHub 审查。[A02 审查](reviews/2026-11-15-fnd006-a02-review.md) |
-| FND-007 | `validation`，main 规则已 Active，PR #1 的必过 CI 成功且 0/1 批准阻止合并 | 核对具备独立批准时的门禁，并完成 G01 独立复核。[启用与实测报告](reports/2026-11-15-fnd007-activation.md) |
+| FND-007 | `validation`，main 规则已 Active，PR #1 的必过 CI 成功且 0/1 批准阻止合并 | [G01 已复核已有证据](reviews/2026-11-15-fnd007-g01-review.md)。待同一 head 的有效独立批准和 CI 门禁均得到回读。 |
 | FND-008 | `accepted`，Foundation 基础 CI 已有成功运行 | 为试运行中的每个 PR 核对实际 head 上的适用检查 |
 
 FND-009 已有合成实验与 PR #7，维持 `review`。FND-011 仍等待诸项前置、独立 QA 及人工验收。参与账号与角色以项目现有批准为准。[统一任务板](../../DEVELOPMENT_TASK_BOARD.md) · [治理核验与配置方案](FND007_GOVERNANCE_PLAN.md)

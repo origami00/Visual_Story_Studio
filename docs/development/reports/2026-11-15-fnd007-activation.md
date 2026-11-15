@@ -30,7 +30,6 @@
 | `GET /branches/main/protection`、`GET /rules/branches/main` | 分别为集成权限 403 `Resource not accessible by integration` 和连接器路由 400。使用 Ruleset 明细和 PR #1 页面核实 |
 | `GET /pulls/1`、审查列表、PR #1 页面 | `mergeable_state` 从启用前 `clean` 变为 `blocked`。页面显示 `Approvals 0/1 – Review required`，审查列表为空 |
 | `GET /commits/9868b68e078ff526bd1138b8be1778221dd4a696/check-runs` 与 PR #1 Checks | 页面显示 2/2 成功。同名检查的 `pull_request` 和 `push` 上报均在当前 head，均标为 Required。同一个 Ruleset 条目绑定同一个来源。[PR 检查](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682059403/job/132714603396) · [push 检查](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682054281/job/132714589756) |
-
 | `git ls-remote --exit-code origin refs/heads/codex/fnd006-007-followup refs/heads/main` | 退出 0，报告分支和 main 与本轮已知 SHA 一致 |
 | `git diff --cached --check`、`python -X utf8 -B -` | 退出 0，核对 10 个文档、48 个受 Git 跟踪的相对链接、A–G 与规则/审批证据一致性 |
 | `pwsh -NoProfile -File scripts/validate-foundation.ps1` | 退出 0，8 个必需文件、30 个岗位及 Windows/无 Docker 政策检查通过 |

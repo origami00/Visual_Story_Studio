@@ -15,8 +15,8 @@
 | FND-003-DEPLOY | Deploy project Codex Agent definitions | A01 | G01 | FND-003 roster, FND-004 allocation | review | [Deployment status](AGENT_DEPLOYMENT_STATUS.md); 30 roles recognized locally, representative sessions, permission probe and review evidence |
 | FND-004 | Validate candidate model IDs, availability and initial role allocation | A01 | G01 | FND-003 | accepted | User confirms all four desktop models/all tiers; T01 and T02 reviewed; four-model role allocation adopted in AGENT_ROSTER.md V1.0; no further model benchmark planned |
 | FND-005 | Audit local Windows toolchain | E03 | F03 | FND-001 | review | Process PATH + default debug/PDB + pinned compatibility + local Tauri debug UI/IPC/normal exit + Windows CI verified; see reports/2026-11-15-fnd005-development-report.md; Release/packaging untested |
-| FND-006 | Validate the Codex Cloud to Windows handoff | A01 | A02 | FND-001 | review | [A02 technical review](reviews/2026-11-15-fnd006-a02-review.md) verifies the evidence from PR #5 and PR #6. GitHub review by a non-author with write access is pending |
-| FND-007 | Verify Git branch and PR governance | F01 | G01 | FND-001 | validation | Active main rules verified on PR #1. Required CI passed and approvals are 0/1. Readback after an eligible approval and G01 review remain pending. [Activation evidence](reports/2026-11-15-fnd007-activation.md) |
+| FND-006 | Validate the Codex Cloud to Windows handoff | A01 | A02 | FND-001 | review | PR #5 and #6 retain successful CI on the reviewed heads. The private repository has zero collaborators. Formal reviews by a non-author with write access remain pending. [Review handoff](reports/2026-11-15-fnd006-007-review-followup.md) |
+| FND-007 | Verify Git branch and PR governance | F01 | G01 | FND-001 | validation | [G01 reviewed the active rules and blocking evidence](reviews/2026-11-15-fnd007-g01-review.md). Read the approval and CI gates again on the same PR #1 head after an eligible approval. |
 | FND-008 | Add baseline no-Docker CI | F01 | G05 | FND-002, FND-003 | accepted | User verified push run #14 and PR run #15 on windows-latest both successful |
 | FND-009 | Validate the three Windows environment boundaries | F02 | G01 | FND-005 | review | [Environment isolation](ENVIRONMENT_ISOLATION.md) and [native test evidence](reports/2026-11-15-fnd009-development-report.md), Draft PR #7 |
 | FND-010 | Multi-agent parallel pilot | A01 | G05 | FND-004, FND-006, FND-007, FND-008 | blocked | [H01 and F01 task packets](FND010_PILOT_PLAN.md) checked. Dispatch follows formal FND-006 review and completion of FND-007 validation |
@@ -41,7 +41,7 @@
 
 1. Review the FND-003-DEPLOY and FND-005 evidence and PRs. FND-004 is accepted, with no additional model comparison planned.
 2. Obtain formal non-author GitHub review for FND-006 on PRs #5 and #6. G01 reviews the FND-009 implementation and Windows evidence on PR #7.
-3. Complete FND-007 validation once PR #1 has an eligible independent approval. G01 reviews the ruleset and gate evidence.
+3. Complete FND-007 validation once PR #1 has an eligible independent approval. Preserve its draft status and have G01 check approval and CI on the same head.
 4. Run the FND-010 controlled multi-agent workflow pilot with independent QA.
 5. Obtain FND-011 independent Foundation review and human acceptance before starting P0-02 implementation.
 
