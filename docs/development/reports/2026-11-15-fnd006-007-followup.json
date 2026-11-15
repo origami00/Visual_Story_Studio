@@ -1,0 +1,687 @@
+{
+  "schema": "vss.development-report.bridge",
+  "schema_version": "0.1",
+  "schema_status": "proposed",
+  "task_id": "FND-007",
+  "related_tasks": [
+    "FND-006",
+    "FND-009",
+    "FND-010",
+    "FND-011"
+  ],
+  "date": "2026-11-15",
+  "timezone": "Asia/Shanghai",
+  "A": {
+    "session_id": "01a1df66-3229-7010-8cb7-b2eee27605a5",
+    "coordinator": "A01",
+    "deliverable_status": "review",
+    "task_roles": [
+      {
+        "id": "FND-006",
+        "owner": "A01",
+        "reviewer": "A02"
+      },
+      {
+        "id": "FND-007",
+        "owner": "F01",
+        "reviewer": "G01"
+      },
+      {
+        "id": "FND-010",
+        "owner": "A01",
+        "reviewer": "G05"
+      }
+    ],
+    "sources": [
+      {
+        "title": "Visual Story Studio｜全局项目接管、多智能体协同与剩余工作自动推进指令 V2.0",
+        "url": "https://chatgpt.com/space/page_6af9b1f9282c8191a0b45a4c46f7d7fd",
+        "updated_at": "2026-11-15T13:22:01.821843Z",
+        "retrieved_on": "2026-11-15"
+      },
+      {
+        "title": "Visual Story Studio 三大建设主线统一研发总架构与实施路线图 V1.0",
+        "url": "https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d",
+        "updated_at": "2026-11-15T13:14:35.208083Z",
+        "retrieved_on": "2026-11-15"
+      },
+      {
+        "title": "Visual Story Studio｜前端 UI 架构增量接入规范 V0.2",
+        "url": "https://chatgpt.com/space/page_c44d65c8307881919e38c62c90541459",
+        "updated_at": "2026-11-15T13:14:07.826834Z",
+        "retrieved_on": "2026-11-15"
+      },
+      {
+        "title": "Visual Story Studio 开发驾驶舱与每轮开发面板系统设计规范 V1.0",
+        "url": "https://chatgpt.com/space/page_6af8c6bf787881918c1ea0a78cca0d43",
+        "updated_at": "2026-11-14T20:38:24.139330Z",
+        "retrieved_on": "2026-11-15"
+      },
+      {
+        "title": "Visual Story Studio｜30个专业智能体 Codex 配置与部署接续说明 V1.0",
+        "url": "https://chatgpt.com/space/page_6af946e235c0819195a5a8a7781ce857",
+        "updated_at": "2026-11-15T08:14:39.087096Z",
+        "retrieved_on": "2026-11-15"
+      },
+      {
+        "title": "Visual Story Studio 全局数据架构与实体关系规范 V1.1（正式冻结版）",
+        "url": "https://chatgpt.com/space/page_7059699c173081918493ef64e73249da",
+        "updated_at": "2026-11-14T17:57:12.073364Z",
+        "retrieved_on": "2026-11-15"
+      },
+      {
+        "title": "Visual Story Studio｜D01–D10 全量实体字典 V1.1（正式冻结版）",
+        "url": "https://chatgpt.com/space/page_d1fa59635c688191a010629a67db2d21",
+        "updated_at": "2026-11-14T17:45:40.116384Z",
+        "retrieved_on": "2026-11-15"
+      },
+      {
+        "title": "Visual Story Studio｜核心数据模型与实体关系规范 V1.0",
+        "url": "https://chatgpt.com/space/page_4aa2d815f9a481919321cdb170370981",
+        "updated_at": "2026-11-14T16:23:48.885821Z",
+        "retrieved_on": "2026-11-15"
+      },
+      {
+        "title": "Visual Story Studio｜故事骨架与文本内容系统详细设计规范 V1.0（最终修订稿）",
+        "url": "https://chatgpt.com/space/page_1b38f4bc4318819191119b4bd339072c",
+        "updated_at": "2026-11-14T16:26:12.249435Z",
+        "retrieved_on": "2026-11-15"
+      },
+      {
+        "title": "故事骨架与文本内容系统 SQL 数据库结构设计 V1.0（Q1–Q4 修订版）",
+        "url": "https://chatgpt.com/space/page_5d6e8328428881918d7ded1db1c10a91",
+        "updated_at": "2026-11-15T06:29:57.483766Z",
+        "retrieved_on": "2026-11-15"
+      },
+      {
+        "title": "Visual Story Studio｜P0-02 数据库实现阶段新对话接续包",
+        "url": "https://chatgpt.com/space/page_82b82645ff5c8191bbf6902a393295b7",
+        "updated_at": "2026-11-15T07:27:28.799969Z",
+        "retrieved_on": "2026-11-15"
+      },
+      {
+        "title": "Visual Story Studio｜D10 物理数据库规范 V0.3（ADR-009 修订版）",
+        "url": "https://chatgpt.com/space/page_34d7321f3a308191a304ae1377d8d868",
+        "updated_at": "2026-11-14T21:17:33.711543Z",
+        "retrieved_on": "2026-11-15"
+      },
+      {
+        "title": "Visual Story Studio｜Rust MigrationRunner 实施契约 V0.1",
+        "url": "https://chatgpt.com/space/page_a6ad739903f4819191623614a8bd9e9c",
+        "updated_at": "2026-11-14T21:21:49.513737Z",
+        "retrieved_on": "2026-11-15"
+      },
+      {
+        "title": "Visual Story Studio｜ADR-009 CommandReceipt 独立幂等收据",
+        "url": "https://chatgpt.com/space/page_81d238e552fc8191a0ac0739dca244c0",
+        "updated_at": "2026-11-14T21:15:32.167163Z",
+        "retrieved_on": "2026-11-15"
+      },
+      {
+        "title": "ADR-010 Document 必须归属一个 Work",
+        "url": "https://chatgpt.com/space/page_6ff1513aa2988191bbf2971ef4965604",
+        "updated_at": "2026-11-15T06:25:06.101557Z",
+        "retrieved_on": "2026-11-15"
+      },
+      {
+        "title": "Visual Story Studio｜D10 物理模型与迁移候选差异审查 V0.1",
+        "url": "https://chatgpt.com/space/page_7e6111305210819181df75752f94dd85",
+        "updated_at": "2026-11-14T21:09:17.483366Z",
+        "retrieved_on": "2026-11-15"
+      },
+      {
+        "title": "Visual Story Studio｜待完成工作与正式开发启动路线图 V1.0",
+        "url": "https://chatgpt.com/space/page_53db5d0fae5081918b5f2df6d40783d1",
+        "updated_at": "2026-11-15T06:30:23.901713Z",
+        "retrieved_on": "2026-11-15"
+      }
+    ]
+  },
+  "B": {
+    "scope": "Documentation, owner settings readback, A02 independent technical review, pilot preflight",
+    "changed_paths": [
+      "DEVELOPMENT_TASK_BOARD.md",
+      "PROJECT_HANDOVER.md",
+      "PROJECT_STATUS.md",
+      "docs/development/AGENT_DEPLOYMENT_STATUS.md",
+      "docs/development/FND007_GOVERNANCE_PLAN.md",
+      "docs/development/FND010_PILOT_PLAN.md",
+      "docs/development/FOUNDATION_TASK_BOARD.md",
+      "docs/development/GIT_WORKFLOW.md",
+      "docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md",
+      "docs/development/reports/2026-11-15-fnd006-007-followup.json",
+      "docs/development/reports/2026-11-15-fnd006-007-followup.md",
+      "docs/development/reviews/2026-11-15-fnd006-a02-review.md"
+    ],
+    "code_changes": false,
+    "frozen_architecture_changes": false,
+    "authorized_existing_ui_status_synced": "P0-06=in_progress (UI V0.2 design)"
+  },
+  "C": {
+    "repository": "origami00/Visual_Story_Studio",
+    "baseline_pr": 8,
+    "delivery_base_ref": "codex/fnd007-governance",
+    "delivery_base_sha": "10ce2f2fbdcb9e61c63a377db0ff4446414672aa",
+    "delivery_branch": "codex/fnd006-007-followup",
+    "delivery_worktree": "F:/VSS-Worktrees/fnd006-007-followup",
+    "delivery_pr_lookup": "https://github.com/origami00/Visual_Story_Studio/pulls?q=is%3Apr+head%3Acodex%2Ffnd006-007-followup",
+    "reviewed_prs": [
+      {
+        "number": 5,
+        "url": "https://github.com/origami00/Visual_Story_Studio/pull/5",
+        "base_ref": "foundation/bootstrap",
+        "base_sha": "9868b68e078ff526bd1138b8be1778221dd4a696",
+        "head_ref": "codex/fnd006-cloud-smoke",
+        "head_sha": "689b7931663c51d763e8b22c353e2f1bc24769fb",
+        "head_matches_prior_evidence": true,
+        "author": "origami00",
+        "state": "open",
+        "draft": true,
+        "merged": false,
+        "github_review_count": 0,
+        "discussion_count": 0,
+        "checks": [
+          {
+            "name": "validate-foundation",
+            "sha": "689b7931663c51d763e8b22c353e2f1bc24769fb",
+            "job": 132755216742,
+            "status": "completed",
+            "conclusion": "success",
+            "source": "github-actions",
+            "app_id": 15368,
+            "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43695570227/job/132755216742",
+            "run_id": 43695570227
+          }
+        ]
+      },
+      {
+        "number": 6,
+        "url": "https://github.com/origami00/Visual_Story_Studio/pull/6",
+        "base_ref": "codex/fnd003-deploy",
+        "base_sha": "05f28ed67a51caf3268a0aebe5a77d5cc75e9ea8",
+        "head_ref": "codex/fnd006-evidence",
+        "head_sha": "088d35bd9bf00cda8b328478be8ab47ddbf33364",
+        "head_matches_prior_evidence": true,
+        "author": "origami00",
+        "state": "open",
+        "draft": true,
+        "merged": false,
+        "github_review_count": 0,
+        "discussion_count": 0,
+        "checks": [
+          {
+            "name": "validate-foundation",
+            "sha": "088d35bd9bf00cda8b328478be8ab47ddbf33364",
+            "job": 132756724724,
+            "status": "completed",
+            "conclusion": "success",
+            "source": "github-actions",
+            "app_id": 15368,
+            "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43696060813/job/132756724724",
+            "run_id": 43696060813
+          }
+        ]
+      },
+      {
+        "number": 7,
+        "url": "https://github.com/origami00/Visual_Story_Studio/pull/7",
+        "base_ref": "codex/fnd006-evidence",
+        "base_sha": "088d35bd9bf00cda8b328478be8ab47ddbf33364",
+        "head_ref": "codex/fnd009-isolation",
+        "head_sha": "70d8b6f768ba54a3461eb3471a5fda58585e7b4e",
+        "head_matches_prior_evidence": true,
+        "author": "origami00",
+        "state": "open",
+        "draft": true,
+        "merged": false,
+        "github_review_count": 0,
+        "discussion_count": 0,
+        "checks": [
+          {
+            "name": "isolation",
+            "sha": "70d8b6f768ba54a3461eb3471a5fda58585e7b4e",
+            "job": 132770856823,
+            "status": "completed",
+            "conclusion": "success",
+            "source": "github-actions",
+            "app_id": 15368,
+            "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43700662516/job/132770856823",
+            "run_id": 43700662516
+          },
+          {
+            "name": "validate-foundation",
+            "sha": "70d8b6f768ba54a3461eb3471a5fda58585e7b4e",
+            "job": 132770856782,
+            "status": "completed",
+            "conclusion": "success",
+            "source": "github-actions",
+            "app_id": 15368,
+            "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43700662433/job/132770856782",
+            "run_id": 43700662433
+          }
+        ]
+      },
+      {
+        "number": 8,
+        "url": "https://github.com/origami00/Visual_Story_Studio/pull/8",
+        "base_ref": "codex/fnd009-isolation",
+        "base_sha": "70d8b6f768ba54a3461eb3471a5fda58585e7b4e",
+        "head_ref": "codex/fnd007-governance",
+        "head_sha": "10ce2f2fbdcb9e61c63a377db0ff4446414672aa",
+        "head_matches_prior_evidence": true,
+        "author": "origami00",
+        "state": "open",
+        "draft": true,
+        "merged": false,
+        "github_review_count": 0,
+        "discussion_count": 0,
+        "checks": [
+          {
+            "name": "validate-foundation",
+            "sha": "10ce2f2fbdcb9e61c63a377db0ff4446414672aa",
+            "job": 132779656443,
+            "status": "completed",
+            "conclusion": "success",
+            "source": "github-actions",
+            "app_id": 15368,
+            "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43703545075/job/132779656443",
+            "run_id": 43703545075
+          }
+        ]
+      }
+    ],
+    "main_ref": {
+      "sha": "80bf79bd5490c10ec26824bc1f6a59f96237dd76",
+      "protected": false,
+      "protection": {
+        "enabled": false,
+        "required_status_checks": {
+          "enforcement_level": "off",
+          "contexts": [],
+          "checks": []
+        }
+      }
+    },
+    "main_gate_validation_pr": {
+      "number": 1,
+      "url": "https://github.com/origami00/Visual_Story_Studio/pull/1",
+      "base_ref": "main",
+      "base_sha": "80bf79bd5490c10ec26824bc1f6a59f96237dd76",
+      "head_ref": "foundation/bootstrap",
+      "head_sha": "9868b68e078ff526bd1138b8be1778221dd4a696",
+      "draft": true,
+      "merged": false,
+      "github_review_count": 0,
+      "mergeable_state": "clean",
+      "check_name": "validate-foundation",
+      "check_app_id": 15368,
+      "pull_request_check": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43682059403/job/132714603396",
+      "gate_enforcement_validated": false
+    }
+  },
+  "D": {
+    "local_commands": [
+      {
+        "command": "git status --short --branch; git worktree list; git remote -v",
+        "cwd": "F:/Visual_Story_Studio",
+        "exit_code": 0,
+        "result": "Primary branch foundation/bootstrap; existing untracked error.log retained; independent existing worktrees inventoried"
+      },
+      {
+        "command": "git ls-remote --symref origin HEAD refs/heads/main refs/heads/foundation/bootstrap refs/heads/codex/fnd006-cloud-smoke refs/heads/codex/fnd006-evidence refs/heads/codex/fnd009-isolation refs/heads/codex/fnd007-governance",
+        "exit_code": 0,
+        "result": "Confirmed the same remote default and all four PR branch heads"
+      },
+      {
+        "command": "codex --version",
+        "exit_code": 0,
+        "result": "codex-cli 0.169.0-alpha.11.1"
+      },
+      {
+        "command": "codex mcp list --json",
+        "exit_code": 0,
+        "result": "Inspected connector names and enabled status; no values persisted"
+      },
+      {
+        "command": "codex exec --strict-config --sandbox read-only --json with per-server mcp_servers.<name>.enabled=false overrides",
+        "exit_code": 1,
+        "result": "Invalid transport in mcp_servers.chrome-devtools before session creation"
+      },
+      {
+        "command": "codex exec --ignore-user-config --strict-config --sandbox read-only --json --color never -c 'approval_policy=\"never\"' -c 'windows.sandbox=\"unelevated\"' -c 'web_search=\"disabled\"' -c 'allow_login_shell=false' --disable apps --disable hooks --disable plugins --disable memories --disable code_mode -",
+        "cwd": "F:/VSS-Worktrees/fnd007-governance",
+        "exit_code": 0,
+        "result": "Transient project trust for the audited main checkout and read worktree was passed with -c projects. vss_a02 was found, spawned and completed with no model or effort override."
+      },
+      {
+        "command": "git worktree add -b codex/fnd006-007-followup F:/VSS-Worktrees/fnd006-007-followup 10ce2f2fbdcb9e61c63a377db0ff4446414672aa",
+        "exit_code": 0,
+        "result": "Clean independent delivery worktree at PR #8 head"
+      },
+      {
+        "command": "git ls-files -- README.md docs/development/ENVIRONMENT_ISOLATION.md scripts/validate-foundation.ps1",
+        "exit_code": 0,
+        "sha": "10ce2f2fbdcb9e61c63a377db0ff4446414672aa",
+        "result": "All three pilot inputs are tracked"
+      },
+      {
+        "command": "git branch --list 'codex/fnd010-*'",
+        "exit_code": 0,
+        "result": "No local pilot branches found; no pilot worktrees found in designated parent"
+      },
+      {
+        "command": "git diff --check 70d8b6f768ba54a3461eb3471a5fda58585e7b4e 10ce2f2fbdcb9e61c63a377db0ff4446414672aa",
+        "exit_code": 0,
+        "result": "PR #8 two-commit range checked against its base"
+      },
+      {
+        "command": "git ls-remote --exit-code --heads origin refs/heads/codex/fnd006-007-followup",
+        "exit_code": 2,
+        "result": "No matching remote ref before publication"
+      },
+      {
+        "command": "pwsh -NoProfile -File scripts/validate-foundation.ps1",
+        "scope": "Follow-up worktree, before final commit",
+        "baseline_sha": "10ce2f2fbdcb9e61c63a377db0ff4446414672aa",
+        "exit_code": 0,
+        "result": "Eight required files, 30 roles, Windows-native and no-Docker policies"
+      },
+      {
+        "command": "git diff --check",
+        "scope": "Follow-up worktree, before reports and stage",
+        "baseline_sha": "10ce2f2fbdcb9e61c63a377db0ff4446414672aa",
+        "exit_code": 0,
+        "result": "Tracked documentation diff passed"
+      },
+      {
+        "command": "git diff --cached --check",
+        "scope": "Staged follow-up documents",
+        "baseline_sha": "10ce2f2fbdcb9e61c63a377db0ff4446414672aa",
+        "exit_code": 0,
+        "result": "Staged whitespace check passed"
+      },
+      {
+        "command": "python -X utf8 -B -",
+        "input": "Staged-document integrity check",
+        "scope": "Staged follow-up documents",
+        "baseline_sha": "10ce2f2fbdcb9e61c63a377db0ff4446414672aa",
+        "exit_code": 0,
+        "result": "12 scoped UTF-8 documents, 57 tracked relative links, A–G, commit/CI/review and pilot prerequisite consistency"
+      }
+    ],
+    "github_readback": {
+      "errors": [
+        {
+          "request": "GET /repos/origami00/Visual_Story_Studio/branches/main/protection",
+          "status": 403,
+          "message": "Resource not accessible by integration",
+          "layer": "github"
+        },
+        {
+          "request": "GET /repos/origami00/Visual_Story_Studio/branches/main/protection/required_pull_request_reviews",
+          "status": 403,
+          "message": "Resource not accessible by integration",
+          "layer": "github"
+        },
+        {
+          "request": "GET /repos/origami00/Visual_Story_Studio/branches/main/protection/required_status_checks",
+          "status": 403,
+          "message": "Resource not accessible by integration",
+          "layer": "github"
+        },
+        {
+          "request": "GET /repos/origami00/Visual_Story_Studio/branches/main/protection/enforce_admins",
+          "status": 403,
+          "message": "Resource not accessible by integration",
+          "layer": "github"
+        },
+        {
+          "request": "GET /repos/origami00/Visual_Story_Studio/rulesets",
+          "status": 403,
+          "message": "Upgrade to GitHub Pro or make this repository public to enable this feature.",
+          "layer": "github"
+        },
+        {
+          "request": "GET /repos/origami00/Visual_Story_Studio/rules/branches/main",
+          "status": 400,
+          "message": "HTTPError: 400: GitHub Fetch URL is not an allowed public GitHub repository or search endpoint. (Response: None)",
+          "layer": "connector_route"
+        },
+        {
+          "request": "GET /repos/origami00/Visual_Story_Studio/collaborators?affiliation=all&per_page=100",
+          "status": 400,
+          "message": "HTTPError: 400: GitHub Fetch URL is not an allowed public GitHub repository or search endpoint. (Response: None)",
+          "layer": "connector_route"
+        }
+      ],
+      "repository_visibility": "private",
+      "account_type": "User",
+      "owner": "origami00",
+      "owner_repository_permission": "admin",
+      "owner_settings_browser": "Edge, authenticated as origami00",
+      "current_plan": "GitHub Free",
+      "billing_url": "https://github.com/settings/billing",
+      "configured_rulesets": 0,
+      "rulesets_url": "https://github.com/origami00/Visual_Story_Studio/settings/rules",
+      "branch_ruleset_current_enforcement_available": false,
+      "branch_form_current_banner_destination": "GitHub Team organization move",
+      "collaborator_access_url": "https://github.com/origami00/Visual_Story_Studio/settings/access",
+      "collaborator_list_result": "GitHub Confirm access password prompt, list unread",
+      "eligible_non_author_with_write_verified": false,
+      "proposed_rule": {
+        "name": "main-governance",
+        "target": "branch",
+        "include": [
+          "refs/heads/main"
+        ],
+        "enforcement": "active",
+        "bypass_actors": [],
+        "require_pull_request": true,
+        "required_approving_review_count": 1,
+        "dismiss_stale_reviews_on_push": true,
+        "required_status_checks": [
+          {
+            "context": "validate-foundation",
+            "integration_id": 15368
+          }
+        ],
+        "restrict_deletions": true,
+        "block_force_pushes": true,
+        "path_conditional_checks": [
+          "windows-native",
+          "isolation"
+        ]
+      }
+    },
+    "fnd006": {
+      "cloud_session": {
+        "id": "6af96f39-3780-8191-b01d-1e716ddd50ab",
+        "turn_id": "01a1de5a-84b9-760b-b6aa-38c31a2405ce",
+        "status": "completed",
+        "started_at": "2026-11-15T08:37:16.000Z",
+        "completed_at": "2026-11-15T08:40:21.000Z",
+        "commands": [
+          {
+            "command": "cat /workspace/AGENTS.md 2>/dev/null; cat AGENTS.md; cat docs/development/FOUNDATION_TASK_BOARD.md",
+            "scope": "Cloud initial mount (80bf79bd5490c10ec26824bc1f6a59f96237dd76)",
+            "exit_code": 1,
+            "result": "Initial mounted tree lacks the project instructions and Foundation task board"
+          },
+          {
+            "command": "git fetch origin foundation/bootstrap:refs/remotes/origin/foundation/bootstrap",
+            "scope": "Cloud",
+            "exit_code": 0,
+            "result": "Fetched 9868b68e078ff526bd1138b8be1778221dd4a696"
+          },
+          {
+            "command": "git rev-parse origin/foundation/bootstrap; git ls-tree -r --name-only origin/foundation/bootstrap; git show origin/foundation/bootstrap:AGENTS.md; git show origin/foundation/bootstrap:docs/development/FOUNDATION_TASK_BOARD.md; git show origin/foundation/bootstrap:.github/workflows/foundation-windows.yml",
+            "scope": "Cloud confirmed base 9868b68e078ff526bd1138b8be1778221dd4a696",
+            "exit_code": 0,
+            "result": "Read project instructions, task board and workflow at the pinned base"
+          },
+          {
+            "command": "git diff --cached --check",
+            "scope": "Cloud staged one-file delivery",
+            "exit_code": 0,
+            "result": "Reused original cloud tool run and PR #6 evidence"
+          },
+          {
+            "command": "git commit -m \"FND-006: document the Codex Cloud handoff smoke test\"",
+            "scope": "Cloud",
+            "exit_code": 0,
+            "result": "689b7931663c51d763e8b22c353e2f1bc24769fb"
+          },
+          {
+            "command": "git push -u origin codex/fnd006-cloud-smoke",
+            "scope": "Cloud",
+            "exit_code": 0,
+            "result": "689b7931663c51d763e8b22c353e2f1bc24769fb"
+          },
+          {
+            "command": "gh pr view 5 --json url,isDraft,baseRefName,headRefName,headRefOid,statusCheckRollup",
+            "scope": "Cloud",
+            "exit_code": 1,
+            "result": "GraphQL Forbidden. The authorized GitHub REST path verified PR metadata"
+          }
+        ]
+      },
+      "windows_validation": {
+        "reused": true,
+        "command": "pwsh -NoProfile -File scripts/validate-foundation.ps1",
+        "powershell_version": "7.6.9",
+        "head_sha": "689b7931663c51d763e8b22c353e2f1bc24769fb",
+        "started_at": "2026-11-15T08:42:05.4413615+00:00",
+        "completed_at": "2026-11-15T08:42:06.3889481+00:00",
+        "exit_code": 0,
+        "evidence": "https://github.com/origami00/Visual_Story_Studio/blob/088d35bd9bf00cda8b328478be8ab47ddbf33364/docs/development/reports/2026-11-15-fnd006-development-report.json"
+      },
+      "pr4_scope": {
+        "base_sha": "862762b35ea17717d78b6d5f84185bfa19902808",
+        "head_sha": "05f28ed67a51caf3268a0aebe5a77d5cc75e9ea8",
+        "paths": 49,
+        "overlap_with_pr5": 0
+      },
+      "a02_review": {
+        "agent_type": "vss_a02",
+        "agent_task": "/root/a02",
+        "parent_session_id": "01a1df6d-c415-7931-a6c0-9090d4fc74b5",
+        "agent_session_id": "01a1df6e-6084-77c0-b4fc-6c84d00ea8d0",
+        "started_at": "2026-11-15T13:38:36.074Z",
+        "completed_at": "2026-11-15T13:42:21.132Z",
+        "model": "gpt-6-astra",
+        "reasoning_effort": "high",
+        "sandbox": "read-only",
+        "approval_policy": "never",
+        "blocking_technical_findings": 0,
+        "nonblocking_findings": 2,
+        "python_check_exit_codes": [
+          1,
+          0,
+          0
+        ],
+        "git_check_exit_code": 0,
+        "review_path": "docs/development/reviews/2026-11-15-fnd006-a02-review.md",
+        "reported_to_parent": true,
+        "github_approval": false
+      }
+    },
+    "fnd009": {
+      "local": {
+        "sha": "d88b15c4d39ad873fd7983580d5fc6fcf63d4d92",
+        "command": "cargo test --locked --offline --manifest-path foundation/environment-isolation/Cargo.toml --target x86_64-pc-windows-msvc -- --nocapture",
+        "exit_code": 0,
+        "integration_tests_passed": 6,
+        "cross_environment_requests_denied": 48,
+        "reused": true
+      },
+      "current_ci": {
+        "name": "isolation",
+        "sha": "70d8b6f768ba54a3461eb3471a5fda58585e7b4e",
+        "job": 132770856823,
+        "status": "completed",
+        "conclusion": "success",
+        "source": "github-actions",
+        "app_id": 15368,
+        "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43700662516/job/132770856823",
+        "run_id": 43700662516
+      }
+    },
+    "fnd010": {
+      "candidate_base_sha": "10ce2f2fbdcb9e61c63a377db0ff4446414672aa",
+      "accepted_launch_base_sha": null,
+      "packets": [
+        {
+          "id": "FND-010-A",
+          "owner": "H01",
+          "allowed_paths": [
+            "README.md"
+          ]
+        },
+        {
+          "id": "FND-010-B",
+          "owner": "F01",
+          "allowed_paths": [
+            "scripts/validate-foundation.ps1"
+          ]
+        }
+      ],
+      "qa": "G05",
+      "agent_sessions": [],
+      "start_utc": null,
+      "end_utc": null,
+      "parallel_duration_ms": null,
+      "failure_takeover": null,
+      "reason": "FND-006 formal GitHub review and live FND-007 protection remain outstanding"
+    }
+  },
+  "E": {
+    "FND006": "review",
+    "FND007": "blocked",
+    "FND009": "review",
+    "FND010": "blocked",
+    "FND011": "blocked",
+    "A": "in_progress",
+    "B": "proposed",
+    "C": "in_progress"
+  },
+  "F": [
+    {
+      "gap": "Private branch rulesets cannot currently be enforced on the owner Free plan",
+      "impact": "main has no platform-enforced PR, review, required check, force-push or deletion gate for this work"
+    },
+    {
+      "gap": "Collaborator list requires owner reauthentication, no independent account with write permission verified",
+      "impact": "FND-006 GitHub review and FND-007 approval-gate evidence pending"
+    },
+    {
+      "gap": "PRs 5 through 8 target stack branches, while PR 1 is still draft",
+      "impact": "Their successful checks cannot prove enforcement on main"
+    },
+    {
+      "gap": "Current heads matched; Windows PR #5 and FND-009 native evidence reused",
+      "impact": "No new product build, database migration, full security scan, or parallel pilot claimed"
+    }
+  ],
+  "G": [
+    {
+      "owner": "repository owner",
+      "action": "Decide on a supported paid plan for the private repository and authorize the narrowly scoped main branch ruleset"
+    },
+    {
+      "owner": "repository owner",
+      "action": "Reauthenticate to Collaborators, confirm the non-author with write permission or separately authorize the identified permission grant"
+    },
+    {
+      "owner": "A01/F01/G01",
+      "action": "After activation read back effective main settings and match PR #1's real approval and GitHub Actions gate to the current SHA"
+    },
+    {
+      "owner": "A01/H01/F01/G05",
+      "action": "Once both dependencies clear, pin one verified baseline and launch separate pilot worktrees. G05 performs independent QA"
+    },
+    {
+      "owner": "G05 and project owner",
+      "action": "FND-011 independent QA and human acceptance after all Foundation exit requirements"
+    }
+  ]
+}

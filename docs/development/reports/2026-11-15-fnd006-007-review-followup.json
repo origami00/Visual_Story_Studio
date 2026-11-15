@@ -1,0 +1,433 @@
+{
+  "schema": "vss.development-report.bridge",
+  "schema_version": "0.1",
+  "schema_status": "proposed",
+  "task_id": "FND-007",
+  "related_tasks": [
+    "FND-006",
+    "FND-010",
+    "FND-011"
+  ],
+  "date": "2026-11-15",
+  "timezone": "Asia/Shanghai",
+  "A": {
+    "coordinator": "A01",
+    "fnd006_owner": "A01",
+    "fnd006_technical_reviewer": "A02",
+    "fnd007_owner": "F01",
+    "fnd007_independent_reviewer": "G01",
+    "deliverable": "review follow-up on Draft PR #9"
+  },
+  "B": {
+    "changed_paths": [
+      "DEVELOPMENT_TASK_BOARD.md",
+      "PROJECT_HANDOVER.md",
+      "PROJECT_STATUS.md",
+      "docs/development/FND007_GOVERNANCE_PLAN.md",
+      "docs/development/FND010_PILOT_PLAN.md",
+      "docs/development/FOUNDATION_TASK_BOARD.md",
+      "docs/development/GIT_WORKFLOW.md",
+      "docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md",
+      "docs/development/reports/2026-11-15-fnd006-007-review-followup.json",
+      "docs/development/reports/2026-11-15-fnd006-007-review-followup.md",
+      "docs/development/reports/2026-11-15-fnd007-activation.md",
+      "docs/development/reviews/2026-11-15-fnd007-g01-review.md"
+    ],
+    "scope": "Review evidence, blocked task state and handoff documentation",
+    "platform_changes": [],
+    "documentation_format_fix": "Remove the blank line inside the preceding report's validation table"
+  },
+  "C": {
+    "repo": "origami00/Visual_Story_Studio",
+    "worktree": "F:/VSS-Worktrees/fnd006-007-followup",
+    "branch": "codex/fnd006-007-followup",
+    "handoff_base": "39c7c205ed2aba64cd7cad7997117588b3d7b75a",
+    "pull_requests": [
+      {
+        "number": 1,
+        "url": "https://github.com/origami00/Visual_Story_Studio/pull/1",
+        "author": "origami00",
+        "base_ref": "main",
+        "base_sha": "80bf79bd5490c10ec26824bc1f6a59f96237dd76",
+        "head_ref": "foundation/bootstrap",
+        "head_sha": "9868b68e078ff526bd1138b8be1778221dd4a696",
+        "head_matches_handoff": true,
+        "draft": true,
+        "merged": false,
+        "github_review_count": 0,
+        "checks": [
+          {
+            "name": "validate-foundation",
+            "head_sha": "9868b68e078ff526bd1138b8be1778221dd4a696",
+            "app_id": 15368,
+            "status": "completed",
+            "conclusion": "success",
+            "job_id": 132714603396,
+            "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43682059403/job/132714603396"
+          },
+          {
+            "name": "validate-foundation",
+            "head_sha": "9868b68e078ff526bd1138b8be1778221dd4a696",
+            "app_id": 15368,
+            "status": "completed",
+            "conclusion": "success",
+            "job_id": 132714589756,
+            "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43682054281/job/132714589756"
+          }
+        ]
+      },
+      {
+        "number": 5,
+        "url": "https://github.com/origami00/Visual_Story_Studio/pull/5",
+        "author": "origami00",
+        "base_ref": "foundation/bootstrap",
+        "base_sha": "9868b68e078ff526bd1138b8be1778221dd4a696",
+        "head_ref": "codex/fnd006-cloud-smoke",
+        "head_sha": "689b7931663c51d763e8b22c353e2f1bc24769fb",
+        "head_matches_handoff": true,
+        "draft": true,
+        "merged": false,
+        "github_review_count": 0,
+        "checks": [
+          {
+            "name": "validate-foundation",
+            "head_sha": "689b7931663c51d763e8b22c353e2f1bc24769fb",
+            "app_id": 15368,
+            "status": "completed",
+            "conclusion": "success",
+            "job_id": 132755216742,
+            "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43695570227/job/132755216742"
+          }
+        ]
+      },
+      {
+        "number": 6,
+        "url": "https://github.com/origami00/Visual_Story_Studio/pull/6",
+        "author": "origami00",
+        "base_ref": "codex/fnd003-deploy",
+        "base_sha": "05f28ed67a51caf3268a0aebe5a77d5cc75e9ea8",
+        "head_ref": "codex/fnd006-evidence",
+        "head_sha": "088d35bd9bf00cda8b328478be8ab47ddbf33364",
+        "head_matches_handoff": true,
+        "draft": true,
+        "merged": false,
+        "github_review_count": 0,
+        "checks": [
+          {
+            "name": "validate-foundation",
+            "head_sha": "088d35bd9bf00cda8b328478be8ab47ddbf33364",
+            "app_id": 15368,
+            "status": "completed",
+            "conclusion": "success",
+            "job_id": 132756724724,
+            "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43696060813/job/132756724724"
+          }
+        ]
+      },
+      {
+        "number": 9,
+        "url": "https://github.com/origami00/Visual_Story_Studio/pull/9",
+        "author": "origami00",
+        "base_ref": "codex/fnd007-governance",
+        "base_sha": "10ce2f2fbdcb9e61c63a377db0ff4446414672aa",
+        "head_ref": "codex/fnd006-007-followup",
+        "head_sha": "39c7c205ed2aba64cd7cad7997117588b3d7b75a",
+        "head_matches_handoff": true,
+        "draft": true,
+        "merged": false,
+        "github_review_count": 0,
+        "checks": [
+          {
+            "name": "validate-foundation",
+            "head_sha": "39c7c205ed2aba64cd7cad7997117588b3d7b75a",
+            "app_id": 15368,
+            "status": "completed",
+            "conclusion": "success",
+            "job_id": 132845870224,
+            "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43725318840/job/132845870224"
+          }
+        ]
+      }
+    ],
+    "delivery_pr": 9,
+    "delivery_pr_url": "https://github.com/origami00/Visual_Story_Studio/pull/9"
+  },
+  "D": {
+    "remote": {
+      "ruleset": {
+        "id": 27316392,
+        "name": "main-governance",
+        "conditions": {
+          "ref_name": {
+            "exclude": [],
+            "include": [
+              "refs/heads/main"
+            ]
+          }
+        },
+        "rules": [
+          {
+            "type": "deletion"
+          },
+          {
+            "type": "non_fast_forward"
+          },
+          {
+            "type": "pull_request",
+            "parameters": {
+              "required_approving_review_count": 1,
+              "dismiss_stale_reviews_on_push": true,
+              "required_reviewers": [],
+              "require_code_owner_review": false,
+              "require_last_push_approval": false,
+              "required_review_thread_resolution": false,
+              "require_extra_approval_for_unattributed_changes": false,
+              "allowed_merge_methods": [
+                "merge",
+                "squash",
+                "rebase"
+              ]
+            }
+          },
+          {
+            "type": "required_status_checks",
+            "parameters": {
+              "strict_required_status_checks_policy": false,
+              "do_not_enforce_on_create": false,
+              "required_status_checks": [
+                {
+                  "context": "validate-foundation",
+                  "integration_id": 15368
+                }
+              ]
+            }
+          }
+        ],
+        "enforcement": "active",
+        "bypass_actors": [],
+        "current_user_can_bypass": "never",
+        "updated_at": "2026-11-15T22:29:09.748+08:00"
+      },
+      "main": {
+        "sha": "80bf79bd5490c10ec26824bc1f6a59f96237dd76",
+        "protected": true,
+        "classic_protection": {
+          "enabled": false,
+          "required_status_checks": {
+            "enforcement_level": "off",
+            "contexts": [],
+            "checks": []
+          }
+        }
+      },
+      "pr1": {
+        "head_sha": "9868b68e078ff526bd1138b8be1778221dd4a696",
+        "base_ref": "main",
+        "base_sha": "80bf79bd5490c10ec26824bc1f6a59f96237dd76",
+        "draft": true,
+        "mergeable_state": "blocked",
+        "mergeability_without_conflicts": true,
+        "merged": false,
+        "review_submissions": [],
+        "checks": [
+          {
+            "name": "validate-foundation",
+            "current_head_sha": "9868b68e078ff526bd1138b8be1778221dd4a696",
+            "app_id": 15368,
+            "status": "completed",
+            "conclusion": "success",
+            "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43682059403/job/132714603396",
+            "event": "pull_request"
+          },
+          {
+            "name": "validate-foundation",
+            "current_head_sha": "9868b68e078ff526bd1138b8be1778221dd4a696",
+            "app_id": 15368,
+            "status": "completed",
+            "conclusion": "success",
+            "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43682054281/job/132714589756",
+            "event": "push"
+          }
+        ]
+      },
+      "keep_pr1_draft": true,
+      "positive_readback_executed": false,
+      "why_positive_readback_pending": "No reviews submitted and no eligible non-author collaborator"
+    },
+    "collaborators": {
+      "repository_visibility": "private",
+      "direct_collaborator_count": 0,
+      "owner": "origami00",
+      "candidate_non_author_with_write_verified": false,
+      "owner_settings_url": "https://github.com/origami00/Visual_Story_Studio/settings/access",
+      "visible_text": "0 collaborators have access to this repository. Only you can contribute to this repository.",
+      "pending_invitations_visible": false,
+      "connector_error": {
+        "status": 400,
+        "family": "connector URL allowlist",
+        "route": "GET /repos/origami00/Visual_Story_Studio/collaborators?affiliation=all&per_page=100"
+      },
+      "permission_reference": "https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/repository-access-and-collaboration/permission-levels-for-a-personal-account-repository"
+    },
+    "g01": {
+      "review_of": "39c7c205ed2aba64cd7cad7997117588b3d7b75a",
+      "parent_session_id": "01a1dfa9-da2f-7571-a5b2-191a379eda93",
+      "session_id": "01a1dfaa-8377-76a0-8a41-2b7c381aeb2c",
+      "agent_type": "vss_g01",
+      "agent_path": "/root/g01",
+      "started_at": "2026-11-15T14:44:17.153Z",
+      "completed_at": "2026-11-15T14:46:49.162Z",
+      "model": "gpt-6-astra",
+      "effort": "high",
+      "sandbox": "read-only",
+      "approval_policy": "never",
+      "working_directory": "F:\\VSS-Worktrees\\fnd007-governance",
+      "worktree_head": "10ce2f2fbdcb9e61c63a377db0ff4446414672aa",
+      "sign_off_on_existing_evidence": true,
+      "independent_github_approval": false,
+      "blocking_configuration_findings": 0,
+      "acceptance_blockers": [
+        "Eligible approval and readback of approval/CI on same PR #1 head"
+      ],
+      "scope_limit": "GitHub blocked state alone cannot identify an exclusive cause because PR #1 is also draft. The rule and UI explicitly show 0/1 required approval.",
+      "commands": [
+        {
+          "command": "git --no-optional-locks status --short",
+          "exit_code": 0,
+          "result": "Reviewer worktree clean at start and finish"
+        },
+        {
+          "command": "git --no-optional-locks rev-parse HEAD",
+          "exit_code": 0,
+          "result": "10ce2f2fbdcb9e61c63a377db0ff4446414672aa"
+        },
+        {
+          "command": "git --no-optional-locks show HEAD:AGENTS.md; git --no-optional-locks show HEAD:docs/development/AGENT_TASK_PROTOCOL.md",
+          "exit_code": 0,
+          "result": "Read assigned workflow and scope"
+        },
+        {
+          "command": "git --no-optional-locks ls-tree -r --name-only 39c7c205ed2aba64cd7cad7997117588b3d7b75a; git --no-optional-locks diff --stat 10ce2f2fbdcb9e61c63a377db0ff4446414672aa 39c7c205ed2aba64cd7cad7997117588b3d7b75a",
+          "exit_code": 0,
+          "result": "Read the pinned review baseline and compared scope"
+        },
+        {
+          "command": "git --no-optional-locks show 39c7c205ed2aba64cd7cad7997117588b3d7b75a:<evidence path>",
+          "paths": [
+            "docs/development/reports/2026-11-15-fnd007-activation.md",
+            "docs/development/reports/2026-11-15-fnd007-activation.json",
+            "docs/development/FND007_GOVERNANCE_PLAN.md",
+            "PROJECT_HANDOVER.md",
+            "DEVELOPMENT_TASK_BOARD.md",
+            "docs/development/FOUNDATION_TASK_BOARD.md",
+            "docs/development/FND010_PILOT_PLAN.md"
+          ],
+          "exit_code": 0,
+          "result": "Read configuration, activation artifacts and task gates"
+        },
+        {
+          "command": "git --no-optional-locks show 9868b68e078ff526bd1138b8be1778221dd4a696:.github/workflows/foundation-windows.yml",
+          "exit_code": 0,
+          "result": "Workflow supports pull_request targeting main and pushes on foundation/**"
+        },
+        {
+          "command": "git --no-optional-locks diff --name-only 94a2674a192fa43e0552aa2842b94a66b21bb947 39c7c205ed2aba64cd7cad7997117588b3d7b75a; git --no-optional-locks diff --check 94a2674a192fa43e0552aa2842b94a66b21bb947 39c7c205ed2aba64cd7cad7997117588b3d7b75a",
+          "exit_code": 0,
+          "result": "Exactly 10 documents in activation commit; whitespace check clean"
+        },
+        {
+          "command": "python -X utf8 -B -",
+          "input": "In-memory G01 validation of pinned JSON against supplied current ruleset, main/PR #1 and checks",
+          "exit_code": 0,
+          "result": "Expected rule parameters, both jobs, task status and 10 changed document paths verified"
+        }
+      ]
+    },
+    "evidence_reused": {
+      "pr1_ci": true,
+      "pr5_ci_and_windows": true,
+      "pr6_ci_and_technical_review": true,
+      "pr9_handoff_ci": true
+    },
+    "local_checks": [
+      {
+        "command": "git diff --exit-code 10ce2f2fbdcb9e61c63a377db0ff4446414672aa 39c7c205ed2aba64cd7cad7997117588b3d7b75a -- .codex/agents/vss_g01.toml .codex/config.toml AGENTS.md docs/development/AGENT_TASK_PROTOCOL.md",
+        "exit_code": 0,
+        "result": "Existing read-only worktree has the same agent declaration and policies as the reviewed base"
+      },
+      {
+        "command": "git ls-remote --exit-code origin refs/heads/main refs/heads/codex/fnd006-007-followup refs/heads/codex/fnd007-governance",
+        "exit_code": 0,
+        "result": "main, reporting branch and parent PR #8 branch match the pinned remote SHAs"
+      },
+      {
+        "command": "codex exec --ignore-user-config --strict-config --sandbox read-only --json",
+        "exit_code": 0,
+        "result": "Dispatched registered vss_g01 without model override, collected report and closed the completed session"
+      },
+      {
+        "command": "git diff --cached --check",
+        "exit_code": 0,
+        "result": "Passed for the 12 staged documentation paths"
+      },
+      {
+        "command": "python -X utf8 -B -",
+        "input": "Staged A–G and governance evidence check",
+        "exit_code": 0,
+        "result": "12 documents, 59 tracked relative links and same-SHA evidence"
+      },
+      {
+        "command": "pwsh -NoProfile -File scripts/validate-foundation.ps1",
+        "exit_code": 0,
+        "result": "Eight required files, 30 roles, Windows and no-Docker policies"
+      }
+    ]
+  },
+  "E": {
+    "FND006": "review",
+    "FND007": "validation",
+    "FND010": "blocked",
+    "FND011": "blocked"
+  },
+  "F": {
+    "not_run": [
+      "Eligible approval and positive readback on PR #1, reviewer unavailable",
+      "Stale-approval runtime, force-push and deletion tests, configuration evidence only",
+      "Historical Windows and GitHub tests at unchanged PR heads, evidence reused",
+      "Rust/Tauri/SQLite/environment isolation native tests, documentation-only change",
+      "FND-010 implementation and QA, prerequisite gates still open"
+    ]
+  },
+  "G": {
+    "user_decision": {
+      "identify": "One trusted non-author GitHub login",
+      "separate_authorization": "Invitation to this personal private repository grants read and write access"
+    },
+    "review_targets": [
+      {
+        "pr": 5,
+        "head": "689b7931663c51d763e8b22c353e2f1bc24769fb",
+        "need": "Formal non-author GitHub review"
+      },
+      {
+        "pr": 6,
+        "head": "088d35bd9bf00cda8b328478be8ab47ddbf33364",
+        "need": "Formal non-author GitHub review"
+      },
+      {
+        "pr": 1,
+        "head": "9868b68e078ff526bd1138b8be1778221dd4a696",
+        "need": "Eligible approval and same-SHA approval/CI readback while draft"
+      }
+    ],
+    "dispatch_after": [
+      "FND-006 formal review disposition",
+      "FND-007 positive approval/CI readback"
+    ],
+    "additional_authorization_required": [
+      "collaborator access changes",
+      "branch rules changes",
+      "merges"
+    ]
+  }
+}
