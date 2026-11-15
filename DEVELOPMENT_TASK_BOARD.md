@@ -1,0 +1,50 @@
+# Visual Story Studio 统一开发任务板
+
+日期 2026-11-15；协调 A01；状态 review。原 Foundation 状态保留在 docs/development/FOUNDATION_TASK_BOARD.md；本表汇总三条主线，验收依据见统一路线图。
+
+每个任务唯一 owner；reviewer 与开发者分离。下表允许路径仅为派发上限，实际执行前须在独立 worktree 明确具体文件。proposed/blocked 的任务不得据此直接启动实现。
+
+| ID | 主线 | Owner | Reviewer | 状态 | 依赖 | 允许路径与验收 |
+|---|---|---|---|---|---|---|
+| INT-001 | A/B/C | A01 | G01 | review | 正式来源、本轮 Git 快照 | 根状态/交接/任务文档，docs/development；三线来源、状态与依赖一致 |
+| INT-001-SRC | A | A02 | G01 | in_progress | 指定正式页面 | docs/development/audits/2026-11-15-source-audit.md；完整读取与版本裁决 |
+| INT-002 | B/C | F01 | G01 | in_progress | Dashboard 设计 | scripts/development、tests/development、SESSION_EVIDENCE.md；真实 Git、合成测试、无自动验收 |
+| FND-001 | C | A02 | G01 | accepted | — | 保留既有审计 |
+| FND-002 | C | A01 | G01 | review | FND-001 | AGENTS.md；独立审查 |
+| FND-003 | C | A01 | G01 | review | FND-002 | AGENT_ROSTER.md；30 ID/9部门 |
+| FND-003-DEPLOY | C | A01 | G01 | ready | 已批准分工 | 配置规范/部署状态文档；先审计真实 schema，后分配 .codex 具体路径 |
+| FND-004 | C | A01 | G01 | accepted | 用户再次确认 | 已结束模型选型，不追加 benchmark |
+| FND-005 | C | E03 | F03 | validation | FND-001 | Windows 审计、兼容矩阵；Tauri build/launch 尚待 |
+| FND-005-R1 | C | E03 | G01 | in_progress | FND-005 | audits/2026-11-15-windows-revalidation.md、scripts/audit-windows-toolchain.ps1；真实命令证据 |
+| FND-006 | C | A01 | A02 | ready | FND-001 | 单独云端任务协议/报告；实际云端→PR→Windows |
+| FND-007 | C | F01 | G01 | blocked | 所有者治理处理 | GIT_WORKFLOW.md/证据；强制保护与必过检查、独立审查 |
+| FND-008 | C | F01 | G05 | accepted | FND-002/003 | Foundation 静态 CI；新增代码检查另行验收 |
+| FND-009 | A/C | F02 | G01 | ready | FND-005 的设计输入 | 隔离规范/合成验证；应用身份与 DB/路径互斥 |
+| FND-010 | C | A01 | G05 | blocked | FND-004/006/007/008 | 并行试运行报告；两任务、PR、QA、失败恢复 |
+| FND-011 | A/B/C | A01 | G05 | blocked | FND-001..010 | 验收报告；独立审查 + 用户批准 |
+| P0-01 | A | A02 | G01 | accepted | 已冻结 | 不修改冻结规范 |
+| P0-02 | A | B01 | G02 | in_progress | FND-011、工具链/manifest | 数据库候选在资料空间，仓库正式实现尚待 |
+| P0-02-RUNNER | A | B03 | G02 | blocked | FND-011、兼容矩阵、迁移源码/manifest | 路径待正式 scaffold 分配；14项契约与恢复 |
+| P0-02-COMMAND | A | C03 | G03 | blocked | P0-02-RUNNER | 路径待分配；JCS/hash replay/mismatch/事务 |
+| P0-02-INTERFACES | A | C04 | G03 | blocked | P0-02-COMMAND | Tauri/CLI 统一服务与授权 |
+| P0-02-RECOVERY | A | B03 | G02 | blocked | P0-02-RUNNER | 合成旧版夹具先行；真实项目副本须另行授权 |
+| P0-02-GLOBAL | A | B02 | G02 | blocked | FND-011、物理模型审查 | D04–D09 全量 DDL、迁移、ER、跨域测试 |
+| P0-03 | A | E02 | G01 | proposed | 原路线图 | docs 专项设计；项目包与数据安全，实施路径另行派发 |
+| P0-04 | A | F01 | G05 | proposed | 原路线图 | docs 专项设计；工程持续交付，实施路径另行派发 |
+| P0-05 | A | C04 | G03 | proposed | 原路线图 | docs 专项设计；API与CLI契约，实施路径另行派发 |
+| P0-06 | A | I01 | I03 | proposed | 原路线图 | docs 专项设计；全局UI与工作空间，实施路径另行派发 |
+| P0-07 | A | G05 | G01 | proposed | 原路线图 | docs 专项设计；测试与质量体系，实施路径另行派发 |
+| P0-08 | A | A03 | A01 | proposed | 原路线图 | docs 专项设计；V0.1范围冻结，实施路径另行派发 |
+| DDP-00 | B | A02 | G01 | proposed | 设计 V1.0 | 四份详细设计/兼容审计；正式路径在 DDP-00 收敛后派发 |
+| DDP-01 | B | B02 | G02 | proposed | DDP-00、FND-011 | SQLite/状态/迁移；正式路径在 DDP-00 收敛后派发 |
+| DDP-02 | B | C02 | G03 | proposed | DDP-01 | Axum/启动/权限；正式路径在 DDP-00 收敛后派发 |
+| DDP-03 | B | C03 | G03 | proposed | DDP-02 | 事件/SSE/恢复；正式路径在 DDP-00 收敛后派发 |
+| DDP-04 | B | D01 | G04 | proposed | DDP-03 | 前端真实数据；正式路径在 DDP-00 收敛后派发 |
+| DDP-05 | B | E03 | G03 | proposed | DDP-04 | 本地采集；正式路径在 DDP-00 收敛后派发 |
+| DDP-06 | B | F01 | G01 | proposed | DDP-05 | GitHub/CI；正式路径在 DDP-00 收敛后派发 |
+| DDP-07 | B | C02 | G03 | proposed | DDP-06 | Session/Report；正式路径在 DDP-00 收敛后派发 |
+| DDP-08 | B | A01 | G05 | proposed | DDP-07、FND-010 | 多Agent监控；正式路径在 DDP-00 收敛后派发 |
+| DDP-09 | B | G05 | G01 | proposed | DDP-08 | 质量/人工验收；正式路径在 DDP-00 收敛后派发 |
+
+P1-01..08 按原路线图保留 proposed；高级 P2 为 deferred。没有冻结版本、允许路径或验收条件的实现任务不得进入 ready。任务状态不从 Agent 自述自动提升。最新执行结果见本轮 DevelopmentReport。
+

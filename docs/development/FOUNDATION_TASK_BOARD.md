@@ -2,7 +2,7 @@
 
 **Baseline:** WebCoding Foundation V1.0  
 **Branch:** foundation/bootstrap  
-**Status:** In progress  
+**Status:** in_progress
 **Policy:** No Docker. Windows-native first. Do not begin business feature development until Foundation exit criteria are met.
 
 ## Work packages
@@ -15,7 +15,7 @@
 | FND-004 | Validate candidate model IDs, availability and initial role allocation | A01 | G01 | FND-003 | accepted | User confirms all four desktop models/all tiers; T01 and T02 reviewed; four-model role allocation adopted in AGENT_ROSTER.md V1.0; no further model benchmark planned |
 | FND-005 | Audit local Windows toolchain | E03 | F03 | FND-001 | validation | Git/Codex/Node/pnpm and standalone Rust MSVC compile-link-run verified; WebView2 and Tauri-specific checks pending |
 | FND-006 | Validate Codex cloud repository access | A01 | A02 | FND-001 | ready | CLOUD_CODEX_SMOKE_TEST.md |
-| FND-007 | Define Git branch and PR governance | F01 | G01 | FND-001 | ready | GIT_WORKFLOW.md |
+| FND-007 | Define Git branch and PR governance | F01 | G01 | FND-001 | blocked | 2026-11-15 main protected=false; protection details integration 403; rulesets private-plan restriction; independent PR review absent |
 | FND-008 | Add baseline no-Docker CI | F01 | G05 | FND-002, FND-003 | accepted | User verified push run #14 and PR run #15 on windows-latest both successful |
 | FND-009 | Define local environment isolation | F02/E02 | G01 | FND-005 | ready | ENVIRONMENT_ISOLATION.md |
 | FND-010 | Multi-agent parallel pilot | A01 | G01/G05 | FND-004, FND-006, FND-007, FND-008 | blocked | pilot report |

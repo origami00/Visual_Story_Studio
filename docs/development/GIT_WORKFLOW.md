@@ -9,7 +9,9 @@
 - `fix/<task-id>-<slug>`: defect fixes.
 - `chore/<task-id>-<slug>`: engineering maintenance.
 
-Current audit found only `main`. The `foundation/bootstrap` branch was created from the audited main commit.
+The initial audit found only `main`; this is historical. The 2026-11-15 takeover verified `main` at `80bf79b`, `foundation/bootstrap` at `9868b68`, and the existing benchmark branches. Foundation PR #1 remains draft and unmerged. Current `main.protected=false`; the branch protection details API returned integration 403 and rulesets returned a private-repository plan restriction. FND-007 is blocked until enforceable governance and independent review are verified.
+
+Current task branches may use the Codex `codex/<task>` prefix in isolated worktrees. The takeover uses a stacked PR targeting `foundation/bootstrap` so its changes are independently reviewable; this does not merge or approve the Foundation baseline.
 
 ## Rules
 
