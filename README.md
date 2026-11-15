@@ -31,6 +31,7 @@ The repository is currently in the Foundation engineering setup phase. Business 
 - [Repository audit](docs/development/FOUNDATION_REPOSITORY_AUDIT.md)
 - [WebCoding Foundation baseline](docs/development/WEBCODING_FOUNDATION_BASELINE.md)
 - [30-role agent roster](docs/development/AGENT_ROSTER.md)
+- [Codex Agent deployment](docs/development/CODEX_AGENT_DEPLOYMENT_GUIDE.md)
 - [Foundation task board](docs/development/FOUNDATION_TASK_BOARD.md)
 - [Model validation matrix](docs/development/MODEL_VALIDATION_MATRIX.md)
 - [Windows environment audit](docs/development/WINDOWS_ENVIRONMENT_AUDIT.md)

@@ -9,6 +9,7 @@ on:
       - main
       - develop
       - "foundation/**"
+      - "codex/**"
   workflow_dispatch:
 
 permissions:
@@ -26,3 +27,6 @@ jobs:
       - name: Validate development session evidence collector
         shell: pwsh
         run: ./tests/development/test-session-evidence.ps1
+      - name: Validate Codex Agent definitions
+        shell: pwsh
+        run: python -B tests/development/test-codex-agent-config.py

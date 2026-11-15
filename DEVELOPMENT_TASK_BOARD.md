@@ -12,7 +12,7 @@
 | FND-001 | C | A02 | G01 | accepted | — | 保留既有审计 |
 | FND-002 | C | A01 | G01 | review | FND-001 | AGENTS.md；独立审查 |
 | FND-003 | C | A01 | G01 | review | FND-002 | AGENT_ROSTER.md；30 ID/9部门 |
-| FND-003-DEPLOY | C | A01 | G01 | ready | 已批准分工 | 配置规范/部署状态文档；先审计真实 schema，后分配 .codex 具体路径 |
+| FND-003-DEPLOY | C | A01 | G01 | review | 已批准分工 | `.codex/config.toml`、`.codex/agents/vss_*.toml`、部署/派发/证据文档、两项岗位验证与 Foundation CI；30 份配置解析/发现、A01 和代表岗位启动、只读证据及独立审查。见 [部署状态](docs/development/AGENT_DEPLOYMENT_STATUS.md) |
 | FND-004 | C | A01 | G01 | accepted | 用户再次确认 | 已结束模型选型，不追加 benchmark |
 | FND-005 | C | E03 | F03 | review | FND-001 | 默认 debug/PDB、PATH、版本审计、本地 Tauri debug UI/IPC/正常退出、Windows CI 已验证；Release/打包未验收 |
 | FND-005-R1 | C | E03 | G01 | validation | FND-005 | audits/2026-11-15-windows-revalidation.md、scripts/audit-windows-toolchain.ps1；真实命令证据 |

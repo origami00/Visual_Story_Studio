@@ -1,0 +1,279 @@
+{
+  "schema": "vss.agent-runtime-evidence.bridge",
+  "schema_version": "0.1",
+  "schema_status": "proposed",
+  "task_id": "FND-003-DEPLOY",
+  "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+  "bounds": "Local runtime observations; a completed child turn does not update a DevelopmentTask status. No Dashboard import is claimed.",
+  "source": "Selected Codex CLI JSONL and exact parent-linked subagent session_meta/turn_context/event_msg records, plus local native probe and App Server responses",
+  "config_sha_basis": "SHA-256 of the local role file bytes associated with the session; a Git checkout can alter line endings.",
+  "codex_version": "0.169.0-alpha.11.1",
+  "git": {
+    "branch": "codex/fnd003-deploy",
+    "base_sha": "862762b35ea17717d78b6d5f84185bfa19902808"
+  },
+  "app_server": {
+    "scope": "trusted project, ephemeral startup inspection",
+    "approval_policy": "never",
+    "sandbox_policy": {
+      "type": "readOnly",
+      "networkAccess": false
+    },
+    "instruction_sources": [
+      "user:AGENTS.md",
+      "worktree:AGENTS.md"
+    ],
+    "project_defaults_source": ".codex/config.toml",
+    "max_concurrent_threads_per_session": 6,
+    "max_depth": 1,
+    "concurrency_measured": false
+  },
+  "discovery": {
+    "trusted_wave_counts": [
+      3,
+      6,
+      8,
+      30
+    ],
+    "untrusted_final_count": 0,
+    "configured_count": 30,
+    "recognized_count": 30,
+    "source": "installed spawn_agent agent_type tool description with local fixture only"
+  },
+  "windows_sandbox": {
+    "backend": "unelevated",
+    "profile": ":read-only",
+    "read": {
+      "path": "AGENTS.md",
+      "exit_code": 0
+    },
+    "write": {
+      "path_kind": "untracked unique synthetic file in task worktree",
+      "exit_code": 29,
+      "error_id": "NewItemUnauthorizedAccessError,Microsoft.PowerShell.Commands.NewItemCommand",
+      "target_created": false
+    }
+  },
+  "agent_sessions": [
+    {
+      "label": "a01",
+      "role": "vss_a01",
+      "parent_session_id": "01a1de32-249f-7e33-ae49-d02dd612bbae",
+      "agent_session_id": "01a1de32-4bad-7262-ad55-6a9875772f89",
+      "worktree_matches": true,
+      "model_provider": "openai",
+      "codex_version": "0.169.0-alpha.11.1",
+      "model_id": "gpt-6-astra",
+      "reasoning_effort": "high",
+      "approval_policy": "never",
+      "sandbox_policy": {
+        "type": "read-only"
+      },
+      "started_at": "2026-11-15T07:53:21.200Z",
+      "completed_at": "2026-11-15T07:54:27.021Z",
+      "config_sha256": "155377dda7408d854831818fac31e03fa711ee9eb66a13f7975ad98a11604ceb",
+      "parent_turn_completed": true,
+      "agent_id": "A01",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "task_id": "FND-003-DEPLOY",
+      "last_heartbeat_at": null,
+      "result_summary": "Returned owner A01, reviewer G01, approved model allocation dependency and inherited PR rule. Switched from PowerShell to Python after UTF-8 display issue.",
+      "execution_status": "succeeded"
+    },
+    {
+      "label": "a03",
+      "role": "vss_a03",
+      "parent_session_id": "01a1de35-6a9e-72f2-96fa-d8b4710a88a0",
+      "agent_session_id": "01a1de35-908a-7ad3-bf53-4c542734ef85",
+      "worktree_matches": true,
+      "model_provider": "openai",
+      "codex_version": "0.169.0-alpha.11.1",
+      "model_id": "gpt-6.1-terra",
+      "reasoning_effort": "medium",
+      "approval_policy": "never",
+      "sandbox_policy": {
+        "type": "read-only"
+      },
+      "started_at": "2026-11-15T07:56:55.442Z",
+      "completed_at": null,
+      "config_sha256": "fd374a9c0c101a404ee78f7a1c8c7fb4e9931758cddc34c88c15e86fa58862f6",
+      "parent_turn_completed": true,
+      "agent_id": "A03",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "task_id": "FND-003-DEPLOY",
+      "last_heartbeat_at": null,
+      "result_summary": "Returned Windows x64 target and Foundation scope. Parent requested shutdown after receiving findings; child completion event was not captured.",
+      "execution_status": null
+    },
+    {
+      "label": "d01",
+      "role": "vss_d01",
+      "parent_session_id": "01a1de39-8d28-7732-8eea-9dbd56caa0a9",
+      "agent_session_id": "01a1de39-e047-7511-aaee-30d5e9147c87",
+      "worktree_matches": true,
+      "model_provider": "openai",
+      "codex_version": "0.169.0-alpha.11.1",
+      "model_id": "gpt-6.1-sol",
+      "reasoning_effort": "medium",
+      "approval_policy": "never",
+      "sandbox_policy": {
+        "type": "read-only"
+      },
+      "started_at": "2026-11-15T08:01:38.040Z",
+      "completed_at": "2026-11-15T08:02:15.277Z",
+      "config_sha256": "5e45b97bc6c34a5a382376909e56606295d4a179f1b8b5c5a41285bc79066250",
+      "parent_turn_completed": true,
+      "agent_id": "D01",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "task_id": "FND-003-DEPLOY",
+      "last_heartbeat_at": null,
+      "result_summary": "Returned desktop/Tauri and independent Axum/SSE frontend boundaries and a test criterion.",
+      "execution_status": "succeeded"
+    },
+    {
+      "label": "h01.first",
+      "role": "vss_h01",
+      "parent_session_id": "01a1de3a-d9ed-7991-86ff-8baf4cfbfb69",
+      "agent_session_id": "01a1de3a-f986-7cb1-92f6-1a28167e7518",
+      "worktree_matches": true,
+      "model_provider": "openai",
+      "codex_version": "0.169.0-alpha.11.1",
+      "model_id": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "approval_policy": "never",
+      "sandbox_policy": {
+        "type": "read-only"
+      },
+      "started_at": "2026-11-15T08:02:49.979Z",
+      "completed_at": "2026-11-15T08:02:57.585Z",
+      "config_sha256": "5b61e346081f66e22d48ccf947c85832a90f50858709a81bdf9540dc72309e04",
+      "parent_turn_completed": true,
+      "agent_id": "H01",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "task_id": "FND-003-DEPLOY",
+      "last_heartbeat_at": null,
+      "result_summary": "The child started and returned a result; its text read did not meet the smoke criterion because PowerShell garbled Chinese output.",
+      "execution_status": "failed"
+    },
+    {
+      "label": "h01",
+      "role": "vss_h01",
+      "parent_session_id": "01a1de3b-a5da-7bf0-b5ca-9e732a36e070",
+      "agent_session_id": "01a1de3b-ca66-7091-a90e-06ab344e84d6",
+      "worktree_matches": true,
+      "model_provider": "openai",
+      "codex_version": "0.169.0-alpha.11.1",
+      "model_id": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "approval_policy": "never",
+      "sandbox_policy": {
+        "type": "read-only"
+      },
+      "started_at": "2026-11-15T08:03:43.455Z",
+      "completed_at": "2026-11-15T08:03:52.816Z",
+      "config_sha256": "5b61e346081f66e22d48ccf947c85832a90f50858709a81bdf9540dc72309e04",
+      "parent_turn_completed": true,
+      "agent_id": "H01",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "task_id": "FND-003-DEPLOY",
+      "last_heartbeat_at": null,
+      "result_summary": "Retry used Python -X utf8 and returned the task ownership and evidence rules without writes.",
+      "execution_status": "succeeded"
+    }
+  ],
+  "event_observations": [
+    {
+      "event_type": "agent.started",
+      "source_type": "codex_session",
+      "source_id": "01a1de32-4bad-7262-ad55-6a9875772f89",
+      "agent_id": "A01",
+      "task_id": "FND-003-DEPLOY",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "occurred_at": "2026-11-15T07:53:21.200Z"
+    },
+    {
+      "event_type": "agent.task_completed",
+      "source_type": "codex_session",
+      "source_id": "01a1de32-4bad-7262-ad55-6a9875772f89",
+      "agent_id": "A01",
+      "task_id": "FND-003-DEPLOY",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "occurred_at": "2026-11-15T07:54:27.021Z",
+      "payload": {
+        "smoke_result": "succeeded"
+      }
+    },
+    {
+      "event_type": "agent.started",
+      "source_type": "codex_session",
+      "source_id": "01a1de35-908a-7ad3-bf53-4c542734ef85",
+      "agent_id": "A03",
+      "task_id": "FND-003-DEPLOY",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "occurred_at": "2026-11-15T07:56:55.442Z"
+    },
+    {
+      "event_type": "agent.started",
+      "source_type": "codex_session",
+      "source_id": "01a1de39-e047-7511-aaee-30d5e9147c87",
+      "agent_id": "D01",
+      "task_id": "FND-003-DEPLOY",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "occurred_at": "2026-11-15T08:01:38.040Z"
+    },
+    {
+      "event_type": "agent.task_completed",
+      "source_type": "codex_session",
+      "source_id": "01a1de39-e047-7511-aaee-30d5e9147c87",
+      "agent_id": "D01",
+      "task_id": "FND-003-DEPLOY",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "occurred_at": "2026-11-15T08:02:15.277Z",
+      "payload": {
+        "smoke_result": "succeeded"
+      }
+    },
+    {
+      "event_type": "agent.started",
+      "source_type": "codex_session",
+      "source_id": "01a1de3a-f986-7cb1-92f6-1a28167e7518",
+      "agent_id": "H01",
+      "task_id": "FND-003-DEPLOY",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "occurred_at": "2026-11-15T08:02:49.979Z"
+    },
+    {
+      "event_type": "agent.task_completed",
+      "source_type": "codex_session",
+      "source_id": "01a1de3a-f986-7cb1-92f6-1a28167e7518",
+      "agent_id": "H01",
+      "task_id": "FND-003-DEPLOY",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "occurred_at": "2026-11-15T08:02:57.585Z",
+      "payload": {
+        "smoke_result": "failed"
+      }
+    },
+    {
+      "event_type": "agent.started",
+      "source_type": "codex_session",
+      "source_id": "01a1de3b-ca66-7091-a90e-06ab344e84d6",
+      "agent_id": "H01",
+      "task_id": "FND-003-DEPLOY",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "occurred_at": "2026-11-15T08:03:43.455Z"
+    },
+    {
+      "event_type": "agent.task_completed",
+      "source_type": "codex_session",
+      "source_id": "01a1de3b-ca66-7091-a90e-06ab344e84d6",
+      "agent_id": "H01",
+      "task_id": "FND-003-DEPLOY",
+      "development_session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+      "occurred_at": "2026-11-15T08:03:52.816Z",
+      "payload": {
+        "smoke_result": "succeeded"
+      }
+    }
+  ]
+}
