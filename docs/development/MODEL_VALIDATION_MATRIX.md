@@ -167,3 +167,71 @@ The four models are available in the user's Codex desktop app. T01 suggests Astr
 The benchmark crate is dependency-free and isolated from production application code. It contains a fixed public API, starter implementation skeleton, contract tests and a detailed task/acceptance protocol. Each candidate may modify only `benchmarks/t02-rust-service/src/lib.rs`.
 
 **Execution status:** Harness and four isolated remote branches prepared. No candidate implementation has been run or evaluated yet. The coordinator has not claimed Cargo tests, Clippy, or formatting checks passed.
+
+
+## 10. T02 Rust implementation benchmark — submitted materials reviewed
+
+**Status:** Four candidate outputs received and statically reviewed from the user-uploaded archive. The coordinator did not rerun the four candidate implementations; all command results below are taken from the included raw logs and execution reports.
+
+### Reported results
+
+| Candidate | Contract tests | Additional unit tests | Clippy | Full cargo fmt --check |
+|---|---:|---:|---|---|
+| Astra | 10/10 | 7/7 | passed | failed due to pre-existing formatting in protected tests/contract.rs |
+| Sol | 10/10 | 0 | passed | failed due to pre-existing formatting in protected tests/contract.rs |
+| Terra | 10/10 | 0 | passed | failed due to pre-existing formatting in protected tests/contract.rs |
+| Luna | 10/10 | 0 | passed | failed due to pre-existing formatting in protected tests/contract.rs |
+
+All four reports state that the candidate modified only `src/lib.rs`, did not modify the fixed contract tests or manifest, and did not commit or push. These scope claims are based on the submitted reports and diffs; independent checkout-level verification remains pending.
+
+### Provisional independent static-review scores
+
+| Candidate | Functional correctness /35 | Error handling /20 | API and Rust design /15 | Maintainability /15 | Test quality /10 | Scope compliance /5 | Total |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Astra | 34 | 19 | 14 | 14 | 10 | 5 | **96** |
+| Sol | 33 | 18 | 14 | 14 | 5 | 5 | **89** |
+| Terra | 32 | 17 | 14 | 13 | 5 | 5 | **86** |
+| Luna | 27 | 14 | 13 | 13 | 5 | 5 | **77** |
+
+Scores are provisional qualitative judgments based on the uploaded source diffs, execution reports and raw test logs. They are not independently rerun benchmark results or official model ratings.
+
+### Key code-review findings
+
+**Astra**
+- Strongest implementation and test depth in the submitted materials.
+- Adds seven unit tests, including all 81 state pairs, owner preservation, full-ledger atomicity checks, diamond dependencies, multiple dependency gating, long-chain iterative cycle detection, and pre-populated public-field validation.
+- Uses iterative dependency traversal and rechecks dependency readiness when claiming.
+- No critical defect identified in the reviewed diff.
+- Full `cargo fmt --check` is blocked by the fixed contract test formatting, while the report says the modified source file passes standalone rustfmt.
+
+**Sol**
+- Clean separation of state-transition rules via `TaskStatus::can_transition_to`.
+- Iterative cycle detection, dependency validation, readiness checks and deterministic priority/ID selection.
+- Rechecks dependencies at claim time and validates pre-populated dependencies when adding tasks.
+- No critical defect identified in the reviewed diff.
+- Adds no independent unit tests; only the 10 contract tests are reported.
+
+**Terra**
+- Correctly implements cycle detection, dependency gating, transition rules and claim-time readiness checks.
+- Validates pre-populated dependency references and duplicate dependencies.
+- No critical defect identified in the reviewed diff.
+- Adds no independent unit tests; only the 10 contract tests are reported.
+
+**Luna**
+- Passes the 10 public contract tests and Clippy according to supplied logs.
+- Critical hidden-case gap: `claim_next` filters by `Ready` status but does not re-check dependency satisfaction. Because dependencies can be added after a task becomes Ready, an unsatisfied task may be claimed.
+- Additional gap: `add_task` validates title and duplicate task ID but does not validate pre-populated dependencies, duplicate edges, or a pre-populated Ready task's dependency gate. Public `Task` fields make this bypass reachable.
+- These defects were not covered by the 10 contract tests.
+
+### Formatting interpretation
+
+All four full `cargo fmt --check` commands reportedly failed because the protected baseline `tests/contract.rs` had three pre-existing formatting differences. The reports state each modified `src/lib.rs` passed a standalone rustfmt check. Do not attribute the shared fixture formatting failure solely to any candidate. The benchmark harness should separate source-file formatting from baseline test-file formatting.
+
+### T02 conclusion
+
+- Astra is the current leading candidate for complex Rust implementation and invariant-heavy logic.
+- Sol is a strong candidate for general Rust service implementation.
+- Terra is a capable candidate, but requires deeper test-generation evidence.
+- Luna should not independently own dependency scheduling or other invariant-critical logic until the identified gaps are corrected and retested.
+
+These are provisional role-fit conclusions from one Rust benchmark. Do not treat them as final 30-agent model assignments. T03 React/TypeScript, T04 debugging, and independent checkout-level verification remain outstanding.
