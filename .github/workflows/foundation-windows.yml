@@ -23,3 +23,6 @@ jobs:
       - name: Validate Foundation baseline
         shell: pwsh
         run: ./scripts/validate-foundation.ps1
+      - name: Validate development session evidence collector
+        shell: pwsh
+        run: ./tests/development/test-session-evidence.ps1

@@ -20,8 +20,8 @@
 
 - 用户本轮明确保留四模型分工，不重开模型选型；覆盖启动指令中的历史待测描述。
 - ADR-007/008 revision_subjects、ADR-009 command_receipts 均已批准；本轮不重新决策。
+- ADR-010 已获用户明确批准：每份 Document 属于一个 Work，可独立于骨架。旧 SQL 的 NULL 例外由版本化澄清覆盖，相关实现尚未执行。
 - 67/67、22 表/64 触发器/53 显式索引是 P0+D10 002/003 的历史报告，本轮未重跑，不等于全局数据库或 Rust 就绪。
 - Foundation 未正式验收。当前并行工作是隔离取证/辅助工程，不等于 FND-010 accepted。
 - FND-005-R1 实测与源码覆盖报告在 docs/development/audits；本轮报告在 docs/development/reports。
 - 主工作区未切换或覆盖；交付在 F:/VSS-Worktrees/unified-roadmap 的 codex/unified-roadmap 分支。
-

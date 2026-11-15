@@ -12,6 +12,7 @@
 4. Windows 已检测到 Rust/MSVC/SDK/WebView2，但当前 Codex 派生 PowerShell PATH 与完整调试链接仍需按实测报告处理。
 5. 全局数据库未完成；67 项测试为既有固定基线报告，本轮没有重跑。
 6. 会话导出器是 Dashboard 前置辅助工具，未部署 4310 服务，DDP-01..09 未验收。
+7. 本轮用户批准 ADR-010：Document 必须属于一个 Work，可独立于骨架；旧 SQL 的 NULL 例外不再适用，详见 docs/development/ADR-010-DOCUMENT-WORK-SCOPE.md。
 
 ## 下一执行顺序
 
@@ -28,4 +29,3 @@
 原 F:/Visual_Story_Studio 工作树保持 foundation/bootstrap。本轮协调 worktree 为 F:/VSS-Worktrees/unified-roadmap，辅助 worktree 为 source-audit、windows-audit、session-evidence。不得删除或 reset 既有 VSS-T02 用户修改。开始下一轮重新 fetch 并检查全部工作树状态，使用明确任务分支与允许路径。
 
 未完成项目目标不得自动标记 done。最终报告与 PR 中区分本地测试、内部独立审查、GitHub approval、正式人工验收。高风险迁移、权限变更、正式发布仍需相应批准。
-

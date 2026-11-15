@@ -1,9 +1,9 @@
 # Visual Story Studio 三大建设主线统一研发总架构与实施路线图 V1.0
 
-**文档编号：** VSS-UNIFIED-001  
-**版本：** V1.0  
-**日期：** 2026-11-15（Asia/Shanghai）  
-**状态：** review  
+**文档编号：** VSS-UNIFIED-001
+**版本：** V1.0
+**日期：** 2026-11-15（Asia/Shanghai）
+**状态：** review
 **任务：** INT-001；主责 A01；独立审查 G01；正式验收 Project Owner。
 
 Visual Story Studio 继续沿用已经冻结的产品设计。三条建设主线分别交付 Windows 创作主应用、独立开发驾驶舱和多智能体研发体系，通过同一套任务编号、开发会话、事件、Git 与质量证据协作。本轮首先闭合 Foundation 的工程与治理缺口，随后实现数据库迁移与业务服务，同时按 DDP-00 至 DDP-09 建设驾驶舱。
@@ -28,6 +28,8 @@ Visual Story Studio 继续沿用已经冻结的产品设计。三条建设主线
 | [官方仓库](https://github.com/origami00/Visual_Story_Studio) | 已批准代码、PR、CI 和工程证据 |
 
 正式决定以有权限人员批准的 ADR 和明确版本修订为依据，不能仅凭页面修改时间推翻冻结设计。已确认 ADR-007/008 的 Revision 专用 `revision_subjects`、ADR-009 的独立 `command_receipts` 保持不变。全局冻结文件中尚未合并的历史 EntityRegistry 描述，由正式 ADR 修订记录限定；下一架构版本集中合并，禁止静默改写原冻结稿。
+
+本轮用户已批准 ADR-010：每份 Document 必须属于一个 Work，可独立于故事骨架；Document/Node/Variant 保持同 Work。该版本化澄清覆盖旧 SQL 专项中 work_id=NULL 的例外，保留冻结字典的归属规则。此决定已 accepted，数据库实现和迁移测试未执行。决策原文及影响见仓库 ADR-010-DOCUMENT-WORK-SCOPE.md。
 
 出现未被正式修订覆盖的语义冲突时，记录冲突、影响、候选方案和决策责任人；只暂停依赖该决定的工作。资料完整阅读覆盖与细节审查另见仓库来源审计。
 
@@ -134,7 +136,7 @@ DevelopmentSession 关联多个任务和 AgentSession；每个 TestRun/BuildRun 
 
 统一任务状态仅使用 proposed、ready、in_progress、blocked、review、validation、accepted、done、deferred。正式状态转换与证据门禁须在 DDP-00 详细规范中定义；本文件不擅自冻结额外状态机。accepted/done 必须有独立审查及所需验证，存在人工验收要求时还须用户批准。
 
-驾驶舱实现前，仓库状态文档、受控任务表和版本化会话证据包构成过渡输入。INT-002 的本地导出器仅采集真实 Git 和显式导入的测试证据；不是已运行的事件服务，不宣告 DDP-01/05/07 完成。其格式为待 DDP-00 核对的 v0.1 桥接格式，导入正式数据库前须迁移适配。
+驾驶舱实现前，仓库状态文档、受控任务表和版本化会话证据包构成过渡输入。INT-002 的本地导出器仅采集真实 Git，尚未实现测试结果导入，测试执行证据在本轮报告单独关联；不是已运行的事件服务，不宣告 DDP-01/05/07 完成。其格式为待 DDP-00 核对的 v0.1 桥接格式，导入正式数据库前须迁移适配。
 
 # 8 阶段依赖与准入门槛
 
@@ -228,4 +230,3 @@ GitHub 不存本地 DB、用户素材和环境秘密。新任务 worktree 从明
 下一批最高优先级为 FND-005 桌面依赖与 build/launch 兼容闭环、FND-003-DEPLOY 客户端配置能力核验；并行推进 FND-006 云端交付演练和 FND-009 环境隔离。FND-007 强制门禁问题需仓库所有者处理后才能放行 FND-010/011。DDP-00 的四份详细设计可以继续编制审查；主应用 MigrationRunner 等待 G1 与依赖锁定。
 
 本轮正式产物的审查、命令结果、PR 和剩余缺口以仓库 DevelopmentReport 为准。所有阶段保持有证据的状态，不以本文件发布代替任何工程验收。
-

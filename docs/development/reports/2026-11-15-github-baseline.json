@@ -1,0 +1,76 @@
+{
+  "task_id": "INT-001",
+  "observed_date": "2026-11-15",
+  "source": "GitHub API via connector",
+  "repository": "origami00/Visual_Story_Studio",
+  "main": {
+    "head": "80bf79bd5490c10ec26824bc1f6a59f96237dd76",
+    "protected": false,
+    "protection": {
+      "enabled": false,
+      "required_status_checks": {
+        "enforcement_level": "off",
+        "contexts": [],
+        "checks": []
+      }
+    }
+  },
+  "protection_details": {
+    "http_status": 403,
+    "reason": "Resource not accessible by integration"
+  },
+  "rulesets": {
+    "http_status": 403,
+    "reason": "Upgrade to GitHub Pro or make this repository public to enable this feature."
+  },
+  "foundation_pr": {
+    "number": 1,
+    "state": "open",
+    "draft": true,
+    "merged": false,
+    "head": "9868b68e078ff526bd1138b8be1778221dd4a696",
+    "reviews": []
+  },
+  "ci_runs": [
+    {
+      "id": 43682059403,
+      "event": "pull_request",
+      "head": "9868b68e078ff526bd1138b8be1778221dd4a696",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43682059403"
+    },
+    {
+      "id": 43682054281,
+      "event": "push",
+      "head": "9868b68e078ff526bd1138b8be1778221dd4a696",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43682054281"
+    },
+    {
+      "id": 43682044130,
+      "event": "pull_request",
+      "head": "0dd24196285eb3b89358b445f4032b4eca874583",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43682044130"
+    },
+    {
+      "id": 43682041364,
+      "event": "push",
+      "head": "0dd24196285eb3b89358b445f4032b4eca874583",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43682041364"
+    },
+    {
+      "id": 43682032265,
+      "event": "pull_request",
+      "head": "1b0f8d4db67d6a0fc1316525c3e3dcfcb171ddfa",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43682032265"
+    }
+  ]
+}
