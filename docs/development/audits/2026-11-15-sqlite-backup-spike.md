@@ -38,4 +38,6 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ## 后续范围
 
+总控后续补齐现有 stable Rust 1.100.0 的 rustfmt/clippy 组件，没有升级编译器。首次 fmt --check 检出手工排版差异，已用 rustfmt 修正。`cargo clippy --locked --manifest-path spikes/sqlite-backup/Cargo.toml --target x86_64-pc-windows-msvc --all-targets -- -D warnings` 实际 exit 0，默认 dev 配置完成于 1m27s。独立 G01 使用同一已构建测试产物和新的 UUID 临时目录复验，1/1 通过；其范围是独立运行，不冒充独立重新构建。
+
 测试覆盖单写者已提交的 WAL 数据。并发写者、备份中断恢复、空间耗尽、生产迁移、应用接入、打包、依赖安全全量扫描均留待各自验证。SQLx 保持独立 Cargo 解析图，链接范围冲突见 [依赖审计](2026-11-15-tauri-dependency-audit.md)。候选依赖采用、独立审阅及验收待办。

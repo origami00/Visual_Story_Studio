@@ -6,7 +6,9 @@ fn online_backup(source: &Connection, target: &mut Connection) -> rusqlite::Resu
 }
 
 fn assert_contents(db: &Connection) -> rusqlite::Result<()> {
-    let title: String = db.query_row("SELECT title FROM scenes WHERE id = 1", [], |row| row.get(0))?;
+    let title: String = db.query_row("SELECT title FROM scenes WHERE id = 1", [], |row| {
+        row.get(0)
+    })?;
     assert_eq!(title, "Synthetic scene");
     let mut statement = db.prepare("SELECT id, scene_id, label FROM shots ORDER BY id")?;
     let shots = statement
@@ -20,7 +22,10 @@ fn assert_contents(db: &Connection) -> rusqlite::Result<()> {
         .collect::<rusqlite::Result<Vec<_>>>()?;
     assert_eq!(
         shots,
-        [(10, 1, "setup".to_owned()), (20, 1, "committed in WAL".to_owned())]
+        [
+            (10, 1, "setup".to_owned()),
+            (20, 1, "committed in WAL".to_owned())
+        ]
     );
     let integrity: String = db.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
     assert_eq!(integrity, "ok");
@@ -56,7 +61,8 @@ fn backup_and_restore_committed_wal_frames() -> Result<(), Box<dyn std::error::E
          INSERT INTO scenes VALUES(1, 'Synthetic scene');
          INSERT INTO shots VALUES(10, 1, 'setup');",
     )?;
-    let checkpoint: i64 = source.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+    let checkpoint: i64 =
+        source.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
     assert_eq!(checkpoint, 0);
     let wal_path = directory.join("source.sqlite3-wal");
     assert_eq!(wal_path.metadata()?.len(), 0);
@@ -82,7 +88,9 @@ fn backup_and_restore_committed_wal_frames() -> Result<(), Box<dyn std::error::E
     assert_eq!(std::fs::read(&source_path)?, source_before);
     assert_eq!(std::fs::read(&wal_path)?, wal_before);
     eprintln!("journal_mode={mode}, active WAL bytes={wal_size}");
-    eprintln!("Snapshot and restored rows match; integrity_check=ok; foreign_key_check returned no rows");
+    eprintln!(
+        "Snapshot and restored rows match; integrity_check=ok; foreign_key_check returned no rows"
+    );
     eprintln!("Source database and WAL bytes unchanged while connection remained open");
     Ok(())
 }
