@@ -29,7 +29,7 @@ function Assert-Throws([scriptblock]$Action, [string]$Pattern) {
 [void][IO.Directory]::CreateDirectory($repo)
 try {
     $run = @{
-        TaskId = 'INT-002'
+        TaskId = 'FND-005-R1'
         RoleId = 'F01'
         SessionId = $session
         RepositoryPath = $repo
@@ -81,7 +81,25 @@ try {
         Assert (([DateTimeOffset]$record.endedUtc) -ge ([DateTimeOffset]$record.startedUtc)) 'Invalid command timestamps.'
     }
     Assert ($e.DevelopmentReport.B.source -ceq 'operator_declaration' -and $e.DevelopmentReport.B.summary -ceq 'Fixture declaration') 'Declaration attribution missing.'
-    Assert ($e.DevelopmentReport.F.testResults.Count -eq 0 -and $null -eq $e.DevelopmentReport.G.remoteSync) 'Unobserved results were reported.'
+    $report = $e.DevelopmentReport
+    $types = @('session_overview', 'development_outcomes', 'git_changes', 'quality_validation', 'project_progress', 'risks_and_issues', 'next_steps')
+    $labels = @('本轮概览', '开发成果', 'Git变更', '质量验证', '项目进度', '风险问题', '下一步')
+    $sections = @($report.PSObject.Properties)
+    Assert (($sections.Name -join '') -ceq 'ABCDEFG') 'Report sections are out of order.'
+    Assert (($sections.Value.type -join '|') -ceq ($types -join '|')) 'Report section types do not match A–G.'
+    Assert (($sections.Value.label -join '|') -ceq ($labels -join '|')) 'Report section labels do not match A–G.'
+    Assert ($report.C.observedHead -ceq $expectedHead -and $report.C.observedWorkingTreeChangeCount -eq $e.FileChange.Count) 'Git observations missing from C.'
+    Assert ($report.D.testResults.Count -eq 0 -and $report.D.executedGitCommandCount -eq $e.Evidence.Count -and $null -eq $report.D.review) 'Quality validation provenance is incorrect.'
+    Assert ($report.E.progress.Count -eq 0 -and $report.F.risks.Count -eq 0 -and $report.F.issues.Count -eq 0 -and $report.G.next_actions.Count -eq 0) 'Unobserved progress, risks or next actions were reported.'
+    Assert ($e.DevelopmentSession.taskId -ceq 'FND-005-R1' -and $report.A.taskId -ceq $e.DevelopmentSession.taskId) 'Subtask ID was not preserved.'
+    $statusEvidence = @($e.Evidence | Where-Object { $_.arguments -contains 'status' })[0]
+    $argsUsed = $statusEvidence.arguments
+    $expectedSuffix = @('status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=dirty')
+    Assert (($argsUsed[-6..-1] -join '|') -ceq ($expectedSuffix -join '|')) 'Git status arguments were not recorded.'
+    foreach ($override in @('core.fsmonitor=false', 'filter.fixture.process=', 'filter.fixture.required=false')) {
+        $position = [array]::IndexOf($argsUsed, $override)
+        Assert ($position -gt 0 -and $argsUsed[$position - 1] -ceq '-c') 'Effective Git configuration override was not recorded.'
+    }
     Assert-Throws { & $export @run } 'already exists'
     Assert ((Get-Content -LiteralPath $result -Raw -Encoding utf8) -ceq $before) 'Existing output was altered.'
 

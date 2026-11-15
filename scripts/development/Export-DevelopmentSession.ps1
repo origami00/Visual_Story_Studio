@@ -1,7 +1,7 @@
 #Requires -Version 7.4
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidatePattern('^[A-Z][A-Z0-9]*-[0-9]+$')][string]$TaskId,
+    [Parameter(Mandatory)][ValidatePattern('^[A-Z][A-Z0-9]*-[0-9]+(-[A-Z0-9]+)*$')][string]$TaskId,
     [Parameter(Mandatory)][ValidatePattern('^[A-Z][0-9]{2}$')][string]$RoleId,
     [Parameter(Mandatory)][guid]$SessionId,
     [Parameter(Mandatory)][string]$RepositoryPath,
@@ -50,8 +50,7 @@ function Invoke-GitRead([string[]]$Arguments, [string[]]$Overrides = @()) {
         $evidence.Add([ordered]@{
             kind = 'git_command'
             executable = 'git'
-            arguments = @('-c', 'core.fsmonitor=false') + $Arguments
-            filterOverridesApplied = $Overrides.Count -gt 0
+            arguments = $command
             startedUtc = $started
             endedUtc = [DateTimeOffset]::UtcNow.ToString('o')
             exitCode = $process.ExitCode
@@ -146,13 +145,31 @@ $report = [ordered]@{
     FileChange = $changes
     Evidence = $evidence.ToArray()
     DevelopmentReport = [ordered]@{
-        A = [ordered]@{ taskId = $TaskId; roleId = $RoleId; sessionId = $SessionId.ToString() }
-        B = [ordered]@{ source = 'operator_declaration'; summary = $DeclaredSummary }
-        C = [ordered]@{ observedWorkingTreeChangeCount = $changes.Count; source = 'FileChange' }
-        D = [ordered]@{ observedHead = $head; pullRequest = $null }
-        E = [ordered]@{ source = 'Evidence'; executedGitCommandCount = $evidence.Count }
-        F = [ordered]@{ testResults = @(); coverage = 'No test results collected by this invocation.' }
-        G = [ordered]@{ review = $null; remoteSync = $null; heartbeat = $null; snapshotAtomic = $false }
+        A = [ordered]@{ label = '本轮概览'; type = 'session_overview'; taskId = $TaskId; roleId = $RoleId; sessionId = $SessionId.ToString() }
+        B = [ordered]@{ label = '开发成果'; type = 'development_outcomes'; source = 'operator_declaration'; summary = $DeclaredSummary }
+        C = [ordered]@{
+            label = 'Git变更'; type = 'git_changes'
+            observedHead = $head; pullRequest = $null; remoteSync = $null; snapshotAtomic = $false
+            observedWorkingTreeChangeCount = $changes.Count; source = @('GitSnapshot', 'FileChange')
+        }
+        D = [ordered]@{
+            label = '质量验证'; type = 'quality_validation'
+            gitEvidenceSource = 'Evidence'; executedGitCommandCount = $evidence.Count
+            testResults = @(); review = $null
+            coverage = 'No test or independent review results collected by this invocation.'
+        }
+        E = [ordered]@{
+            label = '项目进度'; type = 'project_progress'; progress = @(); heartbeat = $null
+            coverage = 'Project status and heartbeat were not observed.'
+        }
+        F = [ordered]@{
+            label = '风险问题'; type = 'risks_and_issues'; risks = @(); issues = @()
+            coverage = 'Risks and issues were not assessed.'
+        }
+        G = [ordered]@{
+            label = '下一步'; type = 'next_steps'; next_actions = @()
+            coverage = 'No next actions were collected.'
+        }
     }
 }
 
