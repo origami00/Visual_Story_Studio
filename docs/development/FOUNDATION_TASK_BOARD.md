@@ -16,10 +16,10 @@
 | FND-004 | Validate candidate model IDs, availability and initial role allocation | A01 | G01 | FND-003 | accepted | User confirms all four desktop models/all tiers; T01 and T02 reviewed; four-model role allocation adopted in AGENT_ROSTER.md V1.0; no further model benchmark planned |
 | FND-005 | Audit local Windows toolchain | E03 | F03 | FND-001 | review | Process PATH + default debug/PDB + pinned compatibility + local Tauri debug UI/IPC/normal exit + Windows CI verified; see reports/2026-11-15-fnd005-development-report.md; Release/packaging untested |
 | FND-006 | Validate the Codex Cloud to Windows handoff | A01 | A02 | FND-001 | review | [Draft PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) and [delivery evidence](reports/2026-11-15-fnd006-development-report.md) for cloud commit `689b793` |
-| FND-007 | Define Git branch and PR governance | F01 | G01 | FND-001 | blocked | 2026-11-15 main protected=false; protection details integration 403; rulesets private-plan restriction; independent PR review absent |
+| FND-007 | Verify Git branch and PR governance | F01 | G01 | FND-001 | blocked | Main enforcement remains off and private ruleset eligibility is blocked. The isolated workflow is verified. [Governance plan](FND007_GOVERNANCE_PLAN.md) · [Draft PR #8](https://github.com/origami00/Visual_Story_Studio/pull/8) |
 | FND-008 | Add baseline no-Docker CI | F01 | G05 | FND-002, FND-003 | accepted | User verified push run #14 and PR run #15 on windows-latest both successful |
 | FND-009 | Validate the three Windows environment boundaries | F02 | G01 | FND-005 | review | [Environment isolation](ENVIRONMENT_ISOLATION.md) and [native test evidence](reports/2026-11-15-fnd009-development-report.md), Draft PR #7 |
-| FND-010 | Multi-agent parallel pilot | A01 | G01/G05 | FND-004, FND-006, FND-007, FND-008 | blocked | pilot report |
+| FND-010 | Multi-agent parallel pilot | A01 | G01/G05 | FND-004, FND-006, FND-007, FND-008 | blocked | [Two prepared task packets](FND010_PILOT_PLAN.md). Dispatch follows dependency review |
 | FND-011 | Foundation acceptance | A01 | G05 + human owner | FND-001..010 | blocked | signed acceptance report |
 
 ## Verified execution facts — 2026-11-15
@@ -41,7 +41,7 @@
 
 1. Review the FND-003-DEPLOY and FND-005 evidence and PRs. FND-004 is accepted, with no additional model comparison planned.
 2. Review FND-006 on PR #5 and the FND-009 implementation and Windows test evidence on PR #7.
-3. Resolve and validate FND-007 repository governance with the owner.
+3. Obtain owner authorization for the FND-007 ruleset and verify enforcement using the observed check name.
 4. Run the FND-010 controlled multi-agent workflow pilot with independent QA.
 5. Obtain FND-011 independent Foundation review and human acceptance before starting P0-02 implementation.
 

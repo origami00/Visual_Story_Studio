@@ -22,10 +22,10 @@
 | FND-005-SQLITE | C | B03 | G01 | review | FND-005-DEPS、FND-005-LINK | spikes/sqlite-backup、对应 audit；合成 WAL/JSON/备份恢复与完整性 |
 | FND-005-TAURI | C | E01 | G01 | review | FND-005-PATH、FND-005-LINK、FND-005-DEPS | spikes/tauri-windows、Invoke-TauriSpike.ps1、对应 audit；native debug、UI/IPC/正常退出 |
 | FND-006 | C | A01 | A02 | review | FND-001 | 云端单文件 [Draft PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5)，提交 `689b793` 的 [CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43695570227) 和 Windows 本地复验均通过。见[开发报告](docs/development/reports/2026-11-15-fnd006-development-report.md) |
-| FND-007 | C | F01 | G01 | blocked | 所有者治理处理 | GIT_WORKFLOW.md/证据；强制保护与必过检查、独立审查 |
+| FND-007 | C | F01 | G01 | blocked | 所有者确认私有仓库的套餐能力及规则授权 | 隔离 Worktree、独立分支、草稿 PR、CI 已验证，main 保护和独立审批门禁待启用与核验。[治理方案](docs/development/FND007_GOVERNANCE_PLAN.md) · [Draft PR #8](https://github.com/origami00/Visual_Story_Studio/pull/8) |
 | FND-008 | C | F01 | G05 | accepted | FND-002/003 | Foundation 静态 CI；新增代码检查另行验收 |
 | FND-009 | A/C | F02 | G01 | review | FND-005 的设计输入 | 三个 Windows 应用身份和配置、SQLite、日志、资产的环境绑定已实现。6 项合成集成测试通过，48 次跨环境请求全部拒绝。[隔离规范](docs/development/ENVIRONMENT_ISOLATION.md) · [Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) |
-| FND-010 | C | A01 | G05 | blocked | FND-004/006/007/008 | 并行试运行报告；两任务、PR、QA、失败恢复 |
+| FND-010 | C | A01 | G05 | blocked | FND-004/008 accepted，FND-006 review，FND-007 blocked | 两个互斥任务包已准备，等待派发。正式验收使用实际并行时长、独立 PR/CI、QA 和失败接管。[试运行准备](docs/development/FND010_PILOT_PLAN.md) |
 | FND-011 | A/B/C | A01 | G05 | blocked | FND-001..010 | 验收报告；独立审查 + 用户批准 |
 | P0-01 | A | A02 | G01 | accepted | 已冻结 | 不修改冻结规范 |
 | P0-02 | A | B01 | G02 | in_progress | FND-011、工具链/manifest | 数据库候选在资料空间，仓库正式实现尚待 |

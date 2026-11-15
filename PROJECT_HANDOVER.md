@@ -1,6 +1,8 @@
 # Visual Story Studio 接续入口
 
-2026-11-15 最新任务为 FND-009，由 F02 主责，G01 待审，状态为 `review`。
+2026-11-15 最新任务为 FND-007，由 A01 协调，F01 主责，G01 待审。治理状态为 `blocked`，隔离验证交付为 `review`。
+
+主分支当前未受保护，ruleset 读取受私有仓库套餐限制。所有者按治理方案确认套餐、独立审查账号和单条 main 规则，再授权设置调整。隔离任务分支、草稿与 CI 已实测。FND-010 的两项准备记录在案，待核对 FND-006 的审查及 FND-007 门禁后才派发。[Draft PR #8](https://github.com/origami00/Visual_Story_Studio/pull/8) · [治理方案](docs/development/FND007_GOVERNANCE_PLAN.md) · [试运行准备](docs/development/FND010_PILOT_PLAN.md) · [A–G 开发报告](docs/development/reports/2026-11-15-fnd007-development-report.md)
 
 Windows 隔离层和三环境原生入口已交付。6 项合成集成测试在本机与 GitHub Windows Runner 通过。审查按 PR 当前 head 核对证据。P0-03 接续正式 Tauri 安装包及 Local AppData 路由。FND-007 治理门禁仍由所有者处理。[Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) · [隔离规范](docs/development/ENVIRONMENT_ISOLATION.md) · [A–G 开发报告](docs/development/reports/2026-11-15-fnd009-development-report.md)
 
@@ -34,6 +36,6 @@ Windows 隔离层和三环境原生入口已交付。6 项合成集成测试在�
 
 ## 恢复与协作
 
-原仓库 `F:/Visual_Story_Studio` 位于 `foundation/bootstrap`。本轮工作树为 `F:/VSS-Worktrees/fnd009-isolation`。下一轮重新 fetch，核对 PR 当前 head 和各工作树状态，再使用派发的分支与路径。
+原仓库 `F:/Visual_Story_Studio` 位于 `foundation/bootstrap`，保留已存在的未跟踪文件。本轮工作树为 `F:/VSS-Worktrees/fnd007-governance`。下一轮重新 fetch，核对 PR 当前 head 和各工作树状态，再使用派发的分支与路径。
 
 未完成项目目标不得自动标记 done。最终报告与 PR 中区分本地测试、内部独立审查、GitHub approval、正式人工验收。高风险迁移、权限变更、正式发布仍需相应批准。

@@ -45,7 +45,7 @@ Visual Story Studio 继续沿用已经冻结的产品设计。三条建设主线
 
 本轮开始时本地 `foundation/bootstrap` 与远端 HEAD 均为 `9868b68e078ff526bd1138b8be1778221dd4a696`，工作区干净；`main` 为 `80bf79bd5490c10ec26824bc1f6a59f96237dd76`。Foundation [PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 仍为 draft，未合并，审查列表为空。最新 [PR CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682059403) 与 [push CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682054281) 成功；仅验证 Foundation 文档/岗位/平台政策。
 
-GitHub 分支接口实际返回 `main.protected=false`、required checks 关闭。保护明细接口返回 integration 403，rulesets 返回私有仓库套餐限制；因此不得将旧文档中的保护目标描述成已强制实施。FND-007 需由仓库所有者解决平台门禁，并提供独立审查与必过 CI 的实际验证。
+FND-007 重核确认 `main.protected=false`，必过检查关闭。保护详情返回连接器权限 403，ruleset 返回私有仓库套餐限制。隔离分支、草稿 PR 与 CI 已实测。启用 main 规则和独立审批仍需仓库所有者安排。[治理核验与配置方案](FND007_GOVERNANCE_PLAN.md)
 
 用户在本轮再次确认：保留四模型分工、FND-004 accepted，不重开模型选型。正常代码 QA、配置发现验证、并发和任务交付演练继续进行。
 
@@ -174,10 +174,10 @@ Foundation 期间允许文档、审计、合成夹具和受控辅助工具并行
 | FND-004 | accepted | A01 / G01 | 保留已确认分工；本轮用户再次确认停止选型 |
 | FND-005 | review | E03 / F03 | 原生 debug 已验证；正式交付审核以 [PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3) 与证据为准 |
 | FND-006 | review | A01 / A02 | 云端单文件分支与 [Draft PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) 已交付，CI 与 Windows 同一提交复验通过，待独立 PR 审查 |
-| FND-007 | blocked | F01 / G01 | main 强制门禁目前缺失；平台权限/套餐与独立审查/必过 CI 处理 |
+| FND-007 | blocked | F01 / G01 | 隔离分支的 PR 和 CI 已实测，待所有者授权启用 main 保护与独立审批。必过项使用实际 check run 的 `validate-foundation` |
 | FND-008 | accepted | F01 / G05 | 最新静态 CI 已核实；新增代码需新增相应 CI |
 | FND-009 | review | F02 / G01 | 三环境应用身份、目录、配置、SQLite、日志与资产的合成验证通过。见[隔离规范](ENVIRONMENT_ISOLATION.md)和 [Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) |
-| FND-010 | blocked | A01 / G05 | FND-006/007 等前置；两任务独立工作树、QA、PR、失败恢复 |
+| FND-010 | blocked | A01 / G05 | FND-006 待审与 FND-007 未放行。准备了两个不同路径的任务包。[试运行准备](FND010_PILOT_PLAN.md) |
 | FND-011 | blocked | A01 / G05 + 用户 | 全部退出条件、独立报告、明确人工批准 |
 
 部署子任务 FND-003-DEPLOY：本机核验配置、发现机制和继承权限，分批登记 30 个岗位，已启动 A01 与代表岗位，状态 review；主责 A01，独立审查 G01。[部署状态](AGENT_DEPLOYMENT_STATUS.md)区分 30 岗位发现、实际启动和验收。不再次做模型选型，不以本结果代替 FND-010。
@@ -227,6 +227,6 @@ GitHub 不存本地 DB、用户素材和环境秘密。新任务 worktree 从明
 
 本轮 INT-001 交付统一总架构/路线图、真实状态与任务表、来源/决策索引和接续入口。FND-005-R1 执行 Windows 实测复验。INT-002 实现过渡会话证据导出及合成仓库测试，供 Dashboard 后续接入，不代替正式 Dashboard。
 
-FND-005、FND-003-DEPLOY、FND-006 与 FND-009 已提交 review。先复核 FND-009 的 Windows 隔离交付。FND-007 的强制门禁仍需仓库所有者处理，相关验收约束 FND-010/011。DDP-00 的四份详细设计可以继续编制审查。主应用 MigrationRunner 等待 G1 与依赖锁定。
+FND-005、FND-003-DEPLOY、FND-006 与 FND-009 已提交 review。FND-007 的隔离验证和治理方案进入 PR #8 审查，平台门禁与 FND-010 放行等待所需授权和验证。DDP-00 的四份详细设计可以继续编制审查。主应用 MigrationRunner 等待 G1 与依赖锁定。
 
 本轮正式产物的审查、命令结果、PR 和剩余缺口以仓库 DevelopmentReport 为准。所有阶段保持有证据的状态，不以本文件发布代替任何工程验收。
