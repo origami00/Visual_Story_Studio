@@ -72,4 +72,6 @@ FND-005 的本轮默认 debug 技术验证通过，状态 review。FND-004 仍 a
 
 ## G 下一步
 
+最终 [G01 独立审查](../reviews/2026-11-15-fnd005-review.md) 已归档，受审快照 aa5a95b。审查确认截图、实际 EXE/hash、IPC、JSON/路径和状态一致，无未解决阻断发现；这仍不等于 GitHub approval 或 Foundation 接受。
+
 独立审查本轮代码、证据与 PR 最新 CI；由项目治理流程决定 FND-005 接受。随后可推进 FND-003-DEPLOY、FND-006、FND-009，并处理 FND-007。Release/签名/安装升级归入后续发布验证，慢启动另立性能诊断，不用本轮成功掩盖这些边界。Foundation 整体通过后再进入 MigrationRunner；其 14 项契约仍保持有效。

@@ -1,6 +1,6 @@
 # Visual Story Studio 项目状态
 
-日期：2026-11-15；任务 INT-001；主责 A01；状态 review。当前实施依据见 [统一路线图](docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md)。
+日期：2026-11-15；当前任务 FND-005；主责 E03，A01 协调；状态 review。当前实施依据见 [统一路线图](docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md)。
 
 ## FND-005 后续验证
 
