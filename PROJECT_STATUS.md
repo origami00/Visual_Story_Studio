@@ -4,7 +4,7 @@
 
 ## FND-007 治理核验与 FND-010 准备
 
-所有者开通 GitHub Pro 并授权启用，私有仓库的 [main-governance](https://github.com/origami00/Visual_Story_Studio/rules/27316392) 已于 22:29（Asia/Shanghai）生效，`main.protected=true`。[PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 上 `validate-foundation` 已通过并标为必过，审批 0/1，GitHub 返回 `mergeable_state=blocked`。G01 已复核现有证据。待合格独立批准后在同 SHA 核对实际审批与 CI。[G01 独立复核](docs/development/reviews/2026-11-15-fnd007-g01-review.md)
+所有者开通 GitHub Pro 并授权启用，私有仓库的 [main-governance](https://github.com/origami00/Visual_Story_Studio/rules/27316392) 已于 22:29（Asia/Shanghai）生效，`main.protected=true`。[PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 上 `validate-foundation` 已通过并标为必过，审批 0/1，GitHub 返回 `mergeable_state=blocked`。G01 已复核现有证据，现已请求独立审查者审核 PR #1。待有效批准后在同 SHA 核对审批与 CI。[G01 独立复核](docs/development/reviews/2026-11-15-fnd007-g01-review.md)
 
 FND-010 等待 FND-006 的 GitHub 独立审查和 FND-007 验证完成。两个任务包已核对，尚未派发。FND-011 等待全部退出条件、G05 独立 QA 与人工验收。[试运行准备](docs/development/FND010_PILOT_PLAN.md)
 
@@ -14,7 +14,7 @@ Development、Staging、Production 已在 Foundation 隔离层绑定不同的 Wi
 
 ## FND-006 云端交付演练
 
-现有云环境交付的手册、Windows CI 和本地复验绑定 `689b793`。A02 在独立只读会话复核 PR #5 与 #6，未发现阻断交付的技术问题。GitHub 两份草稿审查列表为空。所有者设置页已回读为 0 名协作者，PR #5 与 #6 的正式审查仍需有写权限的非作者。[PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) · [PR #6](https://github.com/origami00/Visual_Story_Studio/pull/6) · [A02 审查记录](docs/development/reviews/2026-11-15-fnd006-a02-review.md)
+现有云环境交付的手册、Windows CI 和本地复验绑定 `689b793`。A02 在独立只读会话复核 PR #5 与 #6，未发现阻断交付的技术问题。经所有者授权，`zatequfar271-eng` 已接受私有仓库的协作者邀请，写权限已核实。PR #5 与 #6 已发出审查请求，等待 GitHub 提交结果。[PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) · [PR #6](https://github.com/origami00/Visual_Story_Studio/pull/6) · [A02 审查记录](docs/development/reviews/2026-11-15-fnd006-a02-review.md)
 
 ## FND-003-DEPLOY 岗位配置
 
