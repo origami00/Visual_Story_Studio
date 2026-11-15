@@ -2,6 +2,8 @@
 
 任务 INT-001；主责 A01；状态 review；日期 2026-11-15。
 
+最新接续为 FND-005：[验证入口](docs/development/FND005_NATIVE_VALIDATION.md)、[本轮报告](docs/development/reports/2026-11-15-fnd005-development-report.md)、[Draft PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3)。默认 Rust debug 和本地 Tauri debug 构建/真实 UI/IPC/正常退出已验证；FND-005 转 review。不要重新把已完成的默认 debug 验证列为未开始。历史等待原因与慢启动性能仍未知，Release/打包未跑。每个 Rust exec shell 使用 Initialize-VssToolchain.ps1；工作树 F:/VSS-Worktrees/fnd005-toolchain，实际构建产物位于 fnd005-tauri 工作树。下方旧接续清单保留历史，下一工作需先读取最新报告。
+
 按顺序读取 AGENTS.md、PROJECT_STATUS.md、DEVELOPMENT_TASK_BOARD.md、docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md、docs/development/AGENT_ROSTER.md 和本轮 audits/reports。正式架构依据在统一路线图第 1 节；当前主应用架构仍为 V1.1-Frozen 加已批准 ADR。
 
 ## 本轮关键纠偏

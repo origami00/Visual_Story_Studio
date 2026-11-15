@@ -2,6 +2,12 @@
 
 日期：2026-11-15；任务 INT-001；主责 A01；状态 review。当前实施依据见 [统一路线图](docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md)。
 
+## FND-005 后续验证
+
+2026-11-15 本轮 FND-005 默认 debug 技术验证已完成，状态 **review**，交付 [Draft PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3)。[本轮报告](docs/development/reports/2026-11-15-fnd005-development-report.md) 记录 PATH 初始化、默认 debug/PDB、精确依赖锁、SQLite Online Backup、本地 Tauri 构建和真实 UI/IPC/退出证据。
+
+本地 Tauri debug 构建 exit 0，启动 7.36 秒，实际界面显示 Rust 的 PID 282824 回执，正常关闭 exit 0；Windows 原生 CI 43687325835 成功。历史链接等待未复现，不虚构根因修复；已运行 Codex 父进程仍需统一初始化入口或正常重启继承环境。Release/安装包/签名和完整 Foundation 未验收。以下 INT-001 快照作为前轮历史保留。
+
 本轮交付已提交 [Draft PR #2](https://github.com/origami00/Visual_Story_Studio/pull/2)。[DevelopmentReport](docs/development/reports/2026-11-15-development-report.md) 与 JSON 记录 A–G、内部独立审查及证据；实现 SHA b1113e4 的 Windows CI 已成功，最新报告提交检查以 PR 当前 HEAD 为准。
 
 ## 三条主线

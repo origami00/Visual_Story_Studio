@@ -1,0 +1,44 @@
+{
+  "task_id": "FND-005-TAURI",
+  "status": "review",
+  "configuration": "debug",
+  "target": "x86_64-pc-windows-msvc",
+  "binary": "spikes/tauri-windows/src-tauri/target/x86_64-pc-windows-msvc/debug/vss-fnd005-tauri-spike.exe",
+  "binary_build_worktree": "fnd005-tauri",
+  "binary_sha256": "B4120101A7A664EF95404F7D929BD37933CD9AE71AA7F23D1746F2A70F5D73FB",
+  "binary_bytes": 12383232,
+  "pdb_bytes": 109826048,
+  "pe_machine": "0x8664",
+  "build_exit_code": 0,
+  "build_cargo_duration": "29m 16s",
+  "build_cli_seconds": 1763.4406347,
+  "launch_exit_code": 0,
+  "startup_seconds": 7.3638498,
+  "pid": 282824,
+  "reply": "Rust replied: FND-005 ping OK (PID 282824)",
+  "run_directory_name": "vss-fnd005-tauri-91f59a47900b40b99dcccc293272c396",
+  "webview2_version": "157.0.4341.46",
+  "independent_observation": {
+    "observer": "A01 coordinator, separate from E01 implementation",
+    "ui_text": "assets/2026-11-15-fnd005-ui.txt",
+    "screenshot": "assets/2026-11-15-fnd005-debug.jpg",
+    "screenshot_sha256": "6FE8519C2F87A731F17EC24F5E44504FC0B2ACF519D9625D2F94659C6C276E47",
+    "foreground_window_title": "FND-005 Tauri validation",
+    "binary_hash_rechecked": true,
+    "receipt_rechecked": true,
+    "close_method": "targeted native-window Alt+F4",
+    "native_exit_code": 0,
+    "window_absent_after_close": true
+  },
+  "not_run": [
+    "Release",
+    "MSI/NSIS",
+    "signing",
+    "other-host first install",
+    "production project migration"
+  ],
+  "notes": [
+    "Initial occluded screenshot did not represent the test window; only the verified foreground capture was archived.",
+    "No claim about the cause of the historical linker wait; current default debug compilation passed."
+  ]
+}

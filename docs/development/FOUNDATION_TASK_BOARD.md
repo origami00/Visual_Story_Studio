@@ -13,7 +13,7 @@
 | FND-002 | Establish agent-wide instructions | A01 | G01 | FND-001 | review | AGENTS.md |
 | FND-003 | Register 30 roles | A01/H01 | G01 | FND-002 | review | AGENT_ROSTER.md; 30 unique IDs |
 | FND-004 | Validate candidate model IDs, availability and initial role allocation | A01 | G01 | FND-003 | accepted | User confirms all four desktop models/all tiers; T01 and T02 reviewed; four-model role allocation adopted in AGENT_ROSTER.md V1.0; no further model benchmark planned |
-| FND-005 | Audit local Windows toolchain | E03 | F03 | FND-001 | validation | Git/Codex/Node/pnpm and standalone Rust MSVC compile-link-run verified; WebView2 and Tauri-specific checks pending |
+| FND-005 | Audit local Windows toolchain | E03 | F03 | FND-001 | review | Process PATH + default debug/PDB + pinned compatibility + local Tauri debug UI/IPC/normal exit + Windows CI verified; see reports/2026-11-15-fnd005-development-report.md; Release/packaging untested |
 | FND-006 | Validate Codex cloud repository access | A01 | A02 | FND-001 | ready | CLOUD_CODEX_SMOKE_TEST.md |
 | FND-007 | Define Git branch and PR governance | F01 | G01 | FND-001 | blocked | 2026-11-15 main protected=false; protection details integration 403; rulesets private-plan restriction; independent PR review absent |
 | FND-008 | Add baseline no-Docker CI | F01 | G05 | FND-002, FND-003 | accepted | User verified push run #14 and PR run #15 on windows-latest both successful |

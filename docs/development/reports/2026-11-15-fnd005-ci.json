@@ -1,0 +1,32 @@
+{
+  "task_id": "FND-005",
+  "observed_at": "2026-11-15 07:03:46 UTC",
+  "source": "GitHub Actions run, job steps and decoded job log",
+  "commit": "b8907ecc0bcf1df4bc08e81c56f41913cd184aa0",
+  "pr": 3,
+  "run_id": 43687325835,
+  "job_id": 132730411586,
+  "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43687325835",
+  "conclusion": "success",
+  "checks": [
+    "Pinned Node22.19 pnpm11.7 Rust1.100",
+    "Foundation baseline",
+    "Session evidence collector",
+    "Stale PATH initialization PS5.1/PS7",
+    "SQLite WAL Online Backup and restore",
+    "Rust formatting and SQLite Clippy",
+    "Tauri debug MSVC x64 --locked build"
+  ],
+  "tauri_build": {
+    "configuration": "dev unoptimized + debuginfo",
+    "duration": "4m 37s",
+    "finished_at": "2026-11-15T06:57:27.6577404Z",
+    "executable": "spikes/tauri-windows/src-tauri/target/x86_64-pc-windows-msvc/debug/vss-fnd005-tauri-spike.exe"
+  },
+  "not_proven": [
+    "local interactive GUI",
+    "release packaging/signing",
+    "production database migration",
+    "FND-011 acceptance"
+  ]
+}

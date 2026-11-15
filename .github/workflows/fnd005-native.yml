@@ -47,6 +47,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pwsh -NoProfile -File tests/toolchain/test-toolchain-path.ps1
           exit $LASTEXITCODE
+      - name: Record native tool inventory
+        shell: pwsh
+        run: |
+          $null = . ./scripts/toolchain/Initialize-VssToolchain.ps1
+          powershell.exe -NoProfile -NonInteractive -File scripts/audit-windows-toolchain.ps1
+          exit $LASTEXITCODE
       - name: Verify bundled SQLite and Online Backup
         shell: pwsh
         run: |
