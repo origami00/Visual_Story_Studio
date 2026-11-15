@@ -34,12 +34,12 @@ jobs:
           rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc --component rustfmt --component clippy
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           'RUSTUP_TOOLCHAIN=1.100.0' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Validate Foundation and session evidence
+      - name: Validate Foundation baseline
         shell: pwsh
-        run: |
-          ./scripts/validate-foundation.ps1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./tests/development/test-session-evidence.ps1
+        run: ./scripts/validate-foundation.ps1
+      - name: Validate session evidence collector
+        shell: pwsh
+        run: ./tests/development/test-session-evidence.ps1
       - name: Verify stale PATH initialization
         shell: pwsh
         run: |
