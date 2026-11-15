@@ -1,19 +1,19 @@
 # FND-007 GitHub 治理核验与启用方案
 
-2026-11-15 由 A01 协调，F01 主责，G01 独立审查。当前 FND-007 为 `blocked`。本记录和隔离分支演练进入 PR 审查。
+2026-11-15 由 A01 协调，F01 主责，G01 待独立审查。FND-007 为 `blocked`。PR #8 保存原治理方案和隔离分支演练，本轮从同一 head 复核 GitHub 和所有者设置。
 
 ## 当前设置和验证范围
 
-仓库 `origami00/Visual_Story_Studio` 属于个人账号 `origami00`，可见性为 private。GitHub API 和 `git ls-remote --symref origin HEAD` 均确认默认分支为 `main`，提交为 `80bf79bd5490c10ec26824bc1f6a59f96237dd76`。
+仓库 `origami00/Visual_Story_Studio` 属于个人账号 `origami00`，可见性为 private。GitHub API 和 `git ls-remote --symref origin HEAD …` 确认默认分支 `main` 为 `80bf79bd5490c10ec26824bc1f6a59f96237dd76`。所有者账单概览显示 GitHub Free。仓库 Rulesets 页面无已创建条目，新建 Branch Ruleset 表单提示当前私有仓库的规则不会生效。
 
 | 项目 | 当前证据 | 待补齐 |
 |---|---|---|
 | 分支保护 | `GET /branches/main` 返回 `protected=false` 和 `protection.enabled=false` | 在 GitHub 建立并读回生效规则 |
 | 必过检查 | 同一响应的 `enforcement_level=off`，`contexts=[]`，`checks=[]` | 要求 GitHub Actions 上报的 `validate-foundation` |
-| 独立审批 | `GET /branches/main/protection/required_pull_request_reviews` 返回 403 `Resource not accessible by integration`。PR #1 至 #7 的 review 列表均为空 | 建立最低 1 个独立批准的规则，并确认有权限的非作者审查者 |
-| 直接推送与管理员例外 | 保护详情、`restrictions` 和 `enforce_admins` 都返回 403 `Resource not accessible by integration`。`main` 的已知保护状态为关闭 | 以 PR 为唯一进入受保护分支的路径，并核实规则生效且没有绕过例外。对 main 的直接推送按项目纪律保留禁令 |
-| Ruleset | 两次 GET 返回 403 `Upgrade to GitHub Pro or make this repository public to enable this feature.` | 所有者确认私有仓库具备套餐能力 |
-| 按分支读取 rules 与协作者清单 | GitHub 连接器的 Fetch 返回 400 路由限制。协作者权限专用调用在参数校验层失败 | 用所有者页面核对规则及审查者现有权限 |
+| 独立审批 | `GET /branches/main/protection/required_pull_request_reviews` 返回 403 `Resource not accessible by integration`。本轮 PR #1、#5、#6、#7、#8 的 review 列表均为空 | 设置 1 个独立批准，核实非作者的写权限及真实审批 |
+| 直接推送与管理员例外 | `GET /branches/main/protection` 和 `/enforce_admins` 返回 403 `Resource not accessible by integration`。分支摘要显示 `main` 的保护关闭 | 通过 PR 规则和空 bypass list 强制执行，项目的 main 直推禁令持续适用 |
+| Ruleset | `GET /rulesets` 返回 403 `Upgrade to GitHub Pro or make this repository public to enable this feature.`。所有者设置显示当前为 Free，列表无规则 | 所有者决定是否升级到能为个人私有仓库执行 Branch Ruleset 的套餐 |
+| 按分支读取规则与协作者清单 | 连接器 Fetch 对 `GET /rules/branches/main` 和 `GET /collaborators?affiliation=all&per_page=100` 返回 400 路由限制。专用权限查询成功确认 `origami00` 为 admin，同一身份是本轮各草稿作者。所有者 Collaborators 页面要求 `Confirm access` | 所有者重新认证后核对现有协作者，提供有写权限且非作者的 GitHub 登录名。已有适任者可直接使用现有权限 |
 | 合并权限 | 当前连接账号为 `origami00`。仓库元数据返回 `permissions.admin=true` 和 `permissions.push=true`。merge commit、squash、rebase 均可用，auto merge 关闭 | 仓库角色属于基础权限。实际合并能力取决于 PR 状态和后续规则，由有写权限、获任务授权的人操作。当前草稿和审核证据另行核对 |
 
 上表的两类 403 分别来自保护详情对集成身份的访问限制和 Ruleset 功能的套餐限制。能通过连接器读到仓库的角色标记，并创建分支和 PR，仍需按具体端点授权核对管理能力。独立批准的先决条件是审查角色由不同于作者的 GitHub 身份承担，并具备仓库写权限。是否新增权限由所有者单独决定。[GitHub 合并权限](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-a-pull-request)
@@ -30,7 +30,9 @@
 
 ## 待明确授权的最小设置
 
-推荐保留私有仓库。所有者先确认现有账号套餐。若当前不支持个人私有仓库的 Ruleset，保留私有的可用方案为 GitHub Pro，涉及周期费用，需另行确认。套餐具备能力后，由所有者在仓库 Settings → Rules → Rulesets 配置一条分支规则。连接器仍能读内容和 CI，管理端点的限制以所有者页面或获准的管理连接核验。[GitHub Ruleset 套餐与权限](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)
+保留私有仓库。GitHub 官方资料和 REST 403 提示个人私有仓库的分支 Ruleset 可使用 GitHub Pro。当前 Free 的 Branch Ruleset 表单提示规则不生效，并展示迁往 GitHub Team 组织的入口。若所有者批准并启用 Pro，需回读该仓库的分支规则能力和实际生效设置。套餐变更和周期费用由所有者决定。[账单概览](https://github.com/settings/billing) · [GitHub Ruleset 套餐与权限](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)
+
+在 [Collaborators](https://github.com/origami00/Visual_Story_Studio/settings/access) 完成所有者认证并检查现有访问权限。确认有效的非作者 Write 或更高权限账号后，由对方审查 PR #5 和 #6 的当前 head。只有没有适任协作者时才需所有者指定账号并授权授予最低所需权限。应用分支保护也需所有者明确授权，可由所有者在 [Settings → Rulesets → New branch ruleset](https://github.com/origami00/Visual_Story_Studio/settings/rules/new?target=branch) 按下表保存。
 
 | 设置 | 拟用值 | 影响 |
 |---|---|---|
@@ -42,4 +44,6 @@
 
 审批数量、检查名称和目标分支均属于此次拟议授权范围。一个已获仓库写权限的非作者可以担任独立审查者。若现有参与人权限不足，先提交最小权限调整以供所有者批准。[创建 GitHub Ruleset](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository)
 
-启用后复核规则处于 Active 且命中 `main`。在真实 PR 页面核对缺少检查或批准时显示阻止合并，并在实际 head SHA 的检查通过和独立批准后确认门禁就绪。通过同配置的隔离保护分支实测直接推送拒绝需要明确授权其新增规则范围。对 `main` 维持项目的直接推送禁令，合并按独立授权办理。
+启用后回读 `main-governance` 为 Active、目标仅 `refs/heads/main`、空 bypass list、PR 与审批参数、必过检查来源以及强推和删除限制。核对 `main` 的有效规则，连接器权限不足时用所有者设置页回读。真实验证入口为 base 指向 `main` 的 [Foundation PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1)，当前仍为草稿，候选 head `9868b68` 已有 [pull_request 检查](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682059403/job/132714603396)。待该 PR 按流程进入 ready for review，在实际 head 对照审批、必过 CI 与合并门禁。PR #5 至 #8 的 base 均为工作分支，其绿色检查无法证明 `main` 门禁生效。
+
+交给所有者的是部署和回读路径。核实已启用规则及当前真实 PR 的平台门禁后，由 G01 独立复核。`main` 禁止直接推送，实测其门禁以有效规则和真实 PR 为证据。任何合并单独取得授权。

@@ -1,12 +1,12 @@
 # FND-010 小规模并行试运行准备
 
-2026-11-15 由 A01 协调，G05 负责独立 QA，当前为 `blocked`。与 FND-007 同轮准备两个任务包，执行和计时从依赖放行后的实际派发开始。
+2026-11-15 由 A01 协调，G05 负责独立 QA，当前为 `blocked`。两份既有任务包继续待派发，执行和计时从依赖放行后的实际启动开始。
 
 | 任务板依赖 | 本轮核对 | 启动需要 |
 |---|---|---|
 | FND-004 | `accepted`，已批准四模型分工 | 沿用现有岗位配置 |
-| FND-006 | `review`，云端 PR #5、SHA 对应 CI 和 Windows 复验、PR #6 证据均在 | 由已有独立审查流程处理现有证据 |
-| FND-007 | `blocked`，main 无强制保护，ruleset 接口报告私有仓库套餐限制 | 所有者明确批准规则和需要的套餐或权限调整，复核生效的 PR、独立批准、必过检查和直接推送门禁 |
+| FND-006 | `review`，A02 已复核云端 PR #5、同 SHA 的 CI 与 Windows 复验证据及 PR #6 | 有写权限的非作者完成当前 head 的 GitHub 审查。[A02 审查](reviews/2026-11-15-fnd006-a02-review.md) |
+| FND-007 | `blocked`，main 无强制保护，已确认所有者为 GitHub Free | 套餐具备私有分支规则能力且所有者授权规则，回读生效设置和真实 PR 的独立审批与 GitHub Actions 必过检查 |
 | FND-008 | `accepted`，Foundation 基础 CI 已有成功运行 | 为试运行中的每个 PR 核对实际 head 上的适用检查 |
 
 FND-009 已有合成实验与 PR #7，维持 `review`。FND-011 仍等待诸项前置、独立 QA 及人工验收。参与账号与角色以项目现有批准为准。[统一任务板](../../DEVELOPMENT_TASK_BOARD.md) · [治理核验与配置方案](FND007_GOVERNANCE_PLAN.md)
@@ -20,7 +20,9 @@ FND-009 已有合成实验与 PR #7，维持 `review`。FND-011 仍等待诸项�
 | FND-010-A | H01 | G05 | `README.md` | `codex/fnd010-a-readme`，`F:/VSS-Worktrees/fnd010-a-readme` | 增加指向已有 `docs/development/ENVIRONMENT_ISOLATION.md` 的入口，本地核对链接真实存在和 `git diff --check` |
 | FND-010-B | F01 | G05 | `scripts/validate-foundation.ps1` | `codex/fnd010-b-validator`，`F:/VSS-Worktrees/fnd010-b-validator` | 从脚本位置确定仓库根。在仓库根和其父目录用 `pwsh -NoProfile -File <脚本绝对路径>` 各运行一次并退出 0，保留原有文件检查和岗位数语义 |
 
-本轮从工作树的父目录调用现有 validator，实际退出 1，报其相对路径找不到必需文件。它提供了 FND-010-B 的改动前证据。两个任务的允许路径交集为空，待放行后按指定文件工作。
+PR #8 上轮从工作树父目录调用 validator，因相对路径找不到必需文件而退出 1，作为 FND-010-B 的改动前证据。本轮以 `10ce2f2` 检查三个已跟踪输入 `README.md`、`docs/development/ENVIRONMENT_ISOLATION.md`、`scripts/validate-foundation.ps1`，确认任务 A 的目标文档存在，任务 B 的脚本仍从当前目录解析相对路径，文件范围无交集。未创建两项任务的分支或工作树。
+
+放行后由 A01 先确认实际集成基线的三个输入、父 PR 状态和同 SHA 的 CI，再把同一固定 SHA 交给 H01 和 F01。当前作为准备证据的 `10ce2f2` 仅是 PR #8 的草稿快照。
 
 ## 时间、证据与失败接管
 

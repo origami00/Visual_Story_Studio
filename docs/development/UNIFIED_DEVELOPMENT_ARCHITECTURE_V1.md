@@ -173,11 +173,11 @@ Foundation 期间允许文档、审计、合成夹具和受控辅助工具并行
 | FND-003 | review | A01 / G01 | 30 岗位与唯一 ID，配置部署另行验收 |
 | FND-004 | accepted | A01 / G01 | 保留已确认分工；本轮用户再次确认停止选型 |
 | FND-005 | review | E03 / F03 | 原生 debug 已验证；正式交付审核以 [PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3) 与证据为准 |
-| FND-006 | review | A01 / A02 | 云端单文件分支与 [Draft PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) 已交付，CI 与 Windows 同一提交复验通过，待独立 PR 审查 |
-| FND-007 | blocked | F01 / G01 | 隔离分支的 PR 和 CI 已实测，待所有者授权启用 main 保护与独立审批。必过项使用实际 check run 的 `validate-foundation` |
+| FND-006 | review | A01 / A02 | 云端单文件分支与 Windows 同 SHA 复验由 [A02 独立技术复核](reviews/2026-11-15-fnd006-a02-review.md)确认，待有写权限的非作者完成 GitHub 审查 |
+| FND-007 | blocked | F01 / G01 | 所有者为 GitHub Free，私有仓库的 `main` 规则与独立审批尚未生效。拟要求 GitHub Actions 的 `validate-foundation`。[治理与回读](FND007_GOVERNANCE_PLAN.md) |
 | FND-008 | accepted | F01 / G05 | 最新静态 CI 已核实；新增代码需新增相应 CI |
 | FND-009 | review | F02 / G01 | 三环境应用身份、目录、配置、SQLite、日志与资产的合成验证通过。见[隔离规范](ENVIRONMENT_ISOLATION.md)和 [Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) |
-| FND-010 | blocked | A01 / G05 | FND-006 待审与 FND-007 未放行。准备了两个不同路径的任务包。[试运行准备](FND010_PILOT_PLAN.md) |
+| FND-010 | blocked | A01 / G05 | 等待 FND-006 的正式 GitHub 审查和 FND-007 门禁验证。H01/F01 任务包已核对。[试运行准备](FND010_PILOT_PLAN.md) |
 | FND-011 | blocked | A01 / G05 + 用户 | 全部退出条件、独立报告、明确人工批准 |
 
 部署子任务 FND-003-DEPLOY：本机核验配置、发现机制和继承权限，分批登记 30 个岗位，已启动 A01 与代表岗位，状态 review；主责 A01，独立审查 G01。[部署状态](AGENT_DEPLOYMENT_STATUS.md)区分 30 岗位发现、实际启动和验收。不再次做模型选型，不以本结果代替 FND-010。
@@ -201,7 +201,7 @@ Foundation 期间允许文档、审计、合成夹具和受控辅助工具并行
 
 # 11 主应用 P0 P1 P2 路线
 
-P0-01 保持 accepted；P0-02 in_progress，按第 4 节顺序推进。P0-03 项目包/路径/备份恢复由 E02 主责，P0-04 工程持续交付由 F01 主责，P0-05 API/CLI 契约由 C04 主责，P0-06 UI/UX 由 I01 主责，P0-07 质量体系由 G05 主责，P0-08 V0.1 范围由 A03 主责。上述 P0-03..08 当前为 proposed，分别由 G01、G05、G03、I03、G01、A01 独立复核，范围冻结须用户批准。
+P0-01 保持 accepted；P0-02 in_progress，按第 4 节顺序推进。P0-03 项目包/路径/备份恢复由 E02 主责，P0-04 工程持续交付由 F01 主责，P0-05 API/CLI 契约由 C04 主责，P0-06 UI/UX 由 I01 主责，P0-07 质量体系由 G05 主责，P0-08 V0.1 范围由 A03 主责。P0-03、P0-04、P0-05、P0-07、P0-08 为 proposed，分别由 G01、G05、G03、G01、A01 独立复核。P0-06 已启动 UI/UX 增量设计，状态 in_progress，由 I03 独立复核。首发范围冻结须用户批准。[前端 UI 架构增量接入规范 V0.2](https://chatgpt.com/space/page_c44d65c8307881919e38c62c90541459)
 
 保留原路线图的 V0.1 候选范围：Project/Work、基础世界观和人物、故事骨架、多正文版本、小说/基础剧本编辑、自动保存与检查点、图片地图、基础工作空间、安全 CLI、ZIP 分发。它仍需 P0-08 正式冻结，不能将建议列表写成已批准完整发布范围。
 

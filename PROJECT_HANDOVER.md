@@ -1,12 +1,12 @@
 # Visual Story Studio 接续入口
 
-2026-11-15 最新任务为 FND-007，由 A01 协调，F01 主责，G01 待审。治理状态为 `blocked`，隔离验证交付为 `review`。
+2026-11-15 A01 协调 FND-007 及 FND-006 跟进。FND-007 由 F01 主责、G01 待审，状态 `blocked`。FND-006 由 A01 主责、A02 完成只读技术复核，状态 `review`。[本轮 A–G 报告](docs/development/reports/2026-11-15-fnd006-007-followup.md)
 
-主分支当前未受保护，ruleset 读取受私有仓库套餐限制。所有者按治理方案确认套餐、独立审查账号和单条 main 规则，再授权设置调整。隔离任务分支、草稿与 CI 已实测。FND-010 的两项准备记录在案，待核对 FND-006 的审查及 FND-007 门禁后才派发。[Draft PR #8](https://github.com/origami00/Visual_Story_Studio/pull/8) · [治理方案](docs/development/FND007_GOVERNANCE_PLAN.md) · [试运行准备](docs/development/FND010_PILOT_PLAN.md) · [A–G 开发报告](docs/development/reports/2026-11-15-fnd007-development-report.md)
+所有者当前为 GitHub Free，仓库保持私有。下一步由所有者确认是否授权具备私有分支 Ruleset 能力的套餐和 `main-governance`，并在 Collaborators 认证后确认一个具有写权限的非作者。规则启用后回读实际参数并在目标为 `main` 的 PR #1 验证审批和 CI 门禁。两项前置放行后，A01 确认同一基线再派发 H01、F01，G05 做独立 QA。[治理方案](docs/development/FND007_GOVERNANCE_PLAN.md) · [试运行准备](docs/development/FND010_PILOT_PLAN.md)
 
 Windows 隔离层和三环境原生入口已交付。6 项合成集成测试在本机与 GitHub Windows Runner 通过。审查按 PR 当前 head 核对证据。P0-03 接续正式 Tauri 安装包及 Local AppData 路由。FND-007 治理门禁仍由所有者处理。[Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) · [隔离规范](docs/development/ENVIRONMENT_ISOLATION.md) · [A–G 开发报告](docs/development/reports/2026-11-15-fnd009-development-report.md)
 
-前轮云端单文件演练的 CI 和 Windows 本地复验均对应提交 `689b7931663c51d763e8b22c353e2f1bc24769fb`。[Draft PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) · [FND-006 开发报告](docs/development/reports/2026-11-15-fnd006-development-report.md)
+云端单文件演练的 CI 和 Windows 复验绑定 `689b7931663c51d763e8b22c353e2f1bc24769fb`。A02 已核对云端提交与 PR #6 记录。GitHub 审查待有写权限的非作者完成。[PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) · [PR #6](https://github.com/origami00/Visual_Story_Studio/pull/6) · [A02 审查记录](docs/development/reviews/2026-11-15-fnd006-a02-review.md)
 
 前轮 FND-003-DEPLOY 的本机岗位配置、验证和独立复核保留在 [Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4) 及[部署状态](docs/development/AGENT_DEPLOYMENT_STATUS.md)。
 
@@ -36,6 +36,6 @@ Windows 隔离层和三环境原生入口已交付。6 项合成集成测试在�
 
 ## 恢复与协作
 
-原仓库 `F:/Visual_Story_Studio` 位于 `foundation/bootstrap`，保留已存在的未跟踪文件。本轮工作树为 `F:/VSS-Worktrees/fnd007-governance`。下一轮重新 fetch，核对 PR 当前 head 和各工作树状态，再使用派发的分支与路径。
+原仓库 `F:/Visual_Story_Studio` 位于 `foundation/bootstrap`，保留已存在的未跟踪文件。本轮工作树为 `F:/VSS-Worktrees/fnd006-007-followup`，分支 `codex/fnd006-007-followup`。下一轮先核对 PR 当前 head、有效规则、审批记录和工作树状态，再按放行结果使用相应分支。
 
 未完成项目目标不得自动标记 done。最终报告与 PR 中区分本地测试、内部独立审查、GitHub approval、正式人工验收。高风险迁移、权限变更、正式发布仍需相应批准。

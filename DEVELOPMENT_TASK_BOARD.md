@@ -21,11 +21,11 @@
 | FND-005-DEPS | C | E01 | G01 | review | FND-005-R1 | dependency audit、toolchain-spike-versions.json；官方约束和实际锁定版本 |
 | FND-005-SQLITE | C | B03 | G01 | review | FND-005-DEPS、FND-005-LINK | spikes/sqlite-backup、对应 audit；合成 WAL/JSON/备份恢复与完整性 |
 | FND-005-TAURI | C | E01 | G01 | review | FND-005-PATH、FND-005-LINK、FND-005-DEPS | spikes/tauri-windows、Invoke-TauriSpike.ps1、对应 audit；native debug、UI/IPC/正常退出 |
-| FND-006 | C | A01 | A02 | review | FND-001 | 云端单文件 [Draft PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5)，提交 `689b793` 的 [CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43695570227) 和 Windows 本地复验均通过。见[开发报告](docs/development/reports/2026-11-15-fnd006-development-report.md) |
-| FND-007 | C | F01 | G01 | blocked | 所有者确认私有仓库的套餐能力及规则授权 | 隔离 Worktree、独立分支、草稿 PR、CI 已验证，main 保护和独立审批门禁待启用与核验。[治理方案](docs/development/FND007_GOVERNANCE_PLAN.md) · [Draft PR #8](https://github.com/origami00/Visual_Story_Studio/pull/8) |
+| FND-006 | C | A01 | A02 | review | FND-001 | PR #5 的同 SHA CI 和 Windows 复验证据可复用，PR #6 交接一致。[A02 独立技术复核](docs/development/reviews/2026-11-15-fnd006-a02-review.md)已归档，仍待具备写权限的非作者在 GitHub 审查 |
+| FND-007 | C | F01 | G01 | blocked | 可执行私有分支规则的套餐、规则授权和合格审查者 | 所有者为 GitHub Free，`main` 保护和必过检查关闭。待启用并回读 Ruleset，在 base 为 `main` 的 PR #1 上核对有效门禁。[治理方案](docs/development/FND007_GOVERNANCE_PLAN.md) |
 | FND-008 | C | F01 | G05 | accepted | FND-002/003 | Foundation 静态 CI；新增代码检查另行验收 |
 | FND-009 | A/C | F02 | G01 | review | FND-005 的设计输入 | 三个 Windows 应用身份和配置、SQLite、日志、资产的环境绑定已实现。6 项合成集成测试通过，48 次跨环境请求全部拒绝。[隔离规范](docs/development/ENVIRONMENT_ISOLATION.md) · [Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) |
-| FND-010 | C | A01 | G05 | blocked | FND-004/008 accepted，FND-006 review，FND-007 blocked | 两个互斥任务包已准备，等待派发。正式验收使用实际并行时长、独立 PR/CI、QA 和失败接管。[试运行准备](docs/development/FND010_PILOT_PLAN.md) |
+| FND-010 | C | A01 | G05 | blocked | FND-004/008 accepted，FND-006 等待 GitHub 独立审查，FND-007 等待有效门禁 | 两份任务包及候选基线已核对，待放行后以同一确认 SHA 启动 H01/F01。正式验收使用实际并行时长、独立 PR/CI、QA 和失败接管。[试运行准备](docs/development/FND010_PILOT_PLAN.md) |
 | FND-011 | A/B/C | A01 | G05 | blocked | FND-001..010 | 验收报告；独立审查 + 用户批准 |
 | P0-01 | A | A02 | G01 | accepted | 已冻结 | 不修改冻结规范 |
 | P0-02 | A | B01 | G02 | in_progress | FND-011、工具链/manifest | 数据库候选在资料空间，仓库正式实现尚待 |
@@ -37,7 +37,7 @@
 | P0-03 | A | E02 | G01 | proposed | 原路线图 | docs 专项设计；项目包与数据安全，实施路径另行派发 |
 | P0-04 | A | F01 | G05 | proposed | 原路线图 | docs 专项设计；工程持续交付，实施路径另行派发 |
 | P0-05 | A | C04 | G03 | proposed | 原路线图 | docs 专项设计；API与CLI契约，实施路径另行派发 |
-| P0-06 | A | I01 | I03 | proposed | 原路线图 | docs 专项设计；全局UI与工作空间，实施路径另行派发 |
+| P0-06 | A | I01 | I03 | in_progress | 资料空间统一路线图与 UI 增量规范 | [UI 架构增量接入规范 V0.2](https://chatgpt.com/space/page_c44d65c8307881919e38c62c90541459)；设计审查待完成，正式实施路径另行派发 |
 | P0-07 | A | G05 | G01 | proposed | 原路线图 | docs 专项设计；测试与质量体系，实施路径另行派发 |
 | P0-08 | A | A03 | A01 | proposed | 原路线图 | docs 专项设计；V0.1范围冻结，实施路径另行派发 |
 | DDP-00 | B | A02 | G01 | proposed | 设计 V1.0 | 四份详细设计/兼容审计；正式路径在 DDP-00 收敛后派发 |
