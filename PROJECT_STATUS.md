@@ -2,6 +2,8 @@
 
 日期：2026-11-15；任务 INT-001；主责 A01；状态 review。当前实施依据见 [统一路线图](docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md)。
 
+本轮交付已提交 [Draft PR #2](https://github.com/origami00/Visual_Story_Studio/pull/2)。[DevelopmentReport](docs/development/reports/2026-11-15-development-report.md) 与 JSON 记录 A–G、内部独立审查及证据；实现 SHA b1113e4 的 Windows CI 已成功，最新报告提交检查以 PR 当前 HEAD 为准。
+
 ## 三条主线
 
 | 主线 | 状态 | 当前事实 | 下一门槛 |

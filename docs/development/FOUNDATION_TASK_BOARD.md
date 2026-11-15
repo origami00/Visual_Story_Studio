@@ -23,6 +23,8 @@
 
 ## Verified execution facts — 2026-11-15
 
+最新接管记录优先于下方历史快照：[统一任务板](../../DEVELOPMENT_TASK_BOARD.md)、[本轮报告](reports/2026-11-15-development-report.md)。FND-004 保持 accepted；FND-007 blocked；FND-005 validation。内部并行取证和独立复核不等于 FND-010/011 验收。交付 [PR #2](https://github.com/origami00/Visual_Story_Studio/pull/2) 为 draft。
+
 - Existing local repository: `F:\Visual_Story_Studio`. It is already connected to Codex locally and configured for cloud repository access. Do not reclone or repeat repository connection setup.
 - Local branch: `foundation/bootstrap`; upstream: `origin/foundation/bootstrap`; working tree clean. User reports local branch fast-forwarded to `2921b63` and matches the remote tracking branch at that point.
 - Git 2.48.1.windows.1; Codex 0.169.0-alpha.11.1; Node v22.19.0; pnpm 11.7.0.

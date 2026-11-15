@@ -7,15 +7,15 @@
 | ID | 主线 | Owner | Reviewer | 状态 | 依赖 | 允许路径与验收 |
 |---|---|---|---|---|---|---|
 | INT-001 | A/B/C | A01 | G01 | review | 正式来源、本轮 Git 快照 | 根状态/交接/任务文档，docs/development；三线来源、状态与依赖一致 |
-| INT-001-SRC | A | A02 | G01 | in_progress | 指定正式页面 | docs/development/audits/2026-11-15-source-audit.md；完整读取与版本裁决 |
-| INT-002 | B/C | F01 | G01 | in_progress | Dashboard 设计 | scripts/development、tests/development、SESSION_EVIDENCE.md；真实 Git、合成测试、无自动验收 |
+| INT-001-SRC | A | A02 | G01 | review | 指定正式页面 | docs/development/audits/2026-11-15-source-audit.md；完整读取与版本裁决 |
+| INT-002 | B/C | F01 | G01 | review | Dashboard 设计 | scripts/development、tests/development、SESSION_EVIDENCE.md；真实 Git、合成测试、无自动验收 |
 | FND-001 | C | A02 | G01 | accepted | — | 保留既有审计 |
 | FND-002 | C | A01 | G01 | review | FND-001 | AGENTS.md；独立审查 |
 | FND-003 | C | A01 | G01 | review | FND-002 | AGENT_ROSTER.md；30 ID/9部门 |
 | FND-003-DEPLOY | C | A01 | G01 | ready | 已批准分工 | 配置规范/部署状态文档；先审计真实 schema，后分配 .codex 具体路径 |
 | FND-004 | C | A01 | G01 | accepted | 用户再次确认 | 已结束模型选型，不追加 benchmark |
 | FND-005 | C | E03 | F03 | validation | FND-001 | Windows 审计、兼容矩阵；Tauri build/launch 尚待 |
-| FND-005-R1 | C | E03 | G01 | in_progress | FND-005 | audits/2026-11-15-windows-revalidation.md、scripts/audit-windows-toolchain.ps1；真实命令证据 |
+| FND-005-R1 | C | E03 | G01 | validation | FND-005 | audits/2026-11-15-windows-revalidation.md、scripts/audit-windows-toolchain.ps1；真实命令证据 |
 | FND-006 | C | A01 | A02 | ready | FND-001 | 单独云端任务协议/报告；实际云端→PR→Windows |
 | FND-007 | C | F01 | G01 | blocked | 所有者治理处理 | GIT_WORKFLOW.md/证据；强制保护与必过检查、独立审查 |
 | FND-008 | C | F01 | G05 | accepted | FND-002/003 | Foundation 静态 CI；新增代码检查另行验收 |
