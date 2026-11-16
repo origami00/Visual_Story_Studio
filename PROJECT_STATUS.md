@@ -8,9 +8,9 @@
 |---|---|---|
 | 主应用 | `in_progress` | P0-01 `accepted`，P0-02、P0-06 `in_progress`。D10 67/67 为来源页历史证据。正式 MigrationRunner 依赖 FND-011 及可追溯 SQL/manifest |
 | 开发驾驶舱 | `proposed` | V1.0 设计与过渡证据导出器。DDP-00 详细设计现为 review，DDP-01 起依赖 G1 |
-| 多智能体 | `in_progress` | 可信工作树发现 30 岗位；历史 5 岗位实跑。FND-006 证据恢复 `review`，FND-007 `validation`；FND-010/011 `blocked` |
+| 多智能体 | `in_progress` | 可信工作树发现 30 岗位；历史 5 岗位实跑。FND-006 证据恢复 `review`，FND-007 `accepted`；FND-010/011 `blocked` |
 
-规则集 `27316392` 的批准数已从 1 改为 0，PR、`validate-foundation`、删除和非快进保护经回读确认生效。[PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 目标为 `main`，当前 head `1150275e4632d6885a739aa3c34e600ea9b62aaf` 的 [CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43795782095/job/133064156216) 成功，等待所有者对指定 head 授权。
+规则集 `27316392` 的审批数经合并后回读仍为 0，PR、`validate-foundation`、删除和非快进保护继续生效。所有者授权的 [PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 已以 merge commit 合入 `main`，提交为 `8d5ef958835b574e54e857287b2387fd999fd5e1`，该提交的 [Windows CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43797907109/job/133070844380) 成功。FND-007 为 `accepted`。
 
 下文保留 2026-11-15 的交付记录，当前分支和门禁使用上方快照。
 

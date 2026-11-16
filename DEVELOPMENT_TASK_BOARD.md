@@ -22,10 +22,10 @@
 | FND-005-SQLITE | C | B03 | G01 | review | FND-005-DEPS、FND-005-LINK | spikes/sqlite-backup、对应 audit；合成 WAL/JSON/备份恢复与完整性 |
 | FND-005-TAURI | C | E01 | G01 | review | FND-005-PATH、FND-005-LINK、FND-005-DEPS | spikes/tauri-windows、Invoke-TauriSpike.ps1、对应 audit；native debug、UI/IPC/正常退出 |
 | FND-006 | C | A01 | A02 | review | FND-001 | 云端与同 SHA Windows 证据已恢复，待所有者复核。见[本轮报告](docs/development/reports/2026-11-16-takeover-fnd006.md) |
-| FND-007 | C | F01 | G01 | validation | 所有者复核、当前 head CI、实合并回读 | 线上批准数 0，PR/CI 及分支保护生效。[PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 当前检查成功，待所有者复核授权 |
+| FND-007 | C | F01 | G01 | accepted | 所有者复核、同 head CI、实合并回读 | [PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 已按授权合入 `main` 的 `8d5ef95`，规则保护回读与 [Windows CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43797907109/job/133070844380) 均通过 |
 | FND-008 | C | F01 | G05 | accepted | FND-002/003 | Foundation 静态 CI；新增代码检查另行验收 |
 | FND-009 | A/C | F02 | G01 | review | FND-005 的设计输入 | 原生 CI 与合成隔离证据见 [Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7)，正式复核待接续 |
-| FND-010 | C | A01 | G05 | blocked | FND-004/006/007/008 | FND-006 的可审交付与 FND-007 的合并演练尚待接续。随后以两条独立 worktree/PR、实际并行、CI、G05 QA 与失败恢复验收 |
+| FND-010 | C | A01 | G05 | blocked | FND-004/006/007/008 | FND-007 已验收，仍待 FND-006 复核与接续。其余条件齐备后核验两条独立 worktree/PR、实际并行、CI、G05 QA 与失败恢复 |
 | FND-011 | A/B/C | A01 | G05 | blocked | FND-001..010 | 验收报告；独立审查 + 用户批准 |
 | P0-01 | A | A02 | G01 | accepted | 已冻结 | 不修改冻结规范 |
 | P0-02 | A | B01 | G02 | in_progress | FND-011、依赖兼容、来源与 manifest | 定向复查仍未取得原始 SQL、测试或 manifest。先核对文件来源和 SHA-256，历史 67/67 待按原件复现 |

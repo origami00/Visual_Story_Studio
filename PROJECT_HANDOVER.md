@@ -4,7 +4,7 @@
 
 优先读[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-fnd007-ddp00-development-report.md)、[当前状态](PROJECT_STATUS.md)和[统一任务板](DEVELOPMENT_TASK_BOARD.md)。
 
-规则集 `27316392` 的批准数已从 1 改为 0，PR、`validate-foundation`、删除和非快进保护经回读确认生效。[PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 目标为 `main`，当前 head `1150275e4632d6885a739aa3c34e600ea9b62aaf` 的 [CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43795782095/job/133064156216) 成功，等待所有者对指定 head 授权。
+规则集 `27316392` 的审批数经合并后回读仍为 0，PR、`validate-foundation`、删除和非快进保护继续生效。所有者授权的 [PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 已以 merge commit 合入 `main`，提交为 `8d5ef958835b574e54e857287b2387fd999fd5e1`，该提交的 [Windows CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43797907109/job/133070844380) 成功。FND-007 为 `accepted`。
 
 P0-02 先核对可追溯 SQL、测试与 manifest，本轮未取得原始文件。[DDP-00 详细设计](docs/development/dashboard/DDP-00-ARCHITECTURE.md)已作为独立文档交付复核。FND-010/011 按各自验收条件接续。
 

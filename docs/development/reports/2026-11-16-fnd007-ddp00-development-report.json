@@ -11,7 +11,7 @@
         "id": "FND-007",
         "owner": "F01",
         "reviewer": "G01",
-        "status": "validation"
+        "status": "accepted"
       },
       {
         "id": "DDP-00",
@@ -132,8 +132,12 @@
       "base_sha": "80bf79bd5490c10ec26824bc1f6a59f96237dd76",
       "draft": false,
       "main_diff_files": 11,
-      "opened": true,
-      "url": "https://github.com/origami00/Visual_Story_Studio/pull/17"
+      "opened": false,
+      "url": "https://github.com/origami00/Visual_Story_Studio/pull/17",
+      "merged": true,
+      "merge_method": "merge",
+      "merge_commit_sha": "8d5ef958835b574e54e857287b2387fd999fd5e1",
+      "merged_at": "2026-11-16T03:22:11Z"
     },
     "design": {
       "number": 18,
@@ -142,6 +146,13 @@
       "base_sha": "887bb976ba152c001f4e79b30e5309a562c5fd89",
       "draft": true,
       "url": "https://github.com/origami00/Visual_Story_Studio/pull/18"
+    },
+    "post_merge_pr1": {
+      "number": 1,
+      "head": "030d8022ab86cbac5c105afe990b75c4af49049d",
+      "state": "closed",
+      "merged": true,
+      "merge_commit_sha": "8d5ef958835b574e54e857287b2387fd999fd5e1"
     }
   },
   "D": {
@@ -289,12 +300,66 @@
       "P0 SQLite or migrations",
       "Dashboard runtime, SSE, E2E, security or performance",
       "FND-010 parallel trial and FND-011 formal acceptance"
-    ]
+    ],
+    "post_merge": {
+      "merge_sha": "8d5ef958835b574e54e857287b2387fd999fd5e1",
+      "main": "8d5ef958835b574e54e857287b2387fd999fd5e1",
+      "old_main": "80bf79bd5490c10ec26824bc1f6a59f96237dd76",
+      "head": "1150275e4632d6885a739aa3c34e600ea9b62aaf",
+      "parents": [
+        "80bf79bd5490c10ec26824bc1f6a59f96237dd76",
+        "1150275e4632d6885a739aa3c34e600ea9b62aaf"
+      ],
+      "tree": "ffd7e09e0a83df578484d8034edb803699cd78bb",
+      "tree_matches_head": true,
+      "approval_count": 0,
+      "rules": [
+        "deletion",
+        "non_fast_forward",
+        "pull_request",
+        "required_status_checks"
+      ]
+    },
+    "main_ci": {
+      "main_sha": "8d5ef958835b574e54e857287b2387fd999fd5e1",
+      "workflow": 418571013,
+      "event": "workflow_dispatch",
+      "run": 43797907109,
+      "status": "completed",
+      "conclusion": "success",
+      "run_url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43797907109",
+      "job": 133070844380,
+      "job_url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43797907109/job/133070844380",
+      "app": 15368,
+      "steps": [
+        {
+          "name": "Set up job",
+          "result": "success"
+        },
+        {
+          "name": "Checkout",
+          "result": "success"
+        },
+        {
+          "name": "Validate Foundation baseline",
+          "result": "success"
+        },
+        {
+          "name": "Post Checkout",
+          "result": "success"
+        },
+        {
+          "name": "Complete job",
+          "result": "success"
+        }
+      ],
+      "verified": true
+    }
   },
   "E": {
     "current_statuses": {
       "FND-006": "review",
-      "FND-007": "validation",
+      "FND-007": "accepted",
       "P0-02": "in_progress",
       "DDP-00": "review",
       "FND-010": "blocked",
@@ -302,7 +367,7 @@
     }
   },
   "F": {
-    "owner_merge_authorized": false,
+    "owner_merge_authorized": true,
     "sql_test_manifest_bytes_retrieved": false,
     "ddp_product_runtime_implemented": false,
     "rule_set_backup_location": "Saved outside the repository",
@@ -311,21 +376,35 @@
       "Review or retarget dependent PRs only after checking resulting base and CI",
       "Source retrieval needs traceable original bytes",
       "DDP proposals and compatibility require approval evidence"
-    ]
+    ],
+    "merge_authorization": {
+      "pr": 17,
+      "method": "merge",
+      "head": "1150275e4632d6885a739aa3c34e600ea9b62aaf",
+      "base": "main"
+    },
+    "next_integration_conflict": {
+      "number": 2,
+      "head": "8d485ea5d18c14b056b475ef800fa65c4a99f195",
+      "base": "foundation/bootstrap",
+      "url": "https://github.com/origami00/Visual_Story_Studio/pull/2",
+      "conflict": "docs/development/GIT_WORKFLOW.md",
+      "merge_tree_exit": 1
+    }
   },
   "G": {
-    "next_owner_review": {
-      "number": 17,
-      "exact_head": "1150275e4632d6885a739aa3c34e600ea9b62aaf",
-      "base": "main",
-      "preferred_method": "merge",
-      "required_owner_authorization": true
-    },
     "dependency_gate": [
-      "owner-authorized FND-007 merge/readback",
       "FND-006 review and acceptance",
       "FND-010 pilot and G05",
       "FND-011 owner acceptance"
-    ]
+    ],
+    "next_integration": {
+      "number": 2,
+      "head": "8d485ea5d18c14b056b475ef800fa65c4a99f195",
+      "base": "foundation/bootstrap",
+      "url": "https://github.com/origami00/Visual_Story_Studio/pull/2",
+      "conflict": "docs/development/GIT_WORKFLOW.md",
+      "merge_tree_exit": 1
+    }
   }
 }
