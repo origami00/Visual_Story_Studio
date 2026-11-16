@@ -1,8 +1,8 @@
 # Visual Story Studio 统一开发任务板
 
-日期 2026-11-16，协调 A01，状态 review。[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-pr2-main-integration.md)。原 Foundation 状态保留在 docs/development/FOUNDATION_TASK_BOARD.md；本表汇总三条主线，验收依据见统一路线图。
+日期 2026-11-16，协调 A01。FND-011 与 G1 已获所有者批准，主干已回读至 `7d9bdfa93b1bd201303694470e574cadceda3c26`。[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-g1-acceptance-development-report.md) · [正式路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
 
-FND-005 处于 review。11 月 15 日的本地 debug/UI/IPC 证据见[原生验证入口](docs/development/FND005_NATIVE_VALIDATION.md)。本轮主干整合见 [PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3) 和 [A–G DevelopmentReport](docs/development/reports/2026-11-16-pr3-main-integration.md)。
+FND-005 已按验收包所列 Windows x64 Foundation 范围验收。11 月 15 日的本地 debug/UI/IPC 证据见[原生验证入口](docs/development/FND005_NATIVE_VALIDATION.md)。本轮主干整合见 [PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3) 和 [A–G DevelopmentReport](docs/development/reports/2026-11-16-pr3-main-integration.md)。
 
 每个任务指定唯一主责，独立技术复核由指定岗位执行。仓库所有者复核指定 PR/head 并明确授权后才能合入 main。下表允许路径仅为派发上限，实际执行前须在独立 worktree 明确具体文件。proposed/blocked 的任务不得据此直接启动实现。
 
@@ -12,11 +12,11 @@ FND-005 处于 review。11 月 15 日的本地 debug/UI/IPC 证据见[原生验�
 | INT-001-SRC | A | A02 | G01 | review | 指定正式页面 | docs/development/audits/2026-11-15-source-audit.md；完整读取与版本裁决 |
 | INT-002 | B/C | F01 | G01 | review | Dashboard 设计、PR #2 当前 head CI | Git 证据导出与合成测试沿用原交付。详见[本轮报告](docs/development/reports/2026-11-16-pr2-main-integration.md) |
 | FND-001 | C | A02 | G01 | accepted | — | 保留既有审计 |
-| FND-002 | C | A01 | G01 | review | FND-001 | AGENTS.md；独立审查 |
-| FND-003 | C | A01 | G01 | review | FND-002 | AGENT_ROSTER.md；30 ID/9部门 |
-| FND-003-DEPLOY | C | A01 | G01 | review | FND-003 岗位表、FND-004 已批准分工与已合入的上游 PR #3 | `.codex/config.toml`、`.codex/agents/vss_*.toml`、派发及部署文档、岗位配置和 Foundation CI。11 月 15 日的 30 岗位发现与代表会话见 [部署状态](docs/development/AGENT_DEPLOYMENT_STATUS.md)。本轮证据见 [PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4) 与 [A–G DevelopmentReport](docs/development/reports/2026-11-16-pr4-main-integration.md) |
+| FND-002 | C | A01 | G01 | accepted | FND-001 | AGENTS.md；独立审查 |
+| FND-003 | C | A01 | G01 | accepted | FND-002 | AGENT_ROSTER.md；30 ID/9部门 |
+| FND-003-DEPLOY | C | A01 | G01 | accepted | FND-003 岗位表、FND-004 已批准分工与已合入的上游 PR #3 | `.codex/config.toml`、`.codex/agents/vss_*.toml`、派发及部署文档、岗位配置和 Foundation CI。11 月 15 日的 30 岗位发现与代表会话见 [部署状态](docs/development/AGENT_DEPLOYMENT_STATUS.md)。本轮证据见 [PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4) 与 [A–G DevelopmentReport](docs/development/reports/2026-11-16-pr4-main-integration.md) |
 | FND-004 | C | A01 | G01 | accepted | 用户再次确认 | 已结束模型选型，不追加 benchmark |
-| FND-005 | C | E03 | F03 | review | FND-001 | 默认 debug/PDB、PATH、版本审计、本地 Tauri debug UI/IPC/正常退出、Windows CI 已验证；Release/打包未验收 |
+| FND-005 | C | E03 | F03 | accepted | FND-001 | 默认 debug/PDB、PATH、版本审计、本地 Tauri debug UI/IPC/正常退出、Windows CI 已验证；Release/打包未验收 |
 | FND-005-R1 | C | E03 | G01 | validation | FND-005 | audits/2026-11-15-windows-revalidation.md、scripts/audit-windows-toolchain.ps1；真实命令证据 |
 | FND-005-PATH | C | E03 | G01 | review | FND-005-R1 | scripts/toolchain/Initialize-VssToolchain.ps1、tests/toolchain/test-toolchain-path.ps1；PS5.1/7、新子进程、幂等验证 |
 | FND-005-LINK | C | E03 | G01 | review | FND-005-R1 | scripts/toolchain/Test-RustDebugLink.ps1、对应 audit；默认 dev/PDB/程序标记和有界诊断 |
@@ -26,12 +26,12 @@ FND-005 处于 review。11 月 15 日的本地 debug/UI/IPC 证据见[原生验�
 | FND-006 | C | A01 | A02 | accepted | FND-001、上游交付与任务验收 | 2026-11-16 所有者明确验收。云端与 Windows 同 SHA 的[原始证据](docs/development/reports/2026-11-15-fnd006-development-report.md)随 [PR #16](https://github.com/origami00/Visual_Story_Studio/pull/16) 合入，CI 和原件已复核。 |
 | FND-007 | C | F01 | G01 | accepted | 所有者授权、必需 CI 和合并回读 | [PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 合入 `8d5ef95`。规则集批准数 0、PR、CI、删除与非快进保护经回读确认。[主干 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43797907109/job/133070844380) |
 | FND-008 | C | F01 | G05 | accepted | FND-002/003 | Foundation 静态 CI；新增代码检查另行验收 |
-| FND-009 | A/C | F02 | G01 | review | 已合入的 FND-005 工具链交付 | [PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) 已合入。G01 已复核，最终主干的[三环境 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43826818530/job/133162516627)通过。任务验收范围见[验收包](docs/development/FND011_ACCEPTANCE_PACKAGE.md)。 |
+| FND-009 | A/C | F02 | G01 | accepted | 已合入的 FND-005 工具链交付 | [PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) 已合入。G01 已复核，最终主干的[三环境 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43826818530/job/133162516627)通过。任务验收范围见[验收包](docs/development/FND011_ACCEPTANCE_PACKAGE.md)。 |
 | FND-010 | C | A01 | G05 | accepted | FND-004/006/007/008 | 2026-11-16 所有者明确确认“FND-010 验收通过”。H01 和 F01 的独立工作树、约 8.185 秒的实际执行重叠、两份 CI、G05 复核及 A–G 报告均已复核。#19 → #20 → #21 依次合入并通过各自主干验证。[两项试运行报告](docs/development/reports/2026-11-16-fnd010-development-report.md) · [合并回读](docs/development/reports/2026-11-16-fnd011-prep-development-report.md) |
-| FND-011 | A/B/C | A01 | G05 | blocked | FND-001..010 | [验收包与九项退出条件](docs/development/FND011_ACCEPTANCE_PACKAGE.md)已准备，G05、G01、F03 已完成独立复核。待所有者确认剩余 review 项与 FND-011/G1。 |
+| FND-011 | A/B/C | A01 | G05 | accepted | FND-001..010 | 2026-11-16 所有者明确验收 `189c869a3ce8742a634c3d3571935a99da61acf2` 并批准 G1。[九项退出条件](docs/development/FND011_ACCEPTANCE_PACKAGE.md) · [本轮回执](docs/development/reports/2026-11-16-g1-acceptance-development-report.md) |
 | P0-01 | A | A02 | G01 | accepted | 已冻结 | 不修改冻结规范 |
-| P0-02 | A | B01 | G02 | in_progress | FND-011、工具链/manifest | 数据库候选在资料空间，仓库正式实现尚待 |
-| P0-02-RUNNER | A | B03 | G02 | blocked | FND-011、兼容矩阵、迁移源码/manifest | 路径待正式 scaffold 分配；14项契约与恢复 |
+| P0-02 | A | B01 | G02 | in_progress | 固定 SQL、迁移与工具链 | 五个源归档按版本核验，D10 V0.3 的 33+25+9 项测试和 Windows 驱动探针通过。[源码证据](docs/development/reports/2026-11-16-g1-acceptance-development-report.md#p0-02-源码证据) |
+| P0-02-RUNNER | A | B03 | G02 | in_progress | G1、固定 001/002/003、Windows 驱动兼容 | 独立分支 `codex/p0-02-migration-runner-20261116`，范围为已绑定并登记的项目库，按 MR-01..14 审查。无身份历史库接纳待决定。 |
 | P0-02-COMMAND | A | C03 | G03 | blocked | P0-02-RUNNER | 路径待分配；JCS/hash replay/mismatch/事务 |
 | P0-02-INTERFACES | A | C04 | G03 | blocked | P0-02-COMMAND | Tauri/CLI 统一服务与授权 |
 | P0-02-RECOVERY | A | B03 | G02 | blocked | P0-02-RUNNER | 合成旧版夹具先行；真实项目副本须另行授权 |
@@ -42,8 +42,8 @@ FND-005 处于 review。11 月 15 日的本地 debug/UI/IPC 证据见[原生验�
 | P0-06 | A | I01 | I03 | in_progress | [UI 架构增量 V0.2](https://chatgpt.com/space/page_c44d65c8307881919e38c62c90541459) | 工作空间和设计系统设计与审查。实现关联 P1-08，首发范围由 P0-08 冻结 |
 | P0-07 | A | G05 | G01 | proposed | 原路线图 | docs 专项设计；测试与质量体系，实施路径另行派发 |
 | P0-08 | A | A03 | A01 | proposed | 原路线图 | docs 专项设计；V0.1范围冻结，实施路径另行派发 |
-| DDP-00 | B | A02 | G01 | review | Dashboard V1.0、统一路线图及来源复核 | [四份详细设计](docs/development/dashboard/DDP-00-ARCHITECTURE.md)及[本轮 A–G](docs/development/reports/2026-11-16-pr18-main-integration.md)由 [PR #18](https://github.com/origami00/Visual_Story_Studio/pull/18)交付。DDP-D01..07 为 proposed，DDP-01 继续依赖 DDP-00 审查与 G1 |
-| DDP-01 | B | B02 | G02 | proposed | DDP-00、FND-011 | SQLite/状态/迁移；正式路径在 DDP-00 收敛后派发 |
+| DDP-00 | B | A02 | G01 | review | Dashboard V1.0、统一路线图及来源复核 | [四份详细设计](docs/development/dashboard/DDP-00-ARCHITECTURE.md)及[本轮 A–G](docs/development/reports/2026-11-16-pr18-main-integration.md)由 [PR #18](https://github.com/origami00/Visual_Story_Studio/pull/18)交付。DDP-D01..07 为 proposed。G1 已满足，DDP-01 仍依赖设计收敛和独立 SQLx 兼容验证 |
+| DDP-01 | B | B02 | G02 | proposed | DDP-00 设计收敛、驾驶舱依赖验证 | SQLite/状态/迁移；正式路径在 DDP-00 收敛后派发 |
 | DDP-02 | B | C02 | G03 | proposed | DDP-01 | Axum/启动/权限；正式路径在 DDP-00 收敛后派发 |
 | DDP-03 | B | C03 | G03 | proposed | DDP-02 | 事件/SSE/恢复；正式路径在 DDP-00 收敛后派发 |
 | DDP-04 | B | D01 | G04 | proposed | DDP-03 | 前端真实数据；正式路径在 DDP-00 收敛后派发 |

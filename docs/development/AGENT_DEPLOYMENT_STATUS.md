@@ -1,8 +1,12 @@
 # Codex Agent 部署状态
 
-**任务：** FND-003-DEPLOY；**唯一主责：** A01；**独立审查：** G01；**状态：** review
+**任务：** FND-003-DEPLOY；**唯一主责：** A01；**独立审查：** G01；**状态：** accepted（2026-11-16 所有者按 Foundation 范围验收）
 
 **客户端：** 随桌面端安装的 Codex CLI 0.169.0-alpha.11.1，Windows x64
+
+[原验收范围](FND011_ACCEPTANCE_PACKAGE.md) · [本轮回执](reports/2026-11-16-g1-acceptance-development-report.md)
+
+## 2026-11-15 初始部署样本
 
 **工作树：** `F:/VSS-Worktrees/fnd003-deploy`，分支 `codex/fnd003-deploy`
 
@@ -43,4 +47,4 @@
 
 代表角色启动通过桌面随附 CLI，App Server 单独核对默认权限及指令源。A01 真实读取任务板并按继承指令报告分支与 PR 规则；H01 首次启动成功、读文本结果受 PowerShell 输出编码影响，第二次使用 UTF-8 读取后完成。其他岗位的运行能力、并发上限、真实文件写入和云端派发未据此验收。
 
-截至本轮，5 个不同岗位实际启动，共 6 次会话（含 H01 重试）；G01 复核范围见[审查记录](reviews/2026-11-15-fnd003-g01-review.md)。见[部署手册](CODEX_AGENT_DEPLOYMENT_GUIDE.md)、[A–G 开发报告](reports/2026-11-15-fnd003-development-report.md)和[运行收据](reports/2026-11-15-fnd003-agent-runtime.json)。通过 [Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4) 交付，任务维持 review。
+2026-11-15 的部署样本中，5 个不同岗位实际启动，共 6 次会话（含 H01 重试）；G01 复核范围见[审查记录](reviews/2026-11-15-fnd003-g01-review.md)。见[部署手册](CODEX_AGENT_DEPLOYMENT_GUIDE.md)、[A–G 开发报告](reports/2026-11-15-fnd003-development-report.md)和[运行收据](reports/2026-11-15-fnd003-agent-runtime.json)。通过 [Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4) 交付，当时为 review。该 PR 后续按所有者授权合入 main。

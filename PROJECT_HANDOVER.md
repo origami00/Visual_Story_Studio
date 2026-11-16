@@ -2,9 +2,9 @@
 
 ## 当前接续 · 2026-11-16
 
-从主干 `189c869a3ce8742a634c3d3571935a99da61acf2` 接续。FND-006 与 FND-010 均已由所有者验收，合并顺序、原始证据和 CI 见[本轮 A–G](docs/development/reports/2026-11-16-fnd011-prep-development-report.md)。FND-011 供所有者复核的九项退出条件和确认清单见[Foundation 验收包](docs/development/FND011_ACCEPTANCE_PACKAGE.md)。
+从远端 `main` `7d9bdfa93b1bd201303694470e574cadceda3c26` 接续。[PR #22](https://github.com/origami00/Visual_Story_Studio/pull/22) 已合入，两个父提交、文件树和主干验证见[本轮 A–G](docs/development/reports/2026-11-16-g1-acceptance-development-report.md)。所有者批准了[验收包](docs/development/FND011_ACCEPTANCE_PACKAGE.md)所列任务和 G1，FND-006 与 FND-010 沿用原验收。
 
-B01 可继续 P0-02 源码与 manifest 的取证。正式主应用与驾驶舱工程继续依赖 G1 和各自实现条件。[当前任务板](DEVELOPMENT_TASK_BOARD.md) · [资料空间统一路线](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
+B01 已核定 P0-02 的库中源归档。B03 在独立分支实现已绑定并登记版本的库升级，G02 按 MR-01..14 复核。DDP-00 仍为 review，DDP-01 等待设计收敛和独立 SQLx 兼容验证。[任务板](DEVELOPMENT_TASK_BOARD.md) · [P0-02 接续](https://chatgpt.com/space/page_82b82645ff5c8191bbf6902a393295b7) · [统一路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
 
 ## 2026-11-15 接续记录
 
