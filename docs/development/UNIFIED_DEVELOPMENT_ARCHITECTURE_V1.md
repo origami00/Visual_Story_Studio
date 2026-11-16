@@ -37,13 +37,17 @@ Visual Story Studio 继续沿用已经冻结的产品设计。三条建设主线
 
 # 2 本轮核实的三条主线基线
 
+2026-11-16 所有者按验收包确认 FND-002、FND-003、FND-003-DEPLOY、FND-005、FND-009，批准 `189c869a3ce8742a634c3d3571935a99da61acf2` 的 FND-011 与 G1。PR #22 合入 `7d9bdfa93b1bd201303694470e574cadceda3c26`。FND-006、FND-010 沿用原验收。[本轮回执](reports/2026-11-16-g1-acceptance-development-report.md)
+
 | 主线 | 已有成果 | 当前未完成部分 | 状态 |
 |---|---|---|---|
-| A 主应用 | P0-01 逻辑架构冻结；资料空间记录 P0 + D10 002/003 固定基线验证 | 仓库无主应用 Cargo/Tauri/React 工程，无全量 D01–D10 DDL；Rust 服务、生产迁移和桌面应用尚未实现 | in_progress |
-| B 开发驾驶舱 | 完整 V1.0 设计与 DDP-00..09 分期 | 无本地服务、SQLite 事件库、实时页面或 SSE；详细数据/API/事件设计仍须收敛审查 | proposed |
-| C 多智能体研发 | 30 岗位、9 部门、四模型分工、Foundation 文档及 Windows 静态 CI；30 份配置已发现并验证代表岗位启动 | 部署独立 PR 审查、云端交付闭环、治理、隔离和并行正式验收 | in_progress |
+| A 主应用 | P0-01 逻辑架构冻结，固定 P0 + D10 002/003 已绑定源码、清单和合成复测 | P0-02 Rust MigrationRunner、业务服务和实际项目恢复验收 | in_progress |
+| B 开发驾驶舱 | V1.0 设计、DDP-00 四份候选和 INT-002 过渡证据 | DDP-00 设计与独立 SQLx 依赖验证，之后进入 DDP-01 状态库 | proposed |
+| C 多智能体研发 | 30 岗位配置、代表会话、云端交付、治理、隔离和并行试运行有验收证据，G1 已放行 | 按任务继续验证岗位实跑、独立权限及持续运行 | in_progress |
 
-数据库历史指标为 SQLite 3.46.1、22 表、64 触发器、53 显式索引、67/67 测试，且 foreign_key_check 空集、integrity_check=ok。它们来自指定 P0 + migration 002/003 报告，**本轮未重跑该数据库套件**。旧 17 表、33/43 项等数字来自不同源码修订，不能混用，也不代表全局数据库完成。
+数据库历史指标为 SQLite 3.46.1、22 表、64 触发器、53 显式索引、67/67 测试，且 foreign_key_check 空集、integrity_check=ok。它们来自指定 P0 + migration 002/003。2026-11-16 同源 67 项在 SQLite 3.50.2 复跑通过，并用 bundled SQLite 3.54.1 验证了 Windows 迁移兼容性。17 表原型的 33 项和 43 项测试各对应一组源码字节。当前覆盖集中在 P0 与 D10 迁移。[复测证据](reports/2026-11-16-g1-acceptance-development-report.md#p0-02-源码证据)
+
+### 初次接管快照 · 2026-11-15
 
 本轮开始时本地 `foundation/bootstrap` 与远端 HEAD 均为 `9868b68e078ff526bd1138b8be1778221dd4a696`，工作区干净；`main` 为 `80bf79bd5490c10ec26824bc1f6a59f96237dd76`。Foundation [PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 仍为 draft，未合并，审查列表为空。最新 [PR CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682059403) 与 [push CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682054281) 成功；仅验证 Foundation 文档/岗位/平台政策。
 
@@ -171,18 +175,19 @@ Foundation 期间允许文档、审计、合成夹具和受控辅助工具并行
 | 任务 | 当前状态 | 主责 / 审查 | 必须补齐的证据 |
 |---|---|---|---|
 | FND-001 | accepted | A02 / G01 | 保留历史接受；每轮刷新仓库快照 |
-| FND-002 | review | A01 / G01 | AGENTS 独立审查 |
-| FND-003 | review | A01 / G01 | 30 岗位与唯一 ID，配置部署另行验收 |
+| FND-002 | accepted | A01 / G01 | AGENTS 独立审查 |
+| FND-003 | accepted | A01 / G01 | 30 岗位与唯一 ID 已验收 |
+| FND-003-DEPLOY | accepted | A01 / G01 | 验收可信工作树发现、代表会话与权限样本 |
 | FND-004 | accepted | A01 / G01 | 保留已确认分工；本轮用户再次确认停止选型 |
-| FND-005 | review | E03 / F03 | 原生 debug 已验证；正式交付审核以 [PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3) 与证据为准 |
+| FND-005 | accepted | E03 / F03 | 所有者验收 Windows x64 Foundation 范围。技术证据见 [PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3) |
 | FND-006 | accepted | A01 / A02 | 同 SHA 的云端与 Windows 交付已验收，沿用[PR #16 的确认](https://github.com/origami00/Visual_Story_Studio/pull/16)。 |
 | FND-007 | accepted | F01 / G01 | [PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 已合入并验收。main 生效规则已复核。 |
 | FND-008 | accepted | F01 / G05 | 最新静态 CI 已核实；新增代码需新增相应 CI |
-| FND-009 | review | F02 / G01 | [PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) 已合入，G01 已复核，最终主干[原生 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43826818530/job/133162516627)通过。待所有者接受 Foundation 隔离范围。 |
+| FND-009 | accepted | F02 / G01 | [PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) 已合入，G01 已复核，最终主干[原生 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43826818530/job/133162516627)通过。所有者验收 Foundation 隔离与验收包所列秘密策略检查。 |
 | FND-010 | accepted | A01 / G05 | 所有者已验收，#19、#20、#21 顺序合入并验证。[本轮 A–G](reports/2026-11-16-fnd011-prep-development-report.md) |
-| FND-011 | blocked | A01 / G05 + 用户 | [验收包](FND011_ACCEPTANCE_PACKAGE.md)已准备，待所有者完成验收清单并明确批准 G1。 |
+| FND-011 | accepted | A01 / G05 + 用户 | 所有者于 2026-11-16 批准 `189c869a3ce8742a634c3d3571935a99da61acf2` 的 FND-011 与 G1。[验收包](FND011_ACCEPTANCE_PACKAGE.md) · [回执](reports/2026-11-16-g1-acceptance-development-report.md) |
 
-部署子任务 FND-003-DEPLOY：本机核验配置、发现机制和继承权限，分批登记 30 个岗位，已启动 A01 与代表岗位，状态 review；主责 A01，独立审查 G01。[部署状态](AGENT_DEPLOYMENT_STATUS.md)区分 30 岗位发现、实际启动和验收。不再次做模型选型，不以本结果代替 FND-010。
+部署子任务 FND-003-DEPLOY 已按配置发现、代表样本与继承权限范围验收，状态 accepted；主责 A01，独立审查 G01。[部署状态](AGENT_DEPLOYMENT_STATUS.md)区分 30 岗位发现、实际启动和验收。不再次做模型选型，不以本结果代替 FND-010。
 
 # 10 Dashboard DDP-00 至 DDP-09
 
@@ -229,7 +234,7 @@ GitHub 不存本地 DB、用户素材和环境秘密。新任务 worktree 从明
 
 本轮 INT-001 交付统一总架构/路线图、真实状态与任务表、来源/决策索引和接续入口。FND-005-R1 执行 Windows 实测复验。INT-002 实现过渡会话证据导出及合成仓库测试，供 Dashboard 后续接入，不代替正式 Dashboard。
 
-FND-005 与 FND-003-DEPLOY 已提交 review。下一项可执行任务为 FND-006 云端交付演练；FND-009 环境隔离另行派发。FND-007 强制门禁问题需仓库所有者处理后才能放行 FND-010/011。DDP-00 的四份详细设计可以继续编制审查；主应用 MigrationRunner 等待 G1 与依赖锁定。
+G1 已放行。[P0-02-RUNNER](https://github.com/origami00/Visual_Story_Studio/pull/24) 已由 B03 实施并通过 G02 的 MR-01..14，待所有者复核。DDP-00 继续设计及兼容复核，DDP-01 依赖设计收敛。[本轮 A–G](reports/2026-11-16-g1-acceptance-development-report.md)
 
 本轮正式产物的审查、命令结果、PR 和剩余缺口以仓库 DevelopmentReport 为准。所有阶段保持有证据的状态，不以本文件发布代替任何工程验收。
 
