@@ -1,0 +1,245 @@
+{
+  "schema": "vss.development-report.bridge",
+  "schema_version": "0.1",
+  "schema_status": "proposed",
+  "task_id": "FND-006",
+  "date": "2026-11-15",
+  "timezone": "Asia/Shanghai",
+  "A": {
+    "session_id": "05cb3d0e-8815-4ebb-a7cc-3be7205effe8",
+    "owner": "A01",
+    "independent_reviewer": "A02",
+    "status": "review",
+    "scope": "One-file Codex Cloud delivery via draft PR, Windows CI and independent local Windows replay",
+    "cloud_session": {
+      "id": "6af96f39-3780-8191-b01d-1e716ddd50ab",
+      "host_id": "durable",
+      "environment": "Visual_Story_Studio",
+      "turn_id": "01a1de5a-84b9-760b-b6aa-38c31a2405ce",
+      "status": "completed",
+      "started_at": "2026-11-15T08:37:16.000Z",
+      "completed_at": "2026-11-15T08:40:21.000Z",
+      "checkout": "/workspace/Visual_Story_Studio",
+      "system": "Linux x86_64",
+      "git_version": "2.52.0"
+    }
+  },
+  "B": {
+    "cloud_changed_paths": [
+      "docs/development/CLOUD_CODEX_SMOKE_TEST.md"
+    ],
+    "cloud_changed_path_status": "added",
+    "cloud_lines_added": 91,
+    "evidence_paths": [
+      "DEVELOPMENT_TASK_BOARD.md",
+      "PROJECT_STATUS.md",
+      "PROJECT_HANDOVER.md",
+      "docs/development/FOUNDATION_TASK_BOARD.md",
+      "docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md",
+      "docs/development/reports/2026-11-15-fnd006-development-report.md",
+      "docs/development/reports/2026-11-15-fnd006-development-report.json"
+    ]
+  },
+  "C": {
+    "repository": "origami00/Visual_Story_Studio",
+    "base_branch": "foundation/bootstrap",
+    "base_sha": "9868b68e078ff526bd1138b8be1778221dd4a696",
+    "cloud_initial_sha": "80bf79bd5490c10ec26824bc1f6a59f96237dd76",
+    "cloud_branch": "codex/fnd006-cloud-smoke",
+    "cloud_commit": "689b7931663c51d763e8b22c353e2f1bc24769fb",
+    "git_blob": "f5328b792f4a7d11601f81c6c305caff28d12b66",
+    "remote_sha": "689b7931663c51d763e8b22c353e2f1bc24769fb",
+    "pr_url": "https://github.com/origami00/Visual_Story_Studio/pull/5",
+    "pr_draft": true,
+    "pr_merged": false,
+    "pr4_head": "05f28ed67a51caf3268a0aebe5a77d5cc75e9ea8",
+    "pr4_path_count": 49,
+    "path_overlap": 0,
+    "evidence_branch": "codex/fnd006-evidence",
+    "evidence_base_branch": "codex/fnd003-deploy"
+  },
+  "D": {
+    "cloud_tools": [
+      {
+        "command": "git fetch origin foundation/bootstrap:refs/remotes/origin/foundation/bootstrap",
+        "exit_code": 0,
+        "result": "Authorized GitHub remote returned the pinned base"
+      },
+      {
+        "command": "git switch -c codex/fnd006-cloud-smoke 9868b68e078ff526bd1138b8be1778221dd4a696",
+        "exit_code": 0,
+        "result": "Independent task branch"
+      },
+      {
+        "command": "python3 UTF-8/scope/link check in the cloud turn; git diff --cached --check",
+        "exit_code": 0,
+        "result": "One staged new file, 5 links, no other changes"
+      },
+      {
+        "command": "git commit -m \"FND-006: document the Codex Cloud handoff smoke test\"",
+        "exit_code": 0,
+        "result": "689b7931663c51d763e8b22c353e2f1bc24769fb"
+      },
+      {
+        "command": "git push -u origin codex/fnd006-cloud-smoke",
+        "exit_code": 0,
+        "result": "Remote branch published from Codex Cloud"
+      },
+      {
+        "command": "GitHub connector create_pull_request in Codex Cloud",
+        "result": "success",
+        "url": "https://github.com/origami00/Visual_Story_Studio/pull/5",
+        "draft": true
+      },
+      {
+        "command": "gh pr view 5 --json url,isDraft,baseRefName,headRefName,headRefOid,statusCheckRollup",
+        "exit_code": 1,
+        "result": "GraphQL Forbidden. GitHub REST verified PR metadata."
+      }
+    ],
+    "ci": {
+      "run_id": 43695570227,
+      "job_id": 132755216742,
+      "head_sha": "689b7931663c51d763e8b22c353e2f1bc24769fb",
+      "event": "pull_request",
+      "workflow": "Foundation Windows Validation",
+      "started_at": "2026-11-15T08:40:03Z",
+      "completed_at": "2026-11-15T08:40:16Z",
+      "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43695570227",
+      "result": "success",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Validate Foundation baseline",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    "windows": {
+      "environment": "Microsoft Windows 10.0.26100",
+      "architecture": "X64",
+      "powershell": "PowerShell 7.6.9",
+      "git": "git version 2.48.1.windows.1",
+      "worktree": "F:/VSS-Worktrees/fnd006-cloud-smoke",
+      "head_sha": "689b7931663c51d763e8b22c353e2f1bc24769fb",
+      "parent_sha": "9868b68e078ff526bd1138b8be1778221dd4a696",
+      "started_at": "2026-11-15T08:42:04.4350970+00:00",
+      "ended_at": "2026-11-15T08:42:09.3441514+00:00",
+      "detached": true,
+      "clean_after": true,
+      "tests": [
+        {
+          "command": "git diff --check <base SHA> <PR head SHA>",
+          "exit_code": 0,
+          "result": "Single approved path, zero overlap with PR #4"
+        },
+        {
+          "command": "pwsh -NoProfile -File scripts/validate-foundation.ps1",
+          "exit_code": 0,
+          "started_at": "2026-11-15T08:42:05.4413615+00:00",
+          "ended_at": "2026-11-15T08:42:06.3889481+00:00",
+          "result": "8 required files, 30 unique roles, Windows-native and no-Docker policies passed"
+        },
+        {
+          "command": "python -X utf8 -B -",
+          "exit_code": 0,
+          "result": "5 tracked relative links and required UTF-8 handoff content"
+        },
+        {
+          "command": "Export-DevelopmentSession.ps1",
+          "exit_code": 0,
+          "result": "Nine Git commands captured; detached and clean checkout of the PR head"
+        }
+      ],
+      "git_snapshot_receipts": [
+        {
+          "argv": [
+            "-c",
+            "core.fsmonitor=false",
+            "rev-parse",
+            "--verify",
+            "HEAD^{commit}"
+          ],
+          "exit_code": 0,
+          "started_at": "2026-11-15T08:42:08.163Z",
+          "ended_at": "2026-11-15T08:42:08.273Z"
+        },
+        {
+          "argv": [
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "filter.lfs.clean=",
+            "-c",
+            "filter.lfs.smudge=",
+            "-c",
+            "filter.lfs.process=",
+            "-c",
+            "filter.lfs.required=false",
+            "-c",
+            "filter.lfs.required=false",
+            "-c",
+            "filter.lfs.clean=",
+            "-c",
+            "filter.lfs.smudge=",
+            "-c",
+            "filter.lfs.process=",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+            "--ignore-submodules=dirty"
+          ],
+          "exit_code": 0,
+          "started_at": "2026-11-15T08:42:08.596Z",
+          "ended_at": "2026-11-15T08:42:08.708Z"
+        }
+      ]
+    },
+    "not_run": [
+      {
+        "check": "Cloud Foundation PowerShell validation",
+        "reason": "pwsh unavailable on the Cloud executor"
+      },
+      {
+        "check": "Tauri, SQLite, Dashboard and parallel write trials",
+        "reason": "Outside this one-file Foundation smoke task"
+      }
+    ],
+    "independent_verification": "The Windows session checked the published cloud commit after CI. GitHub review submissions were empty at evidence capture."
+  },
+  "E": {
+    "FND-006": "review",
+    "FND-007": "blocked",
+    "FND-009": "ready",
+    "FND-010": "blocked",
+    "FND-011": "blocked"
+  },
+  "F": {
+    "remaining": [
+      "Independent GitHub review is pending.",
+      "A new PR head requires a new CI and Windows evidence record."
+    ],
+    "cli_route_fallback": "Local codex cloud list returned no available environments; desktop selected the existing published Cloud environment."
+  },
+  "G": {
+    "next_task": "FND-009",
+    "next_acceptance": "Environment and data isolation checks, with FND-007 governance tracked separately."
+  }
+}

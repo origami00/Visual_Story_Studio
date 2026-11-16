@@ -1,5 +1,19 @@
 # Visual Story Studio 项目状态
 
+日期 2026-11-16，主责 A01，任务 FND-006 / INT-001，状态 `review`。现行架构、来源索引及取证见[本轮 DevelopmentReport](docs/development/reports/2026-11-16-takeover-fnd006.md)。
+
+## 当前接管快照
+
+| 主线 | 状态 | 本轮依据与下一门槛 |
+|---|---|---|
+| 主应用 | `in_progress` | P0-01 `accepted`，P0-02、P0-06 `in_progress`。D10 67/67 为来源页历史证据。正式 MigrationRunner 依赖 FND-011 及可追溯 SQL/manifest |
+| 开发驾驶舱 | `proposed` | V1.0 设计与过渡证据导出器。DDP-00 可收敛详细设计，DDP-01 起依赖 G1 |
+| 多智能体 | `in_progress` | 可信工作树发现 30 岗位；历史 5 岗位实跑。FND-006 证据恢复 `review`，FND-007 `validation`；FND-010/011 `blocked` |
+
+`main` 为 `80bf79b`，[Draft PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 在 `030d802` 的 `validate-foundation` 成功。`main-governance` 实际启用，线上审批数仍 1，批准目标是 0。`validate-foundation`、PR、删除保护及非快进仍生效。PR #15 当前 head 缺该检查。[规则回读](https://github.com/origami00/Visual_Story_Studio/rules/27316392) · [单人治理](https://chatgpt.com/space/page_6af9da7a134c819180d21f22615b0ee5)
+
+下文保留 2026-11-15 的交付记录，当前分支和门禁使用上方快照。
+
 日期：2026-11-15；当前任务 FND-003-DEPLOY；主责 A01，独立审查 G01；状态 review。当前实施依据见 [统一路线图](docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md)。
 
 ## FND-003-DEPLOY 岗位配置

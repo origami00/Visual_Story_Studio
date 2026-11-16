@@ -1,5 +1,13 @@
 # Visual Story Studio 接续入口
 
+最新任务 FND-006 / INT-001，主责 A01，复核 A02/G01，状态 `review`，日期 2026-11-16。
+
+优先读[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-takeover-fnd006.md)、[当前状态](PROJECT_STATUS.md)和[统一任务板](DEVELOPMENT_TASK_BOARD.md)。隔离工作树基线为 [Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4) 的 `6c0c4f7`。恢复的[云端演练手册](docs/development/CLOUD_CODEX_SMOKE_TEST.md)和[原 Windows 复验](docs/development/reports/2026-11-15-fnd006-development-report.md)保留其原提交身份。
+
+下一项为 FND-007。规则集 `27316392` 实际上线且批准数为 1，目标为 0。PR #1 仍为草稿且当前提交检查通过，PR #15 缺对应检查。按所有者复核与指令授权、当前 head CI、堆叠依赖和回读门槛推进。[单人治理修订](https://chatgpt.com/space/page_6af9da7a134c819180d21f22615b0ee5)
+
+以下是 2026-11-15 FND-003-DEPLOY 与较早的交接历史。
+
 最新任务 FND-003-DEPLOY；主责 A01，独立审查 G01；状态 review；日期 2026-11-15。
 
 接续入口：[Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4)、[部署手册](docs/development/CODEX_AGENT_DEPLOYMENT_GUIDE.md)、[30 岗位状态](docs/development/AGENT_DEPLOYMENT_STATUS.md)、[本轮报告](docs/development/reports/2026-11-15-fnd003-development-report.md)。使用保留在 `F:/VSS-Worktrees/fnd003-deploy` 的独立工作树；部署内容不在旧 `foundation/bootstrap` checkout。先确认独立审查、CI 和 PR 当前提交，再推进 FND-006 的云端交付演练。FND-007 和 FND-009 仍是后续门禁，且本机只读验证不代替 FND-010 的独立写任务演练。
