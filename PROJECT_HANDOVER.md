@@ -39,3 +39,9 @@
 2026-11-16 接续。PR #2 以合入 FND-007 的 `main`（`8d5ef95`）为基线。任务状态以[统一任务板](DEVELOPMENT_TASK_BOARD.md)和[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-pr2-main-integration.md)为准。上文保留 2026-11-15 的交付记录。
 
 [PR #16](https://github.com/origami00/Visual_Story_Studio/pull/16) 接续已合入 #4 的主干 `8757984`。FND-007 为 `accepted`，FND-006 保持 `review`。原云端与 Windows 同 SHA 证据按原件保留。[早期恢复记录](docs/development/reports/2026-11-16-takeover-fnd006.md)保存当时状态，当前整合与合入前检查见[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-pr16-main-integration.md)。
+
+## DDP-00 主干整合 · 2026-11-16
+
+[PR #18](https://github.com/origami00/Visual_Story_Studio/pull/18) 以 PR #16 合入后的 main 1f35134 为基线。FND-006 的原同 SHA 证据已合入，FND-007 保持 accepted，现行单人治理见 [Git 工作流](docs/development/GIT_WORKFLOW.md)。DDP-00 任务为 review，DDP-D01 至 DDP-D07 仍为 proposed。
+
+当前[四份设计入口](docs/development/dashboard/DDP-00-ARCHITECTURE.md)、[本轮 A–G](docs/development/reports/2026-11-16-pr18-main-integration.md)与[统一任务板](DEVELOPMENT_TASK_BOARD.md)记录最新依赖与验证。[初次 DDP-00 交付及 FND-007 合并记录](docs/development/reports/2026-11-16-fnd007-ddp00-development-report.md)保留其当时状态。

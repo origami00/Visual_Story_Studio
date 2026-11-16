@@ -23,11 +23,11 @@ FND-005 处于 review。11 月 15 日的本地 debug/UI/IPC 证据见[原生验�
 | FND-005-DEPS | C | E01 | G01 | review | FND-005-R1 | dependency audit、toolchain-spike-versions.json；官方约束和实际锁定版本 |
 | FND-005-SQLITE | C | B03 | G01 | review | FND-005-DEPS、FND-005-LINK | spikes/sqlite-backup、对应 audit；合成 WAL/JSON/备份恢复与完整性 |
 | FND-005-TAURI | C | E01 | G01 | review | FND-005-PATH、FND-005-LINK、FND-005-DEPS | spikes/tauri-windows、Invoke-TauriSpike.ps1、对应 audit；native debug、UI/IPC/正常退出 |
-| FND-006 | C | A01 | A02 | review | FND-001、已合入的上游 PR #4 与所有者复核 | [原云端与 Windows 同 SHA 证据](docs/development/reports/2026-11-15-fnd006-development-report.md)随 [PR #16](https://github.com/origami00/Visual_Story_Studio/pull/16)保留。[本轮整合报告](docs/development/reports/2026-11-16-pr16-main-integration.md) |
+| FND-006 | C | A01 | A02 | review | FND-001、上游交付与任务验收 | [PR #16](https://github.com/origami00/Visual_Story_Studio/pull/16) 已合入 1f35134，原[云端与 Windows 同 SHA 证据](docs/development/reports/2026-11-15-fnd006-development-report.md)归档。[主干验证](https://github.com/origami00/Visual_Story_Studio/actions/runs/43813588901/job/133120473050)通过 |
 | FND-007 | C | F01 | G01 | accepted | 所有者授权、必需 CI 和合并回读 | [PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 合入 `8d5ef95`。规则集批准数 0、PR、CI、删除与非快进保护经回读确认。[主干 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43797907109/job/133070844380) |
 | FND-008 | C | F01 | G05 | accepted | FND-002/003 | Foundation 静态 CI；新增代码检查另行验收 |
 | FND-009 | A/C | F02 | G01 | review | FND-005 的设计输入 | 三环境隔离合成测试和原生 CI 证据见 [Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) |
-| FND-010 | C | A01 | G05 | blocked | FND-004/006/007/008 | FND-007 已验收，仍待 FND-006 复核与接续。并行试运行须验证独立工作树、各自 CI 和失败交接 |
+| FND-010 | C | A01 | G05 | blocked | FND-004/006/007/008 | FND-007 已验收，PR #16 的 FND-006 证据已合入。并行试运行按既有前置条件核验独立工作树、各自 CI 和失败交接 |
 | FND-011 | A/B/C | A01 | G05 | blocked | FND-001..010 | 验收报告；独立审查 + 用户批准 |
 | P0-01 | A | A02 | G01 | accepted | 已冻结 | 不修改冻结规范 |
 | P0-02 | A | B01 | G02 | in_progress | FND-011、工具链/manifest | 数据库候选在资料空间，仓库正式实现尚待 |
@@ -42,7 +42,7 @@ FND-005 处于 review。11 月 15 日的本地 debug/UI/IPC 证据见[原生验�
 | P0-06 | A | I01 | I03 | in_progress | [UI 架构增量 V0.2](https://chatgpt.com/space/page_c44d65c8307881919e38c62c90541459) | 工作空间和设计系统设计与审查。实现关联 P1-08，首发范围由 P0-08 冻结 |
 | P0-07 | A | G05 | G01 | proposed | 原路线图 | docs 专项设计；测试与质量体系，实施路径另行派发 |
 | P0-08 | A | A03 | A01 | proposed | 原路线图 | docs 专项设计；V0.1范围冻结，实施路径另行派发 |
-| DDP-00 | B | A02 | G01 | review | 设计 V1.0、来源审计 | 四份详细设计和验收矩阵见 [Draft PR #18](https://github.com/origami00/Visual_Story_Studio/pull/18)。DDP-01 继续依赖 DDP-00 审查与 G1 |
+| DDP-00 | B | A02 | G01 | review | Dashboard V1.0、统一路线图及来源复核 | [四份详细设计](docs/development/dashboard/DDP-00-ARCHITECTURE.md)及[本轮 A–G](docs/development/reports/2026-11-16-pr18-main-integration.md)由 [PR #18](https://github.com/origami00/Visual_Story_Studio/pull/18)交付。DDP-D01..07 为 proposed，DDP-01 继续依赖 DDP-00 审查与 G1 |
 | DDP-01 | B | B02 | G02 | proposed | DDP-00、FND-011 | SQLite/状态/迁移；正式路径在 DDP-00 收敛后派发 |
 | DDP-02 | B | C02 | G03 | proposed | DDP-01 | Axum/启动/权限；正式路径在 DDP-00 收敛后派发 |
 | DDP-03 | B | C03 | G03 | proposed | DDP-02 | 事件/SSE/恢复；正式路径在 DDP-00 收敛后派发 |

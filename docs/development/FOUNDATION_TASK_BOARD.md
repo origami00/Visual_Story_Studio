@@ -9,6 +9,8 @@ FND-005 保持 review。[原生验证入口](FND005_NATIVE_VALIDATION.md)保留 
 
 FND-003-DEPLOY 的岗位配置复核维持 review。[A–G 整合报告](reports/2026-11-16-pr4-main-integration.md) 与 [PR #4 检查](https://github.com/origami00/Visual_Story_Studio/pull/4/checks)记录本轮证据。
 
+DDP-00 设计审查接续见 [PR #18 整合报告](reports/2026-11-16-pr18-main-integration.md)。DDP-01 和 Foundation 的准入分别按既定条件执行。
+
 ## Work packages
 
 | ID | Task | Owner | Reviewer | Dependencies | Status | Acceptance evidence |
@@ -19,11 +21,11 @@ FND-003-DEPLOY 的岗位配置复核维持 review。[A–G 整合报告](reports
 | FND-003-DEPLOY | Deploy project Codex Agent definitions | A01 | G01 | FND-003 roster, FND-004 allocation | review | [Deployment status](AGENT_DEPLOYMENT_STATUS.md); 30 roles recognized locally, representative sessions, permission probe and review evidence |
 | FND-004 | Validate candidate model IDs, availability and initial role allocation | A01 | G01 | FND-003 | accepted | User confirms all four desktop models/all tiers; T01 and T02 reviewed; four-model role allocation adopted in AGENT_ROSTER.md V1.0; no further model benchmark planned |
 | FND-005 | Audit local Windows toolchain | E03 | F03 | FND-001 | review | Process PATH + default debug/PDB + pinned compatibility + local Tauri debug UI/IPC/normal exit + Windows CI verified; see reports/2026-11-15-fnd005-development-report.md; Release/packaging untested |
-| FND-006 | Validate Codex cloud repository access | A01 | A02 | FND-001 | review | [Original same-SHA cloud and Windows evidence](reports/2026-11-15-fnd006-development-report.md), [PR #16](https://github.com/origami00/Visual_Story_Studio/pull/16) and [main integration report](reports/2026-11-16-pr16-main-integration.md) |
+| FND-006 | Validate Codex cloud repository access | A01 | A02 | FND-001 | review | [PR #16](https://github.com/origami00/Visual_Story_Studio/pull/16) merged into 1f35134. [Original same-SHA evidence](reports/2026-11-15-fnd006-development-report.md) and [post-merge CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43813588901/job/133120473050) recorded |
 | FND-007 | Verify Git branch and PR governance | F01 | G01 | FND-001 | accepted | Owner-authorized [PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) merged to `8d5ef95`. Active main rules verified and [Windows CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43797907109/job/133070844380) passed |
 | FND-008 | Add baseline no-Docker CI | F01 | G05 | FND-002, FND-003 | accepted | User verified push run #14 and PR run #15 on windows-latest both successful |
 | FND-009 | Validate local environment isolation | F02 | G01 | FND-005 | review | Windows synthetic verification in [Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) |
-| FND-010 | Multi-agent parallel pilot | A01 | G01/G05 | FND-004, FND-006, FND-007, FND-008 | blocked | FND-007 accepted. FND-006 review remains a prerequisite |
+| FND-010 | Multi-agent parallel pilot | A01 | G01/G05 | FND-004, FND-006, FND-007, FND-008 | blocked | FND-007 accepted and PR #16 merged. Check existing prerequisites and pilot evidence separately |
 | FND-011 | Foundation acceptance | A01 | G05 + human owner | FND-001..010 | blocked | signed acceptance report |
 
 ## Verified execution facts — 2026-11-15
