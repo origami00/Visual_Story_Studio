@@ -199,6 +199,7 @@ impl RestoreService {
         backup: &Backup,
         destination: &Path,
     ) -> Result<PathBuf> {
+        ctx.validate_write()?;
         self.restore_inner(ctx, backup, destination)
             .code(ErrorCode::RestoreFailed)
     }
@@ -209,9 +210,8 @@ impl RestoreService {
         backup: &Backup,
         destination: &Path,
     ) -> Result<PathBuf> {
-        ctx.validate()?;
         let root = paths::canonical_plain(&ctx.project_root, true)?;
-        let _lock = paths::lock_root(&root)?;
+        let _lock = paths::lock_root(&root, true)?;
         let backup_db = paths::canonical_plain(&backup.backup_path, false)?;
         let manifest_path = paths::canonical_plain(&backup.manifest_path, false)?;
         let parent = root.join("backups").join("pre-migration");

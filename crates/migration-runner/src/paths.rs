@@ -2,6 +2,8 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
+const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
+
 use crate::{ErrorCode, MigrationContext, MigrationError, Result, WithCode};
 
 pub(crate) struct LockedProject {
@@ -11,7 +13,7 @@ pub(crate) struct LockedProject {
 }
 
 impl LockedProject {
-    pub fn open(ctx: &MigrationContext) -> Result<Self> {
+    pub fn open(ctx: &MigrationContext, create_lock: bool) -> Result<Self> {
         ctx.validate()?;
         let root = canonical_plain(&ctx.project_root, true)?;
         let database = canonical_plain(&ctx.database_path, false)?;
@@ -21,7 +23,7 @@ impl LockedProject {
                 "database escapes project root",
             ));
         }
-        let lock = lock_root(&root)?;
+        let lock = lock_root(&root, create_lock)?;
         for suffix in ["-wal", "-shm", "-journal"] {
             let mut sidecar = database.as_os_str().to_os_string();
             sidecar.push(suffix);
@@ -35,11 +37,11 @@ impl LockedProject {
     }
 }
 
-pub(crate) fn lock_root(root: &Path) -> Result<File> {
+pub(crate) fn lock_root(root: &Path, create: bool) -> Result<File> {
     let lock_path = root.join(".vss-migration.lock");
     optional_plain_file(&lock_path)?;
     let lock = OpenOptions::new()
-        .create(true)
+        .create(create)
         .truncate(false)
         .read(true)
         .write(true)
@@ -169,7 +171,6 @@ fn check_link_count(path: &Path, links: u64) -> Result<()> {
 }
 
 pub(crate) fn check_recovery_header(path: &Path, expected_application_id: i32) -> Result<()> {
-    const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
     let mut header = [0; 100];
     File::open(path)
         .and_then(|mut file| file.read_exact(&mut header))
@@ -182,6 +183,26 @@ pub(crate) fn check_recovery_header(path: &Path, expected_application_id: i32) -
         return Err(MigrationError::new(
             ErrorCode::DatabaseIdentityMismatch,
             "the on-disk SQLite header does not match the trusted application ID for recovery",
+        ));
+    }
+    Ok(())
+}
+
+// The Windows VFS can open a writable SHM mapping from a read-only
+// database connection. A legacy-engine Production read cannot permit it.
+pub(crate) fn check_legacy_read_journal(path: &Path) -> Result<()> {
+    let mut header = [0; 20];
+    let mut file = File::open(path).code(ErrorCode::DatabasePathInvalid)?;
+    if let Err(error) = file.read_exact(&mut header) {
+        if error.kind() == std::io::ErrorKind::UnexpectedEof {
+            return Ok(()); // SQLite and lineage validation reject invalid files.
+        }
+        return Err(MigrationError::new(ErrorCode::DatabasePathInvalid, error));
+    }
+    if &header[..16] == SQLITE_MAGIC && (header[18] == 2 || header[19] == 2) {
+        return Err(MigrationError::new(
+            ErrorCode::SqliteVersionUnsupported,
+            "Production WAL inspection requires SQLite 3.53.0 or authorized offline diagnosis",
         ));
     }
     Ok(())

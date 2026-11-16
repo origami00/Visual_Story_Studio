@@ -90,6 +90,7 @@ fn exists(db: &Connection, name: &str) -> bool {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Phase {
+    BeforeSql,
     BeforeChecks,
     BeforeCommit,
     AfterCommit,
@@ -282,7 +283,7 @@ fn mr10_foreign_key_violation_rolls_back_before_applied() {
         hook: Some(|db, _, phase| {
             if phase == Phase::BeforeChecks {
                 db.execute_batch("PRAGMA defer_foreign_keys=ON;
-                INSERT INTO works(id,project_id,name,created_at,updated_at) VALUES('orphan','absent','Bad',1,1)").unwrap();
+                INSERT INTO structure_templates(id,project_id,name,created_at,updated_at) VALUES('orphan','absent','Bad',1,1)").unwrap();
             }
             Ok(())
         }),
@@ -393,7 +394,13 @@ fn subprocess_entry() {
     let Some(mode) = std::env::var_os("VSS_TEST_CHILD_MODE") else {
         return;
     };
-    let ctx = context(std::env::var_os("VSS_TEST_CHILD_ROOT").unwrap().into());
+    let mut ctx = context(std::env::var_os("VSS_TEST_CHILD_ROOT").unwrap().into());
+    if mode.to_string_lossy().starts_with("product-") {
+        ctx.environment = Environment::Production;
+        ctx.environment_id = ctx.environment.id().into();
+        ctx.expected_application_id = ctx.environment.product_application_id();
+        ctx.app_version = Version::new(0, 1, 0);
+    }
     if mode == "busy" {
         assert_eq!(
             MigrationRunner::default().migrate(&ctx).unwrap_err().code,
@@ -404,8 +411,12 @@ fn subprocess_entry() {
     let runner = MigrationRunner {
         hook: Some(|db, version, phase| {
             let mode = std::env::var("VSS_TEST_CHILD_MODE").unwrap();
-            if version == 2
-                && (matches!(mode.as_str(), "before" | "spill") && phase == Phase::BeforeCommit
+            let (target, mode) = match mode.strip_prefix("product-") {
+                Some(mode) => (4, mode),
+                None => (2, mode.as_str()),
+            };
+            if version == target
+                && (matches!(mode, "before" | "spill") && phase == Phase::BeforeCommit
                     || mode == "after" && phase == Phase::AfterCommit)
             {
                 if mode == "spill" {
@@ -789,3 +800,6 @@ fn mr13_restore_rejects_valid_staged_pair() {
     assert!(error.detail.contains("trusted backup directory"));
     assert!(!destination.exists());
 }
+
+#[path = "product_tests.rs"]
+mod product;

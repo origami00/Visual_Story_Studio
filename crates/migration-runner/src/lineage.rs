@@ -19,7 +19,7 @@ pub struct Migration {
 
 const COMMON_CHECKS: &[&str] = &["foreign_key_check", "integrity_check", "ADR-010 Work scope"];
 
-pub const MIGRATIONS: [Migration; 3] = [
+pub const MIGRATIONS: [Migration; 4] = [
     Migration {
         version: 1,
         name: "p0_baseline",
@@ -52,17 +52,24 @@ pub const MIGRATIONS: [Migration; 3] = [
         post_checks: COMMON_CHECKS,
         sql: include_str!("../database/migrations/003_command_receipts.sql"),
     },
+    Migration {
+        version: 4,
+        name: "document_work_scope",
+        sha256: "21266426432cb70b3721d8837cba0c5665db73b368e43ef3b1f47a5205964bef",
+        depends_on: Some(3),
+        script_resource: "database/migrations/004_document_work_scope.sql",
+        post_checks: &[
+            "foreign_key_check",
+            "integrity_check",
+            "ADR-010 Work scope",
+            "schema shape",
+        ],
+        sql: include_str!("../database/migrations/004_document_work_scope.sql"),
+    },
 ];
 
 pub(crate) fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
-}
-
-fn supported(ctx: &MigrationContext) -> i64 {
-    ctx.minimum_app_versions
-        .iter()
-        .take_while(|min| &ctx.app_version >= *min)
-        .count() as i64
 }
 
 pub(crate) fn read_state(db: &Connection, ctx: &MigrationContext) -> Result<SchemaState> {
@@ -78,13 +85,11 @@ pub(crate) fn read_state(db: &Connection, ctx: &MigrationContext) -> Result<Sche
     let version: i64 = db
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .code(ErrorCode::MigrationGap)?;
-    if version > supported(ctx) {
+    let supported = ctx.schema_limit()?;
+    if version > supported {
         return Err(MigrationError::new(
             ErrorCode::DatabaseSchemaNewerThanApp,
-            format!(
-                "database version {version}, app supports through {}",
-                supported(ctx)
-            ),
+            format!("database version {version}, app supports through {supported}"),
         ));
     }
     if version < 1 {
@@ -127,6 +132,9 @@ pub(crate) fn read_state(db: &Connection, ctx: &MigrationContext) -> Result<Sche
             format!("registry does not cover user_version {version}"),
         ));
     }
+    if ctx.is_product() {
+        crate::shape::verify(db, version)?;
+    }
     Ok(SchemaState { version })
 }
 
@@ -144,7 +152,7 @@ fn check_project(db: &Connection, ctx: &MigrationContext) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn plan(state: SchemaState, ctx: &MigrationContext) -> Result<MigrationPlan> {
+pub(crate) fn validate_manifest() -> Result<()> {
     let mut prior = None;
     for (index, migration) in MIGRATIONS.iter().enumerate() {
         if migration.version != index as i64 + 1 || migration.depends_on != prior {
@@ -161,7 +169,12 @@ pub(crate) fn plan(state: SchemaState, ctx: &MigrationContext) -> Result<Migrati
         }
         prior = Some(migration.version);
     }
-    let to_version = supported(ctx);
+    Ok(())
+}
+
+pub(crate) fn plan(state: SchemaState, ctx: &MigrationContext) -> Result<MigrationPlan> {
+    validate_manifest()?;
+    let to_version = ctx.schema_limit()?;
     let pending = MIGRATIONS[state.version as usize..to_version as usize]
         .iter()
         .collect();
