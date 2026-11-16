@@ -100,7 +100,7 @@ impl MigrationContext {
     pub(crate) fn validate_write(&self) -> Result<()> {
         self.validate()?;
         if self.is_product() {
-            product_preflight(self.environment, &self.app_version)?;
+            product_limit(&self.app_version, rusqlite::version_number(), true)?;
         }
         Ok(())
     }

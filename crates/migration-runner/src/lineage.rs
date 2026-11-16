@@ -55,7 +55,7 @@ pub const MIGRATIONS: [Migration; 4] = [
     Migration {
         version: 4,
         name: "document_work_scope",
-        sha256: "21266426432cb70b3721d8837cba0c5665db73b368e43ef3b1f47a5205964bef",
+        sha256: "7152e3626be9703287b4dc7f1affe700600c16303b7bdd2317a758fe2ddb361c",
         depends_on: Some(3),
         script_resource: "database/migrations/004_document_work_scope.sql",
         post_checks: &[

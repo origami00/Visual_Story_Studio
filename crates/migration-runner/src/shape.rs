@@ -63,7 +63,7 @@ pub(crate) fn verify(db: &Connection, version: i64) -> Result<()> {
 
 fn reference_schema(version: i64) -> rusqlite::Result<Schema> {
     let db = Connection::open_in_memory()?;
-    db.execute_batch("PRAGMA foreign_keys=ON;")?;
+    db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;")?;
     for migration in MIGRATIONS.iter().take(version as usize) {
         let tx = db.unchecked_transaction()?;
         if migration.version == 2 {

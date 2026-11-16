@@ -1,5 +1,6 @@
 -- Visual Story Studio — ADR-010 Document Work scope.
--- Requires version 3, SQLite >= 3.53.0, foreign_keys=ON and BEGIN IMMEDIATE.
+-- Requires version 3, SQLite >= 3.53.0, foreign_keys=ON,
+-- recursive_triggers=ON and BEGIN IMMEDIATE.
 ALTER TABLE documents ALTER COLUMN work_id SET NOT NULL;
 
 -- The existing composite FK ties the Variant to this Node. DocumentItem's
@@ -165,4 +166,56 @@ WHEN NEW.id IS NOT OLD.id AND EXISTS (
 )
 BEGIN
   SELECT RAISE(ABORT,'ADR-010: registered Document ID is immutable');
+END;
+
+-- A current typed target with an active directory entry cannot disappear.
+-- Existing FK restrictions and explicit archived/deleted retention still apply.
+CREATE TRIGGER trg_adr010_project_delete
+BEFORE DELETE ON projects
+WHEN EXISTS (
+  SELECT 1 FROM revision_subjects
+  WHERE subject_type='project' AND subject_id=OLD.id AND lifecycle_state='active'
+)
+BEGIN
+  SELECT RAISE(ABORT,'ADR-010: cannot delete an active registered Project');
+END;
+
+CREATE TRIGGER trg_adr010_work_delete
+BEFORE DELETE ON works
+WHEN EXISTS (
+  SELECT 1 FROM revision_subjects
+  WHERE subject_type='work' AND subject_id=OLD.id AND lifecycle_state='active'
+)
+BEGIN
+  SELECT RAISE(ABORT,'ADR-010: cannot delete an active registered Work');
+END;
+
+CREATE TRIGGER trg_adr010_node_delete
+BEFORE DELETE ON story_nodes
+WHEN EXISTS (
+  SELECT 1 FROM revision_subjects
+  WHERE subject_type='story_node' AND subject_id=OLD.id AND lifecycle_state='active'
+)
+BEGIN
+  SELECT RAISE(ABORT,'ADR-010: cannot delete an active registered StoryNode');
+END;
+
+CREATE TRIGGER trg_adr010_variant_delete
+BEFORE DELETE ON content_variants
+WHEN EXISTS (
+  SELECT 1 FROM revision_subjects
+  WHERE subject_type='content_variant' AND subject_id=OLD.id AND lifecycle_state='active'
+)
+BEGIN
+  SELECT RAISE(ABORT,'ADR-010: cannot delete an active registered ContentVariant');
+END;
+
+CREATE TRIGGER trg_adr010_document_delete
+BEFORE DELETE ON documents
+WHEN EXISTS (
+  SELECT 1 FROM revision_subjects
+  WHERE subject_type='document' AND subject_id=OLD.id AND lifecycle_state='active'
+)
+BEGIN
+  SELECT RAISE(ABORT,'ADR-010: cannot delete an active registered Document');
 END;

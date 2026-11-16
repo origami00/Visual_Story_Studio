@@ -184,6 +184,9 @@ impl MigrationContext {
             ));
         }
         self.schema_limit()?;
+        if self.is_product() {
+            lineage::validate_manifest()?;
+        }
         Ok(())
     }
 }
@@ -468,7 +471,9 @@ fn connect(path: &Path, read_only: bool) -> Result<Connection> {
         .map_err(|error| database_read_error(error, ErrorCode::MigrationSqlFailed))?;
     db.busy_timeout(Duration::from_millis(500))
         .map_err(|error| database_read_error(error, ErrorCode::MigrationSqlFailed))?;
-    db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;")
-        .map_err(|error| database_read_error(error, ErrorCode::MigrationSqlFailed))?;
+    db.execute_batch(
+        "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; PRAGMA synchronous=FULL;",
+    )
+    .map_err(|error| database_read_error(error, ErrorCode::MigrationSqlFailed))?;
     Ok(db)
 }

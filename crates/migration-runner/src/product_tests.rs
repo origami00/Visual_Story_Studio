@@ -419,7 +419,9 @@ fn pm12_direct_link_and_all_local_reverse_edges_enforced() {
             "ID is immutable",
         );
     }
-    db.execute_batch("UPDATE documents SET title='Revised' WHERE id='d1'; DELETE FROM projects WHERE id='other-project';
+    db.execute_batch("UPDATE documents SET title='Revised' WHERE id='d1';
+                      UPDATE revision_subjects SET lifecycle_state='archived' WHERE subject_type='project' AND subject_id='other-project';
+                      DELETE FROM projects WHERE id='other-project';
                       UPDATE documents SET work_id='w1' WHERE id='d2';").unwrap();
 }
 
@@ -717,4 +719,140 @@ fn pm14_real_004_commit_error_reconciles_confirmed_v3() {
         MigrationRunner::default().verify(&f.ctx).unwrap().version,
         3
     );
+}
+
+#[test]
+fn pm12_active_typed_leaf_deletes_are_rejected_and_explicit_history_is_preserved() {
+    let f = product(Environment::Production);
+    let runner = MigrationRunner::default();
+    let db = f.db();
+    db.execute_batch(GRAPH).unwrap();
+    db.execute_batch("INSERT INTO works(id,project_id,name,created_at,updated_at) VALUES('empty-work','test-project','Empty',1,1);
+        INSERT INTO story_nodes(id,work_id,template_id,level_id,title,sort_order,created_at,updated_at)
+        VALUES('empty-node','w2','t','l','Empty',9,1,1);").unwrap();
+    db.execute("INSERT INTO revisions(id,entity_type,entity_id,revision_number,checkpoint_type,snapshot_json,created_at)
+        VALUES ('active-history','document','d2',1,'manual',?1,42),('soft-history','document','d4',1,'manual',?1,43)", [SNAPSHOT]).unwrap();
+    assert_eq!(runner.migrate(&f.ctx).unwrap().to_version, 4);
+    db.execute_batch("INSERT INTO documents(id,work_id,title,created_at,updated_at) VALUES('no-history','w3','No history',1,1);
+        INSERT INTO projects VALUES('project-without-children','Empty',1,1,NULL);").unwrap();
+    assert_eq!(
+        db.pragma_query_value(None, "recursive_triggers", |row| row.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    require_constraint(&db,
+        "INSERT OR REPLACE INTO story_nodes(id,work_id,template_id,level_id,title,sort_order,created_at,updated_at)
+         VALUES('replacement','w2','t','l','Replace',9,1,1)",
+        "active registered StoryNode");
+    db.execute_batch(
+        "INSERT INTO documents(id,work_id,title,created_at,updated_at)
+        VALUES('d2','w2','Updated',1,1) ON CONFLICT(id) DO UPDATE SET title=excluded.title;",
+    )
+    .unwrap();
+    assert_eq!(
+        db.query_row("SELECT title FROM documents WHERE id='d2'", [], |row| {
+            row.get::<_, String>(0)
+        })
+        .unwrap(),
+        "Updated"
+    );
+    for (sql, expected) in [
+        (
+            "DELETE FROM documents WHERE id='d2'",
+            "active registered Document",
+        ),
+        (
+            "DELETE FROM documents WHERE id='no-history'",
+            "active registered Document",
+        ),
+        (
+            "DELETE FROM works WHERE id='empty-work'",
+            "active registered Work",
+        ),
+        (
+            "DELETE FROM story_nodes WHERE id='empty-node'",
+            "active registered StoryNode",
+        ),
+        (
+            "DELETE FROM content_variants WHERE id='v2'",
+            "active registered ContentVariant",
+        ),
+        (
+            "DELETE FROM projects WHERE id='project-without-children'",
+            "active registered Project",
+        ),
+    ] {
+        require_constraint(&db, sql, expected);
+    }
+
+    db.execute_batch(
+        "UPDATE revision_subjects SET lifecycle_state='archived'
+        WHERE subject_type='document' AND subject_id='d1';",
+    )
+    .unwrap();
+    require_constraint(&db, "DELETE FROM documents WHERE id='d1'", "FOREIGN KEY");
+    db.execute_batch("UPDATE revision_subjects SET lifecycle_state='active' WHERE subject_type='document' AND subject_id='d1';
+        UPDATE projects SET deleted_at=7 WHERE id='project-without-children';
+        DELETE FROM projects WHERE id='project-without-children';
+        DELETE FROM revision_subjects WHERE subject_type='project' AND subject_id='project-without-children';
+        UPDATE documents SET deleted_at=44 WHERE id='d4';
+        UPDATE revision_subjects SET lifecycle_state='archived' WHERE subject_type='document' AND subject_id='d2';
+        DELETE FROM documents WHERE id='d2';").unwrap();
+    let rows = db.prepare("SELECT r.id, r.snapshot_json, s.lifecycle_state, d.deleted_at
+        FROM revisions r JOIN revision_subjects s ON s.subject_type=r.subject_type AND s.subject_id=r.subject_id
+        LEFT JOIN documents d ON d.id=r.subject_id ORDER BY r.id").unwrap().query_map([], |row| {
+        Ok((row.get::<_,String>(0)?, row.get::<_,String>(1)?, row.get::<_,String>(2)?,row.get::<_,Option<i64>>(3)?))
+    }).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            (
+                "active-history".into(),
+                SNAPSHOT.into(),
+                "archived".into(),
+                None
+            ),
+            (
+                "soft-history".into(),
+                SNAPSHOT.into(),
+                "deleted".into(),
+                Some(44)
+            ),
+        ]
+    );
+    assert_eq!(runner.verify(&f.ctx).unwrap().version, 4);
+}
+
+#[test]
+fn pm10_v3_active_dangling_directory_has_record_id_even_without_history() {
+    let f = product(Environment::Production);
+    f.db().execute_batch(GRAPH).unwrap();
+    let stop = MigrationRunner {
+        hook: Some(|_, version, phase| {
+            if version == 4 && phase == Phase::BeforeSql {
+                return Err(MigrationError::new(
+                    ErrorCode::MigrationSqlFailed,
+                    "stop at v3 fixture",
+                ));
+            }
+            Ok(())
+        }),
+    };
+    assert_eq!(
+        stop.migrate(&f.ctx).unwrap_err().last_confirmed_version,
+        Some(3)
+    );
+    let db = f.db();
+    db.execute_batch("DELETE FROM documents WHERE id='d2';")
+        .unwrap();
+    let before = fs::read(&f.ctx.database_path).unwrap();
+    let error = MigrationRunner::default().migrate(&f.ctx).unwrap_err();
+    assert_eq!(error.code, ErrorCode::DocumentWorkScopeInvalid);
+    assert!(error.scope_violations.iter().any(|row| {
+        row.entity == "revision_subject"
+            && row.record_id.as_deref() == Some("d2")
+            && row.kind == ScopeViolationKind::HistoricalSubject
+    }));
+    assert!(error.backup.is_none());
+    assert_eq!(fs::read(&f.ctx.database_path).unwrap(), before);
 }
