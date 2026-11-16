@@ -1,0 +1,2 @@
+FND-005 Tauri validation
+Rust replied: FND-005 ping OK (PID 282824)

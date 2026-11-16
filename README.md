@@ -19,6 +19,9 @@ The repository is currently in the Foundation engineering setup phase. Business 
 
 ## Documentation
 
+- [Windows native toolchain validation](docs/development/FND005_NATIVE_VALIDATION.md)
+- [FND-005 execution report](docs/development/reports/2026-11-15-fnd005-development-report.md)
+
 - [Current project status](PROJECT_STATUS.md)
 - [Unified development task board](DEVELOPMENT_TASK_BOARD.md)
 - [Project handover](PROJECT_HANDOVER.md)

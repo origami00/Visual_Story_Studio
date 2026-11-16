@@ -1,0 +1,125 @@
+{
+  "schema": "vss.development-report.bridge",
+  "schema_version": "0.1",
+  "schema_status": "proposed",
+  "task_id": "FND-005",
+  "date": "2026-11-15",
+  "timezone": "Asia/Shanghai",
+  "A": {
+    "status": "review",
+    "coordinator": "A01",
+    "owners": [
+      "E03",
+      "E01",
+      "B03"
+    ],
+    "independent_reviewer": "G01",
+    "scope": "native Windows x64 default debug compatibility and isolated startup"
+  },
+  "B": {
+    "paths": [
+      "scripts/toolchain",
+      "tests/toolchain",
+      "spikes/tauri-windows",
+      "spikes/sqlite-backup",
+      ".github/workflows/fnd005-native.yml",
+      "docs/development"
+    ],
+    "main_application_implemented": false,
+    "production_data_used": false,
+    "rust_compiler_upgraded": false,
+    "components_added": [
+      "rustfmt",
+      "clippy"
+    ]
+  },
+  "C": {
+    "base_sha": "8d485ea5d18c14b056b475ef800fa65c4a99f195",
+    "branch": "codex/fnd005-toolchain",
+    "pr_url": "https://github.com/origami00/Visual_Story_Studio/pull/3",
+    "base_branch": "codex/unified-roadmap",
+    "merged": false
+  },
+  "D": {
+    "evidence": [
+      "2026-11-15-fnd005-runtime.json",
+      "2026-11-15-fnd005-ci.json",
+      "assets/2026-11-15-fnd005-debug.jpg",
+      "assets/2026-11-15-fnd005-ui.txt"
+    ],
+    "path_ps51_exit": 0,
+    "path_ps7_exit": 0,
+    "default_cargo_debug_exit": 0,
+    "sqlite_test_passed": 1,
+    "sqlite_clippy_exit": 0,
+    "tauri_debug_build_exit": 0,
+    "tauri_ipc_script_exit": 0,
+    "tauri_native_close_exit": 0,
+    "ui_observed": true,
+    "initial_native_ci_run": 43687325835,
+    "initial_native_ci_result": "success",
+    "github_approval": false
+  },
+  "E": {
+    "FND-005": "review",
+    "FND-004": "accepted",
+    "FND-011": "blocked",
+    "P0-02": "in_progress"
+  },
+  "F": {
+    "remaining": [
+      "Historical linker wait cause not reproduced",
+      "First native helper/executable startup latency",
+      "Existing Codex parent retains old environment",
+      "Release/installer/signing untested",
+      "SQLx runtime and production migrations untested"
+    ]
+  },
+  "G": {
+    "next": [
+      "Independent final PR review",
+      "FND-003-DEPLOY",
+      "FND-006",
+      "FND-009",
+      "FND-007 governance"
+    ],
+    "foundation_human_approval_required": true
+  },
+  "agent_sessions": [
+    {
+      "name": "fnd005_linker",
+      "role": "E03",
+      "model": "gpt-6-astra",
+      "reasoning_effort": null,
+      "token_usage": null
+    },
+    {
+      "name": "fnd005_dependencies",
+      "role": "E01",
+      "model": "gpt-6.1-sol",
+      "reasoning_effort": null,
+      "token_usage": null
+    },
+    {
+      "name": "fnd005_sqlite",
+      "role": "B03",
+      "model": "gpt-6.1-sol",
+      "reasoning_effort": null,
+      "token_usage": null
+    },
+    {
+      "name": "fnd005_tauri",
+      "role": "E01",
+      "model": "gpt-6.1-sol",
+      "reasoning_effort": null,
+      "token_usage": null
+    },
+    {
+      "name": "independent_review",
+      "role": "G01",
+      "model": "gpt-6-astra",
+      "reasoning_effort": null,
+      "token_usage": null
+    }
+  ]
+}

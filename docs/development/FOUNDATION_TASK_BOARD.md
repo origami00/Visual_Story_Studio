@@ -5,7 +5,7 @@
 **Status:** in_progress
 **Policy:** No Docker. Windows-native first. Do not begin business feature development until Foundation exit criteria are met.
 
-FND-005 的完整原生验证与报告见 [Draft PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3)。
+FND-005 保持 review。[原生验证入口](FND005_NATIVE_VALIDATION.md)保留 11 月 15 日的历史证据。[本轮主干整合报告](reports/2026-11-16-pr3-main-integration.md)与 [PR #3 检查](https://github.com/origami00/Visual_Story_Studio/pull/3/checks)记录当前交付。
 
 ## Work packages
 

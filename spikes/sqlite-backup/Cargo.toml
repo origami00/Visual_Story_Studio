@@ -1,0 +1,9 @@
+[package]
+name = "vss-sqlite-backup-spike"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dev-dependencies]
+rusqlite = { version = "=0.42.0", features = ["bundled", "backup"] }

@@ -1,6 +1,8 @@
 # Visual Story Studio 接续入口
 
-任务 INT-001；主责 A01；状态 review；日期 2026-11-15。
+最新任务 FND-005；主责 E03，A01 协调；状态 review；日期 2026-11-15。
+
+最新接续为 FND-005：[验证入口](docs/development/FND005_NATIVE_VALIDATION.md)、[本轮报告](docs/development/reports/2026-11-15-fnd005-development-report.md)、[Draft PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3)。默认 Rust debug 和本地 Tauri debug 构建/真实 UI/IPC/正常退出已验证；FND-005 转 review。不要重新把已完成的默认 debug 验证列为未开始。历史等待原因与慢启动性能仍未知，Release/打包未跑。每个 Rust exec shell 使用 Initialize-VssToolchain.ps1；工作树 F:/VSS-Worktrees/fnd005-toolchain，实际构建产物位于 fnd005-tauri 工作树。下方旧接续清单保留历史，下一工作需先读取最新报告。
 
 按顺序读取 AGENTS.md、PROJECT_STATUS.md、DEVELOPMENT_TASK_BOARD.md、docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md、docs/development/AGENT_ROSTER.md 和本轮 audits/reports。正式架构依据在统一路线图第 1 节；当前主应用架构仍为 V1.1-Frozen 加已批准 ADR。
 
@@ -14,7 +16,7 @@
 6. 会话导出器是 Dashboard 前置辅助工具，未部署 4310 服务，DDP-01..09 未验收。
 7. 本轮用户批准 ADR-010：Document 必须属于一个 Work，可独立于骨架；旧 SQL 的 NULL 例外不再适用，详见 docs/development/ADR-010-DOCUMENT-WORK-SCOPE.md。
 
-## 下一执行顺序
+## 前轮执行顺序 历史记录
 
 - 优先 FND-005 兼容矩阵、调试链接与隔离 Tauri build/launch；不要用 stripped Rust smoke 代替桌面验收。
 - FND-003-DEPLOY：读取实际 Codex schema，先核验 A01 配置发现/启动，再逐步补齐；配置写入不等于运行。

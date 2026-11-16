@@ -1,5 +1,7 @@
 # Windows Local Environment Audit
 
+**FND-005 subsequent evidence:** [Native validation entry](FND005_NATIVE_VALIDATION.md) and [round report](reports/2026-11-15-fnd005-development-report.md) supersede pending default-debug/Tauri statements below. Process initialization, unchanged default debug with PDB, isolated Tauri debug build, rendered IPC reply and normal exit are verified; task review. Historical linker cause and startup latency remain uncertain. No Release/installer acceptance is implied.
+
 **2026-11-15 current revalidation:** See [native Windows revalidation](audits/2026-11-15-windows-revalidation.md). WebView2/MSVC/SDK are now observed; inherited Rust PATH and default debug linking remain unresolved. FND-005 remains validation. The older user-reported snapshot below is retained as history.
 
 **Status:** Core CLI and Rust MSVC compiler/linker smoke test passed; desktop prerequisites still pending  
