@@ -1,0 +1,109 @@
+{
+  "schema": "vss.development-report.bridge",
+  "schema_version": "0.1",
+  "schema_status": "proposed",
+  "task_id": "FND-006",
+  "date": "2026-11-16",
+  "timezone": "Asia/Shanghai",
+  "A": {
+    "owner": "A01",
+    "integration": "F01",
+    "historical_windows_reviewer": "A02",
+    "independent_qa": "G01",
+    "status": "review"
+  },
+  "B": {
+    "authored_paths": [
+      "DEVELOPMENT_TASK_BOARD.md",
+      "docs/development/FOUNDATION_TASK_BOARD.md",
+      "PROJECT_STATUS.md",
+      "PROJECT_HANDOVER.md",
+      "docs/development/reports/2026-11-16-pr16-main-integration.md",
+      "docs/development/reports/2026-11-16-pr16-main-integration.json"
+    ],
+    "evidence_files": [
+      {
+        "path": "docs/development/CLOUD_CODEX_SMOKE_TEST.md",
+        "from": "689b7931663c51d763e8b22c353e2f1bc24769fb"
+      },
+      {
+        "path": "docs/development/reports/2026-11-15-fnd006-development-report.md",
+        "from": "088d35bd9bf00cda8b328478be8ab47ddbf33364"
+      },
+      {
+        "path": "docs/development/reports/2026-11-15-fnd006-development-report.json",
+        "from": "088d35bd9bf00cda8b328478be8ab47ddbf33364"
+      },
+      {
+        "path": "docs/development/reports/2026-11-16-takeover-fnd006.md",
+        "from": "887bb976ba152c001f4e79b30e5309a562c5fd89"
+      },
+      {
+        "path": "docs/development/reports/2026-11-16-takeover-fnd006.json",
+        "from": "887bb976ba152c001f4e79b30e5309a562c5fd89"
+      }
+    ],
+    "governance_from_main": true
+  },
+  "C": {
+    "pr": 16,
+    "previous_head": "887bb976ba152c001f4e79b30e5309a562c5fd89",
+    "previous_target": "codex/fnd003-deploy",
+    "main_baseline": "875798442b201b30e1249b9d7da9349b1a97654d",
+    "source": "codex/fnd006-handoff-recovery-20261116",
+    "target": "main",
+    "cloud_and_windows_sha": "689b7931663c51d763e8b22c353e2f1bc24769fb",
+    "evidence_source_sha": "088d35bd9bf00cda8b328478be8ab47ddbf33364",
+    "merged": false,
+    "pr_checks": "https://github.com/origami00/Visual_Story_Studio/pull/16/checks"
+  },
+  "D": {
+    "tests": [
+      {
+        "command": "pwsh -NoProfile -File scripts/validate-foundation.ps1",
+        "scope": "8 个必需文件、30 个唯一岗位、Windows 原生及无 Docker 假设",
+        "exit_code": 0,
+        "output": "=== Visual Story Studio Foundation validation ===\r\n[PASS] Required Foundation files: 8\r\n[PASS] Agent roster: 30 unique roles\r\n[PASS] Windows-native and no-Docker policies\r\nFoundation validation passed: required files, 30 unique roles, Windows-native target, and no-Docker policy."
+      },
+      {
+        "command": "pwsh -NoProfile -File tests/development/test-session-evidence.ps1",
+        "scope": "合成 Git 现场与会话证据",
+        "exit_code": 0,
+        "output": "PASS: session evidence fixture (dirty and detached worktrees, command provenance, safe output and negative cases)."
+      },
+      {
+        "command": "python -B tests/development/test-codex-agent-config.py",
+        "scope": "30 份配置、9 个部门和默认权限映射",
+        "exit_code": 0,
+        "output": "PASS: 30 role files, nine departments, model/effort mapping and project defaults"
+      }
+    ],
+    "cloud_historical_ci": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43695570227/job/132755216742",
+    "evidence_archive_ci": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43696060813",
+    "prior_pr16_ci": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43794390110/job/133059777464",
+    "initial_merge_exit": 1,
+    "unmerged_paths_after": 0,
+    "original_windows_validator_exit": 0,
+    "current_cloud_rerun": false
+  },
+  "E": {
+    "tasks": {
+      "FND-006": "review",
+      "FND-007": "accepted",
+      "FND-010": "blocked",
+      "FND-011": "blocked"
+    }
+  },
+  "F": {
+    "owner_merge_authorized": false,
+    "dependent_prs": [
+      7,
+      18
+    ],
+    "rollback_before_merge": "Return PR to draft or close it. The original head remains an ancestor.",
+    "rollback_after_merge": "Separate revert PR for the eventual merge commit, followed by applicable CI."
+  },
+  "G": {
+    "next": "Owner reviews the published exact head and CI, then separately authorizes any merge"
+  }
+}

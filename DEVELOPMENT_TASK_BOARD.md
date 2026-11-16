@@ -23,7 +23,7 @@ FND-005 处于 review。11 月 15 日的本地 debug/UI/IPC 证据见[原生验�
 | FND-005-DEPS | C | E01 | G01 | review | FND-005-R1 | dependency audit、toolchain-spike-versions.json；官方约束和实际锁定版本 |
 | FND-005-SQLITE | C | B03 | G01 | review | FND-005-DEPS、FND-005-LINK | spikes/sqlite-backup、对应 audit；合成 WAL/JSON/备份恢复与完整性 |
 | FND-005-TAURI | C | E01 | G01 | review | FND-005-PATH、FND-005-LINK、FND-005-DEPS | spikes/tauri-windows、Invoke-TauriSpike.ps1、对应 audit；native debug、UI/IPC/正常退出 |
-| FND-006 | C | A01 | A02 | review | FND-001、上游交付与所有者复核 | 原云端与同 SHA Windows 证据恢复至 [Draft PR #16](https://github.com/origami00/Visual_Story_Studio/pull/16) |
+| FND-006 | C | A01 | A02 | review | FND-001、已合入的上游 PR #4 与所有者复核 | [原云端与 Windows 同 SHA 证据](docs/development/reports/2026-11-15-fnd006-development-report.md)随 [PR #16](https://github.com/origami00/Visual_Story_Studio/pull/16)保留。[本轮整合报告](docs/development/reports/2026-11-16-pr16-main-integration.md) |
 | FND-007 | C | F01 | G01 | accepted | 所有者授权、必需 CI 和合并回读 | [PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 合入 `8d5ef95`。规则集批准数 0、PR、CI、删除与非快进保护经回读确认。[主干 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43797907109/job/133070844380) |
 | FND-008 | C | F01 | G05 | accepted | FND-002/003 | Foundation 静态 CI；新增代码检查另行验收 |
 | FND-009 | A/C | F02 | G01 | review | FND-005 的设计输入 | 三环境隔离合成测试和原生 CI 证据见 [Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) |

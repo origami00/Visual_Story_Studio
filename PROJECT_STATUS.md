@@ -45,3 +45,5 @@
 2026-11-16 接续。PR #2 以合入 FND-007 的 `main`（`8d5ef95`）为基线。任务状态以[统一任务板](DEVELOPMENT_TASK_BOARD.md)和[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-pr2-main-integration.md)为准。上文保留 2026-11-15 的交付记录。
 
 [PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4) 接续已合入 #3 的主干 `337d323`。FND-007 为 `accepted`，FND-003-DEPLOY 保持 `review`。当前配置验证、历史代表会话与验收边界见 [A–G DevelopmentReport](docs/development/reports/2026-11-16-pr4-main-integration.md) 和[统一任务板](DEVELOPMENT_TASK_BOARD.md)。
+
+[PR #16](https://github.com/origami00/Visual_Story_Studio/pull/16) 接续已合入 #4 的主干 `8757984`。FND-007 为 `accepted`，FND-006 保持 `review`。原云端与 Windows 同 SHA 证据按原件保留。[早期恢复记录](docs/development/reports/2026-11-16-takeover-fnd006.md)保存当时状态，当前整合与合入前检查见[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-pr16-main-integration.md)。
