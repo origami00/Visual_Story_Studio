@@ -36,6 +36,7 @@ The repository is currently in the Foundation engineering setup phase. Business 
 - [Model validation matrix](docs/development/MODEL_VALIDATION_MATRIX.md)
 - [Windows environment audit](docs/development/WINDOWS_ENVIRONMENT_AUDIT.md)
 - [Git workflow](docs/development/GIT_WORKFLOW.md)
+- [Environment isolation](docs/development/ENVIRONMENT_ISOLATION.md)
 
 ## Current stage
 
