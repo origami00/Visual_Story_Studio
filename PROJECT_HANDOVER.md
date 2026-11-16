@@ -1,12 +1,14 @@
 # Visual Story Studio 接续入口
 
-最新任务 FND-006 / INT-001，主责 A01，复核 A02/G01，状态 `review`，日期 2026-11-16。
+最新任务 FND-007 / DDP-00，日期 2026-11-16。F01 主责线上治理，A02 主责驾驶舱详细设计，G01 独立复核。
 
-优先读[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-takeover-fnd006.md)、[当前状态](PROJECT_STATUS.md)和[统一任务板](DEVELOPMENT_TASK_BOARD.md)。隔离工作树基线为 [Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4) 的 `6c0c4f7`。恢复的[云端演练手册](docs/development/CLOUD_CODEX_SMOKE_TEST.md)和[原 Windows 复验](docs/development/reports/2026-11-15-fnd006-development-report.md)保留其原提交身份。
+优先读[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-fnd007-ddp00-development-report.md)、[当前状态](PROJECT_STATUS.md)和[统一任务板](DEVELOPMENT_TASK_BOARD.md)。
 
-下一项为 FND-007。规则集 `27316392` 实际上线且批准数为 1，目标为 0。PR #1 仍为草稿且当前提交检查通过，PR #15 缺对应检查。按所有者复核与指令授权、当前 head CI、堆叠依赖和回读门槛推进。[单人治理修订](https://chatgpt.com/space/page_6af9da7a134c819180d21f22615b0ee5)
+规则集 `27316392` 的批准数已从 1 改为 0，PR、`validate-foundation`、删除和非快进保护经回读确认生效。[PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 目标为 `main`，当前 head `1150275e4632d6885a739aa3c34e600ea9b62aaf` 的 [CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43795782095/job/133064156216) 成功，等待所有者对指定 head 授权。
 
-以下是 2026-11-15 FND-003-DEPLOY 与较早的交接历史。
+P0-02 先核对可追溯 SQL、测试与 manifest，本轮未取得原始文件。[DDP-00 详细设计](docs/development/dashboard/DDP-00-ARCHITECTURE.md)已作为独立文档交付复核。FND-010/011 按各自验收条件接续。
+
+以下是较早的状态与交付记录。
 
 最新任务 FND-003-DEPLOY；主责 A01，独立审查 G01；状态 review；日期 2026-11-15。
 

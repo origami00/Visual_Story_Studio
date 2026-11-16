@@ -16,10 +16,10 @@
 | FND-004 | Validate candidate model IDs, availability and initial role allocation | A01 | G01 | FND-003 | accepted | User confirms all four desktop models/all tiers; T01 and T02 reviewed; four-model role allocation adopted in AGENT_ROSTER.md V1.0; no further model benchmark planned |
 | FND-005 | Audit local Windows toolchain | E03 | F03 | FND-001 | review | Process PATH + default debug/PDB + pinned compatibility + local Tauri debug UI/IPC/normal exit + Windows CI verified; see reports/2026-11-15-fnd005-development-report.md; Release/packaging untested |
 | FND-006 | Validate the Codex Cloud to Windows handoff | A01 | A02 | FND-001 | review | [Recovered evidence and next review](reports/2026-11-16-takeover-fnd006.md) |
-| FND-007 | Verify Git branch and PR governance | F01 | G01 | FND-001 | validation | Active `main-governance`, approvals 1 live / 0 approved target, required CI retained. [Readback](reports/2026-11-16-takeover-fnd006.md) |
+| FND-007 | Verify Git branch and PR governance | F01 | G01 | FND-001 | validation | Live ruleset confirmed at 0 approvals with PR and CI protection. [PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) is ready for owner review and exact-head authorization. Merge and readback remain part of validation. |
 | FND-008 | Add baseline no-Docker CI | F01 | G05 | FND-002, FND-003 | accepted | User verified push run #14 and PR run #15 on windows-latest both successful |
 | FND-009 | Validate the three Windows environment boundaries | F02 | G01 | FND-005 | review | Synthetic Windows verification and native CI, [Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) |
-| FND-010 | Multi-agent parallel pilot | A01 | G05 | FND-004, FND-006, FND-007, FND-008 | blocked | FND-006 and FND-007 gates pending. Pilot evidence must include isolated worktrees, CI and handoff |
+| FND-010 | Multi-agent parallel pilot | A01 | G05 | FND-004, FND-006, FND-007, FND-008 | blocked | FND-006 delivery and FND-007 merge rehearsal await validation. Record separate worktrees, overlapping execution, CI, G05 QA and handoff. |
 | FND-011 | Foundation acceptance | A01 | G05 + human owner | FND-001..010 | blocked | signed acceptance report |
 
 ## Verified execution facts — 2026-11-15

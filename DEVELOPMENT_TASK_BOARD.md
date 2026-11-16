@@ -22,13 +22,13 @@
 | FND-005-SQLITE | C | B03 | G01 | review | FND-005-DEPS、FND-005-LINK | spikes/sqlite-backup、对应 audit；合成 WAL/JSON/备份恢复与完整性 |
 | FND-005-TAURI | C | E01 | G01 | review | FND-005-PATH、FND-005-LINK、FND-005-DEPS | spikes/tauri-windows、Invoke-TauriSpike.ps1、对应 audit；native debug、UI/IPC/正常退出 |
 | FND-006 | C | A01 | A02 | review | FND-001 | 云端与同 SHA Windows 证据已恢复，待所有者复核。见[本轮报告](docs/development/reports/2026-11-16-takeover-fnd006.md) |
-| FND-007 | C | F01 | G01 | validation | 规则更新授权、所有者复核、当前 head CI | Active，审批数实测 1、目标 0，`validate-foundation` 保留。见[本轮报告](docs/development/reports/2026-11-16-takeover-fnd006.md) |
+| FND-007 | C | F01 | G01 | validation | 所有者复核、当前 head CI、实合并回读 | 线上批准数 0，PR/CI 及分支保护生效。[PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 当前检查成功，待所有者复核授权 |
 | FND-008 | C | F01 | G05 | accepted | FND-002/003 | Foundation 静态 CI；新增代码检查另行验收 |
 | FND-009 | A/C | F02 | G01 | review | FND-005 的设计输入 | 原生 CI 与合成隔离证据见 [Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7)，正式复核待接续 |
-| FND-010 | C | A01 | G05 | blocked | FND-004/006/007/008 | 006 和 007 待验收，两个隔离任务包已准备；需实际并行、各自 PR/CI、QA 和失败接管 |
+| FND-010 | C | A01 | G05 | blocked | FND-004/006/007/008 | FND-006 的可审交付与 FND-007 的合并演练尚待接续。随后以两条独立 worktree/PR、实际并行、CI、G05 QA 与失败恢复验收 |
 | FND-011 | A/B/C | A01 | G05 | blocked | FND-001..010 | 验收报告；独立审查 + 用户批准 |
 | P0-01 | A | A02 | G01 | accepted | 已冻结 | 不修改冻结规范 |
-| P0-02 | A | B01 | G02 | in_progress | FND-011、工具链/manifest | 数据库候选在资料空间，仓库正式实现尚待 |
+| P0-02 | A | B01 | G02 | in_progress | FND-011、依赖兼容、来源与 manifest | 定向复查仍未取得原始 SQL、测试或 manifest。先核对文件来源和 SHA-256，历史 67/67 待按原件复现 |
 | P0-02-RUNNER | A | B03 | G02 | blocked | FND-011、兼容矩阵、迁移源码/manifest | 路径待正式 scaffold 分配；14项契约与恢复 |
 | P0-02-COMMAND | A | C03 | G03 | blocked | P0-02-RUNNER | 路径待分配；JCS/hash replay/mismatch/事务 |
 | P0-02-INTERFACES | A | C04 | G03 | blocked | P0-02-COMMAND | Tauri/CLI 统一服务与授权 |
@@ -40,7 +40,7 @@
 | P0-06 | A | I01 | I03 | in_progress | [UI 架构增量 V0.2](https://chatgpt.com/space/page_c44d65c8307881919e38c62c90541459) | 设计与审查；实现关联 P1-08；首发承诺依 P0-08 |
 | P0-07 | A | G05 | G01 | proposed | 原路线图 | docs 专项设计；测试与质量体系，实施路径另行派发 |
 | P0-08 | A | A03 | A01 | proposed | 原路线图 | docs 专项设计；V0.1范围冻结，实施路径另行派发 |
-| DDP-00 | B | A02 | G01 | proposed | 设计 V1.0 | 四份详细设计/兼容审计；正式路径在 DDP-00 收敛后派发 |
+| DDP-00 | B | A02 | G01 | review | 设计 V1.0、来源审计 | [详细设计](docs/development/dashboard/DDP-00-ARCHITECTURE.md) 覆盖数据、事件、API/SSE、权限、UI 与验收。审查后供 DDP-01 作为输入 |
 | DDP-01 | B | B02 | G02 | proposed | DDP-00、FND-011 | SQLite/状态/迁移；正式路径在 DDP-00 收敛后派发 |
 | DDP-02 | B | C02 | G03 | proposed | DDP-01 | Axum/启动/权限；正式路径在 DDP-00 收敛后派发 |
 | DDP-03 | B | C03 | G03 | proposed | DDP-02 | 事件/SSE/恢复；正式路径在 DDP-00 收敛后派发 |

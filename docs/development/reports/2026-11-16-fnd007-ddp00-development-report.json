@@ -1,0 +1,331 @@
+{
+  "schema": "vss.development-report.bridge",
+  "schema_version": "0.1",
+  "schema_status": "proposed",
+  "task_id": "FND-007",
+  "date": "2026-11-16",
+  "timezone": "Asia/Shanghai",
+  "A": {
+    "tasks": [
+      {
+        "id": "FND-007",
+        "owner": "F01",
+        "reviewer": "G01",
+        "status": "validation"
+      },
+      {
+        "id": "DDP-00",
+        "owner": "A02",
+        "reviewer": "G01",
+        "status": "review"
+      },
+      {
+        "id": "P0-02",
+        "owner": "B01",
+        "reviewer": "G02",
+        "status": "in_progress"
+      }
+    ],
+    "coordinator": "A01"
+  },
+  "B": {
+    "governance_increment": [
+      "AGENTS.md",
+      "docs/development/GIT_WORKFLOW.md"
+    ],
+    "ddp_paths": [
+      "docs/development/dashboard/DDP-00-ARCHITECTURE.md",
+      "docs/development/dashboard/DDP-00-DATA-AND-EVENTS.md",
+      "docs/development/dashboard/DDP-00-API-AND-UI.md",
+      "docs/development/dashboard/DDP-00-SECURITY-AND-VALIDATION.md",
+      "DEVELOPMENT_TASK_BOARD.md",
+      "PROJECT_HANDOVER.md",
+      "PROJECT_STATUS.md",
+      "docs/development/FOUNDATION_TASK_BOARD.md",
+      "docs/development/reports/2026-11-16-fnd007-ddp00-development-report.md",
+      "docs/development/reports/2026-11-16-fnd007-ddp00-development-report.json"
+    ],
+    "canonical_route_count": 39,
+    "ddp_resolved_design_findings": [
+      "durable applied SSE cursor",
+      "generation and permission scope binding",
+      "separate main app and dashboard entry gates",
+      "origin-scoped audience-bound memory credential"
+    ]
+  },
+  "C": {
+    "prior_pr_snapshots": [
+      {
+        "number": 1,
+        "state": "open",
+        "draft": true,
+        "merged": false,
+        "url": "https://github.com/origami00/Visual_Story_Studio/pull/1",
+        "mergeable": true,
+        "mergeable_state": "blocked",
+        "base": "main",
+        "base_sha": "80bf79bd5490c10ec26824bc1f6a59f96237dd76",
+        "head": "foundation/bootstrap",
+        "sha": "030d8022ab86cbac5c105afe990b75c4af49049d",
+        "checks": [
+          {
+            "app": 15368,
+            "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43734657323/job/132874488720",
+            "status": "completed",
+            "sha": "030d8022ab86cbac5c105afe990b75c4af49049d",
+            "conclusion": "success",
+            "name": "validate-foundation"
+          },
+          {
+            "app": 15368,
+            "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43734652953/job/132874474929",
+            "status": "completed",
+            "sha": "030d8022ab86cbac5c105afe990b75c4af49049d",
+            "conclusion": "success",
+            "name": "validate-foundation"
+          }
+        ]
+      },
+      {
+        "number": 15,
+        "state": "open",
+        "draft": false,
+        "merged": false,
+        "url": "https://github.com/origami00/Visual_Story_Studio/pull/15",
+        "mergeable": true,
+        "mergeable_state": "blocked",
+        "base": "main",
+        "base_sha": "80bf79bd5490c10ec26824bc1f6a59f96237dd76",
+        "head": "chore/owner-reviewed-merge-policy",
+        "sha": "3466a55f4d2808db2dc32f2b5b8b4b0966fc94fb",
+        "checks": []
+      },
+      {
+        "number": 16,
+        "state": "open",
+        "draft": true,
+        "merged": false,
+        "url": "https://github.com/origami00/Visual_Story_Studio/pull/16",
+        "mergeable": true,
+        "mergeable_state": "clean",
+        "base": "codex/fnd003-deploy",
+        "base_sha": "6c0c4f7740a3927d67c4949e7ac9400203d14478",
+        "head": "codex/fnd006-handoff-recovery-20261116",
+        "sha": "887bb976ba152c001f4e79b30e5309a562c5fd89",
+        "checks": [
+          {
+            "app": 15368,
+            "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43794390110/job/133059777464",
+            "status": "completed",
+            "sha": "887bb976ba152c001f4e79b30e5309a562c5fd89",
+            "conclusion": "success",
+            "name": "validate-foundation"
+          }
+        ]
+      }
+    ],
+    "governance": {
+      "number": 17,
+      "head": "1150275e4632d6885a739aa3c34e600ea9b62aaf",
+      "parent": "030d8022ab86cbac5c105afe990b75c4af49049d",
+      "base": "main",
+      "base_sha": "80bf79bd5490c10ec26824bc1f6a59f96237dd76",
+      "draft": false,
+      "main_diff_files": 11,
+      "opened": true,
+      "url": "https://github.com/origami00/Visual_Story_Studio/pull/17"
+    },
+    "design": {
+      "number": 18,
+      "design_commit": "d8d49add6716cd3159e642ad23ccca04ad10ec8d",
+      "base": "codex/fnd006-handoff-recovery-20261116",
+      "base_sha": "887bb976ba152c001f4e79b30e5309a562c5fd89",
+      "draft": true,
+      "url": "https://github.com/origami00/Visual_Story_Studio/pull/18"
+    }
+  },
+  "D": {
+    "tests": [
+      {
+        "command": "pwsh -NoProfile -File scripts/validate-foundation.ps1",
+        "exit_code": 0,
+        "scope": "#17 and DDP worktrees"
+      },
+      {
+        "command": "pwsh -NoProfile -File tests/development/test-session-evidence.ps1",
+        "exit_code": 0,
+        "scope": "synthetic worktrees"
+      },
+      {
+        "command": "python -B tests/development/test-codex-agent-config.py",
+        "exit_code": 0,
+        "scope": "DDP worktree role definitions"
+      },
+      {
+        "command": "python -X utf8 -B -",
+        "exit_code": 0,
+        "scope": "staged DDP files, canonical routes, relative links, UTF-8"
+      }
+    ],
+    "governance_ci": {
+      "number": 17,
+      "url": "https://github.com/origami00/Visual_Story_Studio/pull/17",
+      "head": "1150275e4632d6885a739aa3c34e600ea9b62aaf",
+      "base": "main",
+      "base_sha": "80bf79bd5490c10ec26824bc1f6a59f96237dd76",
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "check": "validate-foundation",
+      "run": 43795782095,
+      "job": 133064156216,
+      "check_url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43795782095/job/133064156216",
+      "status": "completed",
+      "conclusion": "success",
+      "app": 15368,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Validate Foundation baseline",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    "design_ci": {
+      "head": "d8d49add6716cd3159e642ad23ccca04ad10ec8d",
+      "run": 43796807895,
+      "job": 133067363373,
+      "success": true,
+      "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43796807895/job/133067363373",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Validate Foundation baseline",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Validate development session evidence collector",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Validate Codex Agent definitions",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Post Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        }
+      ]
+    },
+    "verified_rule_state": {
+      "id": 27316392,
+      "put": 200,
+      "ruleset_get": 200,
+      "main_effective_get": 200,
+      "before": 1,
+      "after": 0,
+      "rollback": 1,
+      "proof_at": "2026-11-16T11:00:24.4640044+08:00",
+      "before_captured_at": "2026-11-16T10:58:43.5451769+08:00",
+      "only_expected_rule_change": true,
+      "match_expected_effective_rules": true,
+      "rule_types": [
+        "deletion",
+        "non_fast_forward",
+        "pull_request",
+        "required_status_checks"
+      ],
+      "required_check": "validate-foundation",
+      "integration_id": 15368,
+      "snapshot_sha256": [
+        "b18af6f8a554f25bd6d2d4f94009657d70224bcf47d78026a9e72bcef0c0096d",
+        "1779aefac69b2180f2304cd440f674e5c7a66d303123772b88d23c24768f60c5",
+        "30a0edbd0d6fa727d1bb70b18b524ad4c97fbb21ac4b85692cbfe0dc60b888c7",
+        "8fee96dd319561d882d21e8c316060a40aff01c1720014afd29f137e5969d7fe"
+      ]
+    },
+    "not_run": [
+      "P0 SQLite or migrations",
+      "Dashboard runtime, SSE, E2E, security or performance",
+      "FND-010 parallel trial and FND-011 formal acceptance"
+    ]
+  },
+  "E": {
+    "current_statuses": {
+      "FND-006": "review",
+      "FND-007": "validation",
+      "P0-02": "in_progress",
+      "DDP-00": "review",
+      "FND-010": "blocked",
+      "FND-011": "blocked"
+    }
+  },
+  "F": {
+    "owner_merge_authorized": false,
+    "sql_test_manifest_bytes_retrieved": false,
+    "ddp_product_runtime_implemented": false,
+    "rule_set_backup_location": "Saved outside the repository",
+    "risks": [
+      "#17 includes initial Foundation plus governance delta",
+      "Review or retarget dependent PRs only after checking resulting base and CI",
+      "Source retrieval needs traceable original bytes",
+      "DDP proposals and compatibility require approval evidence"
+    ]
+  },
+  "G": {
+    "next_owner_review": {
+      "number": 17,
+      "exact_head": "1150275e4632d6885a739aa3c34e600ea9b62aaf",
+      "base": "main",
+      "preferred_method": "merge",
+      "required_owner_authorization": true
+    },
+    "dependency_gate": [
+      "owner-authorized FND-007 merge/readback",
+      "FND-006 review and acceptance",
+      "FND-010 pilot and G05",
+      "FND-011 owner acceptance"
+    ]
+  }
+}

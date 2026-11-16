@@ -1,16 +1,16 @@
 # Visual Story Studio 项目状态
 
-日期 2026-11-16，主责 A01，任务 FND-006 / INT-001，状态 `review`。现行架构、来源索引及取证见[本轮 DevelopmentReport](docs/development/reports/2026-11-16-takeover-fnd006.md)。
+日期 2026-11-16，主责 A01，任务 FND-007 / DDP-00。现状及取证见[本轮 DevelopmentReport](docs/development/reports/2026-11-16-fnd007-ddp00-development-report.md)。
 
 ## 当前接管快照
 
 | 主线 | 状态 | 本轮依据与下一门槛 |
 |---|---|---|
 | 主应用 | `in_progress` | P0-01 `accepted`，P0-02、P0-06 `in_progress`。D10 67/67 为来源页历史证据。正式 MigrationRunner 依赖 FND-011 及可追溯 SQL/manifest |
-| 开发驾驶舱 | `proposed` | V1.0 设计与过渡证据导出器。DDP-00 可收敛详细设计，DDP-01 起依赖 G1 |
+| 开发驾驶舱 | `proposed` | V1.0 设计与过渡证据导出器。DDP-00 详细设计现为 review，DDP-01 起依赖 G1 |
 | 多智能体 | `in_progress` | 可信工作树发现 30 岗位；历史 5 岗位实跑。FND-006 证据恢复 `review`，FND-007 `validation`；FND-010/011 `blocked` |
 
-`main` 为 `80bf79b`，[Draft PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 在 `030d802` 的 `validate-foundation` 成功。`main-governance` 实际启用，线上审批数仍 1，批准目标是 0。`validate-foundation`、PR、删除保护及非快进仍生效。PR #15 当前 head 缺该检查。[规则回读](https://github.com/origami00/Visual_Story_Studio/rules/27316392) · [单人治理](https://chatgpt.com/space/page_6af9da7a134c819180d21f22615b0ee5)
+规则集 `27316392` 的批准数已从 1 改为 0，PR、`validate-foundation`、删除和非快进保护经回读确认生效。[PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 目标为 `main`，当前 head `1150275e4632d6885a739aa3c34e600ea9b62aaf` 的 [CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43795782095/job/133064156216) 成功，等待所有者对指定 head 授权。
 
 下文保留 2026-11-15 的交付记录，当前分支和门禁使用上方快照。
 
