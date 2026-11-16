@@ -1,12 +1,8 @@
 # Visual Story Studio 接续入口
 
-2026-11-15 最新任务为 FND-009，由 F02 主责，G01 待审，状态为 `review`。
+最新任务 FND-003-DEPLOY；主责 A01，独立审查 G01；状态 review；日期 2026-11-15。
 
-Windows 隔离层和三环境原生入口已交付。6 项合成集成测试在本机与 GitHub Windows Runner 通过。审查按 PR 当前 head 核对证据。P0-03 接续正式 Tauri 安装包及 Local AppData 路由。FND-007 治理门禁仍由所有者处理。[Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) · [隔离规范](docs/development/ENVIRONMENT_ISOLATION.md) · [A–G 开发报告](docs/development/reports/2026-11-15-fnd009-development-report.md)
-
-前轮云端单文件演练的 CI 和 Windows 本地复验均对应提交 `689b7931663c51d763e8b22c353e2f1bc24769fb`。[Draft PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) · [FND-006 开发报告](docs/development/reports/2026-11-15-fnd006-development-report.md)
-
-前轮 FND-003-DEPLOY 的本机岗位配置、验证和独立复核保留在 [Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4) 及[部署状态](docs/development/AGENT_DEPLOYMENT_STATUS.md)。
+接续入口：[Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4)、[部署手册](docs/development/CODEX_AGENT_DEPLOYMENT_GUIDE.md)、[30 岗位状态](docs/development/AGENT_DEPLOYMENT_STATUS.md)、[本轮报告](docs/development/reports/2026-11-15-fnd003-development-report.md)。使用保留在 `F:/VSS-Worktrees/fnd003-deploy` 的独立工作树；部署内容不在旧 `foundation/bootstrap` checkout。先确认独立审查、CI 和 PR 当前提交，再推进 FND-006 的云端交付演练。FND-007 和 FND-009 仍是后续门禁，且本机只读验证不代替 FND-010 的独立写任务演练。
 
 前轮 FND-005：[验证入口](docs/development/FND005_NATIVE_VALIDATION.md)、[开发报告](docs/development/reports/2026-11-15-fnd005-development-report.md)、[Draft PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3)。默认 Rust debug 和本地 Tauri debug 构建/真实 UI/IPC/正常退出已验证；FND-005 为 review。历史等待原因与慢启动性能仍未知，Release/打包未跑。每个 Rust exec shell 使用 Initialize-VssToolchain.ps1；实际构建产物位于 fnd005-tauri 工作树。
 
@@ -34,6 +30,22 @@ Windows 隔离层和三环境原生入口已交付。6 项合成集成测试在�
 
 ## 恢复与协作
 
-原仓库 `F:/Visual_Story_Studio` 位于 `foundation/bootstrap`。本轮工作树为 `F:/VSS-Worktrees/fnd009-isolation`。下一轮重新 fetch，核对 PR 当前 head 和各工作树状态，再使用派发的分支与路径。
+原 F:/Visual_Story_Studio 工作树保持 foundation/bootstrap。本轮协调 worktree 为 F:/VSS-Worktrees/unified-roadmap，辅助 worktree 为 source-audit、windows-audit、session-evidence。不得删除或 reset 既有 VSS-T02 用户修改。开始下一轮重新 fetch 并检查全部工作树状态，使用明确任务分支与允许路径。
 
 未完成项目目标不得自动标记 done。最终报告与 PR 中区分本地测试、内部独立审查、GitHub approval、正式人工验收。高风险迁移、权限变更、正式发布仍需相应批准。
+
+## 2026-11-16 接续
+
+2026-11-16 接续。PR #2 以合入 FND-007 的 `main`（`8d5ef95`）为基线。任务状态以[统一任务板](DEVELOPMENT_TASK_BOARD.md)和[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-pr2-main-integration.md)为准。上文保留 2026-11-15 的交付记录。
+
+[PR #16](https://github.com/origami00/Visual_Story_Studio/pull/16) 接续已合入 #4 的主干 `8757984`。FND-007 为 `accepted`，FND-006 保持 `review`。原云端与 Windows 同 SHA 证据按原件保留。[早期恢复记录](docs/development/reports/2026-11-16-takeover-fnd006.md)保存当时状态，当前整合与合入前检查见[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-pr16-main-integration.md)。
+
+## DDP-00 主干整合 · 2026-11-16
+
+[PR #18](https://github.com/origami00/Visual_Story_Studio/pull/18) 以 PR #16 合入后的 main 1f35134 为基线。FND-006 的原同 SHA 证据已合入，FND-007 保持 accepted，现行单人治理见 [Git 工作流](docs/development/GIT_WORKFLOW.md)。DDP-00 任务为 review，DDP-D01 至 DDP-D07 仍为 proposed。
+
+当前[四份设计入口](docs/development/dashboard/DDP-00-ARCHITECTURE.md)、[本轮 A–G](docs/development/reports/2026-11-16-pr18-main-integration.md)与[统一任务板](DEVELOPMENT_TASK_BOARD.md)记录最新依赖与验证。[初次 DDP-00 交付及 FND-007 合并记录](docs/development/reports/2026-11-16-fnd007-ddp00-development-report.md)保留其当时状态。
+
+## FND-009 主干整合 · 2026-11-16
+
+[PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) 以 PR #18 合入后的 main cfcbcc0 为基线。FND-007 保持 accepted，FND-009 保持 review。[隔离规范](docs/development/ENVIRONMENT_ISOLATION.md)与[11 月 15 日原始报告](docs/development/reports/2026-11-15-fnd009-development-report.md)保留 Development、Staging 与 Production 的原生身份、同环境持久化与跨环境拒绝证据。本轮候选的生成、验证和接续见 [A–G DevelopmentReport](docs/development/reports/2026-11-16-pr7-main-integration.md)。

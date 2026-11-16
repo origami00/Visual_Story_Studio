@@ -1,0 +1,336 @@
+{
+  "schema": "vss.development-report.bridge",
+  "schema_version": "0.1",
+  "schema_status": "proposed",
+  "task_id": "FND-006",
+  "date": "2026-11-16",
+  "timezone": "Asia/Shanghai",
+  "A": {
+    "owner": "A01",
+    "historical_reviewer": "A02",
+    "internal_review_role": "G01",
+    "status": "review",
+    "scope": "FND-006 evidence recovery, INT-001 current snapshot and FND-007 readback"
+  },
+  "B": {
+    "paths": [
+      "DEVELOPMENT_TASK_BOARD.md",
+      "PROJECT_HANDOVER.md",
+      "PROJECT_STATUS.md",
+      "docs/development/CLOUD_CODEX_SMOKE_TEST.md",
+      "docs/development/FOUNDATION_TASK_BOARD.md",
+      "docs/development/reports/2026-11-15-fnd006-development-report.json",
+      "docs/development/reports/2026-11-15-fnd006-development-report.md",
+      "docs/development/reports/2026-11-16-takeover-fnd006.json",
+      "docs/development/reports/2026-11-16-takeover-fnd006.md"
+    ],
+    "restored_from": {
+      "docs/development/CLOUD_CODEX_SMOKE_TEST.md": "689b7931663c51d763e8b22c353e2f1bc24769fb",
+      "docs/development/reports/2026-11-15-fnd006-development-report.json": "088d35bd9bf00cda8b328478be8ab47ddbf33364",
+      "docs/development/reports/2026-11-15-fnd006-development-report.md": "088d35bd9bf00cda8b328478be8ab47ddbf33364"
+    },
+    "agent_assignments": [
+      {
+        "role": "B01",
+        "scope": "P0-02 provenance, source coverage and ADR consistency",
+        "write_paths": []
+      },
+      {
+        "role": "A03",
+        "scope": "P0-06 and DDP dependency review",
+        "write_paths": []
+      },
+      {
+        "role": "G01",
+        "scope": "historical FND-006 technical and Git evidence review",
+        "write_paths": []
+      }
+    ]
+  },
+  "C": {
+    "main_sha": "80bf79bd5490c10ec26824bc1f6a59f96237dd76",
+    "bootstrap_sha": "030d8022ab86cbac5c105afe990b75c4af49049d",
+    "base_sha": "6c0c4f7740a3927d67c4949e7ac9400203d14478",
+    "base_branch": "codex/fnd003-deploy",
+    "branch": "codex/fnd006-handoff-recovery-20261116",
+    "historical_rollbacks": [
+      {
+        "rolled_back": 5,
+        "revert_pr": 10,
+        "target": "foundation/bootstrap",
+        "tree_matches": "9868b68"
+      },
+      {
+        "rolled_back": 6,
+        "revert_pr": 11,
+        "target": "codex/fnd003-deploy",
+        "tree_matches": "05f28ed"
+      },
+      {
+        "rolled_back": 8,
+        "revert_pr": 12,
+        "target": "codex/fnd009-isolation",
+        "tree_matches": "70d8b6f"
+      },
+      {
+        "rolled_back": 9,
+        "revert_pr": 13,
+        "target": "codex/fnd007-governance",
+        "tree_matches": "10ce2f2"
+      }
+    ],
+    "delivery_verification": "Use the draft pull request and Space readback for the final head, CI and owner review."
+  },
+  "D": {
+    "local_worktree_base": "6c0c4f7740a3927d67c4949e7ac9400203d14478",
+    "tests": [
+      {
+        "command": "pwsh -NoProfile -File scripts/validate-foundation.ps1",
+        "exit_code": 0,
+        "output": "=== Visual Story Studio Foundation validation ===\r\n[PASS] Required Foundation files: 8\r\n[PASS] Agent roster: 30 unique roles\r\n[PASS] Windows-native and no-Docker policies\r\nFoundation validation passed: required files, 30 unique roles, Windows-native target, and no-Docker policy."
+      },
+      {
+        "command": "pwsh -NoProfile -File tests/development/test-session-evidence.ps1",
+        "exit_code": 0,
+        "output": "PASS: session evidence fixture (dirty and detached worktrees, command provenance, safe output and negative cases)."
+      },
+      {
+        "command": "python -B tests/development/test-codex-agent-config.py",
+        "exit_code": 0,
+        "output": "PASS: 30 role files, nine departments, model/effort mapping and project defaults"
+      },
+      {
+        "command": "python -B tests/development/check-codex-agent-discovery.py",
+        "exit_code": 0,
+        "output": "PASS: trusted=True; 30 project role names and model/effort hints match\r\nPASS: trusted=False; 0 project role names and model/effort hints match"
+      }
+    ],
+    "historical_ci": [
+      {
+        "head": "689b7931663c51d763e8b22c353e2f1bc24769fb",
+        "check": "validate-foundation",
+        "conclusion": "success",
+        "job_url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43695570227/job/132755216742"
+      },
+      {
+        "head": "088d35bd9bf00cda8b328478be8ab47ddbf33364",
+        "check": "validate-foundation",
+        "conclusion": "success",
+        "job_url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43696060813/job/132756724724"
+      }
+    ],
+    "not_run": [
+      {
+        "scope": "new Cloud handoff",
+        "reason": "Original SHA evidence recovered. No new Cloud run is part of this task."
+      },
+      {
+        "scope": "P0 SQL suite",
+        "reason": "Original migration and test bytes unavailable in reviewed sources."
+      },
+      {
+        "scope": "Tauri, Rust application and product database builds/run",
+        "reason": "This PR restores evidence and documents. Formal app initialization awaits G1."
+      },
+      {
+        "scope": "FND-010 concurrency pilot",
+        "reason": "FND-006/FND-007 gates pending."
+      }
+    ]
+  },
+  "E": {
+    "lanes": {
+      "main_app": "in_progress",
+      "development_cockpit": "proposed",
+      "multi_agent": "in_progress"
+    },
+    "statuses": {
+      "FND-004": "accepted",
+      "FND-005": "review",
+      "FND-006": "review",
+      "FND-007": "validation",
+      "FND-008": "accepted",
+      "FND-009": "review",
+      "FND-010": "blocked",
+      "FND-011": "blocked",
+      "P0-02": "in_progress",
+      "P0-06": "in_progress",
+      "DDP-00": "proposed"
+    }
+  },
+  "F": {
+    "owner_merge_authorized": false,
+    "live_rule": {
+      "id": 27316392,
+      "name": "main-governance",
+      "enforcement": "active",
+      "ref_name": "refs/heads/main",
+      "required_approving_review_count": 1,
+      "approved_target": 0,
+      "required_status_check": "validate-foundation",
+      "integration_id": 15368,
+      "bypass_actor_count": 0,
+      "rules": [
+        "deletion",
+        "non_fast_forward",
+        "pull_request",
+        "required_status_checks"
+      ]
+    },
+    "blocked_governance_pr": {
+      "number": 15,
+      "head": "3466a55f4d2808db2dc32f2b5b8b4b0966fc94fb",
+      "check_run_count": 0
+    },
+    "latest_bootstrap_ci": {
+      "number": 1,
+      "draft": true,
+      "head": "030d8022ab86cbac5c105afe990b75c4af49049d",
+      "job_url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43734657323/job/132874488720",
+      "conclusion": "success"
+    },
+    "fnd010_pilot_started": false
+  },
+  "G": {
+    "next_task": "FND-007",
+    "owner": "F01",
+    "reviewer": "G01",
+    "acceptance": [
+      "Confirm sole authorized field change 1 to 0 via ruleset and effective branch rules",
+      "Preserve PR, Actions validator, deletion and non-fast-forward rules",
+      "Use an owner-reviewed, authorized PR with successful exact-head CI for the merge rehearsal"
+    ],
+    "downstream": [
+      "FND-010",
+      "FND-011"
+    ]
+  },
+  "source_index": [
+    {
+      "title": "Visual Story Studio｜全局项目接管、多智能体协同与剩余工作自动推进指令 V2.0",
+      "url": "https://chatgpt.com/space/page_6af9b1f9282c8191a0b45a4c46f7d7fd",
+      "sequence": 3,
+      "last_updated": "2026-11-15T16:32:02.982965Z"
+    },
+    {
+      "title": "Visual Story Studio 三大建设主线统一研发总架构与实施路线图 V1.0",
+      "url": "https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d",
+      "sequence": 25,
+      "last_updated": "2026-11-15T16:31:54.652537Z"
+    },
+    {
+      "title": "Visual Story Studio｜前端 UI 架构增量接入规范 V0.2",
+      "url": "https://chatgpt.com/space/page_c44d65c8307881919e38c62c90541459",
+      "sequence": 3,
+      "last_updated": "2026-11-15T13:14:07.826834Z"
+    },
+    {
+      "title": "Visual Story Studio 开发驾驶舱与每轮开发面板系统设计规范 V1.0",
+      "url": "https://chatgpt.com/space/page_6af8c6bf787881918c1ea0a78cca0d43",
+      "sequence": 3,
+      "last_updated": "2026-11-15T16:31:39.540674Z"
+    },
+    {
+      "title": "Visual Story Studio｜30个专业智能体 Codex 配置与部署接续说明 V1.0",
+      "url": "https://chatgpt.com/space/page_6af946e235c0819195a5a8a7781ce857",
+      "sequence": 2,
+      "last_updated": "2026-11-15T16:17:57.920173Z"
+    },
+    {
+      "title": "Visual Story Studio｜单人开发与仓库所有者复核合并治理修订 V1.0",
+      "url": "https://chatgpt.com/space/page_6af9da7a134c819180d21f22615b0ee5",
+      "sequence": 2,
+      "last_updated": "2026-11-15T16:29:20.333859Z"
+    },
+    {
+      "title": "Visual Story Studio 全局数据架构与实体关系规范 V1.1（正式冻结版）",
+      "url": "https://chatgpt.com/space/page_7059699c173081918493ef64e73249da",
+      "sequence": 12,
+      "last_updated": "2026-11-14T17:57:12.073364Z"
+    },
+    {
+      "title": "Visual Story Studio｜D01–D10 全量实体字典 V1.1（正式冻结版）",
+      "url": "https://chatgpt.com/space/page_d1fa59635c688191a010629a67db2d21",
+      "sequence": 9,
+      "last_updated": "2026-11-14T17:45:40.116384Z"
+    },
+    {
+      "title": "Visual Story Studio｜核心数据模型与实体关系规范 V1.0",
+      "url": "https://chatgpt.com/space/page_4aa2d815f9a481919321cdb170370981",
+      "sequence": 0,
+      "last_updated": "2026-11-14T16:23:48.885821Z"
+    },
+    {
+      "title": "Visual Story Studio｜故事骨架与文本内容系统详细设计规范 V1.0（最终修订稿）",
+      "url": "https://chatgpt.com/space/page_1b38f4bc4318819191119b4bd339072c",
+      "sequence": 0,
+      "last_updated": "2026-11-14T16:26:12.249435Z"
+    },
+    {
+      "title": "故事骨架与文本内容系统 SQL 数据库结构设计 V1.0（Q1–Q4 修订版）",
+      "url": "https://chatgpt.com/space/page_5d6e8328428881918d7ded1db1c10a91",
+      "sequence": 15,
+      "last_updated": "2026-11-15T06:29:57.483766Z"
+    },
+    {
+      "title": "Visual Story Studio｜P0-02 数据库实现阶段新对话接续包",
+      "url": "https://chatgpt.com/space/page_82b82645ff5c8191bbf6902a393295b7",
+      "sequence": 9,
+      "last_updated": "2026-11-15T07:27:28.799969Z"
+    },
+    {
+      "title": "Visual Story Studio｜D10 物理数据库规范 V0.3（ADR-009 修订版）",
+      "url": "https://chatgpt.com/space/page_34d7321f3a308191a304ae1377d8d868",
+      "sequence": 0,
+      "last_updated": "2026-11-14T21:17:33.711543Z"
+    },
+    {
+      "title": "Visual Story Studio｜Rust MigrationRunner 实施契约 V0.1",
+      "url": "https://chatgpt.com/space/page_a6ad739903f4819191623614a8bd9e9c",
+      "sequence": 1,
+      "last_updated": "2026-11-14T21:21:49.513737Z"
+    },
+    {
+      "title": "Visual Story Studio｜ADR-009 CommandReceipt 独立幂等收据",
+      "url": "https://chatgpt.com/space/page_81d238e552fc8191a0ac0739dca244c0",
+      "sequence": 0,
+      "last_updated": "2026-11-14T21:15:32.167163Z"
+    },
+    {
+      "title": "ADR-010 Document 必须归属一个 Work",
+      "url": "https://chatgpt.com/space/page_6ff1513aa2988191bbf2971ef4965604",
+      "sequence": 0,
+      "last_updated": "2026-11-15T06:25:06.101557Z"
+    },
+    {
+      "title": "Visual Story Studio｜D10 物理模型与迁移候选差异审查 V0.1",
+      "url": "https://chatgpt.com/space/page_7e6111305210819181df75752f94dd85",
+      "sequence": 0,
+      "last_updated": "2026-11-14T21:09:17.483366Z"
+    },
+    {
+      "title": "Visual Story Studio｜D10 历史、编辑会话与恢复事务详细设计 V0.1",
+      "url": "https://chatgpt.com/space/page_047afe6b0d2081919088e0667cc8b474",
+      "sequence": 2,
+      "last_updated": "2026-11-14T17:58:31.496409Z"
+    },
+    {
+      "title": "Visual Story Studio｜P0 SQLite DDL 实现与验证报告 V0.1",
+      "url": "https://chatgpt.com/space/page_a5cac831ef7c819199cdbeabb9c17678",
+      "sequence": 5,
+      "last_updated": "2026-11-14T17:37:43.941147Z"
+    },
+    {
+      "title": "Visual Story Studio｜P0-02 源码恢复与 D10 迁移候选验证报告 V0.1",
+      "url": "https://chatgpt.com/space/page_8e32a941b44481918ceb77db680e6b31",
+      "sequence": 0,
+      "last_updated": "2026-11-14T21:03:03.859235Z"
+    },
+    {
+      "title": "Visual Story Studio｜待完成工作与正式开发启动路线图 V1.0",
+      "url": "https://chatgpt.com/space/page_53db5d0fae5081918b5f2df6d40783d1",
+      "sequence": 18,
+      "last_updated": "2026-11-15T16:31:14.736192Z"
+    }
+  ]
+}

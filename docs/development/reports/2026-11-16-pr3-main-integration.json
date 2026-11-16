@@ -1,0 +1,110 @@
+{
+  "schema": "vss.development-report.bridge",
+  "schema_version": "0.1",
+  "schema_status": "proposed",
+  "task_id": "FND-005",
+  "date": "2026-11-16",
+  "timezone": "Asia/Shanghai",
+  "A": {
+    "owner": "E03",
+    "coordination": "A01",
+    "integration": "F01",
+    "reviewer": "G01",
+    "status": "review"
+  },
+  "B": {
+    "conflict_paths": [
+      "DEVELOPMENT_TASK_BOARD.md",
+      "docs/development/FOUNDATION_TASK_BOARD.md"
+    ],
+    "authored_paths": [
+      "DEVELOPMENT_TASK_BOARD.md",
+      "docs/development/FOUNDATION_TASK_BOARD.md",
+      "docs/development/reports/2026-11-16-pr3-main-integration.md",
+      "docs/development/reports/2026-11-16-pr3-main-integration.json"
+    ],
+    "governance": "Retain main AGENTS.md and GIT_WORKFLOW.md",
+    "historical_evidence_preserved": true
+  },
+  "C": {
+    "pr": 3,
+    "original_head": "862762b35ea17717d78b6d5f84185bfa19902808",
+    "prior_target": "codex/unified-roadmap",
+    "main_baseline": "910e288fdc27d68388c6fbe67d04af1d6d95aa6b",
+    "head_branch": "codex/fnd005-toolchain",
+    "target": "main",
+    "merged": false,
+    "review_diff": "https://github.com/origami00/Visual_Story_Studio/pull/3/files",
+    "current_checks": "https://github.com/origami00/Visual_Story_Studio/pull/3/checks"
+  },
+  "D": {
+    "tests": [
+      {
+        "command": "pwsh -NoProfile -File scripts/validate-foundation.ps1",
+        "scope": "8 个必需文件、30 个唯一岗位及 Windows 原生/无 Docker 检查",
+        "exit_code": 0,
+        "output": "=== Visual Story Studio Foundation validation ===\r\n[PASS] Required Foundation files: 8\r\n[PASS] Agent roster: 30 unique roles\r\n[PASS] Windows-native and no-Docker policies\r\nFoundation validation passed: required files, 30 unique roles, Windows-native target, and no-Docker policy."
+      },
+      {
+        "command": "pwsh -NoProfile -File tests/development/test-session-evidence.ps1",
+        "scope": "隔离合成 Git 现场、命令取证和拒绝场景",
+        "exit_code": 0,
+        "output": "PASS: session evidence fixture (dirty and detached worktrees, command provenance, safe output and negative cases)."
+      },
+      {
+        "command": "powershell.exe -NoProfile -NonInteractive -File tests/toolchain/test-toolchain-path.ps1",
+        "scope": "PowerShell 5.1 进程与子进程恢复 Rust PATH，重复初始化幂等",
+        "exit_code": 0,
+        "output": "rustup 1.29.3 (edbc831ce 2026-11-02)\ninfo: This is the version for the rustup toolchain manager, not the rustc compiler.\ninfo: the currently active `rustc` version is `rustc 1.100.0 (0ef1bc386 2026-11-09)`\nrustc 1.100.0 (0ef1bc386 2026-11-09)\ncargo 1.100.0 (3acc79c0c 2026-11-05)\nPASS: stale PATH repaired for current process and fresh child; idempotent; persistent PATH unchanged."
+      },
+      {
+        "command": "pwsh -NoProfile -File tests/toolchain/test-toolchain-path.ps1",
+        "scope": "PowerShell 7 同一夹具验证，持久 User PATH 保持原值",
+        "exit_code": 0,
+        "output": "rustup 1.29.3 (edbc831ce 2026-11-02)\ninfo: This is the version for the rustup toolchain manager, not the rustc compiler.\ninfo: the currently active `rustc` version is `rustc 1.100.0 (0ef1bc386 2026-11-09)`\nrustc 1.100.0 (0ef1bc386 2026-11-09)\ncargo 1.100.0 (3acc79c0c 2026-11-05)\nPASS: stale PATH repaired for current process and fresh child; idempotent; persistent PATH unchanged."
+      }
+    ],
+    "local_merge_initial_exit": 1,
+    "unmerged_paths_after_resolution": 0,
+    "unchanged_implementation_check_exit": 0,
+    "required_ci": [
+      "validate-foundation",
+      "windows-native"
+    ],
+    "historical_native": {
+      "app": 15368,
+      "id": 132736488820,
+      "name": "windows-native",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43689353243/job/132736488820",
+      "head": "862762b35ea17717d78b6d5f84185bfa19902808"
+    },
+    "not_run": [
+      "new interactive Tauri launch/IPC",
+      "release, installer and signing",
+      "production migration or security verification",
+      "Foundation acceptance"
+    ]
+  },
+  "E": {
+    "task_states": {
+      "FND-005": "review",
+      "FND-007": "accepted",
+      "FND-006": "review",
+      "FND-009": "review",
+      "FND-010": "blocked",
+      "FND-011": "blocked"
+    }
+  },
+  "F": {
+    "owner_merge_authorized": false,
+    "dependent_pr": 4,
+    "before_merge_rollback": "Return to draft or close PR. Original head remains an ancestor.",
+    "after_merge_rollback": "Separate revert PR against the eventual #3 merge commit on main, followed by applicable CI."
+  },
+  "G": {
+    "next": "Submit the final exact head and both validations for the owner’s review",
+    "dependent_pr": 4
+  }
+}

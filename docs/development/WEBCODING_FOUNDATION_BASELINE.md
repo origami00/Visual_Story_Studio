@@ -14,7 +14,7 @@
 - 不采用 Docker / Docker Compose 作为开发、测试、构建或发布依赖。
 - Windows x64 为首发目标。
 - Development / Staging / Production 严格隔离。
-- main 必须受保护；所有工程变更通过 PR。2026-11-15 实测 protected=false，强制保护尚未满足，见统一任务板 FND-007。
+- main 的所有工程变更通过 PR，并执行必需 CI。2026-11-15 审计时保护尚未启用。2026-11-16 的 FND-007 验收及所有者复核要求见[Git 工作流](GIT_WORKFLOW.md)和[任务板](FOUNDATION_TASK_BOARD.md)。
 - 先完成 Foundation，再推进 P0-02 全局 SQLite 物理实现。
 
 ## 2. 混合研发边界

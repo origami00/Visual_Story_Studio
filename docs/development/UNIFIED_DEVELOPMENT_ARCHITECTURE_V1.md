@@ -6,6 +6,8 @@
 **状态：** review
 **任务：** INT-001；主责 A01；独立审查 G01；正式验收 Project Owner。
 
+> 本仓库版本保存 2026-11-15 的审核基线。FND-007 的现行条款与回读见[Git 工作流](GIT_WORKFLOW.md)，当前三线任务状态见[资料空间统一路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)与[任务板](../../DEVELOPMENT_TASK_BOARD.md)。
+
 Visual Story Studio 继续沿用已经冻结的产品设计。三条建设主线分别交付 Windows 创作主应用、独立开发驾驶舱和多智能体研发体系，通过同一套任务编号、开发会话、事件、Git 与质量证据协作。本轮首先闭合 Foundation 的工程与治理缺口，随后实现数据库迁移与业务服务，同时按 DDP-00 至 DDP-09 建设驾驶舱。
 
 本文件统一实施顺序、边界和验收门槛，不替代全局逻辑架构 V1.1、实体字典或已批准 ADR，不宣告 Foundation、Dashboard 或主应用已经交付。时间安排采用依赖门槛，不承诺缺乏工程依据的固定工期或完成百分比。
@@ -173,10 +175,10 @@ Foundation 期间允许文档、审计、合成夹具和受控辅助工具并行
 | FND-003 | review | A01 / G01 | 30 岗位与唯一 ID，配置部署另行验收 |
 | FND-004 | accepted | A01 / G01 | 保留已确认分工；本轮用户再次确认停止选型 |
 | FND-005 | review | E03 / F03 | 原生 debug 已验证；正式交付审核以 [PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3) 与证据为准 |
-| FND-006 | review | A01 / A02 | 云端单文件分支与 [Draft PR #5](https://github.com/origami00/Visual_Story_Studio/pull/5) 已交付，CI 与 Windows 同一提交复验通过，待独立 PR 审查 |
+| FND-006 | ready | A01 / A02 | 真正云端任务分支→PR→CI→Windows 复验；不是本地子代理替代 |
 | FND-007 | blocked | F01 / G01 | main 强制门禁目前缺失；平台权限/套餐与独立审查/必过 CI 处理 |
 | FND-008 | accepted | F01 / G05 | 最新静态 CI 已核实；新增代码需新增相应 CI |
-| FND-009 | review | F02 / G01 | 三环境应用身份、目录、配置、SQLite、日志与资产的合成验证通过。见[隔离规范](ENVIRONMENT_ISOLATION.md)和 [Draft PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) |
+| FND-009 | ready | F02 / G01 | Dev/Staging/Production 身份、配置、DB、日志、资产、测试数据隔离验证 |
 | FND-010 | blocked | A01 / G05 | FND-006/007 等前置；两任务独立工作树、QA、PR、失败恢复 |
 | FND-011 | blocked | A01 / G05 + 用户 | 全部退出条件、独立报告、明确人工批准 |
 
@@ -209,7 +211,7 @@ P1-01 世界观、P1-02 事件因果、P1-03 多世界与时空闭环、P1-04 �
 
 # 12 环境隔离与交付安全
 
-FND-009 已在 Foundation 隔离层设置三个 Windows 应用身份。各环境使用独立的配置、SQLite、日志、资产、缓存和备份目录，跨环境资源请求在 Windows 合成验证中被拒。正式安装包及 Local AppData 的接入由 P0-03 验收。[环境隔离规范](ENVIRONMENT_ISOLATION.md)
+Development、Staging、Production 的 app identity、安装/数据目录、配置、数据库、日志、缓存、资产和备份均隔离。具体标识与目录在 FND-009/P0-03 冻结并进行互不读取测试；本文件不把候选路径冒充已配置路径。
 
 开发驾驶舱拥有独立研发数据目录与数据库，避免主应用升级改写。合成测试数据写临时隔离目录。测试和采集排除真实创作项目、用户资产、备份、凭据。迁移设计必须包含恢复分析、失败测试和文件/数据库一致性，不能只写 SQL down migration。
 
@@ -227,6 +229,12 @@ GitHub 不存本地 DB、用户素材和环境秘密。新任务 worktree 从明
 
 本轮 INT-001 交付统一总架构/路线图、真实状态与任务表、来源/决策索引和接续入口。FND-005-R1 执行 Windows 实测复验。INT-002 实现过渡会话证据导出及合成仓库测试，供 Dashboard 后续接入，不代替正式 Dashboard。
 
-FND-005、FND-003-DEPLOY、FND-006 与 FND-009 已提交 review。先复核 FND-009 的 Windows 隔离交付。FND-007 的强制门禁仍需仓库所有者处理，相关验收约束 FND-010/011。DDP-00 的四份详细设计可以继续编制审查。主应用 MigrationRunner 等待 G1 与依赖锁定。
+FND-005 与 FND-003-DEPLOY 已提交 review。下一项可执行任务为 FND-006 云端交付演练；FND-009 环境隔离另行派发。FND-007 强制门禁问题需仓库所有者处理后才能放行 FND-010/011。DDP-00 的四份详细设计可以继续编制审查；主应用 MigrationRunner 等待 G1 与依赖锁定。
 
 本轮正式产物的审查、命令结果、PR 和剩余缺口以仓库 DevelopmentReport 为准。所有阶段保持有证据的状态，不以本文件发布代替任何工程验收。
+
+## FND-009 工程接续 · 2026-11-16
+
+当前主干为 cfcbcc0。FND-007 保持 accepted，单人治理见[Git 工作流](GIT_WORKFLOW.md)。FND-009 在 [PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) 中继续 review。
+
+[Windows 隔离规范](ENVIRONMENT_ISOLATION.md)与[原验证记录](reports/2026-11-15-fnd009-development-report.md)记录三环境的进程与 SQLite 应用身份，以及配置、数据库、日志和资产经 Foundation 存储入口的隔离。安装包身份、产品接入和真实项目迁移按各自验收阶段处理。FND-010/011、主应用及 Dashboard 保持各自前置，见[本轮整合报告](reports/2026-11-16-pr7-main-integration.md)。
