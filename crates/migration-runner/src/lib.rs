@@ -4,6 +4,9 @@ mod backup;
 mod checks;
 mod lineage;
 mod paths;
+mod policy;
+mod scope;
+mod shape;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -13,6 +16,8 @@ use semver::Version;
 
 pub use backup::{Backup, RestoreService};
 pub use lineage::{MIGRATIONS, Migration};
+pub use policy::{ProductCapability, product_preflight};
+pub use scope::{ScopeViolation, ScopeViolationKind};
 
 #[cfg(test)]
 mod tests;
@@ -27,6 +32,7 @@ pub enum ErrorCode {
     SqliteVersionUnsupported,
     DatabaseSchemaNewerThanApp,
     MigrationGap,
+    MigrationSchemaMismatch,
     MigrationChecksumMismatch,
     MigrationContextInvalid,
     MigrationFkCheckFailed,
@@ -50,6 +56,7 @@ impl ErrorCode {
             Self::SqliteVersionUnsupported => "SQLITE_VERSION_UNSUPPORTED",
             Self::DatabaseSchemaNewerThanApp => "DATABASE_SCHEMA_NEWER_THAN_APP",
             Self::MigrationGap => "MIGRATION_GAP",
+            Self::MigrationSchemaMismatch => "MIGRATION_SCHEMA_MISMATCH",
             Self::MigrationChecksumMismatch => "MIGRATION_CHECKSUM_MISMATCH",
             Self::MigrationContextInvalid => "MIGRATION_CONTEXT_INVALID",
             Self::MigrationFkCheckFailed => "MIGRATION_FK_CHECK_FAILED",
@@ -68,8 +75,11 @@ impl ErrorCode {
 pub struct MigrationError {
     pub code: ErrorCode,
     pub detail: String,
+    pub scope_violations: Vec<ScopeViolation>,
     /// Present if an upgrade published its backup before failing.
     pub backup: Option<Box<Backup>>,
+    /// Schema version captured by the published pre-migration backup.
+    pub backup_version: Option<i64>,
     /// Last version this call confirmed as durable. Indeterminate outcomes still
     /// require diagnose-and-reopen before use.
     pub last_confirmed_version: Option<i64>,
@@ -80,7 +90,9 @@ impl MigrationError {
         Self {
             code,
             detail: detail.to_string(),
+            scope_violations: Vec::new(),
             backup: None,
+            backup_version: None,
             last_confirmed_version: None,
         }
     }
@@ -131,7 +143,9 @@ pub enum JournalPolicy {
 
 /// Created from the host's environment and trusted project registration.
 /// The host must exclude other package writers, keep the binding stable for
-/// the call, and supply the audited per-migration minimum app versions.
+/// the call, and supply the trusted release version. Product IDs use the
+/// immutable product policy. The three minimum values apply only to legacy
+/// nonproduction maintenance.
 pub struct MigrationContext {
     pub environment: Environment,
     pub environment_id: String,
@@ -150,12 +164,28 @@ impl MigrationContext {
             || self.project_id.is_empty()
             || self.project_id.trim() != self.project_id
             || self.expected_application_id == 0
-            || !self.minimum_app_versions.is_sorted()
+            || (0x5653_5301..=0x5653_5303).contains(&self.expected_application_id)
+            || (!self.is_product()
+                && !self
+                    .minimum_app_versions
+                    .is_sorted_by(|a, b| a.cmp_precedence(b).is_le()))
         {
             return Err(MigrationError::new(
                 ErrorCode::MigrationContextInvalid,
                 "invalid environment, project, application ID or app-version policy",
             ));
+        }
+        if self.is_product()
+            && self.expected_application_id != self.environment.product_application_id()
+        {
+            return Err(MigrationError::new(
+                ErrorCode::DatabaseIdentityMismatch,
+                "registered application ID does not match the product environment",
+            ));
+        }
+        self.schema_limit()?;
+        if self.is_product() {
+            lineage::validate_manifest()?;
         }
         Ok(())
     }
@@ -202,8 +232,8 @@ pub struct MigrationRunner {
 
 impl MigrationRunner {
     pub fn inspect(&self, ctx: &MigrationContext) -> Result<SchemaState> {
-        let project = paths::LockedProject::open(ctx)?;
-        let db = connect(&project.database, true)?;
+        let project = paths::LockedProject::open(ctx, ctx.can_create_read_lock())?;
+        let db = connect_for_inspection(&project, ctx)?;
         lineage::read_state(&db, ctx)
     }
 
@@ -212,14 +242,15 @@ impl MigrationRunner {
     }
 
     pub fn verify(&self, ctx: &MigrationContext) -> Result<IntegrityReport> {
-        let project = paths::LockedProject::open(ctx)?;
-        let db = connect(&project.database, true)?;
+        let project = paths::LockedProject::open(ctx, ctx.can_create_read_lock())?;
+        let db = connect_for_inspection(&project, ctx)?;
         let state = lineage::read_state(&db, ctx)?;
         checks::verify(&db, ctx, state.version)
     }
 
     pub fn migrate(&self, ctx: &MigrationContext) -> Result<MigrationReport> {
-        let project = paths::LockedProject::open(ctx)?;
+        ctx.validate_write()?;
+        let project = paths::LockedProject::open(ctx, true)?;
         let preflight = connect(&project.database, true).and_then(|db| {
             let state = lineage::read_state(&db, ctx)?;
             Ok((db, state))
@@ -350,6 +381,7 @@ impl MigrationRunner {
             Ok::<(), MigrationError>(())
         })();
         if let Err(mut error) = result {
+            error.backup_version = report.backup.as_ref().map(|_| report.from_version);
             error.backup = report.backup.map(Box::new);
             error.last_confirmed_version = Some(report.to_version);
             return Err(error);
@@ -374,6 +406,11 @@ impl MigrationRunner {
             )
             .code(ErrorCode::MigrationSqlFailed)?;
         }
+        if migration.version == 4 {
+            checks::verify(tx, ctx, 3)?;
+        }
+        #[cfg(test)]
+        self.test_hook(tx, migration.version, tests::Phase::BeforeSql)?;
         tx.execute_batch(migration.sql)
             .code(ErrorCode::MigrationSqlFailed)?;
         if migration.version == 2 {
@@ -397,6 +434,16 @@ impl MigrationRunner {
     }
 }
 
+fn connect_for_inspection(
+    project: &paths::LockedProject,
+    ctx: &MigrationContext,
+) -> Result<Connection> {
+    if !ctx.can_create_read_lock() {
+        paths::check_legacy_read_journal(&project.database)?;
+    }
+    connect(&project.database, true)
+}
+
 fn database_read_error(error: rusqlite::Error, fallback: ErrorCode) -> MigrationError {
     if error.sqlite_extended_error_code() == Some(rusqlite::ffi::SQLITE_READONLY_ROLLBACK) {
         MigrationError::new(
@@ -409,7 +456,7 @@ fn database_read_error(error: rusqlite::Error, fallback: ErrorCode) -> Migration
 }
 
 fn connect(path: &Path, read_only: bool) -> Result<Connection> {
-    if rusqlite::version_number() < 3_046_001 {
+    if rusqlite::version_number() < policy::LEGACY_SQLITE_MIN {
         return Err(MigrationError::new(
             ErrorCode::SqliteVersionUnsupported,
             rusqlite::version(),
@@ -424,7 +471,9 @@ fn connect(path: &Path, read_only: bool) -> Result<Connection> {
         .map_err(|error| database_read_error(error, ErrorCode::MigrationSqlFailed))?;
     db.busy_timeout(Duration::from_millis(500))
         .map_err(|error| database_read_error(error, ErrorCode::MigrationSqlFailed))?;
-    db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;")
-        .map_err(|error| database_read_error(error, ErrorCode::MigrationSqlFailed))?;
+    db.execute_batch(
+        "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; PRAGMA synchronous=FULL;",
+    )
+    .map_err(|error| database_read_error(error, ErrorCode::MigrationSqlFailed))?;
     Ok(db)
 }
