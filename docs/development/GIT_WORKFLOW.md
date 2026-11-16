@@ -8,6 +8,7 @@
 - `feature/<task-id>-<slug>`: feature work.
 - `fix/<task-id>-<slug>`: defect fixes.
 - `chore/<task-id>-<slug>`: engineering maintenance.
+- `codex/<task>`: Codex task branches in isolated worktrees.
 
 The initial audit found only `main`. `foundation/bootstrap` was created from that audited commit. Use an independent task worktree and record its base SHA.
 
@@ -37,3 +38,9 @@ The approved single-owner policy sets `required_approving_review_count` to `0`. 
 ## Initial branch bootstrap
 
 `foundation/bootstrap` is a temporary review branch. It is not a replacement for main and is not automatically promoted to develop.
+
+### 2026-11-15 takeover snapshot
+
+The takeover recorded `main` at `80bf79b`, `foundation/bootstrap` at `9868b68`, and the existing benchmark branches. PR #1 was a draft at that time. The branch API showed `main.protected=false`, the integration received HTTP 403 when requesting protection details, and the ruleset endpoint reported a private-repository plan restriction. FND-007 was recorded as `blocked` in that snapshot.
+
+The takeover opened PR #2 against `foundation/bootstrap` to review its increment separately. [Initial takeover report](reports/2026-11-15-development-report.md)

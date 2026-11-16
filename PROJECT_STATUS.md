@@ -1,0 +1,33 @@
+# Visual Story Studio 项目状态
+
+日期：2026-11-15；任务 INT-001；主责 A01；状态 review。当前实施依据见 [统一路线图](docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md)。
+
+本轮交付已提交 [Draft PR #2](https://github.com/origami00/Visual_Story_Studio/pull/2)。[DevelopmentReport](docs/development/reports/2026-11-15-development-report.md) 与 JSON 记录 A–G、内部独立审查及证据；实现 SHA b1113e4 的 Windows CI 已成功，最新报告提交检查以 PR 当前 HEAD 为准。
+
+## 三条主线
+
+| 主线 | 状态 | 当前事实 | 下一门槛 |
+|---|---|---|---|
+| A 主应用 | in_progress | P0-01 accepted；P0-02 仅有资料空间固定基线验证。仓库尚无主应用、Rust 服务、全局 DDL | FND-011 + 工具链审计/锁定 → MigrationRunner |
+| B 开发驾驶舱 | proposed | 完整设计 V1.0；本轮建立过渡证据导出，不是已运行 Web 服务 | DDP-00 详细设计/独立审查 → DDP-01 |
+| C 多智能体研发 | in_progress | 30 岗位、9 部门；FND-004 accepted；已确认分工不再重测 | 配置能力审计、Windows/云端/治理/隔离 → FND-010/011 |
+
+## Git 与质量快照
+
+本轮启动：foundation/bootstrap，HEAD 9868b68e078ff526bd1138b8be1778221dd4a696，工作区干净；fetch 与 ls-remote 确认远端相同。main 为 80bf79bd5490c10ec26824bc1f6a59f96237dd76。
+
+[Foundation PR #1](https://github.com/origami00/Visual_Story_Studio/pull/1) 为 draft，未合并，独立 review 列表为空。最新 [PR CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682059403) 和 [push CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682054281) 成功；范围仅 Foundation 静态验证。GitHub main 分支返回 protected=false；保护详情 integration 403，rulesets 返回私有仓库套餐限制。FND-007 blocked，不宣称强制门禁就绪。
+
+## 决策与风险
+
+- 用户本轮明确保留四模型分工，不重开模型选型；覆盖启动指令中的历史待测描述。
+- ADR-007/008 revision_subjects、ADR-009 command_receipts 均已批准；本轮不重新决策。
+- ADR-010 已获用户明确批准：每份 Document 属于一个 Work，可独立于骨架。旧 SQL 的 NULL 例外由版本化澄清覆盖，相关实现尚未执行。
+- 67/67、22 表/64 触发器/53 显式索引是 P0+D10 002/003 的历史报告，本轮未重跑，不等于全局数据库或 Rust 就绪。
+- Foundation 未正式验收。当前并行工作是隔离取证/辅助工程，不等于 FND-010 accepted。
+- FND-005-R1 实测与源码覆盖报告在 docs/development/audits；本轮报告在 docs/development/reports。
+- 主工作区未切换或覆盖；交付在 F:/VSS-Worktrees/unified-roadmap 的 codex/unified-roadmap 分支。
+
+## 2026-11-16 接续
+
+2026-11-16 接续。PR #2 以合入 FND-007 的 `main`（`8d5ef95`）为基线。任务状态以[统一任务板](DEVELOPMENT_TASK_BOARD.md)和[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-pr2-main-integration.md)为准。上文保留 2026-11-15 的交付记录。

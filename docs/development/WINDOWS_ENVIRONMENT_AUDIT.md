@@ -1,5 +1,7 @@
 # Windows Local Environment Audit
 
+**2026-11-15 current revalidation:** See [native Windows revalidation](audits/2026-11-15-windows-revalidation.md). WebView2/MSVC/SDK are now observed; inherited Rust PATH and default debug linking remain unresolved. FND-005 remains validation. The older user-reported snapshot below is retained as history.
+
 **Status:** Core CLI and Rust MSVC compiler/linker smoke test passed; desktop prerequisites still pending  
 **Target:** Windows x64, native toolchain, no Docker.  
 **Latest user-reported verification:** 2026-11-15.

@@ -1,0 +1,35 @@
+# Visual Story Studio 接续入口
+
+任务 INT-001；主责 A01；状态 review；日期 2026-11-15。
+
+按顺序读取 AGENTS.md、PROJECT_STATUS.md、DEVELOPMENT_TASK_BOARD.md、docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md、docs/development/AGENT_ROSTER.md 和本轮 audits/reports。正式架构依据在统一路线图第 1 节；当前主应用架构仍为 V1.1-Frozen 加已批准 ADR。
+
+## 本轮关键纠偏
+
+1. FND-004 已 accepted；用户再次确认保留四模型分工，不重开 benchmark。
+2. main 仍是初始提交，Foundation PR #1 draft 未合并；最新静态 CI 成功不等于桌面构建或多智能体验收。
+3. main protected=false，rulesets 有套餐限制。FND-007 blocked；不得自动降低门禁或修改仓库可见性。
+4. Windows 已检测到 Rust/MSVC/SDK/WebView2，但当前 Codex 派生 PowerShell PATH 与完整调试链接仍需按实测报告处理。
+5. 全局数据库未完成；67 项测试为既有固定基线报告，本轮没有重跑。
+6. 会话导出器是 Dashboard 前置辅助工具，未部署 4310 服务，DDP-01..09 未验收。
+7. 本轮用户批准 ADR-010：Document 必须属于一个 Work，可独立于骨架；旧 SQL 的 NULL 例外不再适用，详见 docs/development/ADR-010-DOCUMENT-WORK-SCOPE.md。
+
+## 下一执行顺序
+
+- 优先 FND-005 兼容矩阵、调试链接与隔离 Tauri build/launch；不要用 stripped Rust smoke 代替桌面验收。
+- FND-003-DEPLOY：读取实际 Codex schema，先核验 A01 配置发现/启动，再逐步补齐；配置写入不等于运行。
+- FND-006：真正云端单任务→分支→PR→CI→Windows 复验；当前本地子代理不满足云端验收。
+- FND-009：环境身份/路径/DB/日志/资产隔离与拒绝交叉访问测试。
+- FND-007 由所有者处理保护能力与审查门禁；之后 FND-010 独立 QA、FND-011 人工验收。
+- DDP-00 可继续四份详细设计；Foundation 与版本审计放行后才初始化正式工程。
+- 主应用下一实现任务为 MigrationRunner，按现有 14 项契约；不得绕过 Foundation、源码 manifest 或依赖选择。
+
+## 恢复与协作
+
+原 F:/Visual_Story_Studio 工作树保持 foundation/bootstrap。本轮协调 worktree 为 F:/VSS-Worktrees/unified-roadmap，辅助 worktree 为 source-audit、windows-audit、session-evidence。不得删除或 reset 既有 VSS-T02 用户修改。开始下一轮重新 fetch 并检查全部工作树状态，使用明确任务分支与允许路径。
+
+未完成项目目标不得自动标记 done。最终报告与 PR 中区分本地测试、内部独立审查、GitHub approval、正式人工验收。高风险迁移、权限变更、正式发布仍需相应批准。
+
+## 2026-11-16 接续
+
+2026-11-16 接续。PR #2 以合入 FND-007 的 `main`（`8d5ef95`）为基线。任务状态以[统一任务板](DEVELOPMENT_TASK_BOARD.md)和[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-pr2-main-integration.md)为准。上文保留 2026-11-15 的交付记录。

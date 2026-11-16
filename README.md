@@ -19,6 +19,12 @@ The repository is currently in the Foundation engineering setup phase. Business 
 
 ## Documentation
 
+- [Current project status](PROJECT_STATUS.md)
+- [Unified development task board](DEVELOPMENT_TASK_BOARD.md)
+- [Project handover](PROJECT_HANDOVER.md)
+- [Three-track architecture and implementation roadmap V1.0](docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md)
+- [2026-11-15 development report and evidence](docs/development/reports/2026-11-15-development-report.md)
+
 - [Repository audit](docs/development/FOUNDATION_REPOSITORY_AUDIT.md)
 - [WebCoding Foundation baseline](docs/development/WEBCODING_FOUNDATION_BASELINE.md)
 - [30-role agent roster](docs/development/AGENT_ROSTER.md)

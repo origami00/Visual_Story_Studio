@@ -10,11 +10,11 @@
 - Codex 为主要 AI 编码执行环境。
 - GitHub 为代码、Issue、PR 和 CI 的事实来源。
 - 最多 30 个专业岗位，按任务依赖动态启用。
-- 立即进行候选模型选型，但模型 ID 与推理参数必须通过客户端/接口实测后登记。
+- 四模型初始岗位分工已由用户确认，FND-004 accepted；停止继续模型选型测试。配置发现、实际启动与工程 QA 仍须单独验证。
 - 不采用 Docker / Docker Compose 作为开发、测试、构建或发布依赖。
 - Windows x64 为首发目标。
 - Development / Staging / Production 严格隔离。
-- main 受保护；所有工程变更通过 PR。
+- main 的所有工程变更通过 PR，并执行必需 CI。2026-11-15 审计时保护尚未启用。2026-11-16 的 FND-007 验收及所有者复核要求见[Git 工作流](GIT_WORKFLOW.md)和[任务板](FOUNDATION_TASK_BOARD.md)。
 - 先完成 Foundation，再推进 P0-02 全局 SQLite 物理实现。
 
 ## 2. 混合研发边界
