@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-$repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
+$repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).ProviderPath
 
 Write-Host "=== Visual Story Studio Foundation validation ==="
 
@@ -14,13 +14,13 @@ $required = @(
   "docs/development/GIT_WORKFLOW.md"
 )
 
-$missing = @($required | Where-Object { -not (Test-Path (Join-Path $repoRoot $_)) })
+$missing = @($required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $repoRoot $_)) })
 if ($missing.Count -gt 0) {
   throw ("Missing required Foundation files: " + ($missing -join ", "))
 }
 Write-Host "[PASS] Required Foundation files: $($required.Count)"
 
-$roster = Get-Content (Join-Path $repoRoot "docs/development/AGENT_ROSTER.md") -Raw
+$roster = Get-Content -LiteralPath (Join-Path $repoRoot "docs/development/AGENT_ROSTER.md") -Raw
 $ids = [regex]::Matches($roster, '(?m)^\|\s*([A-I][0-9]{2})\s*\|') |
   ForEach-Object { $_.Groups[1].Value } |
   Sort-Object -Unique
@@ -33,7 +33,7 @@ if ($roster -notmatch '(?m)^\|\s*A01\s*\|' -or $roster -notmatch '(?m)^\|\s*I03\
 }
 Write-Host "[PASS] Agent roster: $($ids.Count) unique roles"
 
-$baseline = Get-Content (Join-Path $repoRoot "docs/development/WEBCODING_FOUNDATION_BASELINE.md") -Raw
+$baseline = Get-Content -LiteralPath (Join-Path $repoRoot "docs/development/WEBCODING_FOUNDATION_BASELINE.md") -Raw
 
 if ($baseline -notmatch '(?i)Windows') {
   throw "Windows-native target policy is missing from the baseline."
