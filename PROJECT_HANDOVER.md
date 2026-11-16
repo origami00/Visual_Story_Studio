@@ -1,5 +1,13 @@
 # Visual Story Studio 接续入口
 
+## 当前接续 · 2026-11-16
+
+从主干 `189c869a3ce8742a634c3d3571935a99da61acf2` 接续。FND-006 与 FND-010 均已由所有者验收，合并顺序、原始证据和 CI 见[本轮 A–G](docs/development/reports/2026-11-16-fnd011-prep-development-report.md)。FND-011 供所有者复核的九项退出条件和确认清单见[Foundation 验收包](docs/development/FND011_ACCEPTANCE_PACKAGE.md)。
+
+B01 可继续 P0-02 源码与 manifest 的取证。正式主应用与驾驶舱工程继续依赖 G1 和各自实现条件。[当前任务板](DEVELOPMENT_TASK_BOARD.md) · [资料空间统一路线](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
+
+## 2026-11-15 接续记录
+
 最新任务 FND-003-DEPLOY；主责 A01，独立审查 G01；状态 review；日期 2026-11-15。
 
 接续入口：[Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4)、[部署手册](docs/development/CODEX_AGENT_DEPLOYMENT_GUIDE.md)、[30 岗位状态](docs/development/AGENT_DEPLOYMENT_STATUS.md)、[本轮报告](docs/development/reports/2026-11-15-fnd003-development-report.md)。使用保留在 `F:/VSS-Worktrees/fnd003-deploy` 的独立工作树；部署内容不在旧 `foundation/bootstrap` checkout。先确认独立审查、CI 和 PR 当前提交，再推进 FND-006 的云端交付演练。FND-007 和 FND-009 仍是后续门禁，且本机只读验证不代替 FND-010 的独立写任务演练。
