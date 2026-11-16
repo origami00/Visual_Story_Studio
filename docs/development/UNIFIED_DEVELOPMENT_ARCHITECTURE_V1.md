@@ -41,7 +41,7 @@ Visual Story Studio 继续沿用已经冻结的产品设计。三条建设主线
 |---|---|---|---|
 | A 主应用 | P0-01 逻辑架构冻结；资料空间记录 P0 + D10 002/003 固定基线验证 | 仓库无主应用 Cargo/Tauri/React 工程，无全量 D01–D10 DDL；Rust 服务、生产迁移和桌面应用尚未实现 | in_progress |
 | B 开发驾驶舱 | 完整 V1.0 设计与 DDP-00..09 分期 | 无本地服务、SQLite 事件库、实时页面或 SSE；详细数据/API/事件设计仍须收敛审查 | proposed |
-| C 多智能体研发 | 30 岗位、9 部门、四模型分工、Foundation 文档及 Windows 静态 CI | 30 份客户端配置与发现/启动验证、云端交付闭环、治理、隔离和并行正式验收 | in_progress |
+| C 多智能体研发 | 30 岗位、9 部门、四模型分工、Foundation 文档及 Windows 静态 CI；30 份配置已发现并验证代表岗位启动 | 部署独立 PR 审查、云端交付闭环、治理、隔离和并行正式验收 | in_progress |
 
 数据库历史指标为 SQLite 3.46.1、22 表、64 触发器、53 显式索引、67/67 测试，且 foreign_key_check 空集、integrity_check=ok。它们来自指定 P0 + migration 002/003 报告，**本轮未重跑该数据库套件**。旧 17 表、33/43 项等数字来自不同源码修订，不能混用，也不代表全局数据库完成。
 
@@ -174,7 +174,7 @@ Foundation 期间允许文档、审计、合成夹具和受控辅助工具并行
 | FND-002 | review | A01 / G01 | AGENTS 独立审查 |
 | FND-003 | review | A01 / G01 | 30 岗位与唯一 ID，配置部署另行验收 |
 | FND-004 | accepted | A01 / G01 | 保留已确认分工；本轮用户再次确认停止选型 |
-| FND-005 | validation | E03 / F03 | fresh PATH、MSVC/SDK、WebView2、隔离 Tauri build/launch 和依赖矩阵 |
+| FND-005 | review | E03 / F03 | 原生 debug 已验证；正式交付审核以 [PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3) 与证据为准 |
 | FND-006 | ready | A01 / A02 | 真正云端任务分支→PR→CI→Windows 复验；不是本地子代理替代 |
 | FND-007 | blocked | F01 / G01 | main 强制门禁目前缺失；平台权限/套餐与独立审查/必过 CI 处理 |
 | FND-008 | accepted | F01 / G05 | 最新静态 CI 已核实；新增代码需新增相应 CI |
@@ -182,7 +182,7 @@ Foundation 期间允许文档、审计、合成夹具和受控辅助工具并行
 | FND-010 | blocked | A01 / G05 | FND-006/007 等前置；两任务独立工作树、QA、PR、失败恢复 |
 | FND-011 | blocked | A01 / G05 + 用户 | 全部退出条件、独立报告、明确人工批准 |
 
-新增部署子任务 FND-003-DEPLOY：先核验当前 Codex 实际 schema/发现机制，再逐步部署，状态 ready；主责 A01，独立审查 G01。不再次做模型选型。
+部署子任务 FND-003-DEPLOY：本机核验配置、发现机制和继承权限，分批登记 30 个岗位，已启动 A01 与代表岗位，状态 review；主责 A01，独立审查 G01。[部署状态](AGENT_DEPLOYMENT_STATUS.md)区分 30 岗位发现、实际启动和验收。不再次做模型选型，不以本结果代替 FND-010。
 
 # 10 Dashboard DDP-00 至 DDP-09
 
@@ -229,6 +229,6 @@ GitHub 不存本地 DB、用户素材和环境秘密。新任务 worktree 从明
 
 本轮 INT-001 交付统一总架构/路线图、真实状态与任务表、来源/决策索引和接续入口。FND-005-R1 执行 Windows 实测复验。INT-002 实现过渡会话证据导出及合成仓库测试，供 Dashboard 后续接入，不代替正式 Dashboard。
 
-下一批最高优先级为 FND-005 桌面依赖与 build/launch 兼容闭环、FND-003-DEPLOY 客户端配置能力核验；并行推进 FND-006 云端交付演练和 FND-009 环境隔离。FND-007 强制门禁问题需仓库所有者处理后才能放行 FND-010/011。DDP-00 的四份详细设计可以继续编制审查；主应用 MigrationRunner 等待 G1 与依赖锁定。
+FND-005 与 FND-003-DEPLOY 已提交 review。下一项可执行任务为 FND-006 云端交付演练；FND-009 环境隔离另行派发。FND-007 强制门禁问题需仓库所有者处理后才能放行 FND-010/011。DDP-00 的四份详细设计可以继续编制审查；主应用 MigrationRunner 等待 G1 与依赖锁定。
 
 本轮正式产物的审查、命令结果、PR 和剩余缺口以仓库 DevelopmentReport 为准。所有阶段保持有证据的状态，不以本文件发布代替任何工程验收。

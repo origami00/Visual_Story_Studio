@@ -1,0 +1,168 @@
+{
+  "schema": "vss.development-report.bridge",
+  "schema_version": "0.1",
+  "schema_status": "proposed",
+  "task_id": "FND-003-DEPLOY",
+  "date": "2026-11-15",
+  "timezone": "Asia/Shanghai",
+  "A": {
+    "session_id": "823fd874-0ecf-4d48-8591-6181730c8282",
+    "owner": "A01",
+    "independent_reviewer": "G01",
+    "status": "review",
+    "scope": "Installed Windows Codex discovery, bounded read-only role start, and staged deployment"
+  },
+  "B": {
+    "roles_configured": 30,
+    "departments": 9,
+    "paths": [
+      ".codex/config.toml",
+      ".codex/agents/",
+      ".github/workflows/foundation-windows.yml",
+      "tests/development/test-codex-agent-config.py",
+      "tests/development/check-codex-agent-discovery.py",
+      "README.md",
+      "PROJECT_STATUS.md",
+      "PROJECT_HANDOVER.md",
+      "DEVELOPMENT_TASK_BOARD.md",
+      "docs/development/",
+      "tests/development/check-codex-windows-readonly.py"
+    ],
+    "product_database_changed": false
+  },
+  "C": {
+    "base_sha": "862762b35ea17717d78b6d5f84185bfa19902808",
+    "base_branch": "codex/fnd005-toolchain",
+    "branch": "codex/fnd003-deploy",
+    "merged": false,
+    "pr_url": "https://github.com/origami00/Visual_Story_Studio/pull/4",
+    "implementation_commit": "b3c1e98cef4095e587f18a5fe6c73ba0ffbc67dc"
+  },
+  "D": {
+    "installed_codex_version": "0.169.0-alpha.11.1",
+    "roles_recognized": 30,
+    "roles_represented_live": [
+      "A01",
+      "A03",
+      "D01",
+      "H01",
+      "G01"
+    ],
+    "permissions_write_probe_exit_expected": 29,
+    "evidence": [
+      "2026-11-15-fnd003-agent-runtime.json",
+      "../reviews/2026-11-15-fnd003-g01-review.md"
+    ],
+    "tests": [
+      {
+        "command": "python -B tests/development/test-codex-agent-config.py",
+        "exit_code": 0,
+        "result": "30 role definitions + project defaults"
+      },
+      {
+        "command": "python -B tests/development/check-codex-agent-discovery.py",
+        "exit_code": 0,
+        "result": "30 trusted / 0 untrusted"
+      },
+      {
+        "command": "pwsh -NoProfile -File scripts/validate-foundation.ps1",
+        "exit_code": 0,
+        "result": "Foundation baseline"
+      },
+      {
+        "command": "pwsh -NoProfile -File tests/development/test-session-evidence.ps1",
+        "exit_code": 0,
+        "result": "Session evidence fixture"
+      },
+      {
+        "command": "python -B tests/development/check-codex-windows-readonly.py",
+        "exit_code": 0,
+        "started_at": "2026-11-15T08:10:52.4511319Z",
+        "finished_at": "2026-11-15T08:10:57.6360086Z",
+        "result": "Native read exit 0; native write exit 29 (access denied); target absent"
+      }
+    ],
+    "not_run": [
+      "Desktop frontend permission-switch flow",
+      "Six simultaneous Agent sessions",
+      "Cloud transfer, authorized write-path trial and production-data access isolation",
+      "Rust/Tauri, MigrationRunner, Dashboard build or E2E (outside task)"
+    ],
+    "independent_review": {
+      "reviewed_commit": "b3c1e98cef4095e587f18a5fe6c73ba0ffbc67dc",
+      "reviewer_role": "G01",
+      "blocking_findings": 0,
+      "followup": "P3 reproducible read-only probe added and executed locally",
+      "github_approval": false
+    },
+    "github_ci": {
+      "run_id": 43693125312,
+      "commit_sha": "b3c1e98cef4095e587f18a5fe6c73ba0ffbc67dc",
+      "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43693125312",
+      "result": "success",
+      "step": "Validate Codex Agent definitions",
+      "step_conclusion": "success"
+    }
+  },
+  "E": {
+    "FND-003-DEPLOY": "review",
+    "FND-004": "accepted",
+    "FND-005": "review",
+    "FND-006": "ready",
+    "FND-007": "blocked",
+    "FND-009": "ready",
+    "FND-010": "blocked",
+    "FND-011": "blocked",
+    "P0-01": "accepted",
+    "P0-02": "in_progress",
+    "DDP-00": "proposed"
+  },
+  "F": {
+    "remaining": [
+      "Effective permissions and inherited MCP follow the parent.",
+      "Read-only does not enforce a per-role read allowlist.",
+      "The repository default branch is not protected.",
+      "GitHub independent approval and formal Foundation acceptance remain separate."
+    ]
+  },
+  "G": {
+    "next_task": "FND-006",
+    "dependencies": [
+      "Independent review of the deployment PR",
+      "FND-007 governance and FND-009 isolation for the later pilot"
+    ],
+    "human_approval_required_for_foundation": true
+  },
+  "agent_sessions": [
+    {
+      "agent_id": "A01",
+      "agent_session_id": "01a1de32-4bad-7262-ad55-6a9875772f89",
+      "execution_status": "succeeded"
+    },
+    {
+      "agent_id": "A03",
+      "agent_session_id": "01a1de35-908a-7ad3-bf53-4c542734ef85",
+      "execution_status": null
+    },
+    {
+      "agent_id": "D01",
+      "agent_session_id": "01a1de39-e047-7511-aaee-30d5e9147c87",
+      "execution_status": "succeeded"
+    },
+    {
+      "agent_id": "H01",
+      "agent_session_id": "01a1de3a-f986-7cb1-92f6-1a28167e7518",
+      "execution_status": "failed"
+    },
+    {
+      "agent_id": "H01",
+      "agent_session_id": "01a1de3b-ca66-7091-a90e-06ab344e84d6",
+      "execution_status": "succeeded"
+    },
+    {
+      "agent_id": "G01",
+      "agent_session_id": "01a1de40-31b6-76f3-ae46-bc6eb39d4ec3",
+      "execution_status": "succeeded"
+    }
+  ]
+}

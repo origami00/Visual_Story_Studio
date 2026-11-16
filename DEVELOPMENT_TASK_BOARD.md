@@ -14,7 +14,7 @@ FND-005 处于 review。11 月 15 日的本地 debug/UI/IPC 证据见[原生验�
 | FND-001 | C | A02 | G01 | accepted | — | 保留既有审计 |
 | FND-002 | C | A01 | G01 | review | FND-001 | AGENTS.md；独立审查 |
 | FND-003 | C | A01 | G01 | review | FND-002 | AGENT_ROSTER.md；30 ID/9部门 |
-| FND-003-DEPLOY | C | A01 | G01 | review | 已批准四模型分工、上游 PR #3 | 既有 30 岗位发现及代表会话证据见 [Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4) |
+| FND-003-DEPLOY | C | A01 | G01 | review | FND-003 岗位表、FND-004 已批准分工与已合入的上游 PR #3 | `.codex/config.toml`、`.codex/agents/vss_*.toml`、派发及部署文档、岗位配置和 Foundation CI。11 月 15 日的 30 岗位发现与代表会话见 [部署状态](docs/development/AGENT_DEPLOYMENT_STATUS.md)。本轮证据见 [PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4) 与 [A–G DevelopmentReport](docs/development/reports/2026-11-16-pr4-main-integration.md) |
 | FND-004 | C | A01 | G01 | accepted | 用户再次确认 | 已结束模型选型，不追加 benchmark |
 | FND-005 | C | E03 | F03 | review | FND-001 | 默认 debug/PDB、PATH、版本审计、本地 Tauri debug UI/IPC/正常退出、Windows CI 已验证；Release/打包未验收 |
 | FND-005-R1 | C | E03 | G01 | validation | FND-005 | audits/2026-11-15-windows-revalidation.md、scripts/audit-windows-toolchain.ps1；真实命令证据 |

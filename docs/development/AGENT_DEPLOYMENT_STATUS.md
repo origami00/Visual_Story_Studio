@@ -1,0 +1,46 @@
+# Codex Agent 部署状态
+
+**任务：** FND-003-DEPLOY；**唯一主责：** A01；**独立审查：** G01；**状态：** review
+
+**客户端：** 随桌面端安装的 Codex CLI 0.169.0-alpha.11.1，Windows x64
+
+**工作树：** `F:/VSS-Worktrees/fnd003-deploy`，分支 `codex/fnd003-deploy`
+
+30 份配置已通过静态校验，实际客户端在受信任工作树声明 30 个角色和对应模型/档位，未受信任工作树未声明任何项目角色。分批顺序为 A01 真实启动 → A02/A03（3）→ B01/C01/D01（6）→ G01/G05（8）→ 其余（30）。每个括号为发现在册数量。
+
+| 岗位 | Codex 名称 | 模型 | 档位 | 解析及发现 | 实际会话 |
+|---|---|---|---|---|---|
+| A01 | `vss_a01` | `gpt-6-astra` | `high` | 通过 | 已启动；任务板与分支治理 |
+| A02 | `vss_a02` | `gpt-6-astra` | `high` | 通过 | 未启动 |
+| A03 | `vss_a03` | `gpt-6.1-terra` | `medium` | 通过 | 已启动；README 与验收范围 |
+| B01 | `vss_b01` | `gpt-6-astra` | `high` | 通过 | 未启动 |
+| B02 | `vss_b02` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
+| B03 | `vss_b03` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
+| B04 | `vss_b04` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
+| C01 | `vss_c01` | `gpt-6-astra` | `high` | 通过 | 未启动 |
+| C02 | `vss_c02` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
+| C03 | `vss_c03` | `gpt-6-astra` | `high` | 通过 | 未启动 |
+| C04 | `vss_c04` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
+| D01 | `vss_d01` | `gpt-6.1-sol` | `medium` | 通过 | 已启动；主应用/驾驶舱接口边界 |
+| D02 | `vss_d02` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
+| D03 | `vss_d03` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
+| D04 | `vss_d04` | `gpt-6.1-terra` | `medium` | 通过 | 未启动 |
+| E01 | `vss_e01` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
+| E02 | `vss_e02` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
+| E03 | `vss_e03` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
+| F01 | `vss_f01` | `gpt-6-luna` | `low` | 通过 | 未启动 |
+| F02 | `vss_f02` | `gpt-6-astra` | `high` | 通过 | 未启动 |
+| F03 | `vss_f03` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
+| G01 | `vss_g01` | `gpt-6-astra` | `high` | 通过 | 已启动；独立复核实现提交 |
+| G02 | `vss_g02` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
+| G03 | `vss_g03` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
+| G04 | `vss_g04` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
+| G05 | `vss_g05` | `gpt-6.1-sol` | `medium` | 通过 | 未启动 |
+| H01 | `vss_h01` | `gpt-6-luna` | `low` | 通过 | 已启动；UTF-8 重试后读取派发协议 |
+| I01 | `vss_i01` | `gpt-6.1-terra` | `medium` | 通过 | 未启动 |
+| I02 | `vss_i02` | `gpt-6.1-terra` | `medium` | 通过 | 未启动 |
+| I03 | `vss_i03` | `gpt-6.1-terra` | `medium` | 通过 | 未启动 |
+
+代表角色启动通过桌面随附 CLI，App Server 单独核对默认权限及指令源。A01 真实读取任务板并按继承指令报告分支与 PR 规则；H01 首次启动成功、读文本结果受 PowerShell 输出编码影响，第二次使用 UTF-8 读取后完成。其他岗位的运行能力、并发上限、真实文件写入和云端派发未据此验收。
+
+截至本轮，5 个不同岗位实际启动，共 6 次会话（含 H01 重试）；G01 复核范围见[审查记录](reviews/2026-11-15-fnd003-g01-review.md)。见[部署手册](CODEX_AGENT_DEPLOYMENT_GUIDE.md)、[A–G 开发报告](reports/2026-11-15-fnd003-development-report.md)和[运行收据](reports/2026-11-15-fnd003-agent-runtime.json)。通过 [Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4) 交付，任务维持 review。

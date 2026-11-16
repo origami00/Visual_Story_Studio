@@ -7,6 +7,8 @@
 
 FND-005 保持 review。[原生验证入口](FND005_NATIVE_VALIDATION.md)保留 11 月 15 日的历史证据。[本轮主干整合报告](reports/2026-11-16-pr3-main-integration.md)与 [PR #3 检查](https://github.com/origami00/Visual_Story_Studio/pull/3/checks)记录当前交付。
 
+FND-003-DEPLOY 的岗位配置复核维持 review。[A–G 整合报告](reports/2026-11-16-pr4-main-integration.md) 与 [PR #4 检查](https://github.com/origami00/Visual_Story_Studio/pull/4/checks)记录本轮证据。
+
 ## Work packages
 
 | ID | Task | Owner | Reviewer | Dependencies | Status | Acceptance evidence |
@@ -14,6 +16,7 @@ FND-005 保持 review。[原生验证入口](FND005_NATIVE_VALIDATION.md)保留 
 | FND-001 | Remote repository audit | A02 | G01 | — | accepted | FOUNDATION_REPOSITORY_AUDIT.md |
 | FND-002 | Establish agent-wide instructions | A01 | G01 | FND-001 | review | AGENTS.md |
 | FND-003 | Register 30 roles | A01/H01 | G01 | FND-002 | review | AGENT_ROSTER.md; 30 unique IDs |
+| FND-003-DEPLOY | Deploy project Codex Agent definitions | A01 | G01 | FND-003 roster, FND-004 allocation | review | [Deployment status](AGENT_DEPLOYMENT_STATUS.md); 30 roles recognized locally, representative sessions, permission probe and review evidence |
 | FND-004 | Validate candidate model IDs, availability and initial role allocation | A01 | G01 | FND-003 | accepted | User confirms all four desktop models/all tiers; T01 and T02 reviewed; four-model role allocation adopted in AGENT_ROSTER.md V1.0; no further model benchmark planned |
 | FND-005 | Audit local Windows toolchain | E03 | F03 | FND-001 | review | Process PATH + default debug/PDB + pinned compatibility + local Tauri debug UI/IPC/normal exit + Windows CI verified; see reports/2026-11-15-fnd005-development-report.md; Release/packaging untested |
 | FND-006 | Validate Codex cloud repository access | A01 | A02 | FND-001 | review | Recovered cloud and Windows handoff evidence in [Draft PR #16](https://github.com/origami00/Visual_Story_Studio/pull/16) |
@@ -25,7 +28,7 @@ FND-005 保持 review。[原生验证入口](FND005_NATIVE_VALIDATION.md)保留 
 
 ## Verified execution facts — 2026-11-15
 
-以下记录保存 2026-11-15 的事实与当时状态。当前进度见[统一任务板](../../DEVELOPMENT_TASK_BOARD.md)与[主干整合报告](reports/2026-11-16-pr2-main-integration.md)。历史范围见[原接管报告](reports/2026-11-15-development-report.md)。
+以下记录保存 2026-11-15 的事实与当时状态。当前进度见[统一任务板](../../DEVELOPMENT_TASK_BOARD.md)与[主干整合报告](reports/2026-11-16-pr2-main-integration.md)。历史范围见[原接管报告](reports/2026-11-15-development-report.md)。 同日岗位部署证据见 [原 FND-003-DEPLOY 报告](reports/2026-11-15-fnd003-development-report.md)。当前交付见[本轮主干整合报告](reports/2026-11-16-pr4-main-integration.md)。
 
 - Existing local repository: `F:\Visual_Story_Studio`. It is already connected to Codex locally and configured for cloud repository access. Do not reclone or repeat repository connection setup.
 - Local branch: `foundation/bootstrap`; upstream: `origin/foundation/bootstrap`; working tree clean. User reports local branch fast-forwarded to `2921b63` and matches the remote tracking branch at that point.
