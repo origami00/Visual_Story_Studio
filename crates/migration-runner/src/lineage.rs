@@ -1,0 +1,183 @@
+use rusqlite::{Connection, params};
+use semver::Version;
+use sha2::{Digest, Sha256};
+
+use crate::{
+    ErrorCode, MigrationContext, MigrationError, MigrationPlan, Result, SchemaState, WithCode,
+};
+
+#[derive(Debug)]
+pub struct Migration {
+    pub version: i64,
+    pub name: &'static str,
+    pub sha256: &'static str,
+    pub depends_on: Option<i64>,
+    pub script_resource: &'static str,
+    pub post_checks: &'static [&'static str],
+    pub(crate) sql: &'static str,
+}
+
+const COMMON_CHECKS: &[&str] = &["foreign_key_check", "integrity_check", "ADR-010 Work scope"];
+
+pub const MIGRATIONS: [Migration; 3] = [
+    Migration {
+        version: 1,
+        name: "p0_baseline",
+        sha256: "22c352686eabfc42d07a9ad675ee322ed572411266c545090905ddf382783bab",
+        depends_on: None,
+        script_resource: "database/schema_vss_p0_baseline_retrieved_20261115.sql",
+        post_checks: COMMON_CHECKS,
+        sql: include_str!("../database/schema_vss_p0_baseline_retrieved_20261115.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "d10_history",
+        sha256: "2402719c6b477727fc25d3d948bbe7705642f4faa1a2394db6900676600f520d",
+        depends_on: Some(1),
+        script_resource: "database/migrations/002_d10_history.sql",
+        post_checks: &[
+            "foreign_key_check",
+            "integrity_check",
+            "ADR-010 Work scope",
+            "Revision SHA-256",
+        ],
+        sql: include_str!("../database/migrations/002_d10_history.sql"),
+    },
+    Migration {
+        version: 3,
+        name: "command_receipts",
+        sha256: "f4067b9128a3331a6f9780b314787a94c169afcd7654cf82bdfa5573b73c2462",
+        depends_on: Some(2),
+        script_resource: "database/migrations/003_command_receipts.sql",
+        post_checks: COMMON_CHECKS,
+        sql: include_str!("../database/migrations/003_command_receipts.sql"),
+    },
+];
+
+pub(crate) fn sha256(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn supported(ctx: &MigrationContext) -> i64 {
+    ctx.minimum_app_versions
+        .iter()
+        .take_while(|min| &ctx.app_version >= *min)
+        .count() as i64
+}
+
+pub(crate) fn read_state(db: &Connection, ctx: &MigrationContext) -> Result<SchemaState> {
+    let header_id: i32 = db
+        .pragma_query_value(None, "application_id", |row| row.get(0))
+        .code(ErrorCode::DatabaseIdentityMismatch)?;
+    if header_id != ctx.expected_application_id {
+        return Err(MigrationError::new(
+            ErrorCode::DatabaseIdentityMismatch,
+            format!("application_id {header_id} does not match the trusted registration"),
+        ));
+    }
+    let version: i64 = db
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .code(ErrorCode::MigrationGap)?;
+    if version > supported(ctx) {
+        return Err(MigrationError::new(
+            ErrorCode::DatabaseSchemaNewerThanApp,
+            format!(
+                "database version {version}, app supports through {}",
+                supported(ctx)
+            ),
+        ));
+    }
+    if version < 1 {
+        return Err(MigrationError::new(
+            ErrorCode::MigrationGap,
+            "database has no registered baseline",
+        ));
+    }
+    check_project(db, ctx)?;
+    let mut rows = db
+        .prepare(
+            "SELECT version, checksum, execution_state FROM schema_migrations ORDER BY version",
+        )
+        .code(ErrorCode::MigrationGap)?;
+    let mut rows = rows.query([]).code(ErrorCode::MigrationGap)?;
+    let mut expected = 1;
+    while let Some(row) = rows.next().code(ErrorCode::MigrationGap)? {
+        let actual: i64 = row.get(0).code(ErrorCode::MigrationGap)?;
+        let checksum: String = row.get(1).code(ErrorCode::MigrationGap)?;
+        let status: String = row.get(2).code(ErrorCode::MigrationGap)?;
+        if actual != expected || actual > version || status != "applied" {
+            return Err(MigrationError::new(
+                ErrorCode::MigrationGap,
+                format!(
+                    "registry expected applied version {expected}, found {actual} ({status}) with user_version {version}"
+                ),
+            ));
+        }
+        if checksum != MIGRATIONS[(expected - 1) as usize].sha256 {
+            return Err(MigrationError::new(
+                ErrorCode::MigrationChecksumMismatch,
+                format!("registry checksum differs for version {actual}"),
+            ));
+        }
+        expected += 1;
+    }
+    if expected != version + 1 {
+        return Err(MigrationError::new(
+            ErrorCode::MigrationGap,
+            format!("registry does not cover user_version {version}"),
+        ));
+    }
+    Ok(SchemaState { version })
+}
+
+fn check_project(db: &Connection, ctx: &MigrationContext) -> Result<()> {
+    let valid: bool = db.query_row(
+        "SELECT count(*)=1 AND count(CASE WHEN id=?1 AND deleted_at IS NULL THEN 1 END)=1 FROM projects",
+        [&ctx.project_id], |row| row.get(0),
+    ).code(ErrorCode::DatabaseIdentityMismatch)?;
+    if !valid {
+        return Err(MigrationError::new(
+            ErrorCode::DatabaseIdentityMismatch,
+            "projects must contain the single active project in the trusted registration",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn plan(state: SchemaState, ctx: &MigrationContext) -> Result<MigrationPlan> {
+    let mut prior = None;
+    for (index, migration) in MIGRATIONS.iter().enumerate() {
+        if migration.version != index as i64 + 1 || migration.depends_on != prior {
+            return Err(MigrationError::new(
+                ErrorCode::MigrationGap,
+                "embedded migration lineage is not contiguous",
+            ));
+        }
+        if sha256(migration.sql.as_bytes()) != migration.sha256 {
+            return Err(MigrationError::new(
+                ErrorCode::MigrationChecksumMismatch,
+                migration.script_resource,
+            ));
+        }
+        prior = Some(migration.version);
+    }
+    let to_version = supported(ctx);
+    let pending = MIGRATIONS[state.version as usize..to_version as usize]
+        .iter()
+        .collect();
+    Ok(MigrationPlan {
+        from_version: state.version,
+        to_version,
+        pending,
+    })
+}
+
+pub(crate) fn register(db: &Connection, migration: &Migration, app: &Version) -> Result<()> {
+    db.execute(
+        "INSERT INTO schema_migrations(version, migration_name, checksum, applied_at, execution_state, app_version, notes)
+         VALUES(?1, ?2, ?3, unixepoch(), 'applied', ?4, NULL)",
+        params![migration.version, migration.name, migration.sha256, app.to_string()],
+    ).code(ErrorCode::MigrationSqlFailed)?;
+    db.pragma_update(None, "user_version", migration.version)
+        .code(ErrorCode::MigrationSqlFailed)
+}

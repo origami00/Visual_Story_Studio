@@ -1,0 +1,404 @@
+//! Headless migration of a database already bound by the trusted project host.
+
+mod backup;
+mod checks;
+mod lineage;
+mod paths;
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+use semver::Version;
+
+pub use backup::{Backup, RestoreService};
+pub use lineage::{MIGRATIONS, Migration};
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorCode {
+    ProjectBusy,
+    DatabaseNotFound,
+    DatabasePathInvalid,
+    DatabaseIdentityMismatch,
+    SqliteVersionUnsupported,
+    DatabaseSchemaNewerThanApp,
+    MigrationGap,
+    MigrationChecksumMismatch,
+    MigrationContextInvalid,
+    MigrationFkCheckFailed,
+    MigrationIntegrityFailed,
+    MigrationBackupFailed,
+    MigrationCommitUnknown,
+    MigrationRollbackFailed,
+    MigrationSqlFailed,
+    DocumentWorkScopeInvalid,
+    RestoreFailed,
+}
+
+impl ErrorCode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ProjectBusy => "PROJECT_BUSY",
+            Self::DatabaseNotFound => "DATABASE_NOT_FOUND",
+            Self::DatabasePathInvalid => "DATABASE_PATH_INVALID",
+            Self::DatabaseIdentityMismatch => "DATABASE_IDENTITY_MISMATCH",
+            Self::SqliteVersionUnsupported => "SQLITE_VERSION_UNSUPPORTED",
+            Self::DatabaseSchemaNewerThanApp => "DATABASE_SCHEMA_NEWER_THAN_APP",
+            Self::MigrationGap => "MIGRATION_GAP",
+            Self::MigrationChecksumMismatch => "MIGRATION_CHECKSUM_MISMATCH",
+            Self::MigrationContextInvalid => "MIGRATION_CONTEXT_INVALID",
+            Self::MigrationFkCheckFailed => "MIGRATION_FK_CHECK_FAILED",
+            Self::MigrationIntegrityFailed => "MIGRATION_INTEGRITY_FAILED",
+            Self::MigrationBackupFailed => "MIGRATION_BACKUP_FAILED",
+            Self::MigrationCommitUnknown => "MIGRATION_COMMIT_UNKNOWN",
+            Self::MigrationRollbackFailed => "MIGRATION_ROLLBACK_FAILED",
+            Self::MigrationSqlFailed => "MIGRATION_SQL_FAILED",
+            Self::DocumentWorkScopeInvalid => "DOCUMENT_WORK_SCOPE_INVALID",
+            Self::RestoreFailed => "RESTORE_FAILED",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct MigrationError {
+    pub code: ErrorCode,
+    pub detail: String,
+    /// Present if an upgrade published its backup before failing.
+    pub backup: Option<Box<Backup>>,
+    /// Last version this call confirmed as durable. Indeterminate outcomes still
+    /// require diagnose-and-reopen before use.
+    pub last_confirmed_version: Option<i64>,
+}
+
+impl MigrationError {
+    fn new(code: ErrorCode, detail: impl std::fmt::Display) -> Self {
+        Self {
+            code,
+            detail: detail.to_string(),
+            backup: None,
+            last_confirmed_version: None,
+        }
+    }
+}
+
+impl std::fmt::Display for MigrationError {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "{}: {}", self.code.as_str(), self.detail)
+    }
+}
+
+impl std::error::Error for MigrationError {}
+
+type Result<T> = std::result::Result<T, MigrationError>;
+
+trait WithCode<T> {
+    fn code(self, code: ErrorCode) -> Result<T>;
+}
+
+impl<T, E: std::fmt::Display> WithCode<T> for std::result::Result<T, E> {
+    fn code(self, code: ErrorCode) -> Result<T> {
+        self.map_err(|e| MigrationError::new(code, e))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Environment {
+    Development,
+    Staging,
+    Production,
+}
+
+impl Environment {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Development => "development",
+            Self::Staging => "staging",
+            Self::Production => "production",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum JournalPolicy {
+    Preserve,
+    EnableWal,
+}
+
+/// Created from the host's environment and trusted project registration.
+/// The host must exclude other package writers, keep the binding stable for
+/// the call, and supply the audited per-migration minimum app versions.
+pub struct MigrationContext {
+    pub environment: Environment,
+    pub environment_id: String,
+    pub project_id: String,
+    pub project_root: PathBuf,
+    pub database_path: PathBuf,
+    pub expected_application_id: i32,
+    pub app_version: Version,
+    pub minimum_app_versions: [Version; 3],
+    pub journal_policy: JournalPolicy,
+}
+
+impl MigrationContext {
+    fn validate(&self) -> Result<()> {
+        if self.environment_id != self.environment.id()
+            || self.project_id.is_empty()
+            || self.project_id.trim() != self.project_id
+            || self.expected_application_id == 0
+            || !self.minimum_app_versions.is_sorted()
+        {
+            return Err(MigrationError::new(
+                ErrorCode::MigrationContextInvalid,
+                "invalid environment, project, application ID or app-version policy",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SchemaState {
+    pub version: i64,
+}
+
+#[derive(Debug)]
+pub struct MigrationPlan {
+    pub from_version: i64,
+    pub to_version: i64,
+    pub pending: Vec<&'static Migration>,
+}
+
+#[derive(Debug)]
+pub struct IntegrityReport {
+    pub version: i64,
+}
+
+#[derive(Debug)]
+pub struct AppliedMigration {
+    pub migration: &'static Migration,
+    pub reconciled_commit: bool,
+}
+
+#[derive(Debug)]
+pub struct MigrationReport {
+    pub from_version: i64,
+    pub to_version: i64,
+    pub applied: Vec<AppliedMigration>,
+    pub backup: Option<Backup>,
+    pub integrity: IntegrityReport,
+}
+
+#[derive(Default)]
+pub struct MigrationRunner {
+    // Hooks live only in the test build and run on the real migration connection.
+    #[cfg(test)]
+    hook: Option<tests::Hook>,
+}
+
+impl MigrationRunner {
+    pub fn inspect(&self, ctx: &MigrationContext) -> Result<SchemaState> {
+        let project = paths::LockedProject::open(ctx)?;
+        let db = connect(&project.database, true)?;
+        lineage::read_state(&db, ctx)
+    }
+
+    pub fn plan(&self, ctx: &MigrationContext) -> Result<MigrationPlan> {
+        lineage::plan(self.inspect(ctx)?, ctx)
+    }
+
+    pub fn verify(&self, ctx: &MigrationContext) -> Result<IntegrityReport> {
+        let project = paths::LockedProject::open(ctx)?;
+        let db = connect(&project.database, true)?;
+        let state = lineage::read_state(&db, ctx)?;
+        checks::verify(&db, ctx, state.version)
+    }
+
+    pub fn migrate(&self, ctx: &MigrationContext) -> Result<MigrationReport> {
+        let project = paths::LockedProject::open(ctx)?;
+        let db = connect(&project.database, true)?;
+        let state = lineage::read_state(&db, ctx)?;
+        let plan = lineage::plan(state, ctx)?;
+        let integrity = checks::verify(&db, ctx, state.version)?;
+        let mut report = MigrationReport {
+            from_version: plan.from_version,
+            to_version: state.version,
+            applied: Vec::new(),
+            backup: None,
+            integrity,
+        };
+        if plan.pending.is_empty() {
+            return Ok(report);
+        }
+
+        report.backup = Some(backup::create(&project, &db, ctx, state.version)?);
+        drop(db);
+        let result = (|| {
+            let mut db = connect(&project.database, false)?;
+            if matches!(ctx.journal_policy, JournalPolicy::EnableWal) {
+                let mode: String = db
+                    .query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))
+                    .code(ErrorCode::MigrationSqlFailed)?;
+                if !mode.eq_ignore_ascii_case("wal") {
+                    return Err(MigrationError::new(
+                        ErrorCode::MigrationSqlFailed,
+                        format!("SQLite selected journal mode {mode}"),
+                    ));
+                }
+            }
+            for migration in plan.pending {
+                let tx = db
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .code(ErrorCode::MigrationSqlFailed)?;
+                let previous = lineage::read_state(&tx, ctx).and_then(|current| {
+                    if current.version == report.to_version {
+                        Ok(())
+                    } else {
+                        Err(MigrationError::new(
+                            ErrorCode::MigrationGap,
+                            "schema changed after backup",
+                        ))
+                    }
+                });
+                let outcome = previous.and_then(|()| self.apply(&tx, ctx, migration));
+                let integrity = match outcome {
+                    Ok(integrity) => integrity,
+                    Err(error) => {
+                        tx.rollback().map_err(|rollback| {
+                            MigrationError::new(
+                                ErrorCode::MigrationRollbackFailed,
+                                format!("{error}; rollback: {rollback}"),
+                            )
+                        })?;
+                        return Err(error);
+                    }
+                };
+                let commit = tx.commit().code(ErrorCode::MigrationSqlFailed);
+                #[cfg(test)]
+                let commit = commit.and_then(|()| {
+                    self.test_hook(&db, migration.version, tests::Phase::CommitResult)
+                });
+                let (reconciled_commit, integrity) = match commit {
+                    Ok(()) => (false, integrity),
+                    Err(commit) => {
+                        drop(db);
+                        let recovery = (|| {
+                            let reopened = connect(&project.database, false)?;
+                            let state = lineage::read_state(&reopened, ctx)?;
+                            let integrity = checks::verify(&reopened, ctx, state.version)?;
+                            Ok::<_, MigrationError>((reopened, state, integrity))
+                        })();
+                        match recovery {
+                            Ok((reopened, state, integrity))
+                                if state.version == migration.version =>
+                            {
+                                db = reopened;
+                                (true, integrity)
+                            }
+                            Ok((_, state, _)) if state.version == report.to_version => {
+                                return Err(MigrationError::new(
+                                    ErrorCode::MigrationSqlFailed,
+                                    format!(
+                                        "commit failed and reopening confirmed rollback: {commit}"
+                                    ),
+                                ));
+                            }
+                            Ok((_, state, _)) => {
+                                return Err(MigrationError::new(
+                                    ErrorCode::MigrationCommitUnknown,
+                                    format!(
+                                        "commit: {commit}; unexpected reopened version {}",
+                                        state.version
+                                    ),
+                                ));
+                            }
+                            Err(recovery) => {
+                                return Err(MigrationError::new(
+                                    ErrorCode::MigrationCommitUnknown,
+                                    format!("commit: {commit}; reopening: {recovery}"),
+                                ));
+                            }
+                        }
+                    }
+                };
+                report.to_version = migration.version;
+                report.integrity = integrity;
+                report.applied.push(AppliedMigration {
+                    migration,
+                    reconciled_commit,
+                });
+                #[cfg(test)]
+                self.test_hook(&db, migration.version, tests::Phase::AfterCommit)?;
+            }
+            Ok::<(), MigrationError>(())
+        })();
+        if let Err(mut error) = result {
+            error.backup = report.backup.map(Box::new);
+            error.last_confirmed_version = Some(report.to_version);
+            return Err(error);
+        }
+        Ok(report)
+    }
+
+    fn apply(
+        &self,
+        tx: &Connection,
+        ctx: &MigrationContext,
+        migration: &'static Migration,
+    ) -> Result<IntegrityReport> {
+        if migration.version == 2 {
+            tx.execute_batch(
+                "CREATE TEMP TABLE vss_migration_context(
+                    singleton INTEGER PRIMARY KEY CHECK(singleton=1), environment_id TEXT NOT NULL)"
+            ).code(ErrorCode::MigrationSqlFailed)?;
+            tx.execute(
+                "INSERT INTO temp.vss_migration_context VALUES(1, ?1)",
+                [&ctx.environment_id],
+            )
+            .code(ErrorCode::MigrationSqlFailed)?;
+        }
+        tx.execute_batch(migration.sql)
+            .code(ErrorCode::MigrationSqlFailed)?;
+        if migration.version == 2 {
+            checks::hash_legacy(tx)?;
+            tx.execute_batch("DROP TABLE temp.vss_migration_context")
+                .code(ErrorCode::MigrationSqlFailed)?;
+        }
+        #[cfg(test)]
+        self.test_hook(tx, migration.version, tests::Phase::BeforeChecks)?;
+        let integrity = checks::verify(tx, ctx, migration.version)?;
+        lineage::register(tx, migration, &ctx.app_version)?;
+        if lineage::read_state(tx, ctx)?.version != migration.version {
+            return Err(MigrationError::new(
+                ErrorCode::MigrationGap,
+                "transaction did not register the target version",
+            ));
+        }
+        #[cfg(test)]
+        self.test_hook(tx, migration.version, tests::Phase::BeforeCommit)?;
+        Ok(integrity)
+    }
+}
+
+fn connect(path: &Path, read_only: bool) -> Result<Connection> {
+    if rusqlite::version_number() < 3_046_001 {
+        return Err(MigrationError::new(
+            ErrorCode::SqliteVersionUnsupported,
+            rusqlite::version(),
+        ));
+    }
+    let mode = if read_only {
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+    } else {
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+    };
+    let db = Connection::open_with_flags(path, mode | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+        .code(ErrorCode::MigrationSqlFailed)?;
+    db.busy_timeout(Duration::from_millis(500))
+        .code(ErrorCode::MigrationSqlFailed)?;
+    db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;")
+        .code(ErrorCode::MigrationSqlFailed)?;
+    Ok(db)
+}
