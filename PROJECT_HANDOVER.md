@@ -29,3 +29,7 @@
 原 F:/Visual_Story_Studio 工作树保持 foundation/bootstrap。本轮协调 worktree 为 F:/VSS-Worktrees/unified-roadmap，辅助 worktree 为 source-audit、windows-audit、session-evidence。不得删除或 reset 既有 VSS-T02 用户修改。开始下一轮重新 fetch 并检查全部工作树状态，使用明确任务分支与允许路径。
 
 未完成项目目标不得自动标记 done。最终报告与 PR 中区分本地测试、内部独立审查、GitHub approval、正式人工验收。高风险迁移、权限变更、正式发布仍需相应批准。
+
+## 2026-11-16 接续
+
+2026-11-16 接续。PR #2 以合入 FND-007 的 `main`（`8d5ef95`）为基线。任务状态以[统一任务板](DEVELOPMENT_TASK_BOARD.md)和[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-pr2-main-integration.md)为准。上文保留 2026-11-15 的交付记录。

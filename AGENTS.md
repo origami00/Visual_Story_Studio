@@ -7,7 +7,7 @@
 - Do not reinterpret or reopen user decisions already recorded in approved ADRs.
 
 ## Project decisions
-- Development model: cloud + local Windows hybrid.
+- Development model: single-owner development with Codex-assisted execution across cloud and local Windows.
 - Repository: origami00/Visual_Story_Studio.
 - Container policy: Docker and Docker Compose are not required or permitted as baseline development dependencies.
 - Target desktop platform: Windows x64 first.
@@ -19,7 +19,7 @@
 1. Inspect the existing repository before changing it.
 2. Work only on an assigned branch/worktree and within the task's allowed paths.
 3. Never push directly to main. Use a pull request.
-4. Never merge your own pull request or approve your own code.
+4. The repository owner personally reviews the PR and its full head SHA, then explicitly authorizes that merge. Codex may execute the authorized merge after the required checks pass. Codex must not self-approve or represent internal QA as owner review. Follow the [Git and pull request workflow](docs/development/GIT_WORKFLOW.md).
 5. Do not change frozen logical architecture without an approved ADR and versioned design update.
 6. Database changes require migration, rollback/recovery analysis, and tests.
 7. Do not claim a build, test, security scan, or runtime check passed unless it was actually executed; include command and result.

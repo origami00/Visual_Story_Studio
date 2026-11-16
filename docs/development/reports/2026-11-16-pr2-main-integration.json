@@ -1,0 +1,97 @@
+{
+  "schema": "vss.development-report.bridge",
+  "schema_version": "0.1",
+  "schema_status": "proposed",
+  "task_ids": [
+    "INT-001",
+    "INT-002"
+  ],
+  "date": "2026-11-16",
+  "timezone": "Asia/Shanghai",
+  "A": {
+    "owner": "F01",
+    "coordination": "A01",
+    "reviewer": "G01",
+    "status": "review"
+  },
+  "B": {
+    "intended_integration_delta_paths": [
+      "AGENTS.md",
+      "DEVELOPMENT_TASK_BOARD.md",
+      "PROJECT_HANDOVER.md",
+      "PROJECT_STATUS.md",
+      "docs/development/ARCHITECTURE_DECISION_INDEX.md",
+      "docs/development/FOUNDATION_TASK_BOARD.md",
+      "docs/development/GIT_WORKFLOW.md",
+      "docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md",
+      "docs/development/WEBCODING_FOUNDATION_BASELINE.md",
+      "docs/development/reports/2026-11-16-pr2-main-integration.md",
+      "docs/development/reports/2026-11-16-pr2-main-integration.json"
+    ],
+    "conflict_path": "docs/development/GIT_WORKFLOW.md",
+    "history_date": "2026-11-15",
+    "single_owner_governance_baseline": "8d5ef958835b574e54e857287b2387fd999fd5e1"
+  },
+  "C": {
+    "pr": 2,
+    "repository": "origami00/Visual_Story_Studio",
+    "previous_head": "8d485ea5d18c14b056b475ef800fa65c4a99f195",
+    "previous_target": "foundation/bootstrap",
+    "previous_target_sha": "030d8022ab86cbac5c105afe990b75c4af49049d",
+    "new_target": "main",
+    "new_target_sha": "8d5ef958835b574e54e857287b2387fd999fd5e1",
+    "delivery_branch": "codex/unified-roadmap",
+    "review_diff": "https://github.com/origami00/Visual_Story_Studio/pull/2/files",
+    "current_checks": "https://github.com/origami00/Visual_Story_Studio/pull/2/checks",
+    "merged": false
+  },
+  "D": {
+    "initial_merge_exit_code": 1,
+    "resolved_path_count": 1,
+    "tests": [
+      {
+        "command": "pwsh -NoProfile -File scripts/validate-foundation.ps1",
+        "exit_code": 0,
+        "output": "=== Visual Story Studio Foundation validation ===\r\n[PASS] Required Foundation files: 8\r\n[PASS] Agent roster: 30 unique roles\r\n[PASS] Windows-native and no-Docker policies\r\nFoundation validation passed: required files, 30 unique roles, Windows-native target, and no-Docker policy."
+      },
+      {
+        "command": "pwsh -NoProfile -File tests/development/test-session-evidence.ps1",
+        "exit_code": 0,
+        "output": "PASS: session evidence fixture (dirty and detached worktrees, command provenance, safe output and negative cases)."
+      }
+    ],
+    "main_baseline_ci": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43797907109/job/133070844380",
+    "not_run": [
+      "Product build or Tauri runtime",
+      "Historical SQLite P0/D10 suite and migrations",
+      "Dashboard E2E and FND-010 pilot"
+    ]
+  },
+  "E": {
+    "task_status": {
+      "INT-001": "review",
+      "INT-002": "review",
+      "FND-007": "accepted",
+      "FND-006": "review",
+      "DDP-00": "review",
+      "FND-010": "blocked",
+      "FND-011": "blocked"
+    }
+  },
+  "F": {
+    "owner_merge_authorized": false,
+    "dependent_pr": 3,
+    "rollback_before_merge": "Leave draft or close PR #2. Recover the archived previous head in a new branch if needed.",
+    "rollback_after_merge": "Create an independent revert PR for the eventual #2 merge commit on main and run required CI."
+  },
+  "G": {
+    "next": "Review the exact PR #2 head and CI; request owner authorization separately before merging",
+    "roadmap": "https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d",
+    "dependent_prs": [
+      3,
+      4,
+      16,
+      18
+    ]
+  }
+}

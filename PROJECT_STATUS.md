@@ -27,3 +27,7 @@
 - Foundation 未正式验收。当前并行工作是隔离取证/辅助工程，不等于 FND-010 accepted。
 - FND-005-R1 实测与源码覆盖报告在 docs/development/audits；本轮报告在 docs/development/reports。
 - 主工作区未切换或覆盖；交付在 F:/VSS-Worktrees/unified-roadmap 的 codex/unified-roadmap 分支。
+
+## 2026-11-16 接续
+
+2026-11-16 接续。PR #2 以合入 FND-007 的 `main`（`8d5ef95`）为基线。任务状态以[统一任务板](DEVELOPMENT_TASK_BOARD.md)和[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-pr2-main-integration.md)为准。上文保留 2026-11-15 的交付记录。
