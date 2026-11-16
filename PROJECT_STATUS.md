@@ -4,7 +4,7 @@
 
 FND-002、FND-003、FND-003-DEPLOY、FND-005、FND-009 与 FND-011 已按[验收包](docs/development/FND011_ACCEPTANCE_PACKAGE.md)由所有者验收。G1 的批准基线是 `189c869a3ce8742a634c3d3571935a99da61acf2`。FND-006、FND-010 沿用原验收记录。
 
-[PR #22](https://github.com/origami00/Visual_Story_Studio/pull/22) 已合入 `7d9bdfa93b1bd201303694470e574cadceda3c26`。[主干 Foundation CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43829534763/job/133171252941)和[三环境原生 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43829542664/job/133171279559)均通过。P0-02 正在推进 Runner 实现，DDP-00 设计继续 review。[当前任务板](DEVELOPMENT_TASK_BOARD.md) · [本轮 A–G](docs/development/reports/2026-11-16-g1-acceptance-development-report.md)
+[PR #22](https://github.com/origami00/Visual_Story_Studio/pull/22) 已合入 `7d9bdfa93b1bd201303694470e574cadceda3c26`。[主干 Foundation CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43829534763/job/133171252941)和[三环境原生 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43829542664/job/133171279559)均通过。P0-02 保持 in_progress。[Runner PR #24](https://github.com/origami00/Visual_Story_Studio/pull/24) 已通过 G02 独立复验，状态为 review。DDP-00 设计继续 review。[当前任务板](DEVELOPMENT_TASK_BOARD.md) · [本轮 A–G](docs/development/reports/2026-11-16-g1-acceptance-development-report.md)
 
 ## 2026-11-15 项目状态记录
 

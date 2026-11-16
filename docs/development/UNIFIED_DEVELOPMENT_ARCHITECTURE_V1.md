@@ -234,7 +234,7 @@ GitHub 不存本地 DB、用户素材和环境秘密。新任务 worktree 从明
 
 本轮 INT-001 交付统一总架构/路线图、真实状态与任务表、来源/决策索引和接续入口。FND-005-R1 执行 Windows 实测复验。INT-002 实现过渡会话证据导出及合成仓库测试，供 Dashboard 后续接入，不代替正式 Dashboard。
 
-G1 已放行。主应用优先推进 B03 的 MigrationRunner 和 G02 审查。DDP-00 继续设计及兼容复核，DDP-01 依赖设计收敛。[本轮 A–G](reports/2026-11-16-g1-acceptance-development-report.md)
+G1 已放行。[P0-02-RUNNER](https://github.com/origami00/Visual_Story_Studio/pull/24) 已由 B03 实施并通过 G02 的 MR-01..14，待所有者复核。DDP-00 继续设计及兼容复核，DDP-01 依赖设计收敛。[本轮 A–G](reports/2026-11-16-g1-acceptance-development-report.md)
 
 本轮正式产物的审查、命令结果、PR 和剩余缺口以仓库 DevelopmentReport 为准。所有阶段保持有证据的状态，不以本文件发布代替任何工程验收。
 

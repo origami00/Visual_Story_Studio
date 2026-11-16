@@ -31,7 +31,7 @@ FND-005 已按验收包所列 Windows x64 Foundation 范围验收。11 月 15 �
 | FND-011 | A/B/C | A01 | G05 | accepted | FND-001..010 | 2026-11-16 所有者明确验收 `189c869a3ce8742a634c3d3571935a99da61acf2` 并批准 G1。[九项退出条件](docs/development/FND011_ACCEPTANCE_PACKAGE.md) · [本轮回执](docs/development/reports/2026-11-16-g1-acceptance-development-report.md) |
 | P0-01 | A | A02 | G01 | accepted | 已冻结 | 不修改冻结规范 |
 | P0-02 | A | B01 | G02 | in_progress | 固定 SQL、迁移与工具链 | 五个源归档按版本核验，D10 V0.3 的 33+25+9 项测试和 Windows 驱动探针通过。[源码证据](docs/development/reports/2026-11-16-g1-acceptance-development-report.md#p0-02-源码证据) |
-| P0-02-RUNNER | A | B03 | G02 | in_progress | G1、固定 001/002/003、Windows 驱动兼容 | 独立分支 `codex/p0-02-migration-runner-20261116`，范围为已绑定并登记的项目库，按 MR-01..14 审查。无身份历史库接纳待决定。 |
+| P0-02-RUNNER | A | B03 | G02 | review | G1、固定 001/002/003、Windows 驱动兼容 | [PR #24](https://github.com/origami00/Visual_Story_Studio/pull/24) 固定 head `72d8a552dc54698a38ed8b295a537c8fa574b7c7`。已绑定并登记的合成项目库通过 G02 的 MR-01..14。生产绑定及无身份历史库接纳待决定。 |
 | P0-02-COMMAND | A | C03 | G03 | blocked | P0-02-RUNNER | 路径待分配；JCS/hash replay/mismatch/事务 |
 | P0-02-INTERFACES | A | C04 | G03 | blocked | P0-02-COMMAND | Tauri/CLI 统一服务与授权 |
 | P0-02-RECOVERY | A | B03 | G02 | blocked | P0-02-RUNNER | 合成旧版夹具先行；真实项目副本须另行授权 |

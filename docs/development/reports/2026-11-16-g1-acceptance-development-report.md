@@ -66,6 +66,21 @@ B01 初查已合入的 main 树、全部本地 refs 的可达历史、`F:\Visual
 
 此轮的主干变更仅为 Markdown，FND-005 Tauri 发布、安装和签名保留原验收范围。原生兼容探针和 Python 套件使用合成数据。实际项目升级、复产和恢复按另行的 Runner 实现、数据安全审查与所有者授权验证。
 
+### P0-02-RUNNER 的实现和 G02 独立复验
+
+B03 在独立分支实现 Windows x64 Rust 执行器和离线恢复。初版 `c520b2bd1ee511a4440402d40b918413d33153b2` 的 25 项 Rust 测试通过后，G02 用真实子进程复现 MR-09 缺口。DELETE 日志模式下，进程被终止前已刷出未提交页，重启的只读预检返回 `SQLITE_READONLY_ROLLBACK`。G02 另确认显式传入的未发布备份对可以进入恢复路径。B03 修订至 `72d8a552dc54698a38ed8b295a537c8fa574b7c7`，在已锁定项目、确切扩展错误及注册文件头匹配时让 SQLite 完成回滚，复验后的备份再供迁移。恢复只接纳已发布备份对。[PR #24](https://github.com/origami00/Visual_Story_Studio/pull/24) · [修订差异](https://github.com/origami00/Visual_Story_Studio/compare/c520b2bd1ee511a4440402d40b918413d33153b2...72d8a552dc54698a38ed8b295a537c8fa574b7c7) · [SQLite 回滚日志](https://www.sqlite.org/lockingv3.html#hot_journal)
+
+| 条目 | G02 在固定修订上的结果 |
+|---|---|
+| MR-01 至 MR-03 | 合成 v1 以原始 001 建立并登记，002/003 升到 v3。v2 仅执行 003。v3 重启无重复 DDL 或新备份。旧快照按原 UTF-8 字节补 SHA-256。 |
+| MR-04 至 MR-06 | 校验和不符、版本缺口、高于支持版本及环境无效时拒绝。 |
+| MR-07、MR-08 | 未知旧 Revision 归属回滚 002，保留原库及备份。WAL 中已提交但尚未检查点化的事务纳入独立备份。 |
+| MR-09 | 真实子进程在 COMMIT 前后被终止，恢复可判定。热日志场景复验通过：只读检查及错误 application ID 保持库和日志字节，匹配注册身份后恢复有效 v1 备份并续迁至 v3。 |
+| MR-10 至 MR-12 | 实际 FK 与 CHECK 失败触发回滚。003 冲突保留有效 v2，解除冲突后可单独重试 003。 |
+| MR-13、MR-14 | 校验后恢复至新的离线路径。拒绝覆盖、损坏备份与未发布备份对。真实竞争进程返回 `PROJECT_BUSY`，持锁进程终止后可继续。 |
+
+G02 在分离工作树以 Rust 1.100.0 执行 `cargo fmt -- --check`、Windows MSVC 的 `cargo clippy --locked --all-targets -- -D warnings` 和 `cargo test --locked`，固定 manifest 为 `crates/migration-runner/Cargo.toml`，均退出 0。Rust 通过 28 项，Python 固定套件通过 67 项，`git cat-file blob` 核对的 6 个 SQL/Python 文件与原清单完全一致，`git diff --check` 退出 0。G02 未写源码。18 个变更文件限定在独立 crate 和路径过滤的 Windows 验证工作流。 当前 head 的远端 Foundation CI 与 Windows 原生格式、静态检查和测试均通过。[完整差异](https://github.com/origami00/Visual_Story_Studio/pull/24/files) · [Foundation CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43834397088/job/133187310482) · [原生 Windows CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43834397111/job/133187311022)
+
 ## E. 项目进度
 
 | 工作 | 当前状态与证据 |
@@ -73,7 +88,8 @@ B01 初查已合入的 main 树、全部本地 refs 的可达历史、`F:\Visual
 | FND-002、FND-003、FND-003-DEPLOY、FND-005、FND-009 | accepted，范围为原验收包所列 Foundation 交付 |
 | FND-011 / G1 | FND-011 accepted，G1 按固定基线获所有者放行，既有独立证据来自 G05、G01、F03 |
 | FND-006、FND-010 | accepted，复用原验收记录 |
-| P0-02、P0-02-RUNNER | in_progress。B01 来源证据在上，B03 启动独立 worktree 的注册库 Runner，G02 随提交开展 MR-01..14。 |
+| P0-02 | in_progress。B01 已完成本批原始字节核验。产品绑定、历史库接纳、业务及恢复集成属于后续任务。 |
+| P0-02-RUNNER | review。B03 交付候选，G02 按 MR-01..14 在 `72d8a552dc54698a38ed8b295a537c8fa574b7c7` 独立复验通过。[PR #24](https://github.com/origami00/Visual_Story_Studio/pull/24) |
 | DDP-00 | review。四份详细设计沿用 PR #18 的 G01 原审查。DDL 评审的当前核对项为公开编号与内部 ID 的同项目约束、持久全库 sequence、水位与双键幂等、三环境 DB 身份和事实保留。 |
 | DDP-01 | proposed。G1 已满足，仍需 DDP-00 设计收敛与驾驶舱原生依赖验证。 |
 
@@ -87,6 +103,6 @@ B01 初查已合入的 main 树、全部本地 refs 的可达历史、`F:\Visual
 ## G. 下一步
 
 1. 由所有者单独复核状态同步 PR 的固定 head、七个文档路径和 Windows 验证。正式验收事实已登记资料空间。
-2. B03 交付已登记库的 MigrationRunner 源码、锁文件、合成夹具和原生 CI。G02 按 MR-01 至 MR-14 验证，尤其是部分提交、进程终止、在线备份恢复和跨进程锁。
+2. 所有者按固定 `72d8a552dc54698a38ed8b295a537c8fa574b7c7` 单独复核已登记项目库候选。后续服务接入保留实际迁移、恢复、身份以及 ADR-010 的测试范围。[Runner PR #24](https://github.com/origami00/Visual_Story_Studio/pull/24)
 3. 明确生产 application_id、无标识历史库及旧 002 登记的接纳策略，并确定已批准 ADR-010 物理约束的版本化落位。
 4. 完成 DDP-00 的持久化设计裁决和 Windows/SQLx 兼容性证据，再由 B02 与 G02 启动独立状态库。
