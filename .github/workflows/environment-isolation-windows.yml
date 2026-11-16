@@ -1,0 +1,34 @@
+name: FND-009 Windows Environment Isolation
+
+on:
+  pull_request:
+    paths:
+      - 'foundation/environment-isolation/**'
+      - '.github/workflows/environment-isolation-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolation:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select the audited Rust toolchain
+        shell: pwsh
+        run: rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc --component rustfmt --component clippy
+
+      - name: Verify formatting
+        shell: pwsh
+        run: cargo +1.100.0 fmt --manifest-path foundation/environment-isolation/Cargo.toml -- --check
+
+      - name: Lint the native isolation crate
+        shell: pwsh
+        run: cargo +1.100.0 clippy --locked --manifest-path foundation/environment-isolation/Cargo.toml --target x86_64-pc-windows-msvc --all-targets -- -D warnings
+
+      - name: Run the three-environment Windows matrix
+        shell: pwsh
+        run: cargo +1.100.0 test --locked --manifest-path foundation/environment-isolation/Cargo.toml --target x86_64-pc-windows-msvc -- --nocapture

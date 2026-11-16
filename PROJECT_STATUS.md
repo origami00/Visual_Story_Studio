@@ -53,3 +53,7 @@
 [PR #18](https://github.com/origami00/Visual_Story_Studio/pull/18) 以 PR #16 合入后的 main 1f35134 为基线。FND-006 的原同 SHA 证据已合入，FND-007 保持 accepted，现行单人治理见 [Git 工作流](docs/development/GIT_WORKFLOW.md)。DDP-00 任务为 review，DDP-D01 至 DDP-D07 仍为 proposed。
 
 当前[四份设计入口](docs/development/dashboard/DDP-00-ARCHITECTURE.md)、[本轮 A–G](docs/development/reports/2026-11-16-pr18-main-integration.md)与[统一任务板](DEVELOPMENT_TASK_BOARD.md)记录最新依赖与验证。[初次 DDP-00 交付及 FND-007 合并记录](docs/development/reports/2026-11-16-fnd007-ddp00-development-report.md)保留其当时状态。
+
+## FND-009 主干整合 · 2026-11-16
+
+[PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) 以 PR #18 合入后的 main cfcbcc0 为基线。FND-007 保持 accepted，FND-009 保持 review。[隔离规范](docs/development/ENVIRONMENT_ISOLATION.md)与[11 月 15 日原始报告](docs/development/reports/2026-11-15-fnd009-development-report.md)保留 Development、Staging 与 Production 的原生身份、同环境持久化与跨环境拒绝证据。本轮候选的生成、验证和接续见 [A–G DevelopmentReport](docs/development/reports/2026-11-16-pr7-main-integration.md)。

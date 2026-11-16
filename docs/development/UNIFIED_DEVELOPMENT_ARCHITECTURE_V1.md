@@ -232,3 +232,9 @@ GitHub 不存本地 DB、用户素材和环境秘密。新任务 worktree 从明
 FND-005 与 FND-003-DEPLOY 已提交 review。下一项可执行任务为 FND-006 云端交付演练；FND-009 环境隔离另行派发。FND-007 强制门禁问题需仓库所有者处理后才能放行 FND-010/011。DDP-00 的四份详细设计可以继续编制审查；主应用 MigrationRunner 等待 G1 与依赖锁定。
 
 本轮正式产物的审查、命令结果、PR 和剩余缺口以仓库 DevelopmentReport 为准。所有阶段保持有证据的状态，不以本文件发布代替任何工程验收。
+
+## FND-009 工程接续 · 2026-11-16
+
+当前主干为 cfcbcc0。FND-007 保持 accepted，单人治理见[Git 工作流](GIT_WORKFLOW.md)。FND-009 在 [PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) 中继续 review。
+
+[Windows 隔离规范](ENVIRONMENT_ISOLATION.md)与[原验证记录](reports/2026-11-15-fnd009-development-report.md)记录三环境的进程与 SQLite 应用身份，以及配置、数据库、日志和资产经 Foundation 存储入口的隔离。安装包身份、产品接入和真实项目迁移按各自验收阶段处理。FND-010/011、主应用及 Dashboard 保持各自前置，见[本轮整合报告](reports/2026-11-16-pr7-main-integration.md)。

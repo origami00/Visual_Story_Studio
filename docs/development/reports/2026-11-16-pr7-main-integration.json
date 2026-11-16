@@ -1,0 +1,125 @@
+{
+  "schema": "vss.development-report.bridge",
+  "schema_version": "0.1",
+  "schema_status": "proposed",
+  "task_id": "FND-009",
+  "date": "2026-11-16",
+  "timezone": "Asia/Shanghai",
+  "A": {
+    "owner": "F02",
+    "integration": "F01",
+    "coordination": "A01",
+    "independent_reviewer": "G01",
+    "status": "review"
+  },
+  "B": {
+    "conflict_paths": [
+      "DEVELOPMENT_TASK_BOARD.md",
+      "PROJECT_HANDOVER.md",
+      "PROJECT_STATUS.md",
+      "docs/development/FOUNDATION_TASK_BOARD.md",
+      "docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md"
+    ],
+    "authored_paths": [
+      "DEVELOPMENT_TASK_BOARD.md",
+      "PROJECT_HANDOVER.md",
+      "PROJECT_STATUS.md",
+      "docs/development/FOUNDATION_TASK_BOARD.md",
+      "docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md",
+      "docs/development/reports/2026-11-16-pr7-main-integration.md",
+      "docs/development/reports/2026-11-16-pr7-main-integration.json"
+    ],
+    "retained_isolation_implementation": true,
+    "retained_main_governance": true
+  },
+  "C": {
+    "pr": 7,
+    "original_head": "e3f1c1759000824557c94622f707e9aae9f6bd0f",
+    "previous_target": "codex/fnd006-evidence",
+    "previous_base_sha": "088d35bd9bf00cda8b328478be8ab47ddbf33364",
+    "main_baseline": "cfcbcc065376fb22b89f7fdc18ff6ad327ec730e",
+    "source": "codex/fnd009-isolation",
+    "target": "main",
+    "merged": false,
+    "checks_url": "https://github.com/origami00/Visual_Story_Studio/pull/7/checks"
+  },
+  "D": {
+    "tests": [
+      {
+        "command": "pwsh -NoProfile -File scripts/validate-foundation.ps1",
+        "scope": "8 个必需文件、30 个唯一岗位、Windows 原生与无 Docker 约束",
+        "exit_code": 0,
+        "output": "=== Visual Story Studio Foundation validation ===\r\n[PASS] Required Foundation files: 8\r\n[PASS] Agent roster: 30 unique roles\r\n[PASS] Windows-native and no-Docker policies\r\nFoundation validation passed: required files, 30 unique roles, Windows-native target, and no-Docker policy."
+      },
+      {
+        "command": "pwsh -NoProfile -File tests/development/test-session-evidence.ps1",
+        "scope": "合成 Git 工作树及会话证据",
+        "exit_code": 0,
+        "output": "PASS: session evidence fixture (dirty and detached worktrees, command provenance, safe output and negative cases)."
+      },
+      {
+        "command": "python -B tests/development/test-codex-agent-config.py",
+        "scope": "30 个岗位、9 个部门与模型/档位/项目默认配置",
+        "exit_code": 0,
+        "output": "PASS: 30 role files, nine departments, model/effort mapping and project defaults"
+      }
+    ],
+    "initial_local_merge_exit": 1,
+    "unmerged_after_resolution": 0,
+    "original_implementation": "d88b15c4d39ad873fd7983580d5fc6fcf63d4d92",
+    "original_head_ci": [
+      {
+        "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43734682804/job/132874567227",
+        "app": 15368,
+        "id": 132874567227,
+        "status": "completed",
+        "conclusion": "success",
+        "name": "validate-foundation",
+        "head": "e3f1c1759000824557c94622f707e9aae9f6bd0f"
+      },
+      {
+        "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43734681984/job/132874565385",
+        "app": 15368,
+        "id": 132874565385,
+        "status": "completed",
+        "conclusion": "success",
+        "name": "isolation",
+        "head": "e3f1c1759000824557c94622f707e9aae9f6bd0f"
+      }
+    ],
+    "required_checks": [
+      "validate-foundation",
+      "isolation"
+    ],
+    "historical_native_metrics": {
+      "environments": 3,
+      "tests": 6,
+      "own_writes": 24,
+      "persistent_reads": 12,
+      "cross_env_denials": 48
+    },
+    "not_run": [
+      "interactive product install, upgrade or Tauri/CLI integration",
+      "production database migration, Windows ACL acceptance or backup recovery",
+      "parallel pilot and formal Foundation acceptance"
+    ]
+  },
+  "E": {
+    "tasks": {
+      "FND-009": "review",
+      "FND-007": "accepted",
+      "FND-006": "review",
+      "DDP-00": "review",
+      "FND-010": "blocked",
+      "FND-011": "blocked"
+    }
+  },
+  "F": {
+    "owner_merge_authorized": false,
+    "before_merge_rollback": "Return PR #7 to draft or close it; original head remains an ancestor.",
+    "after_merge_rollback": "Separate revert PR for the eventual #7 merge commit on main, then applicable CI."
+  },
+  "G": {
+    "next": "Owner reviews the exact candidate and both CI results before separate merge authorization"
+  }
+}
