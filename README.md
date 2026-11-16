@@ -1,2 +1,32 @@
-# Visual_Story_Studio
-Visual Story Studio：一款面向故事创作者的开源可视化创作工作台
+# Visual Story Studio
+
+Visual Story Studio：一款面向故事创作者的本地可视化创作工作台。
+
+## Project status
+
+The repository is currently in the Foundation engineering setup phase. Business application scaffolding and implementation have not yet been established in this repository.
+
+## Engineering baseline
+
+- Windows x64 first
+- Cloud + local hybrid Codex workflow
+- GitHub as source control and review center
+- Tauri 2 + React + TypeScript + Rust + SQLite (versions to be pinned after compatibility audit)
+- Git Worktree for isolated local parallel work
+- GitHub Actions on native runners
+- No Docker / Docker Compose prerequisite
+- Development, Staging, and Production data isolation
+
+## Documentation
+
+- [Repository audit](docs/development/FOUNDATION_REPOSITORY_AUDIT.md)
+- [WebCoding Foundation baseline](docs/development/WEBCODING_FOUNDATION_BASELINE.md)
+- [30-role agent roster](docs/development/AGENT_ROSTER.md)
+- [Foundation task board](docs/development/FOUNDATION_TASK_BOARD.md)
+- [Model validation matrix](docs/development/MODEL_VALIDATION_MATRIX.md)
+- [Windows environment audit](docs/development/WINDOWS_ENVIRONMENT_AUDIT.md)
+- [Git workflow](docs/development/GIT_WORKFLOW.md)
+
+## Current stage
+
+See [Foundation Task Board](docs/development/FOUNDATION_TASK_BOARD.md). Do not treat planned or unexecuted checks as passed.
