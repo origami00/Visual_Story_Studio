@@ -23,11 +23,11 @@ FND-005 处于 review。11 月 15 日的本地 debug/UI/IPC 证据见[原生验�
 | FND-005-DEPS | C | E01 | G01 | review | FND-005-R1 | dependency audit、toolchain-spike-versions.json；官方约束和实际锁定版本 |
 | FND-005-SQLITE | C | B03 | G01 | review | FND-005-DEPS、FND-005-LINK | spikes/sqlite-backup、对应 audit；合成 WAL/JSON/备份恢复与完整性 |
 | FND-005-TAURI | C | E01 | G01 | review | FND-005-PATH、FND-005-LINK、FND-005-DEPS | spikes/tauri-windows、Invoke-TauriSpike.ps1、对应 audit；native debug、UI/IPC/正常退出 |
-| FND-006 | C | A01 | A02 | review | FND-001、上游交付与任务验收 | [PR #16](https://github.com/origami00/Visual_Story_Studio/pull/16) 已合入 1f35134，原[云端与 Windows 同 SHA 证据](docs/development/reports/2026-11-15-fnd006-development-report.md)归档。[主干验证](https://github.com/origami00/Visual_Story_Studio/actions/runs/43813588901/job/133120473050)通过 |
+| FND-006 | C | A01 | A02 | accepted | FND-001、上游交付与任务验收 | 2026-11-16 所有者明确验收。云端与 Windows 同 SHA 的[原始证据](docs/development/reports/2026-11-15-fnd006-development-report.md)随 [PR #16](https://github.com/origami00/Visual_Story_Studio/pull/16) 合入，CI 和原件已复核。 |
 | FND-007 | C | F01 | G01 | accepted | 所有者授权、必需 CI 和合并回读 | [PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 合入 `8d5ef95`。规则集批准数 0、PR、CI、删除与非快进保护经回读确认。[主干 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43797907109/job/133070844380) |
 | FND-008 | C | F01 | G05 | accepted | FND-002/003 | Foundation 静态 CI；新增代码检查另行验收 |
 | FND-009 | A/C | F02 | G01 | review | 已合入的 FND-005 工具链交付 | [环境隔离规范](docs/development/ENVIRONMENT_ISOLATION.md)、[11 月 15 日三环境验证](docs/development/reports/2026-11-15-fnd009-development-report.md)与[本轮 A–G](docs/development/reports/2026-11-16-pr7-main-integration.md)。[PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7)待所有者复核 |
-| FND-010 | C | A01 | G05 | blocked | FND-004/006/007/008 | FND-007 已验收，PR #16 的 FND-006 证据已合入。并行试运行按既有前置条件核验独立工作树、各自 CI 和失败交接 |
+| FND-010 | C | A01 | G05 | review | FND-004/006/007/008 | H01 [README #19](https://github.com/origami00/Visual_Story_Studio/pull/19)、F01 [校验器 #20](https://github.com/origami00/Visual_Story_Studio/pull/20) 使用同一基线和独立工作树。各自 CI 与 G05 独立复核已完成，等待所有者验收。[试运行证据](docs/development/reports/2026-11-16-fnd010-development-report.md) |
 | FND-011 | A/B/C | A01 | G05 | blocked | FND-001..010 | 验收报告；独立审查 + 用户批准 |
 | P0-01 | A | A02 | G01 | accepted | 已冻结 | 不修改冻结规范 |
 | P0-02 | A | B01 | G02 | in_progress | FND-011、工具链/manifest | 数据库候选在资料空间，仓库正式实现尚待 |
