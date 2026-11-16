@@ -1,0 +1,231 @@
+{
+  "schema": "vss.development-report.bridge",
+  "schema_version": "0.1",
+  "schema_status": "proposed",
+  "task_id": "DDP-00",
+  "date": "2026-11-16",
+  "timezone": "Asia/Shanghai",
+  "A": {
+    "owner": "A02",
+    "integration": "F01",
+    "independent_reviewer": "G01",
+    "status": "review"
+  },
+  "B": {
+    "conflict_paths": [
+      "DEVELOPMENT_TASK_BOARD.md",
+      "docs/development/FOUNDATION_TASK_BOARD.md",
+      "PROJECT_STATUS.md",
+      "PROJECT_HANDOVER.md"
+    ],
+    "authored_paths": [
+      "DEVELOPMENT_TASK_BOARD.md",
+      "docs/development/FOUNDATION_TASK_BOARD.md",
+      "PROJECT_STATUS.md",
+      "PROJECT_HANDOVER.md",
+      "docs/development/reports/2026-11-16-pr18-main-integration.md",
+      "docs/development/reports/2026-11-16-pr18-main-integration.json"
+    ],
+    "design_files": [
+      "docs/development/dashboard/DDP-00-ARCHITECTURE.md",
+      "docs/development/dashboard/DDP-00-DATA-AND-EVENTS.md",
+      "docs/development/dashboard/DDP-00-API-AND-UI.md",
+      "docs/development/dashboard/DDP-00-SECURITY-AND-VALIDATION.md"
+    ],
+    "historical_reports": [
+      "docs/development/reports/2026-11-16-fnd007-ddp00-development-report.md",
+      "docs/development/reports/2026-11-16-fnd007-ddp00-development-report.json"
+    ],
+    "unchanged_design_blobs": true,
+    "governance_from_main": true
+  },
+  "C": {
+    "pr": 18,
+    "original_head": "2c369b90ae5a4e3ec6c06355d3474ea7c8e89991",
+    "previous_target": "codex/fnd006-handoff-recovery-20261116",
+    "main_baseline": "1f35134d7f83370a8eb7f44808b402a9541a80ff",
+    "source": "codex/ddp00-detailed-design-20261116",
+    "target": "main",
+    "merged": false,
+    "checks": "https://github.com/origami00/Visual_Story_Studio/pull/18/checks"
+  },
+  "D": {
+    "sources": [
+      {
+        "label": "Dashboard V1.0",
+        "url": "https://chatgpt.com/space/page_6af8c6bf787881918c1ea0a78cca0d43",
+        "sequence": 4,
+        "parts": [
+          "第 5.1 及第 8.8 的事件、幂等与 SSE",
+          "第七章 A–G 报告",
+          "第九章权限",
+          "第十一、十二章验收",
+          "第十四章可见决策基线"
+        ]
+      },
+      {
+        "label": "统一路线图",
+        "url": "https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d",
+        "sequence": 38,
+        "parts": [
+          "G1、DDP-00/01 依赖",
+          "FND-007 accepted",
+          "FND-006 合入、DDP-00 review",
+          "FND-010/011 既有前置"
+        ]
+      },
+      {
+        "label": "已批准单人治理",
+        "url": "https://chatgpt.com/space/page_6af9da7a134c819180d21f22615b0ee5",
+        "sequence": 5,
+        "parts": [
+          "required_approving_review_count = 0",
+          "所有者指定完整 head 授权、独立 QA 与 CI"
+        ]
+      }
+    ],
+    "visible_sources": {
+      "listed_pages": 28,
+      "standalone_titles": [],
+      "individual_adr_tokens": []
+    },
+    "tests": [
+      {
+        "command": "pwsh -NoProfile -File scripts/validate-foundation.ps1",
+        "scope": "Foundation、8 个必需文件、30 岗位及 Windows 原生/无 Docker 约束",
+        "exit_code": 0,
+        "output": "=== Visual Story Studio Foundation validation ===\r\n[PASS] Required Foundation files: 8\r\n[PASS] Agent roster: 30 unique roles\r\n[PASS] Windows-native and no-Docker policies\r\nFoundation validation passed: required files, 30 unique roles, Windows-native target, and no-Docker policy."
+      },
+      {
+        "command": "pwsh -NoProfile -File tests/development/test-session-evidence.ps1",
+        "scope": "合成 Git 现场、只读命令证据与拒绝场景",
+        "exit_code": 0,
+        "output": "PASS: session evidence fixture (dirty and detached worktrees, command provenance, safe output and negative cases)."
+      },
+      {
+        "command": "python -B tests/development/test-codex-agent-config.py",
+        "scope": "30 份岗位配置、9 个部门、模型推理档位及项目默认值",
+        "exit_code": 0,
+        "output": "PASS: 30 role files, nine departments, model/effort mapping and project defaults"
+      },
+      {
+        "command": "python -X utf8 -B -（设计静态核对）",
+        "scope": "四份 UTF-8、19 个相对链接、39 个既有方法与路径、7 个 proposed 项及 INT-002 导出契约",
+        "exit_code": 0,
+        "output": "PASS: 4 strict UTF-8 design files, 19 tracked internal links, 39 canonical methods/paths, 7 proposed decision entries, SSE/credentials/transaction/report/gate anchors and current INT-002 bridge schema"
+      }
+    ],
+    "review_contracts": [
+      {
+        "aspect": "SSE 已应用游标",
+        "authority": "V1.0 的重连、Last-Event-ID 与重取快照",
+        "evidence": "API 与 UI §4。缓存和已应用游标同一 IndexedDB 事务。首次 after=H，重连只发持久化的 Last-Event-ID"
+      },
+      {
+        "aspect": "数据代次与权限范围",
+        "authority": "V1.0 的权限、快照及实时续传",
+        "evidence": "API 与 UI §4。data_generation 与 scope_binding 随连接回传，服务重算权限范围，区分 410、401、403"
+      },
+      {
+        "aspect": "环境凭据隔离",
+        "authority": "V1.0 的回环边界与对象级授权",
+        "evidence": "安全 §1。短期内存 Authorization、精确 origin 和服务端 audience。RFC 6265 第 8.5 节说明端口不隔离 cookie"
+      },
+      {
+        "aspect": "事件与投影事务",
+        "authority": "V1.0 的幂等、事务写入及可重放",
+        "evidence": "数据与事件 §§3–4。事件、投影、证据与检查点同一事务，提交后通知 SSE"
+      },
+      {
+        "aspect": "A–G 来源",
+        "authority": "V1.0 的每轮报告、现行 INT-002 导出器与已批准治理",
+        "evidence": "数据与事件 §6。schema/原包哈希、operator_declaration 归因、空测试/心跳、cutoff 与 revision 保留"
+      },
+      {
+        "aspect": "工程准入",
+        "authority": "路线图 G1、DDP-00/01 与 P0-02",
+        "evidence": "架构 §7。DDP-01 等 DDP-00 审查和 G1。主应用按自身 SQL/manifest、兼容性和 G1 准入"
+      }
+    ],
+    "prior_head_ci": {
+      "id": 133072029802,
+      "head": "2c369b90ae5a4e3ec6c06355d3474ea7c8e89991",
+      "name": "validate-foundation",
+      "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43798271538/job/133072029802",
+      "conclusion": "success",
+      "status": "completed",
+      "app": 15368
+    },
+    "original_endpoint_count": 39,
+    "prior_artifact_checks": {
+      "expected_designs": 4,
+      "internal_links": 19
+    },
+    "not_run": [
+      "Dashboard runtime, SSE, E2E and performance",
+      "Security, deployment compatibility and migrations",
+      "parallel pilot or formal acceptance"
+    ]
+  },
+  "E": {
+    "task_states": {
+      "DDP-00": "review",
+      "DDP-01": "proposed",
+      "FND-006": "review",
+      "FND-007": "accepted",
+      "FND-010": "blocked",
+      "FND-011": "blocked"
+    },
+    "fnd006_merged": true,
+    "design_options": [
+      {
+        "id": "DDP-D01",
+        "subject": "标识映射",
+        "status": "proposed"
+      },
+      {
+        "id": "DDP-D02",
+        "subject": "事件别名",
+        "status": "proposed"
+      },
+      {
+        "id": "DDP-D03",
+        "subject": "全量快照参数与水位",
+        "status": "proposed"
+      },
+      {
+        "id": "DDP-D04",
+        "subject": "三环境身份与端口",
+        "status": "proposed"
+      },
+      {
+        "id": "DDP-D05",
+        "subject": "认证引导与短期凭据",
+        "status": "proposed"
+      },
+      {
+        "id": "DDP-D06",
+        "subject": "热窗口及长期保留",
+        "status": "proposed"
+      },
+      {
+        "id": "DDP-D07",
+        "subject": "进度权重",
+        "status": "proposed"
+      }
+    ]
+  },
+  "F": {
+    "owner_merge_authorized": false,
+    "before_merge_rollback": "Return to draft or close PR; original head remains in history.",
+    "after_merge_rollback": "Independent revert PR for the eventual #18 merge commit and run applicable CI."
+  },
+  "G": {
+    "next": "Owner reviews exact published PR head and CI, then authorizes any merge separately",
+    "gates": [
+      "DDP-00 review and G1 for DDP-01",
+      "G1 and own SQL, manifest and compatibility prerequisites for main app",
+      "FND-010/011 existing acceptance"
+    ]
+  }
+}

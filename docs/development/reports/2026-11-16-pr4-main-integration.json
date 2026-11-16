@@ -1,0 +1,114 @@
+{
+  "schema": "vss.development-report.bridge",
+  "schema_version": "0.1",
+  "schema_status": "proposed",
+  "task_id": "FND-003-DEPLOY",
+  "date": "2026-11-16",
+  "timezone": "Asia/Shanghai",
+  "A": {
+    "owner": "A01",
+    "integration": "F01",
+    "independent_reviewer": "G01",
+    "status": "review"
+  },
+  "B": {
+    "conflict_paths": [
+      "DEVELOPMENT_TASK_BOARD.md",
+      "PROJECT_STATUS.md",
+      "docs/development/FOUNDATION_TASK_BOARD.md"
+    ],
+    "authored_paths": [
+      "DEVELOPMENT_TASK_BOARD.md",
+      "PROJECT_STATUS.md",
+      "docs/development/FOUNDATION_TASK_BOARD.md",
+      "docs/development/AGENT_TASK_PROTOCOL.md",
+      "docs/development/reports/2026-11-16-pr4-main-integration.md",
+      "docs/development/reports/2026-11-16-pr4-main-integration.json"
+    ],
+    "retained_main_policy": [
+      "AGENTS.md",
+      "docs/development/GIT_WORKFLOW.md"
+    ],
+    "agent_config_preserved": true,
+    "history_preserved": true
+  },
+  "C": {
+    "pr": 4,
+    "original_head": "6c0c4f7740a3927d67c4949e7ac9400203d14478",
+    "previous_target": "codex/fnd005-toolchain",
+    "main_baseline": "337d32303bc67e8193b7c60bbdf0b2d2602466f7",
+    "source": "codex/fnd003-deploy",
+    "target": "main",
+    "merged": false,
+    "checks_url": "https://github.com/origami00/Visual_Story_Studio/pull/4/checks"
+  },
+  "D": {
+    "local_merge_initial_exit": 1,
+    "unmerged_after": 0,
+    "tests": [
+      {
+        "command": "pwsh -NoProfile -File scripts/validate-foundation.ps1",
+        "scope": "Foundation、8 个必需文件、30 个唯一岗位 ID 和 Windows 原生/无 Docker 约束",
+        "exit_code": 0,
+        "output": "=== Visual Story Studio Foundation validation ===\r\n[PASS] Required Foundation files: 8\r\n[PASS] Agent roster: 30 unique roles\r\n[PASS] Windows-native and no-Docker policies\r\nFoundation validation passed: required files, 30 unique roles, Windows-native target, and no-Docker policy."
+      },
+      {
+        "command": "pwsh -NoProfile -File tests/development/test-session-evidence.ps1",
+        "scope": "合成 Git 现场与证据采集夹具",
+        "exit_code": 0,
+        "output": "PASS: session evidence fixture (dirty and detached worktrees, command provenance, safe output and negative cases)."
+      },
+      {
+        "command": "python -B tests/development/test-codex-agent-config.py",
+        "scope": "30 份 TOML、9 个部门、模型/推理档位映射及项目默认配置",
+        "exit_code": 0,
+        "output": "PASS: 30 role files, nine departments, model/effort mapping and project defaults"
+      },
+      {
+        "command": "python -B tests/development/check-codex-agent-discovery.py",
+        "scope": "无凭据回环对照中，可信工作树发现 30 个岗位，不可信工作树发现 0 个",
+        "exit_code": 0,
+        "output": "PASS: trusted=True; 30 project role names and model/effort hints match\r\nPASS: trusted=False; 0 project role names and model/effort hints match"
+      }
+    ],
+    "historical_ci": {
+      "url": "https://github.com/origami00/Visual_Story_Studio/actions/runs/43734669955/job/132874527802",
+      "head": "6c0c4f7740a3927d67c4949e7ac9400203d14478",
+      "name": "validate-foundation",
+      "conclusion": "success",
+      "app": 15368,
+      "status": "completed",
+      "id": 132874527802
+    },
+    "installed_codex": "0.169.0-alpha.11.1",
+    "trusted_roles": 30,
+    "untrusted_roles": 0,
+    "required_job": "validate-foundation",
+    "required_agent_config_step": "Validate Codex Agent definitions",
+    "not_run": [
+      "real role sessions on the new head",
+      "native read-only probe on the new head",
+      "six-session concurrency or write pilot",
+      "cloud delivery, native application runtime or database tests"
+    ]
+  },
+  "E": {
+    "status_by_task": {
+      "FND-003-DEPLOY": "review",
+      "FND-007": "accepted",
+      "FND-006": "review",
+      "FND-010": "blocked",
+      "FND-011": "blocked"
+    }
+  },
+  "F": {
+    "owner_merge_authorized": false,
+    "dependent_pr": 16,
+    "rollback_before_merge": "Return to draft or close, recover original history by branching from original head.",
+    "rollback_after_merge": "Separate revert PR on main for the eventual #4 merge commit and run applicable CI."
+  },
+  "G": {
+    "next": "Owner reviews the published exact head and CI; wait for separate authorization before merge",
+    "dependent_pr": 16
+  }
+}

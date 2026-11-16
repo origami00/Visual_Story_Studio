@@ -1,22 +1,8 @@
 # Visual Story Studio 项目状态
 
-日期 2026-11-16，主责 A01，任务 FND-007 / DDP-00。现状及取证见[本轮 DevelopmentReport](docs/development/reports/2026-11-16-fnd007-ddp00-development-report.md)。
-
-## 当前接管快照
-
-| 主线 | 状态 | 本轮依据与下一门槛 |
-|---|---|---|
-| 主应用 | `in_progress` | P0-01 `accepted`，P0-02、P0-06 `in_progress`。D10 67/67 为来源页历史证据。正式 MigrationRunner 依赖 FND-011 及可追溯 SQL/manifest |
-| 开发驾驶舱 | `proposed` | V1.0 设计与过渡证据导出器。DDP-00 详细设计现为 review，DDP-01 起依赖 G1 |
-| 多智能体 | `in_progress` | 可信工作树发现 30 岗位；历史 5 岗位实跑。FND-006 证据恢复 `review`，FND-007 `accepted`；FND-010/011 `blocked` |
-
-规则集 `27316392` 的审批数经合并后回读仍为 0，PR、`validate-foundation`、删除和非快进保护继续生效。所有者授权的 [PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 已以 merge commit 合入 `main`，提交为 `8d5ef958835b574e54e857287b2387fd999fd5e1`，该提交的 [Windows CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43797907109/job/133070844380) 成功。FND-007 为 `accepted`。
-
-下文保留 2026-11-15 的交付记录，当前分支和门禁使用上方快照。
-
 日期：2026-11-15；当前任务 FND-003-DEPLOY；主责 A01，独立审查 G01；状态 review。当前实施依据见 [统一路线图](docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md)。
 
-## FND-003-DEPLOY 岗位配置
+## FND-003-DEPLOY 岗位配置 · 2026-11-15
 
 基于 PR #3 的已验证提交，在独立 `codex/fnd003-deploy` 工作树部署仓库级角色配置，提交 [Draft PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4)。Codex 已发现全部 30 个岗位及其模型/推理档位。A01 真实启动后读取任务板；A03、D01、H01 分别完成代表任务，G01 做了内部独立审查；见[部署状态](docs/development/AGENT_DEPLOYMENT_STATUS.md)和[本轮报告](docs/development/reports/2026-11-15-fnd003-development-report.md)。
 
@@ -38,7 +24,7 @@
 | B 开发驾驶舱 | proposed | 完整设计 V1.0；本轮建立过渡证据导出，不是已运行 Web 服务 | DDP-00 详细设计/独立审查 → DDP-01 |
 | C 多智能体研发 | in_progress | 30 岗位、9 部门；FND-004 accepted；FND-003-DEPLOY 进入 review，已完成本机发现和代表岗位启动验证 | 独立 PR 审查、云端交付、治理与环境隔离 → FND-010/011 |
 
-## Git 与质量快照
+## Git 与质量快照 · 2026-11-15
 
 本轮启动：foundation/bootstrap，HEAD 9868b68e078ff526bd1138b8be1778221dd4a696，工作区干净；fetch 与 ls-remote 确认远端相同。main 为 80bf79bd5490c10ec26824bc1f6a59f96237dd76。PR #1 → #2 → #3 均为开放草稿；各自当前验证分别为 [Foundation](https://github.com/origami00/Visual_Story_Studio/actions/runs/43682059403)、[统一证据](https://github.com/origami00/Visual_Story_Studio/actions/runs/43685870646) 和 [FND-005 原生验证](https://github.com/origami00/Visual_Story_Studio/actions/runs/43689353243)。
 
@@ -52,4 +38,18 @@
 - 67/67、22 表/64 触发器/53 显式索引是 P0+D10 002/003 的历史报告，本轮未重跑，不等于全局数据库或 Rust 就绪。
 - Foundation 未正式验收。当前并行工作是隔离取证/辅助工程，不等于 FND-010 accepted。
 - FND-005-R1 实测与源码覆盖报告在 docs/development/audits；本轮报告在 docs/development/reports。
-- 主工作区未切换或覆盖；本轮交付在 F:/VSS-Worktrees/fnd003-deploy 的 codex/fnd003-deploy 分支。
+- 2026-11-15 的 INT-001 和 FND-003-DEPLOY 交付分别在 `F:/VSS-Worktrees/unified-roadmap` 及 `F:/VSS-Worktrees/fnd003-deploy` 准备。
+
+## 2026-11-16 接续
+
+2026-11-16 接续。PR #2 以合入 FND-007 的 `main`（`8d5ef95`）为基线。任务状态以[统一任务板](DEVELOPMENT_TASK_BOARD.md)和[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-pr2-main-integration.md)为准。上文保留 2026-11-15 的交付记录。
+
+[PR #4](https://github.com/origami00/Visual_Story_Studio/pull/4) 接续已合入 #3 的主干 `337d323`。FND-007 为 `accepted`，FND-003-DEPLOY 保持 `review`。当前配置验证、历史代表会话与验收边界见 [A–G DevelopmentReport](docs/development/reports/2026-11-16-pr4-main-integration.md) 和[统一任务板](DEVELOPMENT_TASK_BOARD.md)。
+
+[PR #16](https://github.com/origami00/Visual_Story_Studio/pull/16) 接续已合入 #4 的主干 `8757984`。FND-007 为 `accepted`，FND-006 保持 `review`。原云端与 Windows 同 SHA 证据按原件保留。[早期恢复记录](docs/development/reports/2026-11-16-takeover-fnd006.md)保存当时状态，当前整合与合入前检查见[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-pr16-main-integration.md)。
+
+## DDP-00 主干整合 · 2026-11-16
+
+[PR #18](https://github.com/origami00/Visual_Story_Studio/pull/18) 以 PR #16 合入后的 main 1f35134 为基线。FND-006 的原同 SHA 证据已合入，FND-007 保持 accepted，现行单人治理见 [Git 工作流](docs/development/GIT_WORKFLOW.md)。DDP-00 任务为 review，DDP-D01 至 DDP-D07 仍为 proposed。
+
+当前[四份设计入口](docs/development/dashboard/DDP-00-ARCHITECTURE.md)、[本轮 A–G](docs/development/reports/2026-11-16-pr18-main-integration.md)与[统一任务板](DEVELOPMENT_TASK_BOARD.md)记录最新依赖与验证。[初次 DDP-00 交付及 FND-007 合并记录](docs/development/reports/2026-11-16-fnd007-ddp00-development-report.md)保留其当时状态。
