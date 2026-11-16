@@ -6,6 +6,8 @@
 **状态：** review
 **任务：** INT-001；主责 A01；独立审查 G01；正式验收 Project Owner。
 
+> 本仓库版本保存 2026-11-15 的审核基线。FND-007 的现行条款与回读见[Git 工作流](GIT_WORKFLOW.md)，当前三线任务状态见[资料空间统一路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)与[任务板](../../DEVELOPMENT_TASK_BOARD.md)。
+
 Visual Story Studio 继续沿用已经冻结的产品设计。三条建设主线分别交付 Windows 创作主应用、独立开发驾驶舱和多智能体研发体系，通过同一套任务编号、开发会话、事件、Git 与质量证据协作。本轮首先闭合 Foundation 的工程与治理缺口，随后实现数据库迁移与业务服务，同时按 DDP-00 至 DDP-09 建设驾驶舱。
 
 本文件统一实施顺序、边界和验收门槛，不替代全局逻辑架构 V1.1、实体字典或已批准 ADR，不宣告 Foundation、Dashboard 或主应用已经交付。时间安排采用依赖门槛，不承诺缺乏工程依据的固定工期或完成百分比。
