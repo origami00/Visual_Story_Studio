@@ -26,9 +26,9 @@ FND-005 处于 review。11 月 15 日的本地 debug/UI/IPC 证据见[原生验�
 | FND-006 | C | A01 | A02 | accepted | FND-001、上游交付与任务验收 | 2026-11-16 所有者明确验收。云端与 Windows 同 SHA 的[原始证据](docs/development/reports/2026-11-15-fnd006-development-report.md)随 [PR #16](https://github.com/origami00/Visual_Story_Studio/pull/16) 合入，CI 和原件已复核。 |
 | FND-007 | C | F01 | G01 | accepted | 所有者授权、必需 CI 和合并回读 | [PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 合入 `8d5ef95`。规则集批准数 0、PR、CI、删除与非快进保护经回读确认。[主干 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43797907109/job/133070844380) |
 | FND-008 | C | F01 | G05 | accepted | FND-002/003 | Foundation 静态 CI；新增代码检查另行验收 |
-| FND-009 | A/C | F02 | G01 | review | 已合入的 FND-005 工具链交付 | [环境隔离规范](docs/development/ENVIRONMENT_ISOLATION.md)、[11 月 15 日三环境验证](docs/development/reports/2026-11-15-fnd009-development-report.md)与[本轮 A–G](docs/development/reports/2026-11-16-pr7-main-integration.md)。[PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7)待所有者复核 |
-| FND-010 | C | A01 | G05 | review | FND-004/006/007/008 | H01 [README #19](https://github.com/origami00/Visual_Story_Studio/pull/19)、F01 [校验器 #20](https://github.com/origami00/Visual_Story_Studio/pull/20) 使用同一基线和独立工作树。各自 CI 与 G05 独立复核已完成，等待所有者验收。[试运行证据](docs/development/reports/2026-11-16-fnd010-development-report.md) |
-| FND-011 | A/B/C | A01 | G05 | blocked | FND-001..010 | 验收报告；独立审查 + 用户批准 |
+| FND-009 | A/C | F02 | G01 | review | 已合入的 FND-005 工具链交付 | [PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) 已合入。G01 已复核，最终主干的[三环境 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43826818530/job/133162516627)通过。任务验收范围见[验收包](docs/development/FND011_ACCEPTANCE_PACKAGE.md)。 |
+| FND-010 | C | A01 | G05 | accepted | FND-004/006/007/008 | 2026-11-16 所有者明确确认“FND-010 验收通过”。H01 和 F01 的独立工作树、约 8.185 秒的实际执行重叠、两份 CI、G05 复核及 A–G 报告均已复核。#19 → #20 → #21 依次合入并通过各自主干验证。[两项试运行报告](docs/development/reports/2026-11-16-fnd010-development-report.md) · [合并回读](docs/development/reports/2026-11-16-fnd011-prep-development-report.md) |
+| FND-011 | A/B/C | A01 | G05 | blocked | FND-001..010 | [验收包与九项退出条件](docs/development/FND011_ACCEPTANCE_PACKAGE.md)已准备，G05、G01、F03 已完成独立复核。待所有者确认剩余 review 项与 FND-011/G1。 |
 | P0-01 | A | A02 | G01 | accepted | 已冻结 | 不修改冻结规范 |
 | P0-02 | A | B01 | G02 | in_progress | FND-011、工具链/manifest | 数据库候选在资料空间，仓库正式实现尚待 |
 | P0-02-RUNNER | A | B03 | G02 | blocked | FND-011、兼容矩阵、迁移源码/manifest | 路径待正式 scaffold 分配；14项契约与恢复 |

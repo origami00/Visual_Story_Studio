@@ -175,12 +175,12 @@ Foundation 期间允许文档、审计、合成夹具和受控辅助工具并行
 | FND-003 | review | A01 / G01 | 30 岗位与唯一 ID，配置部署另行验收 |
 | FND-004 | accepted | A01 / G01 | 保留已确认分工；本轮用户再次确认停止选型 |
 | FND-005 | review | E03 / F03 | 原生 debug 已验证；正式交付审核以 [PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3) 与证据为准 |
-| FND-006 | ready | A01 / A02 | 真正云端任务分支→PR→CI→Windows 复验；不是本地子代理替代 |
-| FND-007 | blocked | F01 / G01 | main 强制门禁目前缺失；平台权限/套餐与独立审查/必过 CI 处理 |
+| FND-006 | accepted | A01 / A02 | 同 SHA 的云端与 Windows 交付已验收，沿用[PR #16 的确认](https://github.com/origami00/Visual_Story_Studio/pull/16)。 |
+| FND-007 | accepted | F01 / G01 | [PR #17](https://github.com/origami00/Visual_Story_Studio/pull/17) 已合入并验收。main 生效规则已复核。 |
 | FND-008 | accepted | F01 / G05 | 最新静态 CI 已核实；新增代码需新增相应 CI |
-| FND-009 | ready | F02 / G01 | Dev/Staging/Production 身份、配置、DB、日志、资产、测试数据隔离验证 |
-| FND-010 | blocked | A01 / G05 | FND-006/007 等前置；两任务独立工作树、QA、PR、失败恢复 |
-| FND-011 | blocked | A01 / G05 + 用户 | 全部退出条件、独立报告、明确人工批准 |
+| FND-009 | review | F02 / G01 | [PR #7](https://github.com/origami00/Visual_Story_Studio/pull/7) 已合入，G01 已复核，最终主干[原生 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/43826818530/job/133162516627)通过。待所有者接受 Foundation 隔离范围。 |
+| FND-010 | accepted | A01 / G05 | 所有者已验收，#19、#20、#21 顺序合入并验证。[本轮 A–G](reports/2026-11-16-fnd011-prep-development-report.md) |
+| FND-011 | blocked | A01 / G05 + 用户 | [验收包](FND011_ACCEPTANCE_PACKAGE.md)已准备，待所有者完成验收清单并明确批准 G1。 |
 
 部署子任务 FND-003-DEPLOY：本机核验配置、发现机制和继承权限，分批登记 30 个岗位，已启动 A01 与代表岗位，状态 review；主责 A01，独立审查 G01。[部署状态](AGENT_DEPLOYMENT_STATUS.md)区分 30 岗位发现、实际启动和验收。不再次做模型选型，不以本结果代替 FND-010。
 
