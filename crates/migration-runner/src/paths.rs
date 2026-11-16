@@ -1,4 +1,5 @@
 use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use crate::{ErrorCode, MigrationContext, MigrationError, Result, WithCode};
@@ -162,6 +163,25 @@ fn check_link_count(path: &Path, links: u64) -> Result<()> {
         return Err(MigrationError::new(
             ErrorCode::DatabasePathInvalid,
             format!("multiple hard links to {}", path.display()),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn check_recovery_header(path: &Path, expected_application_id: i32) -> Result<()> {
+    const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
+    let mut header = [0; 100];
+    File::open(path)
+        .and_then(|mut file| file.read_exact(&mut header))
+        .code(ErrorCode::DatabaseIdentityMismatch)?;
+    let application_id = i32::from_be_bytes([header[68], header[69], header[70], header[71]]);
+    if &header[..16] != SQLITE_MAGIC
+        || expected_application_id == 0
+        || application_id != expected_application_id
+    {
+        return Err(MigrationError::new(
+            ErrorCode::DatabaseIdentityMismatch,
+            "the on-disk SQLite header does not match the trusted application ID for recovery",
         ));
     }
     Ok(())

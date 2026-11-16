@@ -215,7 +215,14 @@ impl RestoreService {
         let backup_db = paths::canonical_plain(&backup.backup_path, false)?;
         let manifest_path = paths::canonical_plain(&backup.manifest_path, false)?;
         let parent = root.join("backups").join("pre-migration");
-        if backup_db.parent().and_then(Path::parent) != Some(parent.as_path())
+        let is_published = backup_db
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_prefix("backup-"))
+            .is_some_and(|suffix| !suffix.is_empty());
+        if !is_published
+            || backup_db.parent().and_then(Path::parent) != Some(parent.as_path())
             || manifest_path.parent() != backup_db.parent()
             || backup_db.file_name().is_none_or(|name| name != BACKUP_DB)
             || manifest_path

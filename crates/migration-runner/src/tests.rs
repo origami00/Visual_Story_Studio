@@ -402,12 +402,19 @@ fn subprocess_entry() {
         return;
     }
     let runner = MigrationRunner {
-        hook: Some(|_, version, phase| {
+        hook: Some(|db, version, phase| {
             let mode = std::env::var("VSS_TEST_CHILD_MODE").unwrap();
             if version == 2
-                && (mode == "before" && phase == Phase::BeforeCommit
+                && (matches!(mode.as_str(), "before" | "spill") && phase == Phase::BeforeCommit
                     || mode == "after" && phase == Phase::AfterCommit)
             {
+                if mode == "spill" {
+                    db.execute_batch("PRAGMA cache_size=8; PRAGMA cache_spill=ON;
+                        UPDATE projects SET name=hex(zeroblob(32768));
+                        WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<64)
+                        INSERT INTO works(id,project_id,name,created_at,updated_at)
+                        SELECT printf('spill-%d',i),'test-project',hex(zeroblob(32768)),1,1 FROM n;").unwrap();
+                }
                 let root = PathBuf::from(std::env::var_os("VSS_TEST_CHILD_ROOT").unwrap());
                 fs::write(root.join("child-ready"), b"ready").unwrap();
                 loop {
@@ -663,4 +670,122 @@ fn deliberate_wal_upgrade_leaves_source_wal_and_backup_standalone() {
         mode(&connect(&report.backup.unwrap().backup_path, true).unwrap()),
         "delete"
     );
+}
+
+fn leave_hot_delete_journal(f: &Fixture) -> (PathBuf, Vec<u8>, Vec<u8>) {
+    let mode: String = f
+        .db()
+        .query_row("PRAGMA journal_mode=DELETE", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(mode, "delete");
+    let before = fs::read(&f.ctx.database_path).unwrap();
+    let mut child = subprocess(f, "spill");
+    child.ready(f);
+    assert!(!child.kill().success());
+    let database = fs::read(&f.ctx.database_path).unwrap();
+    assert_ne!(
+        database, before,
+        "cache spill must have reached the main database"
+    );
+    let journal = f.ctx.project_root.join("test.sqlite-journal");
+    let journal_bytes = fs::read(&journal).unwrap();
+    assert_eq!(
+        &journal_bytes[..8],
+        &[0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7]
+    );
+    let ro = Connection::open_with_flags(&f.ctx.database_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .unwrap();
+    let error = ro
+        .pragma_query_value::<i32, _>(None, "application_id", |row| row.get(0))
+        .unwrap_err();
+    assert_eq!(
+        error.sqlite_extended_error_code(),
+        Some(rusqlite::ffi::SQLITE_READONLY_ROLLBACK)
+    );
+    (journal, journal_bytes, database)
+}
+
+#[test]
+fn mr09_recovers_hot_delete_journal_before_validated_backup_and_retry() {
+    let f = Fixture::new();
+    f.legacy_snapshot("project");
+    let (journal, journal_bytes, database) = leave_hot_delete_journal(&f);
+    let runner = MigrationRunner::default();
+    assert_eq!(
+        runner.inspect(&f.ctx).unwrap_err().code,
+        ErrorCode::DatabaseRecoveryRequired
+    );
+    assert_eq!(
+        runner.plan(&f.ctx).unwrap_err().code,
+        ErrorCode::DatabaseRecoveryRequired
+    );
+    assert_eq!(
+        runner.verify(&f.ctx).unwrap_err().code,
+        ErrorCode::DatabaseRecoveryRequired
+    );
+    assert_eq!(fs::read(&journal).unwrap(), journal_bytes);
+    assert_eq!(fs::read(&f.ctx.database_path).unwrap(), database);
+
+    let report = runner.migrate(&f.ctx).unwrap();
+    assert_eq!((report.from_version, report.to_version), (1, 3));
+    assert_eq!(report.applied.len(), 2);
+    let backup = report.backup.unwrap();
+    let recovered = RestoreService
+        .restore(&f.ctx, &backup, &f.space.path().join("recovered.sqlite"))
+        .unwrap();
+    let db = connect(&recovered, true).unwrap();
+    assert_eq!(lineage::read_state(&db, &f.ctx).unwrap().version, 1);
+    assert!(!exists(&db, "revision_subjects"));
+    let backup_state = db.query_row(
+        "SELECT name, (SELECT count(*) FROM works), (SELECT snapshot_json FROM revisions) FROM projects",
+        [], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?)),
+    ).unwrap();
+    assert_eq!(backup_state, ("Synthetic".into(), 0, SNAPSHOT.into()));
+    assert!(!journal.exists());
+    assert_eq!(runner.verify(&f.ctx).unwrap().version, 3);
+}
+
+#[test]
+fn hot_journal_with_wrong_registered_application_id_is_left_untouched() {
+    let mut f = Fixture::new();
+    let (journal, journal_bytes, database) = leave_hot_delete_journal(&f);
+    f.ctx.expected_application_id += 1;
+    let error = MigrationRunner::default().migrate(&f.ctx).unwrap_err();
+    assert_eq!(error.code, ErrorCode::DatabaseIdentityMismatch);
+    assert!(error.detail.contains("on-disk SQLite header"));
+    assert_eq!(fs::read(&journal).unwrap(), journal_bytes);
+    assert_eq!(fs::read(&f.ctx.database_path).unwrap(), database);
+    // The crashed attempt already published one pair. Denial adds no backup.
+    assert_eq!(
+        fs::read_dir(f.ctx.project_root.join("backups/pre-migration"))
+            .unwrap()
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn mr13_restore_rejects_valid_staged_pair() {
+    let f = Fixture::new();
+    let backup = MigrationRunner::default()
+        .migrate(&f.ctx)
+        .unwrap()
+        .backup
+        .unwrap();
+    let published = backup.backup_path.parent().unwrap();
+    let unpublished = published.with_file_name(".partial-synthetic");
+    fs::create_dir(&unpublished).unwrap();
+    let staged = Backup {
+        backup_path: unpublished.join(backup.backup_path.file_name().unwrap()),
+        manifest_path: unpublished.join(backup.manifest_path.file_name().unwrap()),
+    };
+    fs::copy(backup.backup_path, &staged.backup_path).unwrap();
+    fs::copy(backup.manifest_path, &staged.manifest_path).unwrap();
+    let destination = f.space.path().join("unpublished.sqlite");
+    let error = RestoreService
+        .restore(&f.ctx, &staged, &destination)
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::RestoreFailed);
+    assert!(error.detail.contains("trusted backup directory"));
+    assert!(!destination.exists());
 }

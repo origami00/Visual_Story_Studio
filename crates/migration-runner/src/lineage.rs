@@ -68,7 +68,7 @@ fn supported(ctx: &MigrationContext) -> i64 {
 pub(crate) fn read_state(db: &Connection, ctx: &MigrationContext) -> Result<SchemaState> {
     let header_id: i32 = db
         .pragma_query_value(None, "application_id", |row| row.get(0))
-        .code(ErrorCode::DatabaseIdentityMismatch)?;
+        .map_err(|error| crate::database_read_error(error, ErrorCode::DatabaseIdentityMismatch))?;
     if header_id != ctx.expected_application_id {
         return Err(MigrationError::new(
             ErrorCode::DatabaseIdentityMismatch,

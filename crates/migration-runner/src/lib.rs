@@ -23,6 +23,7 @@ pub enum ErrorCode {
     DatabaseNotFound,
     DatabasePathInvalid,
     DatabaseIdentityMismatch,
+    DatabaseRecoveryRequired,
     SqliteVersionUnsupported,
     DatabaseSchemaNewerThanApp,
     MigrationGap,
@@ -45,6 +46,7 @@ impl ErrorCode {
             Self::DatabaseNotFound => "DATABASE_NOT_FOUND",
             Self::DatabasePathInvalid => "DATABASE_PATH_INVALID",
             Self::DatabaseIdentityMismatch => "DATABASE_IDENTITY_MISMATCH",
+            Self::DatabaseRecoveryRequired => "DATABASE_RECOVERY_REQUIRED",
             Self::SqliteVersionUnsupported => "SQLITE_VERSION_UNSUPPORTED",
             Self::DatabaseSchemaNewerThanApp => "DATABASE_SCHEMA_NEWER_THAN_APP",
             Self::MigrationGap => "MIGRATION_GAP",
@@ -218,8 +220,21 @@ impl MigrationRunner {
 
     pub fn migrate(&self, ctx: &MigrationContext) -> Result<MigrationReport> {
         let project = paths::LockedProject::open(ctx)?;
-        let db = connect(&project.database, true)?;
-        let state = lineage::read_state(&db, ctx)?;
+        let preflight = connect(&project.database, true).and_then(|db| {
+            let state = lineage::read_state(&db, ctx)?;
+            Ok((db, state))
+        });
+        let (db, state) = match preflight {
+            Err(error) if error.code == ErrorCode::DatabaseRecoveryRequired => {
+                paths::check_recovery_header(&project.database, ctx.expected_application_id)?;
+                // Reading through SQLite on a read-write handle lets SQLite
+                // roll back its hot journal while the same project lock is held.
+                let db = connect(&project.database, false)?;
+                let state = lineage::read_state(&db, ctx)?;
+                (db, state)
+            }
+            state => state?,
+        };
         let plan = lineage::plan(state, ctx)?;
         let integrity = checks::verify(&db, ctx, state.version)?;
         let mut report = MigrationReport {
@@ -382,6 +397,17 @@ impl MigrationRunner {
     }
 }
 
+fn database_read_error(error: rusqlite::Error, fallback: ErrorCode) -> MigrationError {
+    if error.sqlite_extended_error_code() == Some(rusqlite::ffi::SQLITE_READONLY_ROLLBACK) {
+        MigrationError::new(
+            ErrorCode::DatabaseRecoveryRequired,
+            "SQLite requires a writable connection to recover a hot rollback journal",
+        )
+    } else {
+        MigrationError::new(fallback, error)
+    }
+}
+
 fn connect(path: &Path, read_only: bool) -> Result<Connection> {
     if rusqlite::version_number() < 3_046_001 {
         return Err(MigrationError::new(
@@ -395,10 +421,10 @@ fn connect(path: &Path, read_only: bool) -> Result<Connection> {
         OpenFlags::SQLITE_OPEN_READ_WRITE
     };
     let db = Connection::open_with_flags(path, mode | OpenFlags::SQLITE_OPEN_NO_MUTEX)
-        .code(ErrorCode::MigrationSqlFailed)?;
+        .map_err(|error| database_read_error(error, ErrorCode::MigrationSqlFailed))?;
     db.busy_timeout(Duration::from_millis(500))
-        .code(ErrorCode::MigrationSqlFailed)?;
+        .map_err(|error| database_read_error(error, ErrorCode::MigrationSqlFailed))?;
     db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;")
-        .code(ErrorCode::MigrationSqlFailed)?;
+        .map_err(|error| database_read_error(error, ErrorCode::MigrationSqlFailed))?;
     Ok(db)
 }
