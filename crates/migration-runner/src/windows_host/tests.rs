@@ -153,16 +153,19 @@ struct Fixture {
     application: Application,
     // Keep the scoped owner through TempDir cleanup.
     _owner: FixtureOwner,
+    _cloud: native_files::fixture_cloud::Scope,
 }
 
 impl Fixture {
     fn new(environment: Environment) -> Self {
         let owner_scope = FixtureOwner::install();
         let scope = Builder::new().prefix("vss-d3-new-").tempdir().unwrap();
+        let cloud = native_files::fixture_cloud::Scope::bind(scope.path());
         let fixture = Self {
             scope,
             application: Application { environment },
             _owner: owner_scope,
+            _cloud: cloud,
         };
         grant_fixture_acl(fixture.scope.path());
         fs::create_dir_all(fixture.root()).unwrap();
@@ -270,6 +273,7 @@ fn native_child() {
         _ => panic!("invalid test environment"),
     };
     let _owner = FixtureOwner::install();
+    let _cloud = native_files::fixture_cloud::Scope::bind(Path::new(&root));
     let host = synthetic_host(Path::new(&root), Application { environment });
     let id = env::var("VSS_D3_CHILD_ID").unwrap();
     if env::var("VSS_D3_CHILD_ACTION").as_deref() == Ok("expect-busy") {
@@ -682,7 +686,10 @@ fn fixture_owner_scope_restores_thread_context() {
             "other"
         },
     );
-    let observed = native_files::pin_known_parent(probe.path(), &user);
+    let observed = {
+        let _cloud = native_files::fixture_cloud::Scope::bind(probe.path());
+        native_files::pin_known_parent(probe.path(), &user)
+    };
     if owner == user {
         observed.expect("the user's fixture with the explicit DACL must pass");
     } else {
@@ -741,4 +748,38 @@ fn fixture_object_owner(path: &Path) -> String {
     observed
         .expect("fixture must have both owner and DACL")
         .unwrap()
+}
+
+#[test]
+fn cloud_root_status_is_fail_closed_outside_bound_fixture() {
+    use native_files::{check_sync_root_status, fixture_cloud::Scope};
+    use windows_sys::Win32::Foundation::{
+        ERROR_ACCESS_DENIED, ERROR_CLOUD_FILE_NOT_UNDER_SYNC_ROOT, ERROR_INVALID_FUNCTION,
+        ERROR_NOT_A_CLOUD_FILE,
+    };
+    let fixture = Builder::new()
+        .prefix("vss-d3-new-cloud-status-")
+        .tempdir()
+        .unwrap();
+    let root = fixture.path().canonicalize().unwrap();
+    let inside = root.join("nested");
+    let outside = root.with_file_name("different-fixture");
+    let win32 = |error| 0x8007_0000 | error;
+    let unavailable = win32(ERROR_INVALID_FUNCTION);
+    for code in [0, unavailable, win32(ERROR_ACCESS_DENIED), 0x8000_4005] {
+        assert!(check_sync_root_status(code, &root).is_err());
+    }
+    for code in [ERROR_CLOUD_FILE_NOT_UNDER_SYNC_ROOT, ERROR_NOT_A_CLOUD_FILE] {
+        assert!(check_sync_root_status(win32(code), &root).is_ok());
+    }
+    {
+        let _scope = Scope::bind(fixture.path());
+        assert!(check_sync_root_status(unavailable, &root).is_ok());
+        assert!(check_sync_root_status(unavailable, &inside).is_ok());
+        assert!(check_sync_root_status(unavailable, &outside).is_err());
+        for code in [0, win32(ERROR_ACCESS_DENIED), 0x8000_4005] {
+            assert!(check_sync_root_status(code, &inside).is_err());
+        }
+    }
+    assert!(check_sync_root_status(unavailable, &root).is_err());
 }

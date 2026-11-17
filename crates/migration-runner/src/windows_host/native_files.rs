@@ -285,9 +285,19 @@ fn require_outside_sync_root(file: &File, path: &Path) -> Result<()> {
             &mut written,
         )
     } as u32;
+    check_sync_root_status(status, path)
+}
+
+pub(super) fn check_sync_root_status(status: u32, path: &Path) -> Result<()> {
     if [ERROR_CLOUD_FILE_NOT_UNDER_SYNC_ROOT, ERROR_NOT_A_CLOUD_FILE]
         .into_iter()
         .any(|error| status == 0x8007_0000 | error)
+    {
+        return Ok(());
+    }
+    #[cfg(test)]
+    if status == 0x8007_0000 | windows_sys::Win32::Foundation::ERROR_INVALID_FUNCTION
+        && fixture_cloud::contains(path)
     {
         return Ok(());
     }
@@ -510,4 +520,58 @@ pub(super) fn verify_transaction_sidecars(db: &Path, owner: &str) -> Result<()> 
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+pub(in crate::windows_host) mod fixture_cloud {
+    use super::*;
+    use std::cell::RefCell;
+    use std::marker::PhantomData;
+    use std::rc::Rc;
+
+    thread_local! {
+        static TEMP_ROOT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    }
+
+    pub(crate) struct Scope(PhantomData<Rc<()>>);
+
+    impl Scope {
+        pub fn bind(root: &Path) -> Self {
+            let metadata = fs::symlink_metadata(root).expect("fixture root must exist");
+            assert!(metadata.is_dir());
+            assert_eq!(metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT, 0);
+            let root = root.canonicalize().expect("canonical fixture root");
+            assert_eq!(
+                root.parent(),
+                Some(
+                    std::env::temp_dir()
+                        .canonicalize()
+                        .expect("canonical Windows Temp")
+                        .as_path()
+                ),
+            );
+            assert!(
+                root.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("vss-d3-new-"))
+            );
+            TEMP_ROOT.with_borrow_mut(|slot| {
+                assert!(slot.is_none(), "only one exclusive fixture root per thread");
+                *slot = Some(root);
+            });
+            Self(PhantomData)
+        }
+    }
+
+    impl Drop for Scope {
+        fn drop(&mut self) {
+            TEMP_ROOT.with_borrow_mut(|root| *root = None);
+        }
+    }
+
+    pub(super) fn contains(path: &Path) -> bool {
+        // The caller supplies the final name of a no-follow NTFS handle,
+        // after validating the object's owner and DACL.
+        TEMP_ROOT.with_borrow(|root| root.as_ref().is_some_and(|root| path.starts_with(root)))
+    }
 }
