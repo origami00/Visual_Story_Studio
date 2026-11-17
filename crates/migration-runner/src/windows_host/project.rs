@@ -107,30 +107,24 @@ impl WindowsProjectHost {
                 "recovery entry point does not match the recorded creation type",
             ));
         }
-        let staged = !absent(&intent.stage)?;
-        let published = !absent(&intent.final_root)?;
-        if staged && published {
-            return Err(invalid("both recorded NEW candidates are present"));
-        }
         if let Some(receipt) = state.receipt {
-            if staged
-                || !published
-                || state.evidence.as_ref().map(|value| &value.binding) != Some(&receipt)
-                || registry
-                    .creation_ancestor(&registry.binding(&intent.descriptor.registration_id)?)?
-                    != receipt
+            let current = registry.binding(&intent.descriptor.registration_id)?;
+            if state.evidence.as_ref().map(|value| &value.binding) != Some(&receipt)
+                || registry.creation_ancestor(&current)? != receipt
             {
                 return Err(invalid(
-                    "completed NEW has contradictory receipt, paths or binding",
+                    "completed creation has contradictory registry evidence",
                 ));
             }
-            let _package = self.verified_bound(
-                &registry,
-                &registry.binding(&intent.descriptor.registration_id)?,
-            )?;
+            let _package = self.verified_bound(&registry, &current)?;
             return Ok(NewRecovery::Committed(ActivationReceipt::from(
                 &receipt.descriptor,
             )));
+        }
+        let staged = !absent(&intent.stage)?;
+        let published = !absent(&intent.final_root)?;
+        if staged && published {
+            return Err(invalid("both recorded creation candidates are present"));
         }
         registry.expect_unbound(&intent)?;
         if !published {
@@ -219,8 +213,8 @@ impl WindowsProjectHost {
         registry: &'a Registry<'_>,
         binding: &Binding,
     ) -> Result<ManagedProject<'a>> {
-        if registry.has_pending_move(&binding.descriptor.registration_id)? {
-            return Err(invalid("project has a pending MOVE"));
+        if registry.has_pending_lifecycle(&binding.descriptor.registration_id)? {
+            return Err(invalid("project has a pending lifecycle operation"));
         }
         self.verified_binding_package(registry, binding)
     }
@@ -231,6 +225,9 @@ impl WindowsProjectHost {
         binding: &Binding,
     ) -> Result<ManagedProject<'a>> {
         if binding.descriptor.generation > 1 {
+            if let Some(package) = self.verified_restore_package(registry, binding)? {
+                return Ok(package);
+            }
             return self.verified_move_package(registry, binding);
         }
         self.validate_descriptor(&binding.descriptor)?;

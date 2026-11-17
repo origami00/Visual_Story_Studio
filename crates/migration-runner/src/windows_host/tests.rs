@@ -283,6 +283,10 @@ fn native_child() {
     let _cloud = native_files::fixture_cloud::Scope::bind(Path::new(&root));
     let host = synthetic_host(Path::new(&root), Application { environment });
     let id = env::var("VSS_D3_CHILD_ID").unwrap();
+    if env::var_os("VSS_D3_RESTORE_CAPTURE").is_some() {
+        restore_tests::run_child(&host, Path::new(&root), &id);
+        return;
+    }
     if let Ok(registration) = env::var("VSS_D3_MOVE_REGISTRATION") {
         let packages = Path::new(&root)
             .join("VisualStoryStudio")
@@ -1144,3 +1148,6 @@ fn snapshot_fixture(path: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     found.sort();
     found
 }
+
+#[path = "restore_tests.rs"]
+mod restore_tests;

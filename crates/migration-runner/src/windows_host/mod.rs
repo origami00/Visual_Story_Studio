@@ -4,7 +4,9 @@ mod native_files;
 mod project;
 mod registry;
 mod relocate;
+mod restore;
 pub use relocate::MoveRecovery;
+pub use restore::{CaptureReceipt, OfflineRecovery, OfflineRestoreReceipt};
 mod setup;
 
 #[cfg(test)]

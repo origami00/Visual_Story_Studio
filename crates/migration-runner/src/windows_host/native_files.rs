@@ -191,6 +191,14 @@ impl Pin {
 }
 
 pub(super) fn pin_known_parent(path: &Path, owner: &str) -> Result<(PathBuf, Vec<Pin>)> {
+    pin_known_parent_excluding(path, owner, None)
+}
+
+pub(super) fn pin_known_parent_excluding(
+    path: &Path,
+    owner: &str,
+    blocked: Option<&Path>,
+) -> Result<(PathBuf, Vec<Pin>)> {
     let mut parts = path.components();
     let drive = match (parts.next(), parts.next()) {
         (Some(Component::Prefix(prefix)), Some(Component::RootDir)) => match prefix.kind() {
@@ -235,17 +243,24 @@ pub(super) fn pin_known_parent(path: &Path, owner: &str) -> Result<(PathBuf, Vec
             .last()
             .expect("trusted Windows path starts with a pinned drive");
         let candidate = parent.path.join(name);
+        if blocked.is_some_and(|blocked| candidate.starts_with(blocked)) {
+            return Err(bad(path, "target path enters the protected old package"));
+        }
         let component_owner = parts.peek().is_none().then_some(owner);
         // Known Folder may use a short DOS name. Resolve each component without
         // following a reparse point and continue from the pinned canonical name.
-        pins.push(Pin::open_with_name(
+        let next = Pin::open_with_name(
             &candidate,
             true,
             component_owner,
             false,
             PinnedName::ChildOf(parent),
             FILE_SHARE_READ | FILE_SHARE_WRITE,
-        )?);
+        )?;
+        if blocked.is_some_and(|blocked| next.path.starts_with(blocked)) {
+            return Err(bad(path, "target alias enters the protected old package"));
+        }
+        pins.push(next);
     }
     let last = pins.last().expect("absolute path has a root");
     let mut filesystem = [0_u16; 32];
