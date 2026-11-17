@@ -3,6 +3,8 @@ mod intake;
 mod native_files;
 mod project;
 mod registry;
+mod relocate;
+pub use relocate::MoveRecovery;
 mod setup;
 
 #[cfg(test)]
@@ -170,6 +172,7 @@ impl Intent {
             }
         };
         if self.descriptor.operation_id != operation
+            || self.descriptor.generation != 1
             || self.final_root != registry.package_parent.join(name)
             || self.stage
                 != registry
@@ -385,7 +388,7 @@ impl WindowsProjectHost {
         validate_uuid(&descriptor.registration_id)?;
         validate_uuid(&descriptor.project_id)?;
         if descriptor.package_format_version != 1
-            || descriptor.generation != 1
+            || descriptor.generation < 1
             || descriptor.database != DATABASE
             || descriptor.environment_id != self.application.environment.id()
             || descriptor.application_id != self.application.environment.product_application_id()

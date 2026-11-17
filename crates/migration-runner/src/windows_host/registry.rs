@@ -39,6 +39,17 @@ CREATE TABLE active_binding (
     binding BLOB NOT NULL,
     PRIMARY KEY(environment_id, project_id)
 ) STRICT;";
+const ACTIVE_V2: &str = "
+CREATE TABLE active_binding (
+    environment_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    registration_id TEXT NOT NULL UNIQUE,
+    generation INTEGER NOT NULL CHECK(generation>=1),
+    root_path TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    operation_id TEXT NOT NULL UNIQUE,
+    binding BLOB NOT NULL,
+    PRIMARY KEY(environment_id, project_id)
+) STRICT;";
 const RECEIPTS: &str = "
 CREATE TABLE activation_receipt (
     operation_id TEXT PRIMARY KEY REFERENCES new_intents(operation_id),
@@ -48,7 +59,7 @@ CREATE TABLE activation_receipt (
 
 pub(super) struct Registry<'a> {
     // The connection drops before the held registry lock.
-    db: Connection,
+    pub(super) db: Connection,
     pub host: &'a WindowsProjectHost,
     pub package_parent: std::path::PathBuf,
     pub target_parent: Pin,
@@ -159,7 +170,7 @@ impl<'a> Registry<'a> {
             .exists([])
             .code(SQL)?;
         if app_id != REGISTRY_ID
-            || format != REGISTRY_FORMAT
+            || !matches!(format, REGISTRY_FORMAT | 2)
             || integrity != "ok"
             || foreign_key_violation
         {
@@ -178,14 +189,58 @@ impl<'a> Registry<'a> {
             .code(SQL)?
             .collect::<rusqlite::Result<Vec<_>>>()
             .code(SQL)?;
-        let expected =
-            [RECEIPTS, ACTIVE, INTENTS, HEADER].map(|sql| sql.trim().trim_end_matches(';'));
+        let definitions = if format == REGISTRY_FORMAT {
+            vec![RECEIPTS, ACTIVE, INTENTS, HEADER]
+        } else {
+            vec![RECEIPTS, ACTIVE_V2, super::relocate::MOVES, INTENTS, HEADER]
+        };
+        let expected: Vec<_> = definitions
+            .iter()
+            .map(|sql| sql.trim().trim_end_matches(';'))
+            .collect();
         if entries != expected || read_anchor(&self.db)? != self.anchor {
             return Err(invalid(
                 "registry definitions or header differ from the trusted format",
             ));
         }
         Ok(())
+    }
+
+    pub(super) fn upgrade_for_move(&self) -> Result<()> {
+        self.verify_store()?;
+        if self
+            .db
+            .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+            .code(SQL)?
+            == 2
+        {
+            return Ok(());
+        }
+        let tx = self.transaction()?;
+        tx.execute_batch(
+            "CREATE TEMP TABLE saved_active AS SELECT * FROM active_binding;
+             DROP TABLE active_binding;",
+        )
+        .code(SQL)?;
+        tx.execute_batch(ACTIVE_V2).code(SQL)?;
+        tx.execute_batch(super::relocate::MOVES).code(SQL)?;
+        tx.execute_batch("INSERT INTO active_binding SELECT * FROM saved_active;")
+            .code(SQL)?;
+        let difference = tx
+            .prepare("SELECT * FROM saved_active EXCEPT SELECT * FROM active_binding")
+            .code(SQL)?
+            .exists([])
+            .code(SQL)?;
+        if difference {
+            return Err(invalid(
+                "registry MOVE upgrade did not preserve the v1 active bindings",
+            ));
+        }
+        tx.execute_batch("DROP TABLE saved_active;").code(SQL)?;
+        tx.pragma_update(None, "user_version", 2).code(SQL)?;
+        self.verify_store()?;
+        self.commit(tx)?;
+        self.verify_store()
     }
 
     pub fn revalidate(&self) -> Result<()> {
@@ -208,7 +263,7 @@ impl<'a> Registry<'a> {
         self.database.revalidate(false, &self.host.owner)
     }
 
-    fn transaction(&self) -> Result<Transaction<'_>> {
+    pub(super) fn transaction(&self) -> Result<Transaction<'_>> {
         self.revalidate()?;
         // An environment lock excludes other compliant writers. The shared
         // borrow allows a live package capability to protect activation.
@@ -219,6 +274,7 @@ impl<'a> Registry<'a> {
         intent.validate(self, &intent.descriptor.operation_id)?;
         let tx = self.transaction()?;
         check_unbound(&tx, intent)?;
+        super::relocate::check_new_available(&tx, intent)?;
         let d = &intent.descriptor;
         tx.execute(
             "INSERT INTO new_intents VALUES(?1,?2,?3,?4,?5,NULL,?6,?7,NULL,'intent')",
@@ -278,6 +334,7 @@ impl<'a> Registry<'a> {
     pub fn activate(&self, intent: &Intent, evidence: &Evidence) -> Result<()> {
         let tx = self.transaction()?;
         check_unbound(&tx, intent)?;
+        super::relocate::check_new_available(&tx, intent)?;
         let descriptor = &intent.descriptor;
         let snapshot = serialize(&evidence.binding)?;
         if tx
@@ -322,7 +379,7 @@ impl<'a> Registry<'a> {
         self.commit(tx)
     }
 
-    fn commit(&self, tx: Transaction<'_>) -> Result<()> {
+    pub(super) fn commit(&self, tx: Transaction<'_>) -> Result<()> {
         self.validate_pins()?;
         verify_transaction_sidecars(
             &self.host.root.join("projects").join(REGISTRY),

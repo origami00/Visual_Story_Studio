@@ -911,3 +911,51 @@ fn pre_d4_intent_blob_keeps_exact_roundtrip_and_recovery() {
         NewRecovery::Committed(_)
     ));
 }
+
+#[test]
+fn d4_intake_preserves_source_in_registry_v2_and_cannot_be_moved() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let new = host
+        .new_project(&new_operation_id().unwrap(), "fresh", "Fresh")
+        .unwrap();
+    host.move_project(
+        &new_operation_id().unwrap(),
+        &new.registration_id,
+        1,
+        &fixture.packages(),
+        "moved",
+    )
+    .unwrap();
+    let path = legacy_path(&fixture, "v2-registry.sqlite");
+    let db = Connection::open(&path).unwrap();
+    baseline(&db);
+    db.close().unwrap();
+    let before = inventory(&path);
+    let operation = new_operation_id().unwrap();
+    let imported = host
+        .import_fixed_001(&operation, "imported", request(&fixture, &path))
+        .unwrap();
+    assert_eq!(
+        host.recover_fixed_001_import(&operation, false).unwrap(),
+        NewRecovery::Committed(imported.clone())
+    );
+    let refused = host
+        .move_project(
+            &new_operation_id().unwrap(),
+            &imported.registration_id,
+            1,
+            &fixture.packages(),
+            "unapproved",
+        )
+        .unwrap_err();
+    assert!(refused.detail.contains("verified NEW lineage"), "{refused}");
+    assert_eq!(
+        host.read_project(&imported.registration_id, 1)
+            .unwrap()
+            .name,
+        "Legacy Project"
+    );
+    assert!(!fixture.packages().join("unapproved").exists());
+    verify_inventory(&path, &before);
+}
