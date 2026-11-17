@@ -1,6 +1,14 @@
 # Visual Story Studio 项目状态
 
-## 当前状态 · 2026-11-16
+## 当前状态 · 2026-11-17
+
+下一批开发以 **每轮开发面板 DDP-07** 为首要用户可见交付。规划任务 DDP-PLAN-001 由 A01 负责，状态 review；具体顺序、最小范围和验收见[优先实施计划](docs/development/dashboard/DDP-PRIORITY-PLAN.md)。DDP-00 仍为 review，相关设计选择和首版实现子任务仍为 proposed。
+
+本轮已核对 `origin/main` 至 `ea8df42b65c07c4f01ce6e0c643c4634436ea05e`（PR #33）。Foundation/G1 已有验收；主应用的 Runner 和后续项目操作已有合入成果。下面的历史快照不代表当前主干仅停留在 Runner 候选。驾驶舱尚无正式运行交付；下一步先完成 DDP-00 收敛和独立 SQLx/Windows 审计。
+
+主应用新增扩展及完整驾驶舱的非首版功能后移；既有成果、已启动工作收尾和必要回归修复保留。主应用冻结架构和既有验收不变。
+
+## 历史状态 · 2026-11-16
 
 FND-002、FND-003、FND-003-DEPLOY、FND-005、FND-009 与 FND-011 已按[验收包](docs/development/FND011_ACCEPTANCE_PACKAGE.md)由所有者验收。G1 的批准基线是 `189c869a3ce8742a634c3d3571935a99da61acf2`。FND-006、FND-010 沿用原验收记录。
 

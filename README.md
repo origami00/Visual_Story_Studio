@@ -4,7 +4,7 @@ Visual Story Studio：一款面向故事创作者的本地可视化创作工作�
 
 ## Project status
 
-The repository is currently in the Foundation engineering setup phase. Business application scaffolding and implementation have not yet been established in this repository.
+Foundation/G1 has an accepted baseline. The next development priority is the per-round development panel (DDP-07), including the minimum Dashboard infrastructure and evidence integrations it needs. See the [priority plan](docs/development/dashboard/DDP-PRIORITY-PLAN.md). Dashboard design convergence and its independent dependency audit remain prerequisites for implementation.
 
 ## Engineering baseline
 
@@ -24,6 +24,7 @@ The repository is currently in the Foundation engineering setup phase. Business 
 
 - [Current project status](PROJECT_STATUS.md)
 - [Unified development task board](DEVELOPMENT_TASK_BOARD.md)
+- [Per-round development panel priority plan](docs/development/dashboard/DDP-PRIORITY-PLAN.md)
 - [Project handover](PROJECT_HANDOVER.md)
 - [Three-track architecture and implementation roadmap V1.0](docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md)
 - [2026-11-15 development report and evidence](docs/development/reports/2026-11-15-development-report.md)
@@ -40,4 +41,4 @@ The repository is currently in the Foundation engineering setup phase. Business 
 
 ## Current stage
 
-See [Foundation Task Board](docs/development/FOUNDATION_TASK_BOARD.md). Do not treat planned or unexecuted checks as passed.
+See the [unified task board](DEVELOPMENT_TASK_BOARD.md) and [project handover](PROJECT_HANDOVER.md) for current scheduling. The [Foundation Task Board](docs/development/FOUNDATION_TASK_BOARD.md) retains its evidence history. Do not treat planned or unexecuted checks as passed.

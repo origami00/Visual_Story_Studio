@@ -1,5 +1,15 @@
 # Visual Story Studio 统一开发任务板
 
+## 当前优先级 · 2026-11-17
+
+用户已要求优先开发 **DDP-07 每轮开发面板**。下一批按 [每轮面板优先实施计划](docs/development/dashboard/DDP-PRIORITY-PLAN.md) 调度：DDP-00 收敛与独立兼容审计 → DDP-01..03 必需基础 → DDP-04..07 最小会话/证据/报告闭环 → 首版质量验收。完整驾驶舱剩余功能和主应用新增扩展排在后续。
+
+DDP-PLAN-001 主责 A01、审查岗位 G01，规划交付状态 review；DDP-00 保持 review。计划中的 DDP-01-ROUND 至 DDP-07-ROUND 及 DDP-09-ROUND 均为 proposed，依赖、范围和准入见计划。子任务通过不等于父阶段全部验收。优先级调整不改变下表既有工程状态，也不表示面板已运行。
+
+本轮基线为 `ea8df42b65c07c4f01ce6e0c643c4634436ea05e`，已包含 PR #33。下方 2026-11-16 快照保留原证据；P0-02 最新已合入范围以[资料空间统一路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)和实际 main 为准，不再把旧快照中的 Runner 候选描述当作当前合并状态。
+
+## 任务记录与验收快照 · 2026-11-16
+
 日期 2026-11-16，协调 A01。FND-011 与 G1 已获所有者批准，主干已回读至 `7d9bdfa93b1bd201303694470e574cadceda3c26`。[本轮 A–G DevelopmentReport](docs/development/reports/2026-11-16-g1-acceptance-development-report.md) · [正式路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
 
 FND-005 已按验收包所列 Windows x64 Foundation 范围验收。11 月 15 日的本地 debug/UI/IPC 证据见[原生验证入口](docs/development/FND005_NATIVE_VALIDATION.md)。本轮主干整合见 [PR #3](https://github.com/origami00/Visual_Story_Studio/pull/3) 和 [A–G DevelopmentReport](docs/development/reports/2026-11-16-pr3-main-integration.md)。

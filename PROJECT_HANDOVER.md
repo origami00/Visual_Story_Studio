@@ -1,6 +1,16 @@
 # Visual Story Studio 接续入口
 
-## 当前接续 · 2026-11-16
+## 当前接续 · 2026-11-17
+
+先读[每轮开发面板优先实施计划](docs/development/dashboard/DDP-PRIORITY-PLAN.md)。用户已调整优先级：下一批主任务是 DDP-00 收敛与独立兼容审计，目标是尽早交付 DDP-07 的真实会话、证据与 A–G 报告闭环。完整驾驶舱剩余页面、多 Agent 监控与主应用新增扩展后移。
+
+本轮规划基线为 `ea8df42b65c07c4f01ce6e0c643c4634436ea05e`，分支 `codex/ddp-priority-plan-20261117`，独立 worktree 为 `F:/VSS-Worktrees/ddp-priority-plan-20261117`。下一轮重新 fetch 并确认实际基线；原 `F:/Visual_Story_Studio` 的历史分支与未跟踪文件保持原样。
+
+DDP-00 任务保持 review，DDP-D01..07 及首版子任务仍为 proposed。先核对 [DDP-00 详细架构](docs/development/dashboard/DDP-00-ARCHITECTURE.md)及相关数据/API/安全契约，再提交所需设计决策和 SQLx/Windows 独立验证证据。设计和兼容门禁通过后才能派发正式实现路径。不要按下方历史顺序继续默认扩展 P0-02，也不要把本轮优先级视为技术选项获批或首版验收。
+
+每个后续开发回合继续提交真实 A–G 报告及任务/验证/Git/风险/下一步文字面板，直到正式面板通过首版验收；导出器不等于已运行的 Dashboard。
+
+## 历史接续 · 2026-11-16
 
 从远端 `main` `7d9bdfa93b1bd201303694470e574cadceda3c26` 接续。[PR #22](https://github.com/origami00/Visual_Story_Studio/pull/22) 已合入，两个父提交、文件树和主干验证见[本轮 A–G](docs/development/reports/2026-11-16-g1-acceptance-development-report.md)。所有者批准了[验收包](docs/development/FND011_ACCEPTANCE_PACKAGE.md)所列任务和 G1，FND-006 与 FND-010 沿用原验收。
 
