@@ -63,7 +63,7 @@ pub(super) struct Registry<'a> {
     pub host: &'a WindowsProjectHost,
     pub package_parent: std::path::PathBuf,
     pub target_parent: Pin,
-    directory: Pin,
+    pub(super) directory: Pin,
     database: Pin,
     lock: Pin,
     anchor: Anchor,
@@ -170,7 +170,7 @@ impl<'a> Registry<'a> {
             .exists([])
             .code(SQL)?;
         if app_id != REGISTRY_ID
-            || !matches!(format, REGISTRY_FORMAT | 2)
+            || !matches!(format, REGISTRY_FORMAT | 2 | 3)
             || integrity != "ok"
             || foreign_key_violation
         {
@@ -189,10 +189,19 @@ impl<'a> Registry<'a> {
             .code(SQL)?
             .collect::<rusqlite::Result<Vec<_>>>()
             .code(SQL)?;
-        let definitions = if format == REGISTRY_FORMAT {
-            vec![RECEIPTS, ACTIVE, INTENTS, HEADER]
-        } else {
-            vec![RECEIPTS, ACTIVE_V2, super::relocate::MOVES, INTENTS, HEADER]
+        let definitions = match format {
+            REGISTRY_FORMAT => vec![RECEIPTS, ACTIVE, INTENTS, HEADER],
+            2 => vec![RECEIPTS, ACTIVE_V2, super::relocate::MOVES, INTENTS, HEADER],
+            _ => vec![
+                RECEIPTS,
+                ACTIVE_V2,
+                super::restore::CAPTURES,
+                super::relocate::MOVES,
+                INTENTS,
+                super::restore::OFFLINE,
+                HEADER,
+                super::restore::ACTIVATIONS,
+            ],
         };
         let expected: Vec<_> = definitions
             .iter()
@@ -207,37 +216,52 @@ impl<'a> Registry<'a> {
     }
 
     pub(super) fn upgrade_for_move(&self) -> Result<()> {
+        self.upgrade(2)
+    }
+
+    pub(super) fn upgrade_for_restore(&self) -> Result<()> {
+        self.upgrade(3)
+    }
+
+    fn upgrade(&self, target: i64) -> Result<()> {
         self.verify_store()?;
-        if self
-            .db
-            .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
-            .code(SQL)?
-            == 2
-        {
+        let current = super::relocate::version(&self.db)?;
+        if current >= target {
             return Ok(());
         }
         let tx = self.transaction()?;
-        tx.execute_batch(
-            "CREATE TEMP TABLE saved_active AS SELECT * FROM active_binding;
+        if current == REGISTRY_FORMAT {
+            tx.execute_batch(
+                "CREATE TEMP TABLE saved_active AS SELECT * FROM active_binding;
              DROP TABLE active_binding;",
-        )
-        .code(SQL)?;
-        tx.execute_batch(ACTIVE_V2).code(SQL)?;
-        tx.execute_batch(super::relocate::MOVES).code(SQL)?;
-        tx.execute_batch("INSERT INTO active_binding SELECT * FROM saved_active;")
+            )
             .code(SQL)?;
-        let difference = tx
-            .prepare("SELECT * FROM saved_active EXCEPT SELECT * FROM active_binding")
-            .code(SQL)?
-            .exists([])
-            .code(SQL)?;
-        if difference {
-            return Err(invalid(
-                "registry MOVE upgrade did not preserve the v1 active bindings",
-            ));
+            tx.execute_batch(ACTIVE_V2).code(SQL)?;
+            tx.execute_batch(super::relocate::MOVES).code(SQL)?;
+            tx.execute_batch("INSERT INTO active_binding SELECT * FROM saved_active;")
+                .code(SQL)?;
+            let difference = tx
+                .prepare("SELECT * FROM saved_active EXCEPT SELECT * FROM active_binding")
+                .code(SQL)?
+                .exists([])
+                .code(SQL)?;
+            if difference {
+                return Err(invalid(
+                    "registry MOVE upgrade did not preserve the v1 active bindings",
+                ));
+            }
+            tx.execute_batch("DROP TABLE saved_active;").code(SQL)?;
         }
-        tx.execute_batch("DROP TABLE saved_active;").code(SQL)?;
-        tx.pragma_update(None, "user_version", 2).code(SQL)?;
+        if target == 3 {
+            for definition in [
+                super::restore::CAPTURES,
+                super::restore::OFFLINE,
+                super::restore::ACTIVATIONS,
+            ] {
+                tx.execute_batch(definition).code(SQL)?;
+            }
+        }
+        tx.pragma_update(None, "user_version", target).code(SQL)?;
         self.verify_store()?;
         self.commit(tx)?;
         self.verify_store()
@@ -275,6 +299,11 @@ impl<'a> Registry<'a> {
         let tx = self.transaction()?;
         check_unbound(&tx, intent)?;
         super::relocate::check_new_available(&tx, intent)?;
+        super::restore::check_restore_conflict(
+            &tx,
+            &intent.descriptor.operation_id,
+            &intent.final_root,
+        )?;
         let d = &intent.descriptor;
         tx.execute(
             "INSERT INTO new_intents VALUES(?1,?2,?3,?4,?5,NULL,?6,?7,NULL,'intent')",
@@ -335,6 +364,11 @@ impl<'a> Registry<'a> {
         let tx = self.transaction()?;
         check_unbound(&tx, intent)?;
         super::relocate::check_new_available(&tx, intent)?;
+        super::restore::check_restore_conflict(
+            &tx,
+            &intent.descriptor.operation_id,
+            &intent.final_root,
+        )?;
         let descriptor = &intent.descriptor;
         let snapshot = serialize(&evidence.binding)?;
         if tx

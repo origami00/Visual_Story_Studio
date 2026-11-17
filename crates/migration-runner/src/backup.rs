@@ -189,6 +189,35 @@ pub(crate) fn verify_managed_pair(
     Ok(digest)
 }
 
+/// Seals a schema-4 pair copied from a pinned standalone database by the host.
+#[cfg(windows)]
+pub(crate) fn seal_captured_pair(
+    database: &Path,
+    manifest: &Path,
+    context: &MigrationContext,
+) -> Result<()> {
+    validate_database(database, context, 4)?;
+    let evidence = Manifest {
+        project_id: context.project_id.clone(),
+        environment_id: context.environment_id.clone(),
+        schema_version: 4,
+        app_version: context.app_version.to_string(),
+        application_id: context.expected_application_id,
+        created_at: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .code(ErrorCode::MigrationBackupFailed)?
+            .as_secs(),
+        backup_sha256: digest_file(database)?,
+    };
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(manifest)
+        .code(ErrorCode::MigrationBackupFailed)?;
+    serde_json::to_writer(&mut file, &evidence).code(ErrorCode::MigrationBackupFailed)?;
+    file.sync_all().code(ErrorCode::MigrationBackupFailed)
+}
+
 pub(crate) fn digest_file(path: &Path) -> Result<String> {
     let mut file = File::open(path).code(ErrorCode::MigrationBackupFailed)?;
     let mut hash = Sha256::new();

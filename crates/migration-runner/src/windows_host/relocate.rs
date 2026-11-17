@@ -21,19 +21,28 @@ CREATE TABLE move_operations (
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Location {
-    path: PathBuf,
+pub(super) struct Location {
+    pub(super) path: PathBuf,
     id: FileId,
 }
 
 pub(super) struct MoveParent {
-    location: Location,
+    pub(super) location: Location,
     pins: Vec<Pin>,
 }
 
 impl MoveParent {
-    fn select(host: &WindowsProjectHost, selected: &Path) -> Result<Rc<Self>> {
-        let (path, pins) = native_files::pin_known_parent(selected, &host.owner)?;
+    pub(super) fn select(host: &WindowsProjectHost, selected: &Path) -> Result<Rc<Self>> {
+        Self::select_excluding(host, selected, None)
+    }
+
+    pub(super) fn select_excluding(
+        host: &WindowsProjectHost,
+        selected: &Path,
+        blocked: Option<&Path>,
+    ) -> Result<Rc<Self>> {
+        let (path, pins) =
+            native_files::pin_known_parent_excluding(selected, &host.owner, blocked)?;
         let family = host
             .root
             .parent()
@@ -63,7 +72,7 @@ impl MoveParent {
         }))
     }
 
-    fn reopen(host: &WindowsProjectHost, expected: &Location) -> Result<Rc<Self>> {
+    pub(super) fn reopen(host: &WindowsProjectHost, expected: &Location) -> Result<Rc<Self>> {
         let dos = expected
             .path
             .to_str()
@@ -77,7 +86,7 @@ impl MoveParent {
     }
 }
 
-fn overlaps(a: &Path, b: &Path) -> bool {
+pub(super) fn overlaps(a: &Path, b: &Path) -> bool {
     // The OS provided the canonical names for both paths.
     a.starts_with(b) || b.starts_with(a)
 }
@@ -121,18 +130,18 @@ impl MoveIntent {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Pair {
-    name: String,
-    database_sha256: String,
-    manifest_sha256: String,
+pub(super) struct Pair {
+    pub(super) name: String,
+    pub(super) database_sha256: String,
+    pub(super) manifest_sha256: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Inventory {
-    database_sha256: String,
-    descriptor_sha256: String,
-    pairs: Vec<Pair>,
+pub(super) struct Inventory {
+    pub(super) database_sha256: String,
+    pub(super) descriptor_sha256: String,
+    pub(super) pairs: Vec<Pair>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -157,7 +166,7 @@ pub enum MoveRecovery {
     Committed(ActivationReceipt),
 }
 
-fn version(db: &Connection) -> Result<i64> {
+pub(super) fn version(db: &Connection) -> Result<i64> {
     db.pragma_query_value(None, "user_version", |row| row.get(0))
         .code(SQL)
 }
@@ -205,7 +214,10 @@ fn moved_paths_or_operation(db: &Connection, operation: &str, path: &Path) -> Re
 }
 
 impl Registry<'_> {
-    pub(super) fn has_pending_move(&self, registration: &str) -> Result<bool> {
+    pub(super) fn has_pending_lifecycle(&self, registration: &str) -> Result<bool> {
+        if self.has_pending_restore(registration)? {
+            return Ok(true);
+        }
         if version(&self.db)? == 1 {
             return Ok(false);
         }
@@ -268,7 +280,7 @@ impl Registry<'_> {
         })
     }
 
-    fn next_move_generation(&self, source: &Binding) -> Result<i64> {
+    pub(super) fn next_move_generation(&self, source: &Binding) -> Result<i64> {
         let recorded: Option<i64> = self
             .db
             .query_row(
@@ -277,14 +289,17 @@ impl Registry<'_> {
                 |r| r.get(0),
             )
             .code(SQL)?;
+        let reserved = self.max_restore_generation(&source.descriptor.registration_id)?;
         recorded
             .unwrap_or(1)
+            .max(reserved)
             .max(source.descriptor.generation)
             .checked_add(1)
             .ok_or_else(|| invalid("MOVE generation overflow"))
     }
 
-    fn check_move_destination(&self, operation: &str, path: &Path) -> Result<()> {
+    pub(super) fn check_move_destination(&self, operation: &str, path: &Path) -> Result<()> {
+        super::restore::check_restore_conflict(&self.db, operation, path)?;
         let occupied = self
             .db
             .prepare(
@@ -295,7 +310,7 @@ impl Registry<'_> {
             .exists(params![operation, path.to_str()])
             .code(SQL)?;
         if occupied
-            || (version(&self.db)? == 2 && moved_paths_or_operation(&self.db, operation, path)?)
+            || (version(&self.db)? >= 2 && moved_paths_or_operation(&self.db, operation, path)?)
         {
             return Err(invalid("MOVE operation or target was already recorded"));
         }
@@ -305,19 +320,14 @@ impl Registry<'_> {
     fn insert_move(&self, intent: &MoveIntent) -> Result<()> {
         intent.validate(self.host, &intent.target.operation_id)?;
         if self.binding(&intent.target.registration_id)? != intent.source
-            || self.has_pending_move(&intent.target.registration_id)?
+            || self.has_pending_lifecycle(&intent.target.registration_id)?
             || self.next_move_generation(&intent.source)? != intent.target.generation
         {
             return Err(invalid(
                 "MOVE expected a stable old binding with no existing intent",
             ));
         }
-        if moved_paths_or_operation(&self.db, &intent.target.operation_id, &intent.final_root)?
-            || self.db.prepare("SELECT 1 FROM new_intents WHERE operation_id=?1 OR final_root=?2 COLLATE NOCASE")
-                .code(SQL)?.exists(params![intent.target.operation_id, intent.final_root.to_str()]).code(SQL)?
-        {
-            return Err(invalid("MOVE operation or target was already recorded"));
-        }
+        self.check_move_destination(&intent.target.operation_id, &intent.final_root)?;
         let tx = self.transaction()?;
         tx.execute(
             "INSERT INTO move_operations VALUES (?1,?2,?3,?4,NULL,NULL,1)",
@@ -423,26 +433,33 @@ impl Registry<'_> {
         Ok(())
     }
 
+    fn predecessor(&self, binding: &Binding) -> Result<Binding> {
+        if let Some(source) = self.restore_predecessor(binding)? {
+            return Ok(source);
+        }
+        let record = self.move_record(&binding.descriptor.operation_id)?;
+        if record.receipt.as_ref() != Some(binding) {
+            return Err(invalid("MOVE history does not confirm the stored binding"));
+        }
+        Ok(record.intent.source)
+    }
+
     pub(super) fn creation_ancestor(&self, current: &Binding) -> Result<Binding> {
         let mut current = current.clone();
         while current.descriptor.generation > 1 {
-            let record = self.move_record(&current.descriptor.operation_id)?;
-            if record.receipt.as_ref() != Some(&current) {
-                return Err(invalid("MOVE history does not confirm the stored binding"));
-            }
-            current = record.intent.source;
+            current = self.predecessor(&current)?;
         }
         Ok(current)
     }
 
-    fn confirms_ancestor(&self, current: &Binding, historical: &Binding) -> Result<bool> {
+    pub(super) fn confirms_ancestor(
+        &self,
+        current: &Binding,
+        historical: &Binding,
+    ) -> Result<bool> {
         let mut current = current.clone();
         while current.descriptor.generation > historical.descriptor.generation {
-            let record = self.move_record(&current.descriptor.operation_id)?;
-            if record.receipt.as_ref() != Some(&current) {
-                return Err(invalid("MOVE history does not confirm the active binding"));
-            }
-            current = record.intent.source;
+            current = self.predecessor(&current)?;
         }
         Ok(&current == historical)
     }
@@ -488,17 +505,11 @@ impl WindowsProjectHost {
             ));
         }
         if binding.descriptor.generation > 1 {
-            let previous = registry.move_record(&binding.descriptor.operation_id)?;
-            let previous = previous
-                .evidence
-                .ok_or_else(|| invalid("missing previous MOVE evidence"))?;
-            if !previous
-                .target
-                .pairs
-                .iter()
-                .all(|pair| captured.pairs.contains(pair))
-            {
-                return Err(invalid("MOVE source lost previously verified backup pairs"));
+            let previous = self.binding_pairs(&registry, &binding)?;
+            if !previous.iter().all(|pair| captured.pairs.contains(pair)) {
+                return Err(invalid(
+                    "MOVE source lost previously confirmed backup pairs",
+                ));
             }
         }
         registry.upgrade_for_move()?;
@@ -637,7 +648,11 @@ impl WindowsProjectHost {
         registry.abandon_move(&record.intent)
     }
 
-    fn require_new_origin(&self, registry: &Registry<'_>, binding: &Binding) -> Result<Evidence> {
+    pub(super) fn require_new_origin(
+        &self,
+        registry: &Registry<'_>,
+        binding: &Binding,
+    ) -> Result<Evidence> {
         let origin = registry.creation_ancestor(binding)?;
         let genesis = registry.operation(&origin.descriptor.operation_id)?;
         let proof = genesis
@@ -653,6 +668,25 @@ impl WindowsProjectHost {
             ));
         }
         Ok(proof)
+    }
+
+    pub(super) fn binding_pairs(
+        &self,
+        registry: &Registry<'_>,
+        binding: &Binding,
+    ) -> Result<Vec<Pair>> {
+        if let Some(pairs) = registry.restore_binding_pairs(binding)? {
+            return Ok(pairs);
+        }
+        let record = registry.move_record(&binding.descriptor.operation_id)?;
+        if record.receipt.as_ref() != Some(binding) {
+            return Err(invalid("backup history lacks this MOVE binding"));
+        }
+        Ok(record
+            .evidence
+            .ok_or_else(|| invalid("missing MOVE evidence"))?
+            .target
+            .pairs)
     }
 
     pub(super) fn verified_move_package<'a>(
@@ -867,7 +901,7 @@ fn check_candidate(
     Ok(())
 }
 
-fn inventory(project: &ManagedProject<'_>, owner: &str) -> Result<Inventory> {
+pub(super) fn inventory(project: &ManagedProject<'_>, owner: &str) -> Result<Inventory> {
     let root = project.root_path();
     for entry in entries(root)? {
         match entry.as_str() {
@@ -942,7 +976,7 @@ fn inventory(project: &ManagedProject<'_>, owner: &str) -> Result<Inventory> {
     })
 }
 
-fn verify_no_external_loads(db: &Connection) -> Result<()> {
+pub(super) fn verify_no_external_loads(db: &Connection) -> Result<()> {
     // This first slice supports unambiguous inline content. Leave payload forms
     // whose external reference semantics require a later parser for diagnosis.
     let external = db
@@ -980,7 +1014,7 @@ fn verify_no_external_loads(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn ensure_no_target_alias(path: &Path) -> Result<()> {
+pub(super) fn ensure_no_target_alias(path: &Path) -> Result<()> {
     let (Some(parent), Some(name)) = (
         path.parent(),
         path.file_name().and_then(|name| name.to_str()),
@@ -1016,7 +1050,7 @@ fn entries(path: &Path) -> Result<Vec<String>> {
     Ok(result)
 }
 
-fn exact_inventory(path: &Path, expected: &[&str]) -> Result<()> {
+pub(super) fn exact_inventory(path: &Path, expected: &[&str]) -> Result<()> {
     if entries(path)? != expected {
         return Err(invalid(format!(
             "unexpected inventory at {}",
@@ -1026,7 +1060,7 @@ fn exact_inventory(path: &Path, expected: &[&str]) -> Result<()> {
     Ok(())
 }
 
-fn seal_db(project: &ManagedProject<'_>, owner: &str) -> Result<Pin> {
+pub(super) fn seal_db(project: &ManagedProject<'_>, owner: &str) -> Result<Pin> {
     let db = Pin::offline_file(project.database_path(), owner)?;
     if db.id != project.db.id {
         return Err(invalid(
@@ -1036,7 +1070,7 @@ fn seal_db(project: &ManagedProject<'_>, owner: &str) -> Result<Pin> {
     Ok(db)
 }
 
-fn copy_exclusive(source: &Path, destination: &Path, owner: &str) -> Result<()> {
+pub(super) fn copy_exclusive(source: &Path, destination: &Path, owner: &str) -> Result<()> {
     let stable_source = Pin::offline_file(source, owner)?;
     let mut original = stable_source.offline_reader()?;
     let mut target = OpenOptions::new()
