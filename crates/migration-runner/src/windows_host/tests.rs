@@ -1,0 +1,474 @@
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus};
+use std::{env, fs};
+
+use tempfile::{Builder, TempDir};
+
+use super::*;
+
+struct Fixture {
+    scope: TempDir,
+    application: Application,
+}
+
+impl Fixture {
+    fn new(environment: Environment) -> Self {
+        let scope = Builder::new().prefix("vss-d3-new-").tempdir().unwrap();
+        let fixture = Self {
+            scope,
+            application: Application { environment },
+        };
+        let owner = setup::user_sid().unwrap();
+        let grant = format!("*{owner}:(OI)(CI)(F)");
+        let acl = Command::new("icacls")
+            .arg(fixture.scope.path())
+            .args(["/grant:r", &grant, "/inheritance:r"])
+            .output()
+            .unwrap();
+        assert!(acl.status.success(), "{acl:?}");
+        fs::create_dir_all(fixture.root()).unwrap();
+        fs::create_dir(fixture.scope.path().join("ledger")).unwrap();
+        let marker = Identity {
+            layout_version: 1,
+            environment: environment.id().into(),
+            application_id: fixture.application.app_id().into(),
+        };
+        fs::write(
+            fixture.root().join("identity.json"),
+            serialize(&marker).unwrap(),
+        )
+        .unwrap();
+        fixture
+    }
+    fn root(&self) -> PathBuf {
+        self.scope
+            .path()
+            .join("VisualStoryStudio")
+            .join(self.application.app_id())
+    }
+    fn projects(&self) -> PathBuf {
+        self.root().join("projects")
+    }
+    fn packages(&self) -> PathBuf {
+        self.projects().join("packages")
+    }
+    fn host(&self) -> WindowsProjectHost {
+        synthetic_host(self.scope.path(), self.application)
+    }
+    fn seed(&self, host: &WindowsProjectHost) {
+        fs::write(
+            self.scope.path().join("ledger/setup"),
+            serialize(&host.setup_identity()).unwrap(),
+        )
+        .unwrap();
+    }
+    fn initialize(&self) -> WindowsProjectHost {
+        let host = self.host();
+        self.seed(&host);
+        host.initialize_registry_from_setup().unwrap();
+        host
+    }
+    fn child(&self, action: &str, operation_id: &str) -> ExitStatus {
+        Command::new(env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "windows_host::tests::native_child",
+                "--nocapture",
+            ])
+            .env("VSS_D3_CHILD_ROOT", self.scope.path())
+            .env("VSS_D3_CHILD_ENV", self.application.environment.id())
+            .env("VSS_D3_CHILD_ID", operation_id)
+            .env("VSS_D3_CHILD_ACTION", action)
+            .env("VSS_D3_CRASH_BOUNDARY", action)
+            .status()
+            .unwrap()
+    }
+}
+
+fn synthetic_host(local_parent: &Path, app: Application) -> WindowsProjectHost {
+    let name = local_parent
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap();
+    assert!(name.starts_with("vss-d3-new-"));
+    assert_eq!(
+        local_parent.parent().unwrap().canonicalize().unwrap(),
+        env::temp_dir().canonicalize().unwrap(),
+    );
+    static PROCESS_IDENTITY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let lock = PROCESS_IDENTITY.lock().unwrap();
+    setup::identify_process(app).unwrap();
+    drop(lock);
+    WindowsProjectHost::from_local_parent(
+        app,
+        Release::embedded(),
+        local_parent,
+        setup::synthetic_ledger(&local_parent.join("ledger")),
+    )
+    .unwrap()
+}
+
+#[test]
+fn native_child() {
+    let Some(root) = env::var_os("VSS_D3_CHILD_ROOT") else {
+        return;
+    };
+    let environment = match env::var("VSS_D3_CHILD_ENV").as_deref() {
+        Ok("development") => Environment::Development,
+        Ok("staging") => Environment::Staging,
+        Ok("production") => Environment::Production,
+        _ => panic!("invalid test environment"),
+    };
+    let host = synthetic_host(Path::new(&root), Application { environment });
+    let id = env::var("VSS_D3_CHILD_ID").unwrap();
+    if env::var("VSS_D3_CHILD_ACTION").as_deref() == Ok("expect-busy") {
+        assert_eq!(
+            host.new_project(&id, "busy", "Busy").unwrap_err().code,
+            ErrorCode::ProjectBusy,
+        );
+        return;
+    }
+    if env::var("VSS_D3_CHILD_ACTION").as_deref() == Ok("expect-package-busy") {
+        assert_eq!(
+            host.read_project(&id, 1).unwrap_err().code,
+            ErrorCode::ProjectBusy
+        );
+        return;
+    }
+    let receipt = host.new_project(&id, "selected", "Selected").unwrap();
+    panic!("process should have exited at a boundary: {receipt:?}");
+}
+
+#[test]
+fn all_windows_environments_new_and_scoped_write() {
+    for environment in [
+        Environment::Development,
+        Environment::Staging,
+        Environment::Production,
+    ] {
+        let fixture = Fixture::new(environment);
+        let host = fixture.initialize();
+        let id = new_operation_id().unwrap();
+        let receipt = host.new_project(&id, "first-project", "Initial").unwrap();
+        assert_eq!(receipt.generation, 1);
+        let bundle = fixture.packages().join("first-project");
+        assert!(bundle.join("assets").read_dir().unwrap().next().is_none());
+        assert!(
+            bundle
+                .join("backups/pre-migration")
+                .read_dir()
+                .unwrap()
+                .next()
+                .is_some()
+        );
+        let initial = host.read_project(&receipt.registration_id, 1).unwrap();
+        assert_eq!(initial.name, "Initial");
+        let before = fs::read(bundle.join(DATABASE)).unwrap();
+        assert!(
+            host.test_write_display_name(&receipt.registration_id, 2, "invalid")
+                .is_err()
+        );
+        host.validate_write_batch(&receipt.registration_id, 1)
+            .unwrap();
+        assert_eq!(fs::read(bundle.join(DATABASE)).unwrap(), before);
+        host.test_write_display_name(&receipt.registration_id, 1, "Renamed")
+            .unwrap();
+        let changed = host.read_project(&receipt.registration_id, 1).unwrap();
+        assert_eq!(changed.name, "Renamed");
+        assert_eq!(
+            host.recover_new(&id, false).unwrap(),
+            NewRecovery::Committed(receipt)
+        );
+        // The project application IDs deliberately differ from FND-009.
+        let db = crate::connect(&bundle.join(DATABASE), true).unwrap();
+        assert_eq!(
+            db.pragma_query_value::<i32, _>(None, "application_id", |row| row.get(0))
+                .unwrap(),
+            environment.product_application_id(),
+        );
+        assert_eq!(
+            db.pragma_query_value::<i64, _>(None, "user_version", |row| row.get(0))
+                .unwrap(),
+            4,
+        );
+    }
+}
+
+#[test]
+fn setup_gate_and_preflight_do_not_create_or_repair() {
+    let fixture = Fixture::new(Environment::Production);
+    let host = fixture.host();
+    assert!(host.initialize_registry_from_setup().is_err());
+    assert!(
+        host.new_project(&new_operation_id().unwrap(), "none", "None")
+            .is_err()
+    );
+    assert!(!fixture.projects().exists());
+    fixture.seed(&host);
+    let mut first = host.setup_identity();
+    first.user_sid = "S-1-5-18".into();
+    fs::write(
+        fixture.scope.path().join("ledger/setup"),
+        serialize(&first).unwrap(),
+    )
+    .unwrap();
+    assert!(host.initialize_registry_from_setup().is_err());
+    assert!(!fixture.projects().exists());
+    let invalid = Release {
+        version: Version::parse("0.2.0-alpha.1").unwrap(),
+        maximum_schema: 4,
+    };
+    let ledger = setup::synthetic_ledger(&fixture.scope.path().join("ledger"));
+    assert!(
+        WindowsProjectHost::from_local_parent(
+            fixture.application,
+            invalid,
+            fixture.scope.path(),
+            ledger
+        )
+        .is_err()
+    );
+    assert!(!fixture.projects().exists());
+    fixture.seed(&host);
+    host.initialize_registry_from_setup().unwrap();
+    let db_path = fixture.projects().join(REGISTRY);
+    let original = fs::read(&db_path).unwrap();
+    fs::rename(&db_path, fixture.projects().join("held.sqlite3")).unwrap();
+    assert!(host.read_project(&new_operation_id().unwrap(), 1).is_err());
+    assert!(host.initialize_registry_from_setup().is_err());
+    assert!(!db_path.exists());
+    assert_eq!(
+        fs::read(fixture.projects().join("held.sqlite3")).unwrap(),
+        original
+    );
+}
+
+#[test]
+fn identity_and_sidecars_rejected_before_writes() {
+    let fixture = Fixture::new(Environment::Production);
+    let host = fixture.initialize();
+    let receipt = host
+        .new_project(&new_operation_id().unwrap(), "target", "Untouched")
+        .unwrap();
+    let db = fixture.packages().join("target").join(DATABASE);
+    let registry = fixture.projects().join(REGISTRY);
+    let before_db = fs::read(&db).unwrap();
+    let before_registry = fs::read(&registry).unwrap();
+    let marker = fixture.root().join("identity.json");
+    let initial_marker = fs::read(&marker).unwrap();
+    fs::write(
+        &marker,
+        br#"{"layout_version":1,"environment":"staging","application_id":"other"}"#,
+    )
+    .unwrap();
+    assert!(
+        host.test_write_display_name(&receipt.registration_id, 1, "Wrong environment")
+            .is_err()
+    );
+    fs::write(&marker, &initial_marker).unwrap();
+    let sidecar = db.with_file_name("project.sqlite3-journal");
+    fs::write(&sidecar, b"preserve unresolved bytes").unwrap();
+    assert_eq!(
+        host.read_project(&receipt.registration_id, 1)
+            .unwrap_err()
+            .code,
+        ErrorCode::DatabaseRecoveryRequired,
+    );
+    let unsupported = Release {
+        version: Version::new(0, 0, 9),
+        maximum_schema: 4,
+    };
+    let ledger = setup::synthetic_ledger(&fixture.scope.path().join("ledger"));
+    assert!(
+        WindowsProjectHost::from_local_parent(
+            fixture.application,
+            unsupported,
+            fixture.scope.path(),
+            ledger,
+        )
+        .is_err()
+    );
+    assert_eq!(fs::read(sidecar).unwrap(), b"preserve unresolved bytes");
+    assert_eq!(fs::read(db).unwrap(), before_db);
+    assert_eq!(fs::read(registry).unwrap(), before_registry);
+}
+
+#[test]
+fn occupied_aliases_foreign_keys_copies_and_replacements_do_not_grant_access() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    fs::create_dir(fixture.packages().join("OCCUPIED")).unwrap();
+    assert!(
+        host.new_project(&new_operation_id().unwrap(), "occupied", "Occupied")
+            .is_err()
+    );
+    for name in [
+        "../outside",
+        "sample:stream",
+        "sample.",
+        "NUL",
+        "con",
+        "C:\\windows",
+        "sample~1",
+    ] {
+        assert!(
+            host.new_project(&new_operation_id().unwrap(), name, "Invalid")
+                .is_err()
+        );
+    }
+    let receipt = host
+        .new_project(&new_operation_id().unwrap(), "original", "Original")
+        .unwrap();
+    assert!(host.read_project(&new_operation_id().unwrap(), 1).is_err());
+    let copy_root = fixture.packages().join("copy");
+    fs::create_dir_all(copy_root.join("data")).unwrap();
+    let root = fixture.packages().join("original");
+    fs::copy(root.join(DESCRIPTOR), copy_root.join(DESCRIPTOR)).unwrap();
+    fs::copy(root.join(DATABASE), copy_root.join(DATABASE)).unwrap();
+    fs::rename(&root, fixture.packages().join("moved")).unwrap();
+    fs::rename(copy_root, &root).unwrap();
+    assert!(host.read_project(&receipt.registration_id, 1).is_err());
+    assert!(!root.join(PROJECT_LOCK).exists());
+    fs::rename(&root, fixture.packages().join("copy")).unwrap();
+    fs::rename(fixture.packages().join("moved"), &root).unwrap();
+    let database = root.join(DATABASE);
+    let saved = database.with_file_name("saved.sqlite3");
+    {
+        let registry = Registry::open(&host).unwrap();
+        let root = registry.package_parent.join("original");
+        let _pinned = Pin::file(&root.join("data").join("project.sqlite3"), &host.owner).unwrap();
+        assert!(fs::rename(&database, &saved).is_err());
+    }
+    fs::rename(&database, &saved).unwrap();
+    fs::copy(&saved, &database).unwrap();
+    assert!(host.read_project(&receipt.registration_id, 1).is_err());
+}
+
+#[test]
+fn ads_hardlink_and_acl_are_detected() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let receipt = host
+        .new_project(&new_operation_id().unwrap(), "checked", "Checked")
+        .unwrap();
+    let root = fixture.packages().join("checked");
+    let db = root.join(DATABASE);
+    let ads = db.with_file_name("project.sqlite3:other");
+    fs::write(&ads, b"alternate stream").unwrap();
+    assert!(host.read_project(&receipt.registration_id, 1).is_err());
+    fs::remove_file(&ads).unwrap();
+    let hard_link = db.with_file_name("hardlink.sqlite3");
+    fs::hard_link(&db, &hard_link).unwrap();
+    assert!(host.read_project(&receipt.registration_id, 1).is_err());
+    fs::remove_file(&hard_link).unwrap();
+    assert!(host.read_project(&receipt.registration_id, 1).is_ok());
+    let status = Command::new("icacls")
+        .arg(&db)
+        .args(["/grant", "*S-1-1-0:(W)"])
+        .output()
+        .unwrap();
+    assert!(status.status.success(), "{status:?}");
+    assert!(host.read_project(&receipt.registration_id, 1).is_err());
+}
+
+#[test]
+fn locks_contend_across_windows_processes() {
+    let fixture = Fixture::new(Environment::Staging);
+    let host = fixture.initialize();
+    let receipt = host
+        .new_project(&new_operation_id().unwrap(), "locked", "Locked")
+        .unwrap();
+    {
+        let _registry = Registry::open(&host).unwrap();
+        assert!(
+            fixture
+                .child("expect-busy", &new_operation_id().unwrap())
+                .success()
+        );
+    }
+    let _project_lock = Pin::lock(
+        &fixture.packages().join("locked").join(PROJECT_LOCK),
+        &host.owner,
+    )
+    .or_else(|_| {
+        let registry = Registry::open(&host)?;
+        Pin::lock(
+            &registry.package_parent.join("locked").join(PROJECT_LOCK),
+            &host.owner,
+        )
+    })
+    .unwrap();
+    assert!(
+        fixture
+            .child("expect-package-busy", &receipt.registration_id)
+            .success()
+    );
+}
+
+#[test]
+fn child_exit_and_new_host_recover_each_boundary() {
+    for boundary in ["intent", "prepared", "published", "pointer", "readback"] {
+        let fixture = Fixture::new(Environment::Production);
+        drop(fixture.initialize());
+        let id = new_operation_id().unwrap();
+        assert_eq!(fixture.child(boundary, &id).code(), Some(93), "{boundary}");
+        let host = fixture.host();
+        let initial = host.recover_new(&id, false).unwrap();
+        if matches!(boundary, "intent" | "prepared") {
+            assert_eq!(initial, NewRecovery::PausedBeforePublication);
+            assert!(!fixture.packages().join("selected").exists());
+            let stage_exists = fixture.packages().join(format!(".new-{id}")).exists();
+            assert_eq!(stage_exists, boundary == "prepared");
+            let resumed = host.recover_new(&id, true).unwrap();
+            if boundary == "prepared" {
+                assert_eq!(resumed, initial);
+            } else {
+                assert!(matches!(resumed, NewRecovery::Committed(_)));
+            }
+        } else {
+            if boundary == "published" {
+                assert_eq!(initial, NewRecovery::PublishedAwaitingActivation);
+            } else {
+                assert!(matches!(initial, NewRecovery::Committed(_)));
+            }
+            let confirmed = host.recover_new(&id, true).unwrap();
+            assert_eq!(host.recover_new(&id, false).unwrap(), confirmed);
+            let NewRecovery::Committed(receipt) = confirmed else {
+                panic!("expected commit")
+            };
+            assert_eq!(
+                host.read_project(&receipt.registration_id, 1).unwrap().name,
+                "Selected"
+            );
+        }
+        assert!(host.new_project(&id, "retry-elsewhere", "Retry").is_err());
+        assert!(!fixture.packages().join("retry-elsewhere").exists());
+        let distinct = host
+            .new_project(&new_operation_id().unwrap(), "distinct", "Different")
+            .unwrap();
+        assert_ne!(distinct.operation_id, id);
+    }
+}
+
+#[test]
+fn published_conflicting_evidence_remains_unactivated() {
+    let fixture = Fixture::new(Environment::Production);
+    drop(fixture.initialize());
+    let id = new_operation_id().unwrap();
+    assert_eq!(fixture.child("published", &id).code(), Some(93));
+    let host = fixture.host();
+    let stage = fixture.packages().join(format!(".new-{id}"));
+    fs::create_dir(&stage).unwrap();
+    assert!(host.recover_new(&id, true).is_err());
+    fs::remove_dir(stage).unwrap();
+    let db = fixture.packages().join("selected").join(DATABASE);
+    let initial = fs::read(&db).unwrap();
+    fs::write(&db, b"damaged").unwrap();
+    assert!(host.recover_new(&id, true).is_err());
+    assert_eq!(fs::read(&db).unwrap(), b"damaged");
+    fs::write(&db, initial).unwrap();
+    assert!(matches!(
+        host.recover_new(&id, true).unwrap(),
+        NewRecovery::Committed(_)
+    ));
+}

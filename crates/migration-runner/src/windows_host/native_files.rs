@@ -1,0 +1,456 @@
+use std::ffi::OsStr;
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{self, Read, Write};
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::io::AsRawHandle;
+use std::path::{Component, Path, PathBuf, Prefix};
+use std::{mem, ptr};
+
+use serde::{Deserialize, Serialize};
+use windows_sys::Win32::{
+    Foundation::{
+        ERROR_CLOUD_FILE_NOT_UNDER_SYNC_ROOT, ERROR_HANDLE_EOF, ERROR_NOT_A_CLOUD_FILE,
+        INVALID_HANDLE_VALUE, LocalFree,
+    },
+    Security::{
+        ACCESS_ALLOWED_ACE, ACL,
+        Authorization::{ConvertSidToStringSidW, GetSecurityInfo, SE_FILE_OBJECT},
+        DACL_SECURITY_INFORMATION, GetAce, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+    },
+    Storage::{
+        CloudFilters::{
+            CF_SYNC_ROOT_BASIC_INFO, CF_SYNC_ROOT_INFO_BASIC, CfGetSyncRootInfoByHandle,
+        },
+        FileSystem::*,
+    },
+};
+
+use crate::{ErrorCode, MigrationError, Result, WithCode};
+
+const PATH_ERROR: ErrorCode = ErrorCode::DatabasePathInvalid;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FileId {
+    pub volume_serial: u64,
+    pub file_id: [u8; 16],
+}
+
+pub(super) struct Pin {
+    path: PathBuf,
+    file: File,
+    pub id: FileId,
+}
+
+impl Pin {
+    pub fn dir(path: &Path, owner: &str) -> Result<Self> {
+        Self::open(path, true, Some(owner), false)
+    }
+
+    pub fn file(path: &Path, owner: &str) -> Result<Self> {
+        Self::open(path, false, Some(owner), false)
+    }
+
+    pub fn lock(path: &Path, owner: &str) -> Result<Self> {
+        let pin = Self::open(path, false, Some(owner), true)?;
+        match pin.file.try_lock() {
+            Ok(()) => Ok(pin),
+            Err(TryLockError::WouldBlock) => {
+                Err(MigrationError::new(ErrorCode::ProjectBusy, path.display()))
+            }
+            Err(TryLockError::Error(error)) => Err(MigrationError::new(PATH_ERROR, error)),
+        }
+    }
+
+    fn open(path: &Path, directory: bool, owner: Option<&str>, lock: bool) -> Result<Self> {
+        let mut options = OpenOptions::new();
+        // SQLite shares reading, so a read pin is compatible with its data handles.
+        // Sharing deletion would permit replacement while SQLite opens by name.
+        options
+            .access_mode(if lock {
+                FILE_GENERIC_READ | FILE_GENERIC_WRITE
+            } else {
+                FILE_GENERIC_READ
+            })
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+        let file = options.open(path).code(PATH_ERROR)?;
+        let metadata = file.metadata().code(PATH_ERROR)?;
+        let attributes = metadata.file_attributes();
+        if attributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE) != 0
+            || (directory && !metadata.is_dir())
+            || (!directory && !metadata.is_file())
+        {
+            return Err(bad(path, "unexpected object type or attributes"));
+        }
+        let handle = file.as_raw_handle();
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        let mut id = FILE_ID_INFO::default();
+        // SAFETY: the file owns the handle and both output buffers are writable.
+        if unsafe {
+            GetFileInformationByHandle(handle, &mut info) == 0
+                || GetFileInformationByHandleEx(
+                    handle,
+                    FileIdInfo,
+                    (&mut id as *mut FILE_ID_INFO).cast(),
+                    mem::size_of::<FILE_ID_INFO>() as u32,
+                ) == 0
+        } {
+            return Err(MigrationError::new(PATH_ERROR, io::Error::last_os_error()));
+        }
+        if !directory && info.nNumberOfLinks != 1 {
+            return Err(bad(path, "managed files must have exactly one link"));
+        }
+        let final_path = final_name(&file)?;
+        if final_path.as_os_str() != path.as_os_str() {
+            return Err(bad(path, "final name differs from the pinned name"));
+        }
+        if let Some(owner) = owner {
+            controlled_acl(&file, owner)?;
+            no_alternate_stream(path)?;
+            if directory {
+                require_outside_sync_root(&file, path)?;
+            }
+        }
+        Ok(Self {
+            path: final_path,
+            file,
+            id: FileId {
+                volume_serial: id.VolumeSerialNumber,
+                file_id: id.FileId.Identifier,
+            },
+        })
+    }
+
+    pub fn revalidate(&self, directory: bool, owner: &str) -> Result<()> {
+        let observed = Self::open(&self.path, directory, Some(owner), false)?;
+        if self.id != observed.id {
+            return Err(bad(&self.path, "pinned identity changed"));
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn pin_known_parent(path: &Path, owner: &str) -> Result<(PathBuf, Vec<Pin>)> {
+    if !path.is_absolute()
+        || !matches!(
+            path.components().next(),
+            Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::Disk(_))
+        ) || path.components().any(|component| {
+        matches!(component, Component::ParentDir | Component::CurDir)
+            || matches!(component, Component::Normal(name) if name.to_string_lossy().contains(':'))
+    }) {
+        return Err(bad(path, "expected a local Windows drive path"));
+    }
+    let mut ancestors: Vec<_> = path.ancestors().filter(|p| p.is_absolute()).collect();
+    ancestors.reverse();
+    let drive = wide(ancestors[0].as_os_str());
+    // SAFETY: drive is a live, NUL-terminated root path.
+    if unsafe { GetDriveTypeW(drive.as_ptr()) } != 3 {
+        return Err(bad(path, "expected a fixed local drive"));
+    }
+    let mut pins = Vec::new();
+    for ancestor in ancestors {
+        let verbatim = PathBuf::from(format!(r"\\?\{}", ancestor.display()));
+        pins.push(Pin::open(
+            &verbatim,
+            true,
+            (ancestor == path).then_some(owner),
+            false,
+        )?);
+    }
+    let last = pins.last().expect("absolute path has a root");
+    let mut filesystem = [0_u16; 32];
+    // SAFETY: the directory handle is live and the output array is writable.
+    if unsafe {
+        GetVolumeInformationByHandleW(
+            last.file.as_raw_handle(),
+            ptr::null_mut(),
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            filesystem.as_mut_ptr(),
+            filesystem.len() as u32,
+        )
+    } == 0
+    {
+        return Err(MigrationError::new(PATH_ERROR, io::Error::last_os_error()));
+    }
+    if !filesystem.starts_with(&[78, 84, 70, 83, 0]) {
+        return Err(bad(path, "expected NTFS"));
+    }
+    Ok((last.path.clone(), pins))
+}
+
+fn final_name(file: &File) -> Result<PathBuf> {
+    let mut buffer = vec![0; 32_768];
+    // SAFETY: the file owns the handle and the buffer is writable.
+    let written = unsafe {
+        GetFinalPathNameByHandleW(
+            file.as_raw_handle(),
+            buffer.as_mut_ptr(),
+            buffer.len() as u32,
+            0,
+        )
+    } as usize;
+    if written == 0 || written >= buffer.len() {
+        return Err(MigrationError::new(PATH_ERROR, io::Error::last_os_error()));
+    }
+    Ok(PathBuf::from(
+        String::from_utf16(&buffer[..written]).code(PATH_ERROR)?,
+    ))
+}
+
+pub(super) fn wide(value: &OsStr) -> Vec<u16> {
+    value.encode_wide().chain([0]).collect()
+}
+
+pub(super) fn absent(path: &Path) -> Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(true),
+        Err(error) => Err(MigrationError::new(PATH_ERROR, error)),
+    }
+}
+
+fn require_outside_sync_root(file: &File, path: &Path) -> Result<()> {
+    let mut info = CF_SYNC_ROOT_BASIC_INFO::default();
+    let mut written = 0;
+    // SAFETY: the controlled directory handle and output buffers are live.
+    let status = unsafe {
+        CfGetSyncRootInfoByHandle(
+            file.as_raw_handle(),
+            CF_SYNC_ROOT_INFO_BASIC,
+            (&mut info as *mut CF_SYNC_ROOT_BASIC_INFO).cast(),
+            mem::size_of::<CF_SYNC_ROOT_BASIC_INFO>() as u32,
+            &mut written,
+        )
+    } as u32;
+    if [ERROR_CLOUD_FILE_NOT_UNDER_SYNC_ROOT, ERROR_NOT_A_CLOUD_FILE]
+        .into_iter()
+        .any(|error| status == 0x8007_0000 | error)
+    {
+        return Ok(());
+    }
+    Err(bad(
+        path,
+        &format!("outside registered Windows cloud roots could not be established: {status:#010x}"),
+    ))
+}
+
+fn no_alternate_stream(path: &Path) -> Result<()> {
+    let mut data = WIN32_FIND_STREAM_DATA::default();
+    let name = wide(path.as_os_str());
+    // SAFETY: the name is NUL-terminated and data is writable.
+    let stream = unsafe {
+        FindFirstStreamW(
+            name.as_ptr(),
+            FindStreamInfoStandard,
+            (&mut data as *mut WIN32_FIND_STREAM_DATA).cast(),
+            0,
+        )
+    };
+    if stream == INVALID_HANDLE_VALUE {
+        let error = io::Error::last_os_error();
+        return if error.raw_os_error() == Some(ERROR_HANDLE_EOF as i32) {
+            Ok(())
+        } else {
+            Err(MigrationError::new(PATH_ERROR, error))
+        };
+    }
+    let default_stream = wide(OsStr::new("::$DATA"));
+    let first_is_default = data.cStreamName.starts_with(&default_stream);
+    // SAFETY: stream is an open enumeration, and data is writable.
+    let next =
+        unsafe { FindNextStreamW(stream, (&mut data as *mut WIN32_FIND_STREAM_DATA).cast()) };
+    let final_error = io::Error::last_os_error();
+    // SAFETY: this is the only owner of the enumeration.
+    unsafe { FindClose(stream) };
+    if next != 0 || final_error.raw_os_error() != Some(ERROR_HANDLE_EOF as i32) || !first_is_default
+    {
+        return Err(bad(path, "unexpected or unconfirmed NTFS stream"));
+    }
+    Ok(())
+}
+
+struct LocalAllocation(*mut core::ffi::c_void);
+
+impl Drop for LocalAllocation {
+    fn drop(&mut self) {
+        // SAFETY: the APIs producing this allocation transfer LocalFree ownership.
+        unsafe { LocalFree(self.0) };
+    }
+}
+
+pub(super) fn sid_string(sid: PSID) -> Result<String> {
+    let mut raw = ptr::null_mut();
+    // SAFETY: sid is an OS-provided SID and raw is a writable output pointer.
+    if unsafe { ConvertSidToStringSidW(sid, &mut raw) } == 0 {
+        return Err(MigrationError::new(PATH_ERROR, io::Error::last_os_error()));
+    }
+    let _allocation = LocalAllocation(raw.cast());
+    // SAFETY: the API returns a readable NUL-terminated string.
+    unsafe { from_windows_string(raw) }
+}
+
+pub(super) unsafe fn from_windows_string(raw: *const u16) -> Result<String> {
+    // SAFETY: the caller supplies a live NUL-terminated Windows string.
+    let length = (0..32_768)
+        .find(|index| unsafe { raw.add(*index).read() } == 0)
+        .ok_or_else(|| MigrationError::new(PATH_ERROR, "unterminated Windows string"))?;
+    // SAFETY: the preceding scan established the readable range.
+    String::from_utf16(unsafe { std::slice::from_raw_parts(raw, length) }).code(PATH_ERROR)
+}
+
+fn controlled_acl(file: &File, expected_owner: &str) -> Result<()> {
+    let mut owner: PSID = ptr::null_mut();
+    let mut acl: *mut ACL = ptr::null_mut();
+    let mut raw: PSECURITY_DESCRIPTOR = ptr::null_mut();
+    // SAFETY: the live file handle and writable output pointers are valid.
+    let code = unsafe {
+        GetSecurityInfo(
+            file.as_raw_handle(),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            &mut owner,
+            ptr::null_mut(),
+            &mut acl,
+            ptr::null_mut(),
+            &mut raw,
+        )
+    };
+    if code != 0 {
+        return Err(MigrationError::new(
+            PATH_ERROR,
+            io::Error::from_raw_os_error(code as i32),
+        ));
+    }
+    let _allocation = LocalAllocation(raw);
+    if owner.is_null() || acl.is_null() || sid_string(owner)? != expected_owner {
+        return Err(MigrationError::new(
+            PATH_ERROR,
+            "managed object lacks expected Windows owner or DACL",
+        ));
+    }
+    const WRITE_MASK: u32 = FILE_WRITE_DATA
+        | FILE_APPEND_DATA
+        | FILE_WRITE_EA
+        | FILE_WRITE_ATTRIBUTES
+        | FILE_DELETE_CHILD
+        | DELETE
+        | WRITE_DAC
+        | WRITE_OWNER
+        | 0x5000_0000; // GENERIC_ALL and GENERIC_WRITE
+    // SAFETY: acl lives in the security descriptor retained above.
+    for index in 0..u32::from(unsafe { (*acl).AceCount }) {
+        let mut raw_ace = ptr::null_mut();
+        // SAFETY: the descriptor and output pointer are live.
+        if unsafe { GetAce(acl, index, &mut raw_ace) } == 0 {
+            return Err(MigrationError::new(PATH_ERROR, io::Error::last_os_error()));
+        }
+        // SAFETY: GetAce returns a pointer to an ACE with a common header.
+        let header = unsafe { &*raw_ace.cast::<windows_sys::Win32::Security::ACE_HEADER>() };
+        match header.AceType {
+            1 => continue, // ACCESS_DENIED_ACE_TYPE cannot grant write access.
+            0 => (),
+            _ => {
+                return Err(MigrationError::new(
+                    PATH_ERROR,
+                    "unsupported Windows access ACE",
+                ));
+            }
+        }
+        // SAFETY: an ordinary ACCESS_ALLOWED_ACE contains the mask and SID.
+        let ace = unsafe { &*raw_ace.cast::<ACCESS_ALLOWED_ACE>() };
+        if ace.Mask & WRITE_MASK != 0 {
+            let trustee = sid_string(ptr::addr_of!(ace.SidStart).cast_mut().cast())?;
+            if trustee != expected_owner && trustee != "S-1-5-18" && trustee != "S-1-5-32-544" {
+                return Err(MigrationError::new(
+                    PATH_ERROR,
+                    format!("unexpected write grant to {trustee}"),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn require_no_sidecars(db: &Path) -> Result<()> {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut path = db.as_os_str().to_os_string();
+        path.push(suffix);
+        if !absent(Path::new(&path))? {
+            return Err(MigrationError::new(
+                ErrorCode::DatabaseRecoveryRequired,
+                "managed rollback-mode database has an unresolved sidecar",
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn read_regular(path: &Path, owner: &str, limit: u64) -> Result<Vec<u8>> {
+    let _pin = Pin::file(path, owner)?;
+    let file = File::open(path).code(PATH_ERROR)?;
+    let mut bytes = Vec::new();
+    file.take(limit + 1)
+        .read_to_end(&mut bytes)
+        .code(PATH_ERROR)?;
+    if bytes.len() as u64 > limit {
+        return Err(bad(path, "managed evidence exceeds its size limit"));
+    }
+    Ok(bytes)
+}
+
+pub(super) fn create_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(path)
+        .code(PATH_ERROR)?;
+    file.write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .code(PATH_ERROR)
+}
+
+pub(super) fn publish(source: &Path, destination: &Path) -> Result<()> {
+    let source = wide(source.as_os_str());
+    let destination = wide(destination.as_os_str());
+    // SAFETY: both paths are NUL-terminated and their already pinned parent is stable.
+    if unsafe {
+        MoveFileExW(
+            source.as_ptr(),
+            destination.as_ptr(),
+            MOVEFILE_WRITE_THROUGH,
+        )
+    } == 0
+    {
+        return Err(MigrationError::new(PATH_ERROR, io::Error::last_os_error()));
+    }
+    Ok(())
+}
+
+fn bad(path: &Path, detail: &str) -> MigrationError {
+    MigrationError::new(PATH_ERROR, format!("{}: {detail}", path.display()))
+}
+
+pub(super) fn verify_transaction_sidecars(db: &Path, owner: &str) -> Result<()> {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut sidecar = db.as_os_str().to_os_string();
+        sidecar.push(suffix);
+        let path = Path::new(&sidecar);
+        if !absent(path)? {
+            if suffix != "-journal" {
+                return Err(bad(
+                    path,
+                    "unexpected WAL sidecar in managed rollback transaction",
+                ));
+            }
+            // Drop this pin before returning so SQLite can delete its own journal.
+            let _journal = Pin::file(path, owner)?;
+        }
+    }
+    Ok(())
+}
