@@ -7,7 +7,7 @@ use super::native_files::{self, require_no_sidecars};
 use super::project::ManagedProject;
 use super::relocate::{
     Inventory, Location, MoveParent, Pair, copy_exclusive, ensure_no_target_alias, exact_inventory,
-    inventory, overlaps, seal_db, verify_no_external_loads, version,
+    inventory_for_restore, overlaps, seal_db, verify_no_external_loads, version,
 };
 use super::*;
 use crate::{backup, lineage};
@@ -48,6 +48,7 @@ const PAIR_MANIFEST: &str = "manifest.json";
 const ASSETS: &str = "assets.json";
 const EXTERNAL: &str = "external.json";
 const CAPTURE_MANIFEST: &str = "capture.json";
+const CAPTURE_METADATA_LIMIT: usize = 4_194_304;
 const EMPTY_ASSETS: &[u8] = br#"{"kind":"managed-assets","files":[]}"#;
 const EMPTY_EXTERNAL: &[u8] = br#"{"kind":"persistent-external-payloads","files":[]}"#;
 
@@ -57,6 +58,8 @@ struct Capture {
     id: String,
     source: Binding,
     source_inventory: Inventory,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    assets: Option<assets::AssetManifest>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -261,7 +264,12 @@ impl Registry<'_> {
         self.host.validate_descriptor(&capture.source.descriptor)?;
         if capture.id != id
             || registration != capture.source.descriptor.registration_id
-            || capture.source.verified_schema_version != SCHEMA
+            || !self
+                .host
+                .release
+                .allows(capture.source.verified_schema_version)
+            || (capture.assets.is_some()
+                != (capture.source.verified_schema_version == lineage::D09_SCHEMA))
             || (committed && proof.is_none())
             || proof
                 .as_ref()
@@ -301,7 +309,8 @@ impl Registry<'_> {
             || proof.as_ref().is_some_and(|proof| {
                 proof.binding.descriptor != intent.target
                     || proof.binding.root_path != intent.destination
-                    || proof.binding.verified_schema_version != SCHEMA
+                    || proof.binding.verified_schema_version
+                        != intent.capture.source.verified_schema_version
                     || proof.inventory.database_sha256
                         != intent.capture.source_inventory.database_sha256
                     || proof.inventory.pairs != intent.capture.source_inventory.pairs
@@ -338,6 +347,10 @@ impl OfflineIntent {
             || !same_project(new, old)
             || !same_project(new, archived)
             || self.archive.contents.capture != self.capture
+            || !host
+                .release
+                .allows(self.capture.source.verified_schema_version)
+            || self.old.verified_schema_version != self.capture.source.verified_schema_version
             || new.generation <= old.generation
             || archived.generation > old.generation
             || self.destination != self.parent.path.join(name)
@@ -372,7 +385,8 @@ impl WindowsProjectHost {
         let source = self.verified_bound(&registry, &binding)?;
         let genesis = self.require_new_origin(&registry, &binding)?;
         let _sealed = seal_db(&source, &self.owner)?;
-        let source_inventory = inventory(&source, &self.owner)?;
+        let handles = seal_package_assets(&source, binding.verified_schema_version, &self.owner)?;
+        let source_inventory = inventory_for_restore(&source, &self.owner)?;
         let original = Pair {
             name: genesis.initial_pair_directory,
             database_sha256: genesis.initial_pair_db_sha256,
@@ -396,6 +410,7 @@ impl WindowsProjectHost {
             id: capture_id.into(),
             source: binding,
             source_inventory,
+            assets: handles.manifest.clone(),
         };
         let tx = registry.transaction()?;
         tx.execute(
@@ -410,13 +425,20 @@ impl WindowsProjectHost {
         boundary("capture-intent");
         fs::create_dir(&stage).code(PATH)?;
         let root = Pin::dir(&stage, &self.owner)?;
-        create_file(&stage.join(ASSETS), EMPTY_ASSETS)?;
+        if let Some(manifest) = &capture.assets {
+            write_capture_metadata(&stage.join(ASSETS), manifest)?;
+            fs::create_dir(stage.join("assets")).code(PATH)?;
+            handles.copy_to(&stage, &self.owner)?;
+        } else {
+            create_file(&stage.join(ASSETS), EMPTY_ASSETS)?;
+        }
         create_file(&stage.join(EXTERNAL), EMPTY_EXTERNAL)?;
         copy_exclusive(source.database_path(), &stage.join(CAPTURE_DB), &self.owner)?;
         backup::seal_captured_pair(
             &stage.join(CAPTURE_DB),
             &stage.join(PAIR_MANIFEST),
             source.context(),
+            capture.source.verified_schema_version,
         )?;
         copy_pairs(
             source.root_path(),
@@ -424,12 +446,16 @@ impl WindowsProjectHost {
             &capture.source_inventory.pairs,
             &self.owner,
         )?;
-        if inventory(&source, &self.owner)? != capture.source_inventory {
+        if inventory_for_restore(&source, &self.owner)? != capture.source_inventory
+            || seal_package_assets(&source, capture.source.verified_schema_version, &self.owner)?
+                .manifest
+                != capture.assets
+        {
             return Err(invalid("capture source changed during the sealed window"));
         }
         let mut pins = Vec::new();
         let contents = self.measure_archive(&stage, &capture, &mut pins)?;
-        create_file(&stage.join(CAPTURE_MANIFEST), &serialize(&contents)?)?;
+        write_capture_metadata(&stage.join(CAPTURE_MANIFEST), &contents)?;
         let proof = ArchiveProof {
             root: root.id,
             manifest: file_proof(
@@ -529,17 +555,32 @@ impl WindowsProjectHost {
         if root_pin.id != proof.root {
             return Err(invalid("capture archive root identity changed"));
         }
-        exact_inventory(
-            root,
-            &[
-                ASSETS,
-                "backups",
-                CAPTURE_MANIFEST,
-                CAPTURE_DB,
-                EXTERNAL,
-                PAIR_MANIFEST,
-            ],
-        )?;
+        if capture.assets.is_some() {
+            exact_inventory(
+                root,
+                &[
+                    "assets",
+                    ASSETS,
+                    "backups",
+                    CAPTURE_MANIFEST,
+                    CAPTURE_DB,
+                    EXTERNAL,
+                    PAIR_MANIFEST,
+                ],
+            )?;
+        } else {
+            exact_inventory(
+                root,
+                &[
+                    ASSETS,
+                    "backups",
+                    CAPTURE_MANIFEST,
+                    CAPTURE_DB,
+                    EXTERNAL,
+                    PAIR_MANIFEST,
+                ],
+            )?;
+        }
         let mut pins = vec![root_pin];
         let manifest = file_proof(
             &root.join(CAPTURE_MANIFEST),
@@ -550,7 +591,7 @@ impl WindowsProjectHost {
         let contents: ArchiveManifest = parse(&read_regular(
             &root.join(CAPTURE_MANIFEST),
             &self.owner,
-            4_194_304,
+            CAPTURE_METADATA_LIMIT as u64,
         )?)?;
         if manifest != proof.manifest
             || contents != proof.contents
@@ -570,12 +611,16 @@ impl WindowsProjectHost {
         pins: &mut Vec<Pin>,
     ) -> Result<ArchiveManifest> {
         let mut files = Vec::new();
-        for (leaf, expected) in [(ASSETS, EMPTY_ASSETS), (EXTERNAL, EMPTY_EXTERNAL)] {
+        let asset_manifest = capture.assets.as_ref().map(serialize).transpose()?;
+        for (leaf, expected) in [
+            (ASSETS, asset_manifest.as_deref().unwrap_or(EMPTY_ASSETS)),
+            (EXTERNAL, EMPTY_EXTERNAL),
+        ] {
             let path = root.join(leaf);
             files.push(file_proof(&path, leaf.into(), &self.owner, pins)?);
-            if read_regular(&path, &self.owner, 4096)? != expected {
+            if read_regular(&path, &self.owner, CAPTURE_METADATA_LIMIT as u64)? != expected {
                 return Err(invalid(
-                    "archive is not a verified empty asset and payload inventory",
+                    "archive asset or external payload manifest differs from trusted evidence",
                 ));
             }
         }
@@ -591,10 +636,22 @@ impl WindowsProjectHost {
         require_no_sidecars(&db_path)?;
         crate::paths::check_legacy_read_journal(&db_path)?;
         let context = self.project_context(&capture.source.descriptor, root);
+        let schema = capture.source.verified_schema_version;
         let hash =
-            backup::verify_managed_pair(&db_path, &root.join(PAIR_MANIFEST), &context, SCHEMA)?;
+            backup::verify_captured_pair(&db_path, &root.join(PAIR_MANIFEST), &context, schema)?;
         let db = crate::connect(&db_path, true)?;
         verify_no_external_loads(&db)?;
+        if capture.assets.is_some() {
+            let assets = assets::seal(
+                &db,
+                schema,
+                root,
+                &self.owner,
+                &capture.source.descriptor.project_id,
+            )?;
+            assets.compare_rows(capture.assets.as_ref())?;
+            record_asset_files(assets, pins, &mut files);
+        }
         db.close().map_err(|(_, err)| err).code(SQL)?;
         if hash != capture.source_inventory.database_sha256 {
             return Err(invalid(
@@ -609,11 +666,21 @@ impl WindowsProjectHost {
             &mut files,
         )?;
         Ok(ArchiveManifest {
-            format: 1,
+            format: if capture.assets.is_some() { 2 } else { 1 },
             capture: capture.clone(),
             files,
         })
     }
+}
+
+fn write_capture_metadata(path: &Path, metadata: &impl Serialize) -> Result<()> {
+    let bytes = serialize(metadata)?;
+    if bytes.len() > CAPTURE_METADATA_LIMIT {
+        return Err(invalid(
+            "capture metadata exceeds its verified readback limit",
+        ));
+    }
+    create_file(path, &bytes)
 }
 
 fn file_proof(
@@ -1027,6 +1094,19 @@ impl WindowsProjectHost {
             &data.join("project.sqlite3"),
             &self.owner,
         )?;
+        if intent.capture.assets.is_some() {
+            let db = crate::connect(&archive.join(CAPTURE_DB), true)?;
+            let assets = assets::seal(
+                &db,
+                intent.capture.source.verified_schema_version,
+                &archive,
+                &self.owner,
+                &intent.target.project_id,
+            )?;
+            assets.compare_rows(intent.capture.assets.as_ref())?;
+            assets.copy_to(&intent.stage, &self.owner)?;
+            db.close().map_err(|(_, err)| err).code(SQL)?;
+        }
         copy_pairs(
             &archive,
             &intent.stage,
@@ -1137,9 +1217,65 @@ impl WindowsProjectHost {
         }
         {
             let db = package.connection(true)?;
-            package.verify(&db)?;
+            package.verify_at(&db, binding.verified_schema_version)?;
+            if intent.capture.assets.is_some() {
+                let assets = assets::seal(
+                    &db,
+                    binding.verified_schema_version,
+                    package.root_path(),
+                    &self.owner,
+                    &binding.descriptor.project_id,
+                )?;
+                assets.compare_rows(intent.capture.assets.as_ref())?;
+                let mut pins = Vec::new();
+                let mut files = Vec::new();
+                record_asset_files(assets, &mut pins, &mut files);
+                if !proof
+                    .files
+                    .iter()
+                    .filter(|proof| proof.relative.starts_with("assets/"))
+                    .eq(files.iter())
+                {
+                    return Err(invalid("active restored asset identities or bytes changed"));
+                }
+            }
         }
         Ok(Some(package))
+    }
+}
+
+fn seal_package_assets(
+    project: &ManagedProject<'_>,
+    schema: i64,
+    owner: &str,
+) -> Result<assets::SealedAssets> {
+    let db = project.connection(true)?;
+    project.verify_at(&db, schema)?;
+    let sealed = assets::seal(
+        &db,
+        schema,
+        project.root_path(),
+        owner,
+        &project.context().project_id,
+    )?;
+    db.close().map_err(|(_, err)| err).code(SQL)?;
+    Ok(sealed)
+}
+
+fn record_asset_files(
+    sealed: assets::SealedAssets,
+    pins: &mut Vec<Pin>,
+    proofs: &mut Vec<FileProof>,
+) {
+    pins.extend(sealed.directories);
+    for file in sealed.files {
+        proofs.push(FileProof {
+            relative: file.relative,
+            identity: file.pin.id,
+            bytes: file.bytes,
+            sha256: file.sha256,
+        });
+        pins.push(file.pin);
     }
 }
 
@@ -1154,7 +1290,10 @@ fn candidate_proof(
         &[PROJECT_LOCK, "assets", "backups", "data", DESCRIPTOR],
     )?;
     let sealed = seal_db(candidate, owner)?;
-    let contents = inventory(candidate, owner)?;
+    let schema = intent.capture.source.verified_schema_version;
+    let assets = seal_package_assets(candidate, schema, owner)?;
+    assets.compare_rows(intent.capture.assets.as_ref())?;
+    let contents = inventory_for_restore(candidate, owner)?;
     if contents.database_sha256 != intent.capture.source_inventory.database_sha256
         || contents.pairs != intent.capture.source_inventory.pairs
     {
@@ -1167,6 +1306,7 @@ fn candidate_proof(
         file_proof(candidate.database_path(), DATABASE.into(), owner, &mut pins)?,
         file_proof(&root.join(DESCRIPTOR), DESCRIPTOR.into(), owner, &mut pins)?,
     ];
+    record_asset_files(assets, &mut pins, &mut files);
     measure_protection_pairs(root, &contents.pairs, owner, &mut pins, &mut files)?;
     Ok((
         CandidateProof {
@@ -1176,7 +1316,7 @@ fn candidate_proof(
                 root: candidate.root.id,
                 database: candidate.db.id,
                 lock: candidate.lock.id,
-                verified_schema_version: SCHEMA,
+                verified_schema_version: schema,
             },
             inventory: contents,
             files,

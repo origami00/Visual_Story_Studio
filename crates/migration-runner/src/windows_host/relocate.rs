@@ -902,6 +902,20 @@ fn check_candidate(
 }
 
 pub(super) fn inventory(project: &ManagedProject<'_>, owner: &str) -> Result<Inventory> {
+    {
+        let database = project.connection(true)?;
+        project.verify_at(&database, SCHEMA)?;
+    }
+    let asset_root = project.root_path().join("assets");
+    let _assets = Pin::dir(&asset_root, owner)?;
+    exact_inventory(&asset_root, &[])?;
+    inventory_for_restore(project, owner)
+}
+
+pub(super) fn inventory_for_restore(
+    project: &ManagedProject<'_>,
+    owner: &str,
+) -> Result<Inventory> {
     let root = project.root_path();
     for entry in entries(root)? {
         match entry.as_str() {
@@ -913,9 +927,6 @@ pub(super) fn inventory(project: &ManagedProject<'_>, owner: &str) -> Result<Inv
         }
     }
     exact_inventory(&root.join("data"), &["project.sqlite3"])?;
-    let assets = root.join("assets");
-    let _assets = Pin::dir(&assets, owner)?;
-    exact_inventory(&assets, &[])?;
     project.verify_descriptor()?;
     {
         let db = project.connection(true)?;
@@ -1036,7 +1047,7 @@ pub(super) fn ensure_no_target_alias(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn entries(path: &Path) -> Result<Vec<String>> {
+pub(super) fn entries(path: &Path) -> Result<Vec<String>> {
     let mut result = Vec::new();
     for entry in fs::read_dir(path).code(PATH)? {
         let name = entry

@@ -1151,3 +1151,6 @@ fn snapshot_fixture(path: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 
 #[path = "restore_tests.rs"]
 mod restore_tests;
+
+#[path = "d09_tests.rs"]
+mod d09_tests;

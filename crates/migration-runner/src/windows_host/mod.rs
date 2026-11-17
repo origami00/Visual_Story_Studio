@@ -1,4 +1,5 @@
 //! Windows Rust entry point for first registration and NEW.
+mod assets;
 mod intake;
 mod native_files;
 mod project;
@@ -37,6 +38,17 @@ const REGISTRY: &str = "registry.sqlite3";
 const REGISTRY_LOCK: &str = ".vss-registry.lock";
 const SCHEMA: i64 = 4;
 
+#[cfg(all(feature = "production-host", feature = "d09-preview"))]
+compile_error!("D09 candidate is unavailable for Production");
+
+fn stable_schema() -> i64 {
+    SCHEMA
+}
+
+fn is_stable_schema(schema: &i64) -> bool {
+    *schema == SCHEMA
+}
+
 #[cfg(all(feature = "staging-host", feature = "production-host"))]
 compile_error!("select at most one Windows product host environment");
 
@@ -55,10 +67,26 @@ struct Release {
 impl Release {
     // P0-08 verifies the installed product against this embedded record.
     fn embedded() -> Self {
+        #[cfg(all(feature = "d09-preview", not(test)))]
+        {
+            Self::d09_candidate()
+        }
+        #[cfg(any(not(feature = "d09-preview"), test))]
         Self {
             version: Version::new(0, 1, 0),
             maximum_schema: SCHEMA,
         }
+    }
+    #[cfg(any(feature = "d09-preview", test))]
+    fn d09_candidate() -> Self {
+        Self {
+            version: Version::new(0, 1, 0),
+            maximum_schema: crate::lineage::D09_SCHEMA,
+        }
+    }
+
+    fn allows(&self, schema: i64) -> bool {
+        (SCHEMA..=self.maximum_schema).contains(&schema)
     }
 }
 
@@ -145,6 +173,8 @@ struct Evidence {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Intent {
+    #[serde(default = "stable_schema", skip_serializing_if = "is_stable_schema")]
+    schema: i64,
     descriptor: Descriptor,
     display_name: String,
     stage: PathBuf,
@@ -175,6 +205,8 @@ impl Intent {
         };
         if self.descriptor.operation_id != operation
             || self.descriptor.generation != 1
+            || !registry.host.release.allows(self.schema)
+            || (self.intake.is_some() && self.schema != SCHEMA)
             || self.final_root != registry.package_parent.join(name)
             || self.stage
                 != registry
@@ -403,14 +435,21 @@ impl WindowsProjectHost {
 
 fn preflight(application: Application, release: &Release) -> Result<()> {
     let capability = product_preflight(application.environment, &release.version)?;
+    let stable =
+        capability.maximum_schema == release.maximum_schema && release.maximum_schema == SCHEMA;
+    let candidate = cfg!(any(feature = "d09-preview", test))
+        && application.environment != Environment::Production
+        && release.version == Version::new(0, 1, 0)
+        && capability.maximum_schema == SCHEMA
+        && release.maximum_schema == crate::lineage::D09_SCHEMA;
     if capability.application_id != application.environment.product_application_id()
-        || capability.maximum_schema != release.maximum_schema
-        || release.maximum_schema != SCHEMA
+        || (!stable && !candidate)
     {
         return Err(invalid(
-            "embedded release is incompatible with standard schema 4",
+            "embedded release capability is unavailable for this environment",
         ));
     }
+    crate::lineage::validate_through(release.maximum_schema)?;
     Ok(())
 }
 

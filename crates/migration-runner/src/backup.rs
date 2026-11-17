@@ -171,13 +171,24 @@ pub(crate) fn verify_managed_pair(
     context: &MigrationContext,
     version: i64,
 ) -> Result<String> {
+    verify_captured_pair(database, manifest, context, version)
+}
+
+#[cfg(windows)]
+pub(crate) fn verify_captured_pair(
+    database: &Path,
+    manifest: &Path,
+    context: &MigrationContext,
+    version: i64,
+) -> Result<String> {
+    let label = captured_label(context, version);
     let manifest = read_manifest(manifest)?;
     let digest = digest_file(database)?;
     if manifest.project_id != context.project_id
         || manifest.environment_id != context.environment_id
         || manifest.application_id != context.expected_application_id
         || manifest.schema_version != version
-        || manifest.app_version != context.app_version.to_string()
+        || manifest.app_version != label
         || manifest.backup_sha256 != digest
     {
         return Err(MigrationError::new(
@@ -185,7 +196,7 @@ pub(crate) fn verify_managed_pair(
             "managed backup pair evidence is inconsistent",
         ));
     }
-    validate_database(database, context, version)?;
+    validate_database_at(database, context, version, version)?;
     Ok(digest)
 }
 
@@ -195,13 +206,14 @@ pub(crate) fn seal_captured_pair(
     database: &Path,
     manifest: &Path,
     context: &MigrationContext,
+    version: i64,
 ) -> Result<()> {
-    validate_database(database, context, 4)?;
+    validate_database_at(database, context, version, version)?;
     let evidence = Manifest {
         project_id: context.project_id.clone(),
         environment_id: context.environment_id.clone(),
-        schema_version: 4,
-        app_version: context.app_version.to_string(),
+        schema_version: version,
+        app_version: captured_label(context, version),
         application_id: context.expected_application_id,
         created_at: SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -218,6 +230,15 @@ pub(crate) fn seal_captured_pair(
     file.sync_all().code(ErrorCode::MigrationBackupFailed)
 }
 
+#[cfg(windows)]
+fn captured_label(context: &MigrationContext, version: i64) -> String {
+    if version == lineage::D09_SCHEMA {
+        lineage::D09_LABEL.into()
+    } else {
+        context.app_version.to_string()
+    }
+}
+
 pub(crate) fn digest_file(path: &Path) -> Result<String> {
     let mut file = File::open(path).code(ErrorCode::MigrationBackupFailed)?;
     let mut hash = Sha256::new();
@@ -231,8 +252,17 @@ fn read_manifest(path: &Path) -> Result<Manifest> {
 }
 
 fn validate_database(path: &Path, ctx: &MigrationContext, version: i64) -> Result<()> {
+    validate_database_at(path, ctx, version, ctx.schema_limit()?)
+}
+
+fn validate_database_at(
+    path: &Path,
+    ctx: &MigrationContext,
+    version: i64,
+    limit: i64,
+) -> Result<()> {
     let db = connect(path, true)?;
-    if lineage::read_state(&db, ctx)?.version != version {
+    if lineage::read_state_at(&db, ctx, limit)?.version != version {
         return Err(MigrationError::new(
             ErrorCode::MigrationBackupFailed,
             "backup source and destination versions differ",

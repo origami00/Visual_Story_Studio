@@ -8,6 +8,7 @@ publish = false
 [features]
 staging-host = []
 production-host = []
+d09-preview = []
 
 [dependencies]
 rusqlite = { version = "=0.42.0", features = ["backup", "bundled"] }

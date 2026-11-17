@@ -2,7 +2,7 @@ use std::sync::OnceLock;
 
 use rusqlite::Connection;
 
-use crate::{ErrorCode, MIGRATIONS, MigrationError, Result, WithCode};
+use crate::{ErrorCode, MigrationError, Result, WithCode, lineage};
 
 #[derive(Debug, PartialEq, Eq)]
 struct Object {
@@ -13,8 +13,8 @@ struct Object {
 }
 
 type Schema = Vec<Object>;
-static REFERENCES: [OnceLock<std::result::Result<Schema, String>>; 4] =
-    [const { OnceLock::new() }; 4];
+static REFERENCES: [OnceLock<std::result::Result<Schema, String>>; 5] =
+    [const { OnceLock::new() }; 5];
 
 #[cfg(windows)]
 pub(crate) fn verify_fixed_intake(db: &Connection) -> Result<()> {
@@ -59,7 +59,7 @@ pub(crate) fn verify(db: &Connection, version: i64) -> Result<()> {
             ),
         ));
     }
-    if version == 4 {
+    if version >= 4 {
         let not_null: bool = db
             .query_row(
                 "SELECT [notnull] FROM pragma_table_info('documents') WHERE name='work_id'",
@@ -80,7 +80,7 @@ pub(crate) fn verify(db: &Connection, version: i64) -> Result<()> {
 fn reference_schema(version: i64) -> rusqlite::Result<Schema> {
     let db = Connection::open_in_memory()?;
     db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;")?;
-    for migration in MIGRATIONS.iter().take(version as usize) {
+    for migration in lineage::scripts().take(version as usize) {
         let tx = db.unchecked_transaction()?;
         if migration.version == 2 {
             tx.execute_batch(

@@ -23,6 +23,7 @@ impl WindowsProjectHost {
         validate_display_name(display_name)?;
         let registry = Registry::open(self)?;
         let intent = Intent {
+            schema: self.release.maximum_schema,
             descriptor: Descriptor {
                 package_format_version: 1,
                 project_id: new_operation_id()?,
@@ -183,9 +184,9 @@ impl WindowsProjectHost {
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .code(SQL)?;
-        project.verify(&tx)?;
+        project.verify_at(&tx, binding.verified_schema_version)?;
         apply(&tx)?;
-        project.verify(&tx)?;
+        project.verify_at(&tx, binding.verified_schema_version)?;
         project.revalidate_identity()?;
         project.verify_descriptor()?;
         super::native_files::verify_transaction_sidecars(project.database_path(), &self.owner)?;
@@ -206,6 +207,16 @@ impl WindowsProjectHost {
                 .code(SQL)?;
             Ok(())
         })
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_d09_batch(
+        &self,
+        id: &str,
+        generation: i64,
+        apply: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<()>,
+    ) -> Result<()> {
+        self.run_write_batch(id, generation, apply)
     }
 
     pub(super) fn verified_bound<'a>(
@@ -256,7 +267,7 @@ impl WindowsProjectHost {
         }
         {
             let db = package.connection(true)?;
-            package.verify(&db)?;
+            package.verify_at(&db, binding.verified_schema_version)?;
         }
         Ok(package)
     }
@@ -318,14 +329,14 @@ impl WindowsProjectHost {
         let pair_parent = backups.join("pre-migration");
         fs::create_dir(&pair_parent).code(PATH)?;
         let _pair_parent = Pin::dir(&pair_parent, &self.owner)?;
-        let report = MigrationRunner::default().migrate_managed(&package)?;
+        let report = MigrationRunner::default().migrate_managed(&package, intent.schema)?;
         if report.from_version != 1
-            || report.to_version != SCHEMA
+            || report.to_version != intent.schema
             || !report
                 .applied
                 .iter()
                 .map(|applied| applied.migration.version)
-                .eq(2..=4)
+                .eq(2..=intent.schema)
         {
             return Err(invalid(
                 "NEW did not traverse the standard migration lineage",
@@ -367,7 +378,7 @@ impl WindowsProjectHost {
         exact_entries(&assets, &[])?;
         let mut db = package.connection(true)?;
         let snapshot = db.transaction().code(SQL)?;
-        package.verify(&snapshot)?;
+        package.verify_at(&snapshot, intent.schema)?;
         if let Some(intake) = &intent.intake {
             intake.reconciliation.verify_final(&snapshot)?;
         } else if project_info(&snapshot, &intent.descriptor.project_id)?.name
@@ -416,7 +427,7 @@ impl WindowsProjectHost {
                 root: package.root.id,
                 database: package.db.id,
                 lock: package.lock.id,
-                verified_schema_version: SCHEMA,
+                verified_schema_version: intent.schema,
             },
             database_sha256,
             descriptor_sha256,
@@ -595,11 +606,37 @@ impl<'a> ManagedProject<'a> {
         Ok(db)
     }
 
-    pub(super) fn verify(&self, db: &Connection) -> Result<()> {
-        if lineage::read_state(db, &self.context)?.version != SCHEMA {
-            return Err(invalid("project is not verified standard schema 4"));
+    pub(crate) fn check_schema_capability(&self, schema: i64) -> Result<()> {
+        if !self.registry.host.release.allows(schema) {
+            return Err(MigrationError::new(
+                ErrorCode::DatabaseSchemaNewerThanApp,
+                "host build cannot admit this package schema",
+            ));
         }
-        checks::verify(db, &self.context, SCHEMA)?;
+        Ok(())
+    }
+
+    pub(super) fn schema(&self, db: &Connection) -> Result<i64> {
+        let version =
+            lineage::read_state_at(db, &self.context, self.registry.host.release.maximum_schema)?
+                .version;
+        self.check_schema_capability(version)?;
+        Ok(version)
+    }
+
+    pub(super) fn verify_at(&self, db: &Connection, schema: i64) -> Result<()> {
+        if self.schema(db)? != schema {
+            return Err(invalid(
+                "database schema differs from verified package binding",
+            ));
+        }
+        checks::verify(db, &self.context, schema)?;
+        Ok(())
+    }
+
+    pub(super) fn verify(&self, db: &Connection) -> Result<()> {
+        let version = self.schema(db)?;
+        checks::verify(db, &self.context, version)?;
         Ok(())
     }
 
@@ -628,7 +665,11 @@ impl<'a> ManagedProject<'a> {
             || self.root.id != binding.root
             || self.db.id != binding.database
             || self.lock.id != binding.lock
-            || binding.verified_schema_version != SCHEMA
+            || !self
+                .registry
+                .host
+                .release
+                .allows(binding.verified_schema_version)
         {
             return Err(invalid(
                 "package root, database or lock differs from the binding",
