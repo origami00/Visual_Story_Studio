@@ -255,17 +255,25 @@ impl MigrationRunner {
         ctx.validate_write()?;
         let project = paths::LockedProject::open(ctx, true)?;
 
-        self.migrate_at(ctx, &project.root, &project.database, || Ok(()))
+        self.migrate_at(
+            ctx,
+            &project.root,
+            &project.database,
+            ctx.schema_limit()?,
+            || Ok(()),
+        )
     }
 
     #[cfg(windows)]
     fn migrate_managed(
         &self,
         project: &windows_host::ManagedProject<'_>,
+        limit: i64,
     ) -> Result<MigrationReport> {
         let ctx = project.context();
         ctx.validate_write()?;
-        self.migrate_at(ctx, &ctx.project_root, &ctx.database_path, || {
+        project.check_schema_capability(limit)?;
+        self.migrate_at(ctx, &ctx.project_root, &ctx.database_path, limit, || {
             project.revalidate()
         })
     }
@@ -275,11 +283,12 @@ impl MigrationRunner {
         ctx: &MigrationContext,
         root: &Path,
         database: &Path,
+        limit: i64,
         revalidate: impl Fn() -> Result<()>,
     ) -> Result<MigrationReport> {
         revalidate()?;
         let preflight = connect(database, true).and_then(|db| {
-            let state = lineage::read_state(&db, ctx)?;
+            let state = lineage::read_state_at(&db, ctx, limit)?;
             Ok((db, state))
         });
         let (db, state) = match preflight {
@@ -288,12 +297,12 @@ impl MigrationRunner {
                 // Reading through SQLite on a read-write handle lets SQLite
                 // roll back its hot journal while the same project lock is held.
                 let db = connect(database, false)?;
-                let state = lineage::read_state(&db, ctx)?;
+                let state = lineage::read_state_at(&db, ctx, limit)?;
                 (db, state)
             }
             state => state?,
         };
-        let plan = lineage::plan(state, ctx)?;
+        let plan = lineage::plan_at(state, limit)?;
         let integrity = checks::verify(&db, ctx, state.version)?;
         let mut report = MigrationReport {
             from_version: plan.from_version,
@@ -327,7 +336,7 @@ impl MigrationRunner {
                 let tx = db
                     .transaction_with_behavior(TransactionBehavior::Immediate)
                     .code(ErrorCode::MigrationSqlFailed)?;
-                let previous = lineage::read_state(&tx, ctx).and_then(|current| {
+                let previous = lineage::read_state_at(&tx, ctx, limit).and_then(|current| {
                     if current.version == report.to_version {
                         Ok(())
                     } else {
@@ -362,7 +371,7 @@ impl MigrationRunner {
                         let recovery = (|| {
                             revalidate()?;
                             let reopened = connect(database, false)?;
-                            let state = lineage::read_state(&reopened, ctx)?;
+                            let state = lineage::read_state_at(&reopened, ctx, limit)?;
                             let integrity = checks::verify(&reopened, ctx, state.version)?;
                             Ok::<_, MigrationError>((reopened, state, integrity))
                         })();
@@ -451,8 +460,13 @@ impl MigrationRunner {
         #[cfg(test)]
         self.test_hook(tx, migration.version, tests::Phase::BeforeChecks)?;
         let integrity = checks::verify(tx, ctx, migration.version)?;
-        lineage::register(tx, migration, &ctx.app_version)?;
-        if lineage::read_state(tx, ctx)?.version != migration.version {
+        let app = if migration.version == lineage::D09_SCHEMA {
+            Version::parse(lineage::D09_LABEL).expect("embedded D09 candidate marker is valid")
+        } else {
+            ctx.app_version.clone()
+        };
+        lineage::register(tx, migration, &app)?;
+        if lineage::read_state_at(tx, ctx, migration.version)?.version != migration.version {
             return Err(MigrationError::new(
                 ErrorCode::MigrationGap,
                 "transaction did not register the target version",

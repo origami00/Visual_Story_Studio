@@ -68,11 +68,36 @@ pub const MIGRATIONS: [Migration; 4] = [
     },
 ];
 
+pub(crate) const D09_SCHEMA: i64 = 5;
+pub(crate) const D09_LABEL: &str = "0.1.0-d09.preview";
+
+const D09: Migration = Migration {
+    version: D09_SCHEMA,
+    name: "d09_assets",
+    sha256: "fc6108570690fd70609b840b79c40f1372aff87e6dddeee37bf4f2481178c7a8",
+    depends_on: Some(4),
+    script_resource: "database/migrations/005_d09_assets.sql",
+    post_checks: COMMON_CHECKS,
+    sql: include_str!("../database/migrations/005_d09_assets.sql"),
+};
+
+pub(crate) fn scripts() -> impl Iterator<Item = &'static Migration> {
+    MIGRATIONS.iter().chain(std::iter::once(&D09))
+}
+
 pub(crate) fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
 pub(crate) fn read_state(db: &Connection, ctx: &MigrationContext) -> Result<SchemaState> {
+    read_state_at(db, ctx, ctx.schema_limit()?)
+}
+
+pub(crate) fn read_state_at(
+    db: &Connection,
+    ctx: &MigrationContext,
+    supported: i64,
+) -> Result<SchemaState> {
     let header_id: i32 = db
         .pragma_query_value(None, "application_id", |row| row.get(0))
         .map_err(|error| crate::database_read_error(error, ErrorCode::DatabaseIdentityMismatch))?;
@@ -85,7 +110,6 @@ pub(crate) fn read_state(db: &Connection, ctx: &MigrationContext) -> Result<Sche
     let version: i64 = db
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .code(ErrorCode::MigrationGap)?;
-    let supported = ctx.schema_limit()?;
     if version > supported {
         return Err(MigrationError::new(
             ErrorCode::DatabaseSchemaNewerThanApp,
@@ -118,7 +142,10 @@ pub(crate) fn read_state(db: &Connection, ctx: &MigrationContext) -> Result<Sche
                 ),
             ));
         }
-        if checksum != MIGRATIONS[(expected - 1) as usize].sha256 {
+        if scripts()
+            .nth((expected - 1) as usize)
+            .is_none_or(|migration| migration.sha256 != checksum)
+        {
             return Err(MigrationError::new(
                 ErrorCode::MigrationChecksumMismatch,
                 format!("registry checksum differs for version {actual}"),
@@ -153,8 +180,12 @@ fn check_project(db: &Connection, ctx: &MigrationContext) -> Result<()> {
 }
 
 pub(crate) fn validate_manifest() -> Result<()> {
+    validate_through(MIGRATIONS.len() as i64)
+}
+
+pub(crate) fn validate_through(limit: i64) -> Result<()> {
     let mut prior = None;
-    for (index, migration) in MIGRATIONS.iter().enumerate() {
+    for (index, migration) in scripts().take(limit as usize).enumerate() {
         if migration.version != index as i64 + 1 || migration.depends_on != prior {
             return Err(MigrationError::new(
                 ErrorCode::MigrationGap,
@@ -173,10 +204,20 @@ pub(crate) fn validate_manifest() -> Result<()> {
 }
 
 pub(crate) fn plan(state: SchemaState, ctx: &MigrationContext) -> Result<MigrationPlan> {
-    validate_manifest()?;
-    let to_version = ctx.schema_limit()?;
-    let pending = MIGRATIONS[state.version as usize..to_version as usize]
-        .iter()
+    plan_at(state, ctx.schema_limit()?)
+}
+
+pub(crate) fn plan_at(state: SchemaState, to_version: i64) -> Result<MigrationPlan> {
+    validate_through(to_version)?;
+    if state.version > to_version {
+        return Err(MigrationError::new(
+            ErrorCode::DatabaseSchemaNewerThanApp,
+            "database exceeds migration target",
+        ));
+    }
+    let pending = scripts()
+        .take(to_version as usize)
+        .skip(state.version as usize)
         .collect();
     Ok(MigrationPlan {
         from_version: state.version,

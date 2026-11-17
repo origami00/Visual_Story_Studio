@@ -2,7 +2,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 
 use super::native_files::{absent, require_no_sidecars, verify_transaction_sidecars};
 use super::{
-    Anchor, Binding, Evidence, Intent, Pin, REGISTRY, REGISTRY_LOCK, Result, SCHEMA, SQL,
+    Anchor, Binding, Evidence, Intent, Pin, REGISTRY, REGISTRY_LOCK, Result, SQL,
     WindowsProjectHost, invalid, parse, preflight, serialize, unknown, validate_uuid,
 };
 use crate::{ErrorCode, WithCode, connect, paths};
@@ -461,7 +461,7 @@ impl<'a> Registry<'a> {
         ) || evidence.as_ref().is_some_and(|value| {
             value.binding.descriptor != intent.descriptor
                 || value.binding.root_path != intent.final_root
-                || value.binding.verified_schema_version != SCHEMA
+                || value.binding.verified_schema_version != intent.schema
                 || value.initial_empty_inventory != intent.intake.is_none()
         }) {
             return Err(invalid("NEW intent phase and evidence disagree"));

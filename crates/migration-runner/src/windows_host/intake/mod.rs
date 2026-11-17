@@ -117,6 +117,7 @@ impl WindowsProjectHost {
         };
         intake.confirm_unchanged(&source, &self.owner)?;
         let intent = Intent {
+            schema: SCHEMA,
             descriptor,
             display_name,
             stage,
