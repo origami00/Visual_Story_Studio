@@ -472,3 +472,41 @@ fn published_conflicting_evidence_remains_unactivated() {
         NewRecovery::Committed(_)
     ));
 }
+
+#[test]
+fn trusted_dos_folder_alias_resolves_to_pinned_canonical_name() {
+    let fixture = Fixture::new(Environment::Development);
+    let original = fixture.scope.path();
+    let owner = setup::user_sid().unwrap();
+    let original_name = original.file_name().unwrap().to_str().unwrap();
+    let alias = original.with_file_name(original_name.to_ascii_uppercase());
+    let (known, _pins) = native_files::pin_known_parent(&alias, &owner).unwrap();
+    assert_eq!(
+        known.as_os_str(),
+        original.canonicalize().unwrap().as_os_str()
+    );
+
+    let original_wide = native_files::wide(original.as_os_str());
+    let mut short = vec![0; 32_768];
+    // SAFETY: the input path is terminated and the output buffer is writable.
+    let written = unsafe {
+        windows_sys::Win32::Storage::FileSystem::GetShortPathNameW(
+            original_wide.as_ptr(),
+            short.as_mut_ptr(),
+            short.len() as u32,
+        )
+    } as usize;
+    if written != 0 {
+        assert!(written < short.len());
+        let short = PathBuf::from(String::from_utf16(&short[..written]).unwrap());
+        if short.as_os_str() != original.as_os_str() {
+            let (short_target, _pins) = native_files::pin_known_parent(&short, &owner).unwrap();
+            assert_eq!(short_target.as_os_str(), known.as_os_str());
+        }
+    }
+
+    let traversal = original.join(".").join("VisualStoryStudio");
+    assert!(native_files::pin_known_parent(&traversal, &owner).is_err());
+    let unmanaged_alias = known.join("VISUALSTORYSTUDIO");
+    assert!(Pin::dir(&unmanaged_alias, &owner).is_err());
+}

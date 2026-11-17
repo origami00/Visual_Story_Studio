@@ -43,6 +43,11 @@ pub(super) struct Pin {
     pub id: FileId,
 }
 
+enum PinnedName<'a> {
+    Exact,
+    ChildOf(&'a Pin),
+}
+
 impl Pin {
     pub fn dir(path: &Path, owner: &str) -> Result<Self> {
         Self::open(path, true, Some(owner), false)
@@ -64,6 +69,16 @@ impl Pin {
     }
 
     fn open(path: &Path, directory: bool, owner: Option<&str>, lock: bool) -> Result<Self> {
+        Self::open_with_name(path, directory, owner, lock, PinnedName::Exact)
+    }
+
+    fn open_with_name(
+        path: &Path,
+        directory: bool,
+        owner: Option<&str>,
+        lock: bool,
+        name: PinnedName<'_>,
+    ) -> Result<Self> {
         let mut options = OpenOptions::new();
         // SQLite shares reading, so a read pin is compatible with its data handles.
         // Sharing deletion would permit replacement while SQLite opens by name.
@@ -103,14 +118,28 @@ impl Pin {
             return Err(bad(path, "managed files must have exactly one link"));
         }
         let final_path = final_name(&file)?;
-        if final_path.as_os_str() != path.as_os_str() {
-            return Err(bad(path, "final name differs from the pinned name"));
+        match name {
+            PinnedName::Exact if final_path.as_os_str() != path.as_os_str() => {
+                return Err(bad(path, "final name differs from the pinned name"));
+            }
+            PinnedName::ChildOf(parent) => {
+                let final_parent = final_path.parent().map(Path::as_os_str);
+                if final_parent != Some(parent.path.as_os_str())
+                    || id.VolumeSerialNumber != parent.id.volume_serial
+                {
+                    return Err(bad(
+                        path,
+                        "resolved folder leaves its pinned parent or volume",
+                    ));
+                }
+            }
+            PinnedName::Exact => (),
         }
         if let Some(owner) = owner {
             controlled_acl(&file, owner)?;
-            no_alternate_stream(path)?;
+            no_alternate_stream(&final_path)?;
             if directory {
-                require_outside_sync_root(&file, path)?;
+                require_outside_sync_root(&file, &final_path)?;
             }
         }
         Ok(Self {
@@ -133,31 +162,59 @@ impl Pin {
 }
 
 pub(super) fn pin_known_parent(path: &Path, owner: &str) -> Result<(PathBuf, Vec<Pin>)> {
-    if !path.is_absolute()
-        || !matches!(
-            path.components().next(),
-            Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::Disk(_))
-        ) || path.components().any(|component| {
-        matches!(component, Component::ParentDir | Component::CurDir)
-            || matches!(component, Component::Normal(name) if name.to_string_lossy().contains(':'))
-    }) {
-        return Err(bad(path, "expected a local Windows drive path"));
+    let mut parts = path.components();
+    let drive = match (parts.next(), parts.next()) {
+        (Some(Component::Prefix(prefix)), Some(Component::RootDir)) => match prefix.kind() {
+            Prefix::Disk(drive) => char::from(drive.to_ascii_uppercase()),
+            _ => return Err(bad(path, "expected a local Windows drive path")),
+        },
+        _ => return Err(bad(path, "expected a local Windows drive path")),
+    };
+    const DOT: u16 = b'.' as u16;
+    let encoded: Vec<u16> = path.as_os_str().encode_wide().collect();
+    if encoded.contains(&0)
+        || encoded
+            .split(|&unit| unit == u16::from(b'\\') || unit == u16::from(b'/'))
+            .any(|part| part == [DOT] || part == [DOT, DOT])
+    {
+        return Err(bad(
+            path,
+            "trusted Windows folder path contains an invalid segment",
+        ));
     }
-    let mut ancestors: Vec<_> = path.ancestors().filter(|p| p.is_absolute()).collect();
-    ancestors.reverse();
-    let drive = wide(ancestors[0].as_os_str());
-    // SAFETY: drive is a live, NUL-terminated root path.
-    if unsafe { GetDriveTypeW(drive.as_ptr()) } != 3 {
+    let root = PathBuf::from(format!("{drive}:\\"));
+    let drive_name = wide(root.as_os_str());
+    // SAFETY: drive_name is a live, NUL-terminated root path.
+    if unsafe { GetDriveTypeW(drive_name.as_ptr()) } != 3 {
         return Err(bad(path, "expected a fixed local drive"));
     }
-    let mut pins = Vec::new();
-    for ancestor in ancestors {
-        let verbatim = PathBuf::from(format!(r"\\?\{}", ancestor.display()));
-        pins.push(Pin::open(
-            &verbatim,
+    let mut parts = parts.peekable();
+    let root = PathBuf::from(format!(r"\\?\{drive}:\"));
+    let root_owner = parts.peek().is_none().then_some(owner);
+    let mut pins = vec![Pin::open(&root, true, root_owner, false)?];
+    while let Some(part) = parts.next() {
+        let Component::Normal(name) = part else {
+            return Err(bad(path, "expected an ordinary Windows folder component"));
+        };
+        if name.encode_wide().any(|unit| unit == u16::from(b':')) {
+            return Err(bad(
+                path,
+                "trusted Windows folder path contains a stream or drive",
+            ));
+        }
+        let parent = pins
+            .last()
+            .expect("trusted Windows path starts with a pinned drive");
+        let candidate = parent.path.join(name);
+        let component_owner = parts.peek().is_none().then_some(owner);
+        // Known Folder may use a short DOS name. Resolve each component without
+        // following a reparse point and continue from the pinned canonical name.
+        pins.push(Pin::open_with_name(
+            &candidate,
             true,
-            (ancestor == path).then_some(owner),
+            component_owner,
             false,
+            PinnedName::ChildOf(parent),
         )?);
     }
     let last = pins.last().expect("absolute path has a root");
