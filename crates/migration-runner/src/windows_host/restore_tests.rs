@@ -6,11 +6,23 @@ pub(super) fn run_child(host: &WindowsProjectHost, root: &Path, operation: &str)
     let capture = env::var("VSS_D3_RESTORE_CAPTURE").unwrap();
     let registration = env::var("VSS_D3_RESTORE_REGISTRATION").unwrap();
     let mode = env::var("VSS_D3_CHILD_ACTION").unwrap();
-    let parent = root
+    let default_parent = root
         .join("VisualStoryStudio")
         .join(host.application.app_id())
         .join("projects")
         .join("packages");
+    let target = env::var_os("VSS_D3_RESTORE_TARGET").map(PathBuf::from);
+    let _target_scope = target.as_deref().map(|path| {
+        assert!(
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("vss-d3-new-restore-volume-"))
+        );
+        let scope = native_files::fixture_cloud::Scope::bind_target_volume(path);
+        eprintln!("cross-volume restore child {mode}");
+        scope
+    });
+    let parent = target.as_deref().unwrap_or(&default_parent);
     if mode.starts_with("capture-") {
         host.capture_project(&capture, &registration, 1).unwrap();
     } else if mode == "restore-pointer"
@@ -24,7 +36,7 @@ pub(super) fn run_child(host: &WindowsProjectHost, root: &Path, operation: &str)
         };
         host.activate_restored_project(&receipt, 1).unwrap();
     } else {
-        host.restore_offline(operation, &registration, &capture, 1, &parent, "candidate")
+        host.restore_offline(operation, &registration, &capture, 1, parent, "candidate")
             .unwrap();
     }
     panic!("child should exit at {mode}");
@@ -586,5 +598,330 @@ fn capture_upgrades_preexisting_move_registry_and_preserves_history() {
     assert_eq!(
         host.recover_new(&created.operation_id, false).unwrap(),
         NewRecovery::Committed(created)
+    );
+}
+
+struct CrossVolumeTarget {
+    _scope: native_files::fixture_cloud::Scope,
+    directory: TempDir,
+    serial: u64,
+}
+
+fn cross_volume_target(
+    fixture: &Fixture,
+    host: &WindowsProjectHost,
+    capture: &CaptureReceipt,
+) -> Option<CrossVolumeTarget> {
+    let directory = Builder::new()
+        .prefix("vss-d3-new-restore-volume-")
+        .tempdir_in(Path::new(env!("CARGO_MANIFEST_DIR")).join("target"))
+        .unwrap();
+    grant_fixture_acl(directory.path());
+    let scope = native_files::fixture_cloud::Scope::bind_target_volume(directory.path());
+    let registered_archive = fixture
+        .projects()
+        .join(format!("capture-{}", capture.capture_id));
+    let (canonical, _archive_pins) =
+        native_files::pin_known_parent(&registered_archive, &host.owner).unwrap();
+    let archive_database =
+        Pin::offline_file(&canonical.join("database.sqlite"), &host.owner).unwrap();
+    let (_, target_pins) = native_files::pin_known_parent(directory.path(), &host.owner).unwrap();
+    let from = archive_database.id.volume_serial;
+    let serial = target_pins.last().unwrap().id.volume_serial;
+    if from == serial {
+        eprintln!(
+            "RESTORE cross-volume skipped: registered capture DB and Cargo target are on the same NTFS volume {serial:#018x}"
+        );
+        return None;
+    }
+    eprintln!(
+        "RESTORE captured database volume {from:#018x} -> target parent volume {serial:#018x}"
+    );
+    Some(CrossVolumeTarget {
+        _scope: scope,
+        directory,
+        serial,
+    })
+}
+
+fn active_binding(host: &WindowsProjectHost, registration: &str) -> Binding {
+    let registry = Registry::open(host).unwrap();
+    let count: i64 = registry
+        .db
+        .query_row("SELECT count(*) FROM active_binding", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 1, "restore must preserve exactly one active pointer");
+    registry.binding(registration).unwrap()
+}
+
+#[test]
+fn cross_volume_restore_reconciles_two_process_exits_and_preserves_fault_files() {
+    let fixture = Fixture::new(Environment::Production);
+    let (host, created) = setup_project(&fixture);
+    let capture = record_capture(&host, &created);
+    let Some(target) = cross_volume_target(&fixture, &host, &capture) else {
+        return;
+    };
+    let destination_parent = target.directory.path();
+    let old = active_binding(&host, &created.registration_id);
+    let source = fixture.packages().join("source");
+    let database = source.join(DATABASE);
+    fs::write(&database, b"synthetic damaged database").unwrap();
+    let mut fault_files = vec![database.clone()];
+    for suffix in ["-journal", "-wal", "-shm"] {
+        let path = database.with_file_name(format!("project.sqlite3{suffix}"));
+        fs::write(&path, suffix.as_bytes()).unwrap();
+        fault_files.push(path);
+    }
+    fs::remove_file(source.join(PROJECT_LOCK)).unwrap();
+    let fault_bytes = snapshot_fixture(&source);
+    let locked = fault_files
+        .iter()
+        .map(|path| {
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .share_mode(0)
+                .open(path)
+                .unwrap()
+        })
+        .collect::<Vec<_>>();
+    assert!(fault_files.iter().all(|path| fs::File::open(path).is_err()));
+
+    let operation = new_operation_id().unwrap();
+    let offline = |expected, name| {
+        host.restore_offline(
+            &operation,
+            &created.registration_id,
+            &capture.capture_id,
+            expected,
+            destination_parent,
+            name,
+        )
+    };
+    let stage = destination_parent.join(format!(".restore-{operation}"));
+    let occupied = destination_parent.join("occupied");
+    for conflict in [&stage, &occupied] {
+        fs::create_dir(conflict).unwrap();
+        fs::write(conflict.join("keep.txt"), b"occupied evidence").unwrap();
+    }
+    assert!(offline(1, "candidate").is_err());
+    assert_eq!(
+        fs::read(stage.join("keep.txt")).unwrap(),
+        b"occupied evidence"
+    );
+    fs::remove_file(stage.join("keep.txt")).unwrap();
+    fs::remove_dir(&stage).unwrap();
+    assert!(offline(1, "occupied").is_err());
+    assert_eq!(
+        fs::read(occupied.join("keep.txt")).unwrap(),
+        b"occupied evidence"
+    );
+    assert!(offline(2, "candidate").is_err());
+    assert!(!destination_parent.join("candidate").exists());
+    assert_eq!(active_binding(&host, &created.registration_id), old);
+
+    let crash = |phase| {
+        let status = fixture
+            .child_command(phase, &operation)
+            .env("VSS_D3_RESTORE_CAPTURE", &capture.capture_id)
+            .env("VSS_D3_RESTORE_REGISTRATION", &created.registration_id)
+            .env("VSS_D3_RESTORE_TARGET", destination_parent)
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(93), "{phase}");
+        eprintln!("RESTORE child {phase} exit 93");
+    };
+    crash("restore-published");
+    let reopened = fixture.host();
+    assert_eq!(active_binding(&reopened, &created.registration_id), old);
+    assert_eq!(
+        reopened.recover_offline_restore(&operation, false).unwrap(),
+        OfflineRecovery::PublishedAwaitingRecord,
+    );
+    let candidate = destination_parent.join("candidate");
+    let published_bytes = snapshot_fixture(&candidate);
+    let proof = fixture
+        .projects()
+        .join(format!("capture-{}", capture.capture_id))
+        .join("external.json");
+    let held_proof = proof.with_file_name("held-external.json");
+    fs::rename(&proof, &held_proof).unwrap();
+    assert!(reopened.recover_offline_restore(&operation, true).is_err());
+    assert_eq!(snapshot_fixture(&candidate), published_bytes);
+    assert_eq!(active_binding(&reopened, &created.registration_id), old);
+    fs::rename(held_proof, proof).unwrap();
+    let OfflineRecovery::Ready(offline) =
+        reopened.recover_offline_restore(&operation, true).unwrap()
+    else {
+        panic!("published candidate must be registered offline");
+    };
+    assert_eq!(
+        reopened.recover_offline_restore(&operation, false).unwrap(),
+        OfflineRecovery::Ready(offline.clone()),
+    );
+    let root = &offline.final_root;
+    let db = root.join("data").join("project.sqlite3");
+    let published_ids = [
+        Pin::dir(root, &reopened.owner).unwrap().id,
+        Pin::file(&db, &reopened.owner).unwrap().id,
+        Pin::file(&root.join(PROJECT_LOCK), &reopened.owner)
+            .unwrap()
+            .id,
+    ];
+    assert!(
+        published_ids
+            .iter()
+            .all(|id| id.volume_serial == target.serial)
+    );
+    eprintln!(
+        "RESTORE published root/database/lock on volume {:#018x}; active generation remains {} with one binding",
+        target.serial, old.descriptor.generation
+    );
+    assert_eq!(active_binding(&reopened, &created.registration_id), old);
+    assert_eq!(
+        reopened
+            .recover_restore_activation(&offline.activation_operation_id)
+            .unwrap(),
+        None
+    );
+
+    crash("restore-pointer");
+    let confirmed = fixture.host();
+    let committed = active_binding(&confirmed, &created.registration_id);
+    assert_eq!(
+        [committed.root, committed.database, committed.lock],
+        published_ids
+    );
+    assert_eq!(committed.descriptor.generation, 2);
+    assert_eq!(
+        committed.descriptor.operation_id,
+        offline.activation_operation_id
+    );
+    let retained = db.with_file_name("held.sqlite3");
+    let original_id = Pin::file(&db, &confirmed.owner).unwrap().id;
+    fs::rename(&db, &retained).unwrap();
+    fs::copy(&retained, &db).unwrap();
+    assert_eq!(fs::read(&db).unwrap(), fs::read(&retained).unwrap());
+    assert_ne!(Pin::file(&db, &confirmed.owner).unwrap().id, original_id);
+    assert!(
+        confirmed
+            .recover_restore_activation(&offline.activation_operation_id)
+            .is_err()
+    );
+    assert!(confirmed.activate_restored_project(&offline, 1).is_err());
+    assert!(
+        confirmed
+            .recover_offline_restore(&operation, false)
+            .is_err()
+    );
+    assert_eq!(
+        active_binding(&confirmed, &created.registration_id),
+        committed
+    );
+    fs::remove_file(&db).unwrap();
+    fs::rename(&retained, &db).unwrap();
+    let receipt = confirmed
+        .recover_restore_activation(&offline.activation_operation_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        confirmed
+            .recover_restore_activation(&receipt.operation_id)
+            .unwrap(),
+        Some(receipt.clone())
+    );
+    assert_eq!(
+        confirmed.activate_restored_project(&offline, 1).unwrap(),
+        receipt
+    );
+    assert_eq!(
+        active_binding(&confirmed, &created.registration_id),
+        committed
+    );
+    assert!(confirmed.read_project(&created.registration_id, 1).is_err());
+    assert!(
+        confirmed
+            .validate_write_batch(&created.registration_id, 1)
+            .is_err()
+    );
+    assert_eq!(
+        confirmed
+            .read_project(&created.registration_id, 2)
+            .unwrap()
+            .name,
+        "Captured title"
+    );
+    drop(locked);
+    assert_eq!(snapshot_fixture(&source), fault_bytes);
+    assert!(!source.join(PROJECT_LOCK).exists());
+    eprintln!(
+        "RESTORE source DB and 3 sidecars byte-identical; old lock absent; generation {} -> {} with one active binding",
+        old.descriptor.generation, committed.descriptor.generation
+    );
+}
+
+#[test]
+fn cross_volume_restore_rejects_offline_receipt_after_real_move_of_active_generation() {
+    let fixture = Fixture::new(Environment::Staging);
+    let (host, created) = setup_project(&fixture);
+    let capture = record_capture(&host, &created);
+    let Some(target) = cross_volume_target(&fixture, &host, &capture) else {
+        return;
+    };
+    let operation = new_operation_id().unwrap();
+    let offline = host
+        .restore_offline(
+            &operation,
+            &created.registration_id,
+            &capture.capture_id,
+            1,
+            target.directory.path(),
+            "stale",
+        )
+        .unwrap();
+    let snapshot = snapshot_fixture(&offline.final_root);
+    let candidate_id = Pin::dir(&offline.final_root, &host.owner).unwrap().id;
+    assert_eq!(candidate_id.volume_serial, target.serial);
+    let before = active_binding(&host, &created.registration_id);
+    assert_eq!(before.descriptor.generation, 1);
+    let moved = host
+        .move_project(
+            &new_operation_id().unwrap(),
+            &created.registration_id,
+            1,
+            &fixture.packages(),
+            "later",
+        )
+        .unwrap();
+    assert_eq!(moved.generation, offline.target_generation + 1);
+    let current = active_binding(&host, &created.registration_id);
+    assert_ne!(before.root_path, current.root_path);
+    assert_eq!(current.descriptor.operation_id, moved.operation_id);
+    assert!(host.activate_restored_project(&offline, 1).is_err());
+    assert!(
+        host.activate_restored_project(&offline, moved.generation)
+            .is_err()
+    );
+    assert_eq!(
+        host.recover_restore_activation(&offline.activation_operation_id)
+            .unwrap(),
+        None
+    );
+    assert_eq!(active_binding(&host, &created.registration_id), current);
+    assert_eq!(
+        Pin::dir(&offline.final_root, &host.owner).unwrap().id,
+        candidate_id
+    );
+    assert_eq!(snapshot_fixture(&offline.final_root), snapshot);
+    assert_eq!(
+        host.read_project(&created.registration_id, moved.generation)
+            .unwrap()
+            .name,
+        "Captured title"
+    );
+    eprintln!(
+        "RESTORE preserved cross-volume candidate at reserved generation {}; real MOVE advanced {} -> {} with one active binding",
+        offline.target_generation, before.descriptor.generation, moved.generation
     );
 }
