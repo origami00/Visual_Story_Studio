@@ -4,28 +4,167 @@ use std::{env, fs};
 
 use tempfile::{Builder, TempDir};
 
+use windows_sys::Win32::{
+    Foundation::{CloseHandle, ERROR_NO_TOKEN, HANDLE},
+    Security::{
+        DuplicateTokenEx, GetTokenInformation, RevertToSelf, SecurityImpersonation,
+        SetTokenInformation, TOKEN_ADJUST_DEFAULT, TOKEN_DUPLICATE, TOKEN_IMPERSONATE,
+        TOKEN_INFORMATION_CLASS, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenImpersonation,
+        TokenOwner, TokenUser,
+    },
+    System::Threading::{
+        GetCurrentProcess, GetCurrentThread, OpenProcessToken, OpenThreadToken, SetThreadToken,
+    },
+};
+
 use super::*;
+
+struct Token(HANDLE);
+
+impl Drop for Token {
+    fn drop(&mut self) {
+        // SAFETY: this owns the token handle returned by Windows.
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+// Default owner can be an enabled group on an elevated runner. Use only this
+// test thread's copy of the same process identity, with TokenUser as owner.
+struct FixtureOwner(std::marker::PhantomData<std::rc::Rc<()>>);
+
+impl FixtureOwner {
+    fn install() -> Self {
+        assert!(
+            thread_token().is_none(),
+            "unexpected prior fixture impersonation"
+        );
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: the process pseudo-handle is valid and raw is writable.
+        assert_os(unsafe {
+            OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY, &mut raw)
+        });
+        let primary = Token(raw);
+        let user = token_info(&primary, TokenUser, std::mem::size_of::<TOKEN_USER>());
+        let owner = token_info(&primary, TokenOwner, std::mem::size_of::<TOKEN_OWNER>());
+        // SAFETY: the OS populated these aligned buffers. Their pointers
+        // remain live until after the queries and SetTokenInformation.
+        let user_sid = unsafe { (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid };
+        let original_owner = unsafe { (*owner.as_ptr().cast::<TOKEN_OWNER>()).Owner };
+        let user_name = native_files::sid_string(user_sid).unwrap();
+        let original_owner = native_files::sid_string(original_owner).unwrap();
+        let classification = if original_owner == user_name {
+            "token user"
+        } else if original_owner == "S-1-5-32-544" {
+            "Administrators group"
+        } else {
+            "another SID in the token"
+        };
+        eprintln!("D3 fixture primary token default owner is {classification}");
+
+        let mut duplicate = std::ptr::null_mut();
+        // SAFETY: this duplicates the same subject into a non-inheritable handle
+        // with only the three access rights required by the fixture.
+        assert_os(unsafe {
+            DuplicateTokenEx(
+                primary.0,
+                TOKEN_QUERY | TOKEN_IMPERSONATE | TOKEN_ADJUST_DEFAULT,
+                std::ptr::null(),
+                SecurityImpersonation,
+                TokenImpersonation,
+                &mut duplicate,
+            )
+        });
+        let duplicate = Token(duplicate);
+        let default_owner = TOKEN_OWNER { Owner: user_sid };
+        // SAFETY: the input is a live TOKEN_OWNER pointing at the valid user SID.
+        assert_os(unsafe {
+            SetTokenInformation(
+                duplicate.0,
+                TokenOwner,
+                (&raw const default_owner).cast(),
+                std::mem::size_of::<TOKEN_OWNER>() as u32,
+            )
+        });
+        // SAFETY: Windows retains a reference to the valid duplicate for this thread.
+        assert_os(unsafe { SetThreadToken(std::ptr::null(), duplicate.0) });
+        let guard = Self(std::marker::PhantomData);
+        let current = thread_token().expect("fixture thread must use its own token");
+        let owner = token_info(&current, TokenOwner, std::mem::size_of::<TOKEN_OWNER>());
+        // SAFETY: Windows returned the SID in the aligned buffer above.
+        let scoped_owner = unsafe { (*owner.as_ptr().cast::<TOKEN_OWNER>()).Owner };
+        assert_eq!(native_files::sid_string(scoped_owner).unwrap(), user_name);
+        guard
+    }
+}
+
+impl Drop for FixtureOwner {
+    fn drop(&mut self) {
+        // SAFETY: this non-Send guard stays on the thread it configured.
+        if unsafe { RevertToSelf() } == 0 {
+            // Continuing a test process with an unrestored context is unsafe.
+            std::process::abort();
+        }
+    }
+}
+
+fn thread_token() -> Option<Token> {
+    let mut raw = std::ptr::null_mut();
+    // SAFETY: this queries the current thread's token using a writable output.
+    if unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &mut raw) } != 0 {
+        return Some(Token(raw));
+    }
+    let error = std::io::Error::last_os_error();
+    assert_eq!(error.raw_os_error(), Some(ERROR_NO_TOKEN as i32), "{error}");
+    None
+}
+
+fn token_info(
+    token: &Token,
+    class: TOKEN_INFORMATION_CLASS,
+    structure_bytes: usize,
+) -> Vec<std::mem::MaybeUninit<usize>> {
+    let mut bytes = 0;
+    // SAFETY: the null buffer and length zero request the required buffer size.
+    unsafe { GetTokenInformation(token.0, class, std::ptr::null_mut(), 0, &mut bytes) };
+    assert!(bytes as usize >= structure_bytes);
+    let mut storage = vec![
+        std::mem::MaybeUninit::<usize>::uninit();
+        (bytes as usize).div_ceil(std::mem::size_of::<usize>())
+    ];
+    // SAFETY: the aligned storage has enough writable bytes for this query.
+    assert_os(unsafe {
+        GetTokenInformation(
+            token.0,
+            class,
+            storage.as_mut_ptr().cast(),
+            bytes,
+            &mut bytes,
+        )
+    });
+    storage
+}
+
+fn assert_os(status: i32) {
+    assert_ne!(status, 0, "{}", std::io::Error::last_os_error());
+}
 
 struct Fixture {
     scope: TempDir,
     application: Application,
+    // Keep the scoped owner through TempDir cleanup.
+    _owner: FixtureOwner,
 }
 
 impl Fixture {
     fn new(environment: Environment) -> Self {
+        let owner_scope = FixtureOwner::install();
         let scope = Builder::new().prefix("vss-d3-new-").tempdir().unwrap();
         let fixture = Self {
             scope,
             application: Application { environment },
+            _owner: owner_scope,
         };
-        let owner = setup::user_sid().unwrap();
-        let grant = format!("*{owner}:(OI)(CI)(F)");
-        let acl = Command::new("icacls")
-            .arg(fixture.scope.path())
-            .args(["/grant:r", &grant, "/inheritance:r"])
-            .output()
-            .unwrap();
-        assert!(acl.status.success(), "{acl:?}");
+        grant_fixture_acl(fixture.scope.path());
         fs::create_dir_all(fixture.root()).unwrap();
         fs::create_dir(fixture.scope.path().join("ledger")).unwrap();
         let marker = Identity {
@@ -85,6 +224,17 @@ impl Fixture {
     }
 }
 
+fn grant_fixture_acl(path: &Path) {
+    let owner = setup::user_sid().unwrap();
+    let grant = format!("*{owner}:(OI)(CI)(F)");
+    let acl = Command::new("icacls")
+        .arg(path)
+        .args(["/grant:r", &grant, "/inheritance:r"])
+        .output()
+        .unwrap();
+    assert!(acl.status.success(), "{acl:?}");
+}
+
 fn synthetic_host(local_parent: &Path, app: Application) -> WindowsProjectHost {
     let name = local_parent
         .file_name()
@@ -119,6 +269,7 @@ fn native_child() {
         Ok("production") => Environment::Production,
         _ => panic!("invalid test environment"),
     };
+    let _owner = FixtureOwner::install();
     let host = synthetic_host(Path::new(&root), Application { environment });
     let id = env::var("VSS_D3_CHILD_ID").unwrap();
     if env::var("VSS_D3_CHILD_ACTION").as_deref() == Ok("expect-busy") {
@@ -509,4 +660,85 @@ fn trusted_dos_folder_alias_resolves_to_pinned_canonical_name() {
     assert!(native_files::pin_known_parent(&traversal, &owner).is_err());
     let unmanaged_alias = known.join("VISUALSTORYSTUDIO");
     assert!(Pin::dir(&unmanaged_alias, &owner).is_err());
+}
+
+#[test]
+fn fixture_owner_scope_restores_thread_context() {
+    assert!(thread_token().is_none());
+    let probe = Builder::new()
+        .prefix("vss-d3-new-owner-probe-")
+        .tempdir()
+        .unwrap();
+    grant_fixture_acl(probe.path());
+    let user = setup::user_sid().unwrap();
+    let owner = fixture_object_owner(probe.path());
+    eprintln!(
+        "D3 fixture object after DACL grant: owner={}, DACL present",
+        if owner == user {
+            "token user"
+        } else if owner == "S-1-5-32-544" {
+            "Administrators group"
+        } else {
+            "other"
+        },
+    );
+    let observed = native_files::pin_known_parent(probe.path(), &user);
+    if owner == user {
+        observed.expect("the user's fixture with the explicit DACL must pass");
+    } else {
+        assert_eq!(
+            observed.err().expect("different owner must fail").code,
+            PATH,
+        );
+    }
+    {
+        let fixture = Fixture::new(Environment::Development);
+        assert!(thread_token().is_some());
+        // The host uses the production owner/DACL checks on these objects.
+        // NEW also creates the SQLite journal, staging files and backup pair.
+        let host = fixture.host();
+        fixture.seed(&host);
+        host.initialize_registry_from_setup().unwrap();
+        host.new_project(&new_operation_id().unwrap(), "scope", "Owner scope")
+            .unwrap();
+    }
+    assert!(thread_token().is_none());
+}
+
+fn fixture_object_owner(path: &Path) -> String {
+    use windows_sys::Win32::{
+        Foundation::LocalFree,
+        Security::{
+            Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT},
+            DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
+        },
+    };
+    let name = native_files::wide(path.as_os_str());
+    let mut owner = std::ptr::null_mut();
+    let mut acl = std::ptr::null_mut();
+    let mut descriptor = std::ptr::null_mut();
+    // SAFETY: the fixture path is NUL-terminated and all outputs are writable.
+    let status = unsafe {
+        GetNamedSecurityInfoW(
+            name.as_ptr(),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            &mut owner,
+            std::ptr::null_mut(),
+            &mut acl,
+            std::ptr::null_mut(),
+            &mut descriptor,
+        )
+    };
+    assert_eq!(status, 0, "fixture security descriptor query failed");
+    let observed = if owner.is_null() || acl.is_null() {
+        None
+    } else {
+        Some(native_files::sid_string(owner))
+    };
+    // SAFETY: successful GetNamedSecurityInfoW transfers this allocation.
+    unsafe { LocalFree(descriptor) };
+    observed
+        .expect("fixture must have both owner and DACL")
+        .unwrap()
 }
