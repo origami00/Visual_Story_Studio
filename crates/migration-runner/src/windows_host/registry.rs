@@ -371,7 +371,7 @@ impl<'a> Registry<'a> {
             value.binding.descriptor != intent.descriptor
                 || value.binding.root_path != intent.final_root
                 || value.binding.verified_schema_version != SCHEMA
-                || !value.initial_empty_inventory
+                || value.initial_empty_inventory != intent.intake.is_none()
         }) {
             return Err(invalid("NEW intent phase and evidence disagree"));
         }

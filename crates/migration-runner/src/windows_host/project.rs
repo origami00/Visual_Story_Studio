@@ -6,8 +6,8 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use super::native_files::require_no_sidecars;
 use super::*;
 use crate::{
-    ErrorCode, JournalPolicy, MIGRATIONS, MigrationContext, MigrationRunner, WithCode, backup,
-    checks, connect, lineage, paths,
+    ErrorCode, MIGRATIONS, MigrationContext, MigrationRunner, WithCode, backup, checks, connect,
+    lineage, paths,
 };
 
 impl WindowsProjectHost {
@@ -37,24 +37,32 @@ impl WindowsProjectHost {
             stage: registry.package_parent.join(format!(".new-{operation_id}")),
             final_root: registry.package_parent.join(directory_name),
             parent: registry.target_parent.id,
+            intake: None,
         };
         ensure_absent(&intent.final_root)?;
         ensure_absent(&intent.stage)?;
         registry.insert_intent(&intent)?;
         boundary("intent");
-        self.run_new_intent(&registry, &intent)
+        self.run_new_intent(&registry, &intent, None)
     }
 
-    fn run_new_intent(
+    pub(super) fn run_new_intent(
         &self,
         registry: &Registry<'_>,
         intent: &Intent,
+        source: Option<(&Connection, &intake::OfflineSource)>,
     ) -> Result<ActivationReceipt> {
+        if intent.intake.is_some() != source.is_some() {
+            return Err(invalid("D4 source is required to build an intake stage"));
+        }
         ensure_absent(&intent.final_root)?;
         ensure_absent(&intent.stage)?;
-        let pair = self.build_stage(registry, intent)?;
+        let pair = self.build_stage(registry, intent, source.map(|(db, _)| db))?;
         let stage = ManagedProject::open(registry, &intent.descriptor, &intent.stage)?;
         let evidence = self.capture(&stage, intent, &pair)?;
+        if let (Some(intake), Some((_, offline))) = (&intent.intake, source) {
+            intake.confirm_unchanged(offline, &self.owner)?;
+        }
         registry.record_evidence(intent, &evidence)?;
         boundary("prepared");
         stage.revalidate()?;
@@ -71,10 +79,34 @@ impl WindowsProjectHost {
     /// Queries a NEW operation. Explicit resume can activate an already
     /// published candidate if its complete publication evidence matches.
     pub fn recover_new(&self, operation_id: &str, resume: bool) -> Result<NewRecovery> {
+        self.recover_creation(operation_id, resume, false)
+    }
+
+    /// Queries an intake. Explicit resume may activate a fully evidenced
+    /// published candidate. An intake paused before publication is preserved.
+    pub fn recover_fixed_001_import(
+        &self,
+        operation_id: &str,
+        resume: bool,
+    ) -> Result<NewRecovery> {
+        self.recover_creation(operation_id, resume, true)
+    }
+
+    fn recover_creation(
+        &self,
+        operation_id: &str,
+        resume: bool,
+        importing: bool,
+    ) -> Result<NewRecovery> {
         validate_uuid(operation_id)?;
         let registry = Registry::open(self)?;
         let state = registry.operation(operation_id)?;
         let intent = state.intent;
+        if intent.intake.is_some() != importing {
+            return Err(invalid(
+                "recovery entry point does not match the recorded creation type",
+            ));
+        }
         let staged = !absent(&intent.stage)?;
         let published = !absent(&intent.final_root)?;
         if staged && published {
@@ -97,9 +129,9 @@ impl WindowsProjectHost {
         }
         registry.expect_unbound(&intent)?;
         if !published {
-            if resume && !staged && state.evidence.is_none() {
+            if resume && !importing && !staged && state.evidence.is_none() {
                 return self
-                    .run_new_intent(&registry, &intent)
+                    .run_new_intent(&registry, &intent, None)
                     .map(NewRecovery::Committed);
             }
             return Ok(NewRecovery::PausedBeforePublication);
@@ -213,7 +245,12 @@ impl WindowsProjectHost {
         Ok(package)
     }
 
-    fn build_stage(&self, registry: &Registry<'_>, intent: &Intent) -> Result<String> {
+    fn build_stage(
+        &self,
+        registry: &Registry<'_>,
+        intent: &Intent,
+        source: Option<&Connection>,
+    ) -> Result<String> {
         intent.validate(registry, &intent.descriptor.operation_id)?;
         registry.expect_unbound(intent)?;
         fs::create_dir(&intent.stage).code(PATH)?;
@@ -237,12 +274,17 @@ impl WindowsProjectHost {
             .code(SQL)?;
         let migration = &MIGRATIONS[0];
         tx.execute_batch(migration.sql).code(SQL)?;
-        let time = timestamp()?;
-        tx.execute(
-            "INSERT INTO projects(id,name,created_at,updated_at) VALUES(?1,?2,?3,?3)",
-            params![intent.descriptor.project_id, intent.display_name, time],
-        )
-        .code(SQL)?;
+        if let (Some(intake), Some(source)) = (&intent.intake, source) {
+            intake::import(&tx, source)?;
+            intake.reconciliation.verify_baseline(&tx)?;
+        } else {
+            let time = timestamp()?;
+            tx.execute(
+                "INSERT INTO projects(id,name,created_at,updated_at) VALUES(?1,?2,?3,?3)",
+                params![intent.descriptor.project_id, intent.display_name, time],
+            )
+            .code(SQL)?;
+        }
         tx.pragma_update(None, "application_id", intent.descriptor.application_id)
             .code(SQL)?;
         lineage::register(&tx, migration, &self.release.version)?;
@@ -310,7 +352,10 @@ impl WindowsProjectHost {
         let mut db = package.connection(true)?;
         let snapshot = db.transaction().code(SQL)?;
         package.verify(&snapshot)?;
-        if project_info(&snapshot, &intent.descriptor.project_id)?.name != intent.display_name
+        if let Some(intake) = &intent.intake {
+            intake.reconciliation.verify_final(&snapshot)?;
+        } else if project_info(&snapshot, &intent.descriptor.project_id)?.name
+            != intent.display_name
             || !zero_business_data(&snapshot, &intent.descriptor.project_id)?
         {
             return Err(invalid(
@@ -340,6 +385,11 @@ impl WindowsProjectHost {
         let manifest = pair.join("manifest.json");
         let _manifest = Pin::file(&manifest, &self.owner)?;
         let pair_digest = backup::verify_managed_pair(&db_path, &manifest, package.context(), 1)?;
+        if let Some(intake) = &intent.intake {
+            let baseline = connect(&db_path, true)?;
+            intake.reconciliation.verify_baseline(&baseline)?;
+            baseline.close().map_err(|(_, error)| error).code(SQL)?;
+        }
         let database_sha256 = backup::digest_file(package.database_path())?;
         let descriptor_sha256 = lineage::sha256(&package.descriptor_bytes()?);
         package.revalidate()?;
@@ -354,7 +404,7 @@ impl WindowsProjectHost {
             },
             database_sha256,
             descriptor_sha256,
-            initial_empty_inventory: true,
+            initial_empty_inventory: intent.intake.is_none(),
             initial_pair_directory: pair_name.into(),
             initial_pair_db_sha256: pair_digest,
             initial_pair_manifest_sha256: backup::digest_file(&manifest)?,
@@ -439,17 +489,7 @@ impl<'a> ManagedProject<'a> {
         {
             return Err(invalid("package crossed the pinned parent volume"));
         }
-        let context = MigrationContext {
-            environment: registry.host.application.environment,
-            environment_id: descriptor.environment_id.clone(),
-            project_id: descriptor.project_id.clone(),
-            project_root: path.to_path_buf(),
-            database_path,
-            expected_application_id: descriptor.application_id,
-            app_version: registry.host.release.version.clone(),
-            minimum_app_versions: std::array::from_fn(|_| registry.host.release.version.clone()),
-            journal_policy: JournalPolicy::Preserve,
-        };
+        let context = registry.host.project_context(descriptor, path);
         let descriptor_path = path.join(DESCRIPTOR);
         let descriptor_pin = if absent(&descriptor_path)? {
             None

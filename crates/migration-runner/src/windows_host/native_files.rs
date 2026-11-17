@@ -1,6 +1,6 @@
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, Write};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
@@ -57,6 +57,23 @@ impl Pin {
         Self::open(path, false, Some(owner), false)
     }
 
+    pub fn offline_file(path: &Path, owner: &str) -> Result<Self> {
+        Self::open_with_name(
+            path,
+            false,
+            Some(owner),
+            false,
+            PinnedName::Exact,
+            FILE_SHARE_READ,
+        )
+    }
+
+    pub fn offline_reader(&self) -> Result<File> {
+        let mut file = self.file.try_clone().code(PATH_ERROR)?;
+        file.rewind().code(PATH_ERROR)?;
+        Ok(file)
+    }
+
     pub fn lock(path: &Path, owner: &str) -> Result<Self> {
         let pin = Self::open(path, false, Some(owner), true)?;
         match pin.file.try_lock() {
@@ -69,7 +86,14 @@ impl Pin {
     }
 
     fn open(path: &Path, directory: bool, owner: Option<&str>, lock: bool) -> Result<Self> {
-        Self::open_with_name(path, directory, owner, lock, PinnedName::Exact)
+        Self::open_with_name(
+            path,
+            directory,
+            owner,
+            lock,
+            PinnedName::Exact,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+        )
     }
 
     fn open_with_name(
@@ -78,6 +102,7 @@ impl Pin {
         owner: Option<&str>,
         lock: bool,
         name: PinnedName<'_>,
+        share: FILE_SHARE_MODE,
     ) -> Result<Self> {
         let mut options = OpenOptions::new();
         // SQLite shares reading, so a read pin is compatible with its data handles.
@@ -88,7 +113,7 @@ impl Pin {
             } else {
                 FILE_GENERIC_READ
             })
-            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .share_mode(share)
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
         let file = options.open(path).code(PATH_ERROR)?;
         let metadata = file.metadata().code(PATH_ERROR)?;
@@ -150,6 +175,10 @@ impl Pin {
                 file_id: id.FileId.Identifier,
             },
         })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
     pub fn revalidate(&self, directory: bool, owner: &str) -> Result<()> {
@@ -215,6 +244,7 @@ pub(super) fn pin_known_parent(path: &Path, owner: &str) -> Result<(PathBuf, Vec
             component_owner,
             false,
             PinnedName::ChildOf(parent),
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
         )?);
     }
     let last = pins.last().expect("absolute path has a root");

@@ -16,6 +16,22 @@ type Schema = Vec<Object>;
 static REFERENCES: [OnceLock<std::result::Result<Schema, String>>; 4] =
     [const { OnceLock::new() }; 4];
 
+#[cfg(windows)]
+pub(crate) fn verify_fixed_intake(db: &Connection) -> Result<()> {
+    if db
+        .prepare("SELECT 1 FROM main.sqlite_schema WHERE name IN ('sqlite_stat1', 'sqlite_stat4')")
+        .code(ErrorCode::MigrationSchemaMismatch)?
+        .exists([])
+        .code(ErrorCode::MigrationSchemaMismatch)?
+    {
+        return Err(MigrationError::new(
+            ErrorCode::MigrationSchemaMismatch,
+            "fixed 001 intake has extra planner statistics objects",
+        ));
+    }
+    verify(db, 1)
+}
+
 pub(crate) fn verify(db: &Connection, version: i64) -> Result<()> {
     let reference = REFERENCES[version as usize - 1]
         .get_or_init(|| reference_schema(version).map_err(|error| error.to_string()))
