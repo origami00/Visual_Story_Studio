@@ -1,4 +1,5 @@
 //! Windows Rust entry point for first registration and NEW.
+mod intake;
 mod native_files;
 mod project;
 mod registry;
@@ -16,6 +17,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{Environment, ErrorCode, MigrationError, Result, WithCode, product_preflight};
 
+pub use intake::Fixed001Source;
 use native_files::{FileId, Pin, absent, create_file, read_regular};
 pub(super) use project::ManagedProject;
 use registry::Registry;
@@ -129,6 +131,7 @@ struct Evidence {
     binding: Binding,
     database_sha256: String,
     descriptor_sha256: String,
+    // D3 NEW has an empty business inventory. D4 has separate reconciliation.
     initial_empty_inventory: bool,
     initial_pair_directory: String,
     initial_pair_db_sha256: String,
@@ -143,6 +146,8 @@ struct Intent {
     stage: PathBuf,
     final_root: PathBuf,
     parent: FileId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    intake: Option<intake::Intake>,
 }
 
 impl Intent {
@@ -154,13 +159,25 @@ impl Intent {
             .and_then(|name| name.to_str())
             .ok_or_else(|| invalid("missing target name"))?;
         validate_name(name)?;
-        validate_display_name(&self.display_name)?;
+        let stage_prefix = match &self.intake {
+            Some(intake) => {
+                intake.validate()?;
+                ".import-"
+            }
+            None => {
+                validate_display_name(&self.display_name)?;
+                ".new-"
+            }
+        };
         if self.descriptor.operation_id != operation
             || self.final_root != registry.package_parent.join(name)
-            || self.stage != registry.package_parent.join(format!(".new-{operation}"))
+            || self.stage
+                != registry
+                    .package_parent
+                    .join(format!("{stage_prefix}{operation}"))
             || self.parent != registry.target_parent.id
         {
-            return Err(invalid("invalid recorded NEW locations or generation"));
+            return Err(invalid("invalid recorded package locations or generation"));
         }
         Ok(())
     }
@@ -226,6 +243,7 @@ pub struct WindowsProjectHost {
     ledger: Ledger,
     _ancestors: Vec<Pin>,
     family: Pin,
+    install_root: Option<PathBuf>,
 }
 
 impl WindowsProjectHost {
@@ -238,7 +256,7 @@ impl WindowsProjectHost {
         let release = Release::embedded();
         preflight(app, &release)?;
         setup::identify_process(app)?;
-        let host = Self::from_local_parent(
+        let mut host = Self::from_local_parent(
             app,
             release,
             &setup::local_app_data()?,
@@ -255,6 +273,7 @@ impl WindowsProjectHost {
                 "project host storage and installed process directory overlap",
             ));
         }
+        host.install_root = Some(install.to_path_buf());
         Ok(host)
     }
 
@@ -282,6 +301,7 @@ impl WindowsProjectHost {
             ledger,
             _ancestors: ancestors,
             family,
+            install_root: None,
         };
         host.revalidate_root()?;
         Ok(host)

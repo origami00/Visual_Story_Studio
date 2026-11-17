@@ -1,3 +1,6 @@
+#[path = "intake_tests.rs"]
+mod intake_tests;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::{env, fs};
