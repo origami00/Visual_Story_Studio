@@ -34,21 +34,21 @@ struct Manifest {
 }
 
 pub(crate) fn create(
-    project: &paths::LockedProject,
+    root: &Path,
     source: &Connection,
     ctx: &MigrationContext,
     version: i64,
 ) -> Result<Backup> {
-    create_pair(project, source, ctx, version).code(ErrorCode::MigrationBackupFailed)
+    create_pair(root, source, ctx, version).code(ErrorCode::MigrationBackupFailed)
 }
 
 fn create_pair(
-    project: &paths::LockedProject,
+    root: &Path,
     source: &Connection,
     ctx: &MigrationContext,
     version: i64,
 ) -> Result<Backup> {
-    let parent = directory(&project.root.join("backups"))?;
+    let parent = directory(&root.join("backups"))?;
     let parent = directory(&parent.join("pre-migration"))?;
     let staging = tempfile::Builder::new()
         .prefix(".partial-")
@@ -164,7 +164,32 @@ fn sync_file(path: &Path) -> Result<()> {
         .code(ErrorCode::MigrationBackupFailed)
 }
 
-fn digest_file(path: &Path) -> Result<String> {
+#[cfg(windows)]
+pub(crate) fn verify_managed_pair(
+    database: &Path,
+    manifest: &Path,
+    context: &MigrationContext,
+    version: i64,
+) -> Result<String> {
+    let manifest = read_manifest(manifest)?;
+    let digest = digest_file(database)?;
+    if manifest.project_id != context.project_id
+        || manifest.environment_id != context.environment_id
+        || manifest.application_id != context.expected_application_id
+        || manifest.schema_version != version
+        || manifest.app_version != context.app_version.to_string()
+        || manifest.backup_sha256 != digest
+    {
+        return Err(MigrationError::new(
+            ErrorCode::MigrationBackupFailed,
+            "managed backup pair evidence is inconsistent",
+        ));
+    }
+    validate_database(database, context, version)?;
+    Ok(digest)
+}
+
+pub(crate) fn digest_file(path: &Path) -> Result<String> {
     let mut file = File::open(path).code(ErrorCode::MigrationBackupFailed)?;
     let mut hash = Sha256::new();
     std::io::copy(&mut file, &mut hash).code(ErrorCode::MigrationBackupFailed)?;

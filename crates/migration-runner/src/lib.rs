@@ -8,6 +8,9 @@ mod policy;
 mod scope;
 mod shape;
 
+#[cfg(windows)]
+pub mod windows_host;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -251,16 +254,40 @@ impl MigrationRunner {
     pub fn migrate(&self, ctx: &MigrationContext) -> Result<MigrationReport> {
         ctx.validate_write()?;
         let project = paths::LockedProject::open(ctx, true)?;
-        let preflight = connect(&project.database, true).and_then(|db| {
+
+        self.migrate_at(ctx, &project.root, &project.database, || Ok(()))
+    }
+
+    #[cfg(windows)]
+    fn migrate_managed(
+        &self,
+        project: &windows_host::ManagedProject<'_>,
+    ) -> Result<MigrationReport> {
+        let ctx = project.context();
+        ctx.validate_write()?;
+        self.migrate_at(ctx, &ctx.project_root, &ctx.database_path, || {
+            project.revalidate()
+        })
+    }
+
+    fn migrate_at(
+        &self,
+        ctx: &MigrationContext,
+        root: &Path,
+        database: &Path,
+        revalidate: impl Fn() -> Result<()>,
+    ) -> Result<MigrationReport> {
+        revalidate()?;
+        let preflight = connect(database, true).and_then(|db| {
             let state = lineage::read_state(&db, ctx)?;
             Ok((db, state))
         });
         let (db, state) = match preflight {
             Err(error) if error.code == ErrorCode::DatabaseRecoveryRequired => {
-                paths::check_recovery_header(&project.database, ctx.expected_application_id)?;
+                paths::check_recovery_header(database, ctx.expected_application_id)?;
                 // Reading through SQLite on a read-write handle lets SQLite
                 // roll back its hot journal while the same project lock is held.
-                let db = connect(&project.database, false)?;
+                let db = connect(database, false)?;
                 let state = lineage::read_state(&db, ctx)?;
                 (db, state)
             }
@@ -279,10 +306,11 @@ impl MigrationRunner {
             return Ok(report);
         }
 
-        report.backup = Some(backup::create(&project, &db, ctx, state.version)?);
+        report.backup = Some(backup::create(root, &db, ctx, state.version)?);
         drop(db);
         let result = (|| {
-            let mut db = connect(&project.database, false)?;
+            revalidate()?;
+            let mut db = connect(database, false)?;
             if matches!(ctx.journal_policy, JournalPolicy::EnableWal) {
                 let mode: String = db
                     .query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))
@@ -295,6 +323,7 @@ impl MigrationRunner {
                 }
             }
             for migration in plan.pending {
+                revalidate()?;
                 let tx = db
                     .transaction_with_behavior(TransactionBehavior::Immediate)
                     .code(ErrorCode::MigrationSqlFailed)?;
@@ -331,7 +360,8 @@ impl MigrationRunner {
                     Err(commit) => {
                         drop(db);
                         let recovery = (|| {
-                            let reopened = connect(&project.database, false)?;
+                            revalidate()?;
+                            let reopened = connect(database, false)?;
                             let state = lineage::read_state(&reopened, ctx)?;
                             let integrity = checks::verify(&reopened, ctx, state.version)?;
                             Ok::<_, MigrationError>((reopened, state, integrity))
