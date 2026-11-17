@@ -214,7 +214,12 @@ impl Fixture {
         host
     }
     fn child(&self, action: &str, operation_id: &str) -> ExitStatus {
-        Command::new(env::current_exe().unwrap())
+        self.child_command(action, operation_id).status().unwrap()
+    }
+
+    fn child_command(&self, action: &str, operation_id: &str) -> Command {
+        let mut command = Command::new(env::current_exe().unwrap());
+        command
             .args([
                 "--exact",
                 "windows_host::tests::native_child",
@@ -224,9 +229,8 @@ impl Fixture {
             .env("VSS_D3_CHILD_ENV", self.application.environment.id())
             .env("VSS_D3_CHILD_ID", operation_id)
             .env("VSS_D3_CHILD_ACTION", action)
-            .env("VSS_D3_CRASH_BOUNDARY", action)
-            .status()
-            .unwrap()
+            .env("VSS_D3_CRASH_BOUNDARY", action);
+        command
     }
 }
 
@@ -279,6 +283,17 @@ fn native_child() {
     let _cloud = native_files::fixture_cloud::Scope::bind(Path::new(&root));
     let host = synthetic_host(Path::new(&root), Application { environment });
     let id = env::var("VSS_D3_CHILD_ID").unwrap();
+    if let Ok(registration) = env::var("VSS_D3_MOVE_REGISTRATION") {
+        let packages = Path::new(&root)
+            .join("VisualStoryStudio")
+            .join(host.application.app_id())
+            .join("projects")
+            .join("packages");
+        let receipt = host
+            .move_project(&id, &registration, 1, &packages, "destination")
+            .unwrap();
+        panic!("process should have exited at a MOVE boundary: {receipt:?}");
+    }
     if env::var("VSS_D3_CHILD_ACTION").as_deref() == Ok("expect-busy") {
         assert_eq!(
             host.new_project(&id, "busy", "Busy").unwrap_err().code,
@@ -785,4 +800,347 @@ fn cloud_root_status_is_fail_closed_outside_bound_fixture() {
         }
     }
     assert!(check_sync_root_status(unavailable, &root).is_err());
+}
+
+#[test]
+fn move_same_volume_preserves_source_and_tracks_multiple_generations() {
+    let fixture = Fixture::new(Environment::Production);
+    let host = fixture.initialize();
+    let creation = host
+        .new_project(&new_operation_id().unwrap(), "old", "Original")
+        .unwrap();
+    host.test_write_display_name(&creation.registration_id, 1, "Saved in generation one")
+        .unwrap();
+    let old = fixture.packages().join("old");
+    let pairs = old.join("backups").join("pre-migration");
+    let first_pair = pairs.read_dir().unwrap().next().unwrap().unwrap().path();
+    let extra_pair = pairs.join("backup-extra1");
+    fs::create_dir(&extra_pair).unwrap();
+    for filename in ["database.sqlite", "manifest.json"] {
+        fs::copy(first_pair.join(filename), extra_pair.join(filename)).unwrap();
+    }
+    let source = snapshot_fixture(&old);
+    let (_, pins) = native_files::pin_known_parent(&fixture.packages(), &host.owner).unwrap();
+    let serial = pins.last().unwrap().id.volume_serial;
+    {
+        let registry = Registry::open(&host).unwrap();
+        let format: i64 = registry
+            .db
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(format, 1);
+    }
+    let first = host
+        .move_project(
+            &new_operation_id().unwrap(),
+            &creation.registration_id,
+            1,
+            &fixture.packages(),
+            "moved",
+        )
+        .unwrap();
+    assert_eq!(first.generation, 2);
+    assert_eq!(first.project_id, creation.project_id);
+    assert_eq!(first.registration_id, creation.registration_id);
+    assert_eq!(snapshot_fixture(&old), source);
+    assert!(host.read_project(&creation.registration_id, 1).is_err());
+    assert!(
+        host.validate_write_batch(&creation.registration_id, 1)
+            .is_err()
+    );
+    assert_eq!(
+        host.read_project(&first.registration_id, 2).unwrap().name,
+        "Saved in generation one"
+    );
+    {
+        let registry = Registry::open(&host).unwrap();
+        let binding = registry.binding(&first.registration_id).unwrap();
+        assert_eq!(binding.root.volume_serial, serial);
+        assert_eq!(binding.database.volume_serial, serial);
+        let count: i64 = registry
+            .db
+            .query_row("SELECT count(*) FROM active_binding", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+        let format: i64 = registry
+            .db
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(format, 2);
+    }
+    let moved_pair = fixture
+        .packages()
+        .join("moved")
+        .join("backups")
+        .join("pre-migration")
+        .join("backup-extra1");
+    let held_pair = fixture.scope.path().join("held-extra");
+    fs::rename(&moved_pair, &held_pair).unwrap();
+    assert!(
+        host.move_project(
+            &new_operation_id().unwrap(),
+            &first.registration_id,
+            2,
+            &fixture.packages(),
+            "again",
+        )
+        .is_err()
+    );
+    fs::rename(held_pair, moved_pair).unwrap();
+    let second = host
+        .move_project(
+            &new_operation_id().unwrap(),
+            &first.registration_id,
+            2,
+            &fixture.packages(),
+            "again",
+        )
+        .unwrap();
+    assert_eq!(second.generation, 3);
+    assert_eq!(
+        host.recover_move(&first.operation_id, true).unwrap(),
+        MoveRecovery::Committed(first.clone())
+    );
+    assert_eq!(
+        host.recover_move(&second.operation_id, false).unwrap(),
+        MoveRecovery::Committed(second)
+    );
+    assert_eq!(
+        host.recover_new(&creation.operation_id, false).unwrap(),
+        NewRecovery::Committed(creation)
+    );
+    assert_eq!(snapshot_fixture(&old), source);
+}
+
+#[test]
+fn move_cross_volume_native_handle_serials_and_original_bytes() {
+    let fixture = Fixture::new(Environment::Staging);
+    let host = fixture.initialize();
+    let target = Builder::new()
+        .prefix("vss-d3-new-move-volume-")
+        .tempdir_in(Path::new(env!("CARGO_MANIFEST_DIR")).join("target"))
+        .unwrap();
+    grant_fixture_acl(target.path());
+    let _cloud = native_files::fixture_cloud::Scope::bind_target_volume(target.path());
+    let (_, source_pins) =
+        native_files::pin_known_parent(&fixture.packages(), &host.owner).unwrap();
+    let (_, target_pins) = native_files::pin_known_parent(target.path(), &host.owner).unwrap();
+    let source_volume = source_pins.last().unwrap().id.volume_serial;
+    let target_volume = target_pins.last().unwrap().id.volume_serial;
+    if source_volume == target_volume {
+        eprintln!(
+            "MOVE cross-volume skipped: Windows Temp and the Cargo build target are on the same NTFS volume"
+        );
+        return;
+    }
+    eprintln!(
+        "MOVE used native NTFS volume identity {source_volume:#018x} -> {target_volume:#018x}"
+    );
+    let old = host
+        .new_project(&new_operation_id().unwrap(), "source", "Cross volume")
+        .unwrap();
+    let source = snapshot_fixture(&fixture.packages().join("source"));
+    let moved = host
+        .move_project(
+            &new_operation_id().unwrap(),
+            &old.registration_id,
+            1,
+            target.path(),
+            "cross",
+        )
+        .unwrap();
+    let reopened = fixture.host();
+    assert_eq!(
+        reopened
+            .read_project(&moved.registration_id, moved.generation)
+            .unwrap()
+            .name,
+        "Cross volume"
+    );
+    let registry = Registry::open(&reopened).unwrap();
+    let binding = registry.binding(&moved.registration_id).unwrap();
+    assert_eq!(binding.root.volume_serial, target_volume);
+    assert_eq!(binding.database.volume_serial, target_volume);
+    assert_eq!(binding.lock.volume_serial, target_volume);
+    assert_eq!(snapshot_fixture(&fixture.packages().join("source")), source);
+}
+
+#[test]
+fn move_rejects_conflicts_and_unverified_persistent_inputs() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let old = host
+        .new_project(&new_operation_id().unwrap(), "source", "Old")
+        .unwrap();
+    let old_path = fixture.packages().join("source");
+    let operation = new_operation_id().unwrap();
+    let packages = fixture.packages();
+    fs::create_dir(packages.join("OCCUPIED")).unwrap();
+    let stage = packages.join(format!(".move-{operation}"));
+    fs::create_dir(&stage).unwrap();
+    assert!(
+        host.move_project(&operation, &old.registration_id, 1, &packages, "clear")
+            .is_err()
+    );
+    fs::remove_dir(stage).unwrap();
+    assert!(
+        host.move_project(&operation, &old.registration_id, 1, &packages, "occupied")
+            .is_err()
+    );
+    assert!(
+        host.move_project(
+            &operation,
+            &old.registration_id,
+            1,
+            &old_path.join("data"),
+            "nested"
+        )
+        .is_err()
+    );
+    fs::write(old_path.join("assets").join("unexplained.bin"), b"keep").unwrap();
+    assert!(
+        host.move_project(&operation, &old.registration_id, 1, &packages, "clear")
+            .is_err()
+    );
+    assert_eq!(
+        host.read_project(&old.registration_id, 1).unwrap().name,
+        "Old"
+    );
+    assert!(host.recover_move(&operation, false).is_err());
+    assert!(!packages.join("clear").exists());
+    assert_eq!(
+        fs::read(old_path.join("assets").join("unexplained.bin")).unwrap(),
+        b"keep"
+    );
+}
+
+#[test]
+fn move_recovery_survives_native_process_exit_at_every_boundary() {
+    for phase in [
+        "move-intent",
+        "move-prepared",
+        "move-published",
+        "move-pointer",
+        "move-readback",
+    ] {
+        let fixture = Fixture::new(Environment::Production);
+        let origin = fixture
+            .initialize()
+            .new_project(&new_operation_id().unwrap(), "source", "Original")
+            .unwrap();
+        let old_path = fixture.packages().join("source");
+        let source = snapshot_fixture(&old_path);
+        let operation = new_operation_id().unwrap();
+        let result = fixture
+            .child_command(phase, &operation)
+            .env("VSS_D3_MOVE_REGISTRATION", &origin.registration_id)
+            .status()
+            .unwrap();
+        assert_eq!(result.code(), Some(93), "{phase}");
+        let reopened = fixture.host();
+        let recovery = reopened.recover_move(&operation, false).unwrap();
+        match phase {
+            "move-intent" => {
+                assert_eq!(recovery, MoveRecovery::PausedBeforePublication);
+                assert!(reopened.read_project(&origin.registration_id, 1).is_err());
+                let old_db = old_path.join(DATABASE);
+                let source_pages = fs::read(&old_db).unwrap();
+                let outside = crate::connect(&old_db, false).unwrap();
+                outside
+                    .execute("UPDATE projects SET name='out of band change'", [])
+                    .unwrap();
+                outside.close().unwrap();
+                assert!(reopened.recover_move(&operation, false).is_err());
+                assert!(reopened.recover_move(&operation, true).is_err());
+                assert!(reopened.abandon_pending_move(&operation).is_err());
+                assert!(!fixture.packages().join("destination").exists());
+                fs::write(old_db, source_pages).unwrap();
+                reopened.abandon_pending_move(&operation).unwrap();
+                assert_eq!(
+                    reopened.recover_move(&operation, true).unwrap(),
+                    MoveRecovery::Abandoned
+                );
+                let retry = reopened
+                    .move_project(
+                        &new_operation_id().unwrap(),
+                        &origin.registration_id,
+                        1,
+                        &fixture.packages(),
+                        "destination",
+                    )
+                    .unwrap();
+                assert_eq!(retry.generation, 3);
+            }
+            "move-prepared" => {
+                assert_eq!(recovery, MoveRecovery::PausedBeforePublication);
+                assert!(
+                    reopened
+                        .validate_write_batch(&origin.registration_id, 1)
+                        .is_err()
+                );
+                reopened.abandon_pending_move(&operation).unwrap();
+                assert_eq!(
+                    reopened
+                        .read_project(&origin.registration_id, 1)
+                        .unwrap()
+                        .name,
+                    "Original"
+                );
+                assert!(
+                    fixture
+                        .packages()
+                        .join(format!(".move-{operation}"))
+                        .exists()
+                );
+            }
+            "move-published" => {
+                assert_eq!(recovery, MoveRecovery::PublishedAwaitingActivation);
+                assert!(reopened.read_project(&origin.registration_id, 1).is_err());
+                let destination = fixture.packages().join("destination");
+                let db = destination.join(DATABASE);
+                let original = fs::read(&db).unwrap();
+                fs::write(&db, b"corrupt candidate").unwrap();
+                assert!(reopened.recover_move(&operation, true).is_err());
+                assert!(reopened.abandon_pending_move(&operation).is_err());
+                assert_eq!(fs::read(&db).unwrap(), b"corrupt candidate");
+                fs::write(db, original).unwrap();
+                let resumed = reopened.recover_move(&operation, true).unwrap();
+                assert!(matches!(resumed, MoveRecovery::Committed(_)));
+            }
+            _ => {
+                assert!(matches!(recovery, MoveRecovery::Committed(_)));
+                assert_eq!(reopened.recover_move(&operation, true).unwrap(), recovery);
+                assert!(reopened.read_project(&origin.registration_id, 1).is_err());
+                assert_eq!(
+                    reopened
+                        .read_project(&origin.registration_id, 2)
+                        .unwrap()
+                        .name,
+                    "Original"
+                );
+            }
+        }
+        assert_eq!(snapshot_fixture(&old_path), source);
+    }
+}
+
+fn snapshot_fixture(path: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    fn visit(root: &Path, parent: &Path, found: &mut Vec<(PathBuf, Vec<u8>)>) {
+        for item in fs::read_dir(parent).unwrap() {
+            let item = item.unwrap();
+            if item.file_type().unwrap().is_dir() {
+                visit(root, &item.path(), found);
+            } else {
+                let path = item.path();
+                found.push((
+                    path.strip_prefix(root).unwrap().into(),
+                    fs::read(&path).unwrap(),
+                ));
+            }
+        }
+    }
+    let mut found = Vec::new();
+    visit(path, path, &mut found);
+    found.sort();
+    found
 }

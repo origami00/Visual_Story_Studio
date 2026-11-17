@@ -116,13 +116,18 @@ impl WindowsProjectHost {
             if staged
                 || !published
                 || state.evidence.as_ref().map(|value| &value.binding) != Some(&receipt)
-                || registry.binding(&intent.descriptor.registration_id)? != receipt
+                || registry
+                    .creation_ancestor(&registry.binding(&intent.descriptor.registration_id)?)?
+                    != receipt
             {
                 return Err(invalid(
                     "completed NEW has contradictory receipt, paths or binding",
                 ));
             }
-            let _package = self.verified_bound(&registry, &receipt)?;
+            let _package = self.verified_bound(
+                &registry,
+                &registry.binding(&intent.descriptor.registration_id)?,
+            )?;
             return Ok(NewRecovery::Committed(ActivationReceipt::from(
                 &receipt.descriptor,
             )));
@@ -209,11 +214,25 @@ impl WindowsProjectHost {
         })
     }
 
-    fn verified_bound<'a>(
+    pub(super) fn verified_bound<'a>(
         &self,
         registry: &'a Registry<'_>,
         binding: &Binding,
     ) -> Result<ManagedProject<'a>> {
+        if registry.has_pending_move(&binding.descriptor.registration_id)? {
+            return Err(invalid("project has a pending MOVE"));
+        }
+        self.verified_binding_package(registry, binding)
+    }
+
+    pub(super) fn verified_binding_package<'a>(
+        &self,
+        registry: &'a Registry<'_>,
+        binding: &Binding,
+    ) -> Result<ManagedProject<'a>> {
+        if binding.descriptor.generation > 1 {
+            return self.verified_move_package(registry, binding);
+        }
         self.validate_descriptor(&binding.descriptor)?;
         let record = registry.operation(&binding.descriptor.operation_id)?;
         if record.receipt.as_ref() != Some(binding)
@@ -459,22 +478,34 @@ pub(crate) struct ManagedProject<'a> {
     registry: &'a Registry<'a>,
     context: MigrationContext,
     descriptor: Descriptor,
-    root: Pin,
+    pub(super) root: Pin,
     data: Pin,
-    db: Pin,
-    lock: Pin,
+    pub(super) db: Pin,
+    pub(super) lock: Pin,
     descriptor_pin: Option<Pin>,
-    active_binding: Option<Binding>,
+    pub(super) active_binding: Option<Binding>,
+    external_parent: Option<std::rc::Rc<super::relocate::MoveParent>>,
 }
 
 impl<'a> ManagedProject<'a> {
     fn open(registry: &'a Registry<'_>, descriptor: &Descriptor, path: &Path) -> Result<Self> {
+        Self::open_in(registry, descriptor, path, None)
+    }
+
+    pub(super) fn open_in(
+        registry: &'a Registry<'_>,
+        descriptor: &Descriptor,
+        path: &Path,
+        external_parent: Option<std::rc::Rc<super::relocate::MoveParent>>,
+    ) -> Result<Self> {
         registry.host.validate_descriptor(descriptor)?;
-        registry
-            .target_parent
-            .revalidate(true, &registry.host.owner)?;
-        if path.parent() != Some(registry.package_parent.as_path()) {
-            return Err(invalid("package is outside the host-controlled parent"));
+        let (parent, parent_path) = external_parent.as_ref().map_or(
+            (&registry.target_parent, registry.package_parent.as_path()),
+            |parent| (parent.pin(), parent.path()),
+        );
+        parent.revalidate(true, &registry.host.owner)?;
+        if path.parent() != Some(parent_path) {
+            return Err(invalid("package is outside the pinned destination parent"));
         }
         let owner = &registry.host.owner;
         let root = Pin::dir(path, owner)?;
@@ -485,7 +516,7 @@ impl<'a> ManagedProject<'a> {
         let db = Pin::file(&database_path, owner)?;
         if [root.id, lock.id, data.id, db.id]
             .iter()
-            .any(|id| id.volume_serial != registry.target_parent.id.volume_serial)
+            .any(|id| id.volume_serial != parent.id.volume_serial)
         {
             return Err(invalid("package crossed the pinned parent volume"));
         }
@@ -507,6 +538,7 @@ impl<'a> ManagedProject<'a> {
             lock,
             descriptor_pin,
             active_binding,
+            external_parent,
         };
         package.revalidate()?;
         Ok(package)
@@ -516,16 +548,19 @@ impl<'a> ManagedProject<'a> {
         &self.context
     }
 
-    fn root_path(&self) -> &Path {
+    pub(super) fn root_path(&self) -> &Path {
         &self.context.project_root
     }
 
-    fn database_path(&self) -> &Path {
+    pub(super) fn database_path(&self) -> &Path {
         &self.context.database_path
     }
 
     fn revalidate_identity(&self) -> Result<()> {
         self.registry.revalidate()?;
+        if let Some(parent) = &self.external_parent {
+            parent.pin().revalidate(true, &self.registry.host.owner)?;
+        }
         let owner = &self.registry.host.owner;
         self.root.revalidate(true, owner)?;
         self.data.revalidate(true, owner)?;
@@ -548,7 +583,7 @@ impl<'a> ManagedProject<'a> {
         require_no_sidecars(self.database_path())
     }
 
-    fn connection(&self, read_only: bool) -> Result<Connection> {
+    pub(super) fn connection(&self, read_only: bool) -> Result<Connection> {
         self.revalidate()?;
         paths::check_legacy_read_journal(self.database_path())?;
         let db = connect(self.database_path(), read_only)?;
@@ -563,7 +598,7 @@ impl<'a> ManagedProject<'a> {
         Ok(db)
     }
 
-    fn verify(&self, db: &Connection) -> Result<()> {
+    pub(super) fn verify(&self, db: &Connection) -> Result<()> {
         if lineage::read_state(db, &self.context)?.version != SCHEMA {
             return Err(invalid("project is not verified standard schema 4"));
         }
@@ -571,7 +606,7 @@ impl<'a> ManagedProject<'a> {
         Ok(())
     }
 
-    fn verify_descriptor(&self) -> Result<()> {
+    pub(super) fn verify_descriptor(&self) -> Result<()> {
         let descriptor: Descriptor = parse(&self.descriptor_bytes()?)?;
         if descriptor != self.descriptor {
             return Err(invalid(
@@ -581,7 +616,7 @@ impl<'a> ManagedProject<'a> {
         Ok(())
     }
 
-    fn descriptor_bytes(&self) -> Result<Vec<u8>> {
+    pub(super) fn descriptor_bytes(&self) -> Result<Vec<u8>> {
         let owner = &self.registry.host.owner;
         self.descriptor_pin
             .as_ref()
@@ -590,7 +625,7 @@ impl<'a> ManagedProject<'a> {
         read_regular(&self.root_path().join(DESCRIPTOR), owner, 16384)
     }
 
-    fn match_binding(&self, binding: &Binding) -> Result<()> {
+    pub(super) fn match_binding(&self, binding: &Binding) -> Result<()> {
         if self.descriptor != binding.descriptor
             || self.root_path() != binding.root_path
             || self.root.id != binding.root
