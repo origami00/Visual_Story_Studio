@@ -6,7 +6,7 @@
 
 [原验收范围](FND011_ACCEPTANCE_PACKAGE.md) · [本轮回执](reports/2026-11-16-g1-acceptance-development-report.md)
 
-## 2026-11-15 初始部署样本
+## 2026-11-18 用户批准的模型升级\n\n用户决定将原 GPT-6 Astra 岗位统一升级为 GPT-6.2 Astra（`gpt-6.2-astra`），将原 GPT-6.1 Sol 岗位统一升级为 GPT-6.2 Sol（`gpt-6.2-sol`）。Terra 与 Luna 保持原配置；30 岗位职责、推理强度、权限和并发治理不变。\n\n本次配置升级已在独立分支 `chore/gpt-6-2-agent-model-upgrade` 修改对应岗位 TOML。当前客户端是否识别并成功启动两个新模型，尚待在用户的 Codex 桌面端进行回读和真实启动验证；不得将配置提交等同于运行验收。历史部署表保留 2026-11-15 当时模型 ID，不回写历史记录。\n\n## 2026-11-15 初始部署样本
 
 **工作树：** `F:/VSS-Worktrees/fnd003-deploy`，分支 `codex/fnd003-deploy`
 
