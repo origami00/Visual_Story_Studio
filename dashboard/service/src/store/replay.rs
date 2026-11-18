@@ -1,0 +1,394 @@
+//! Project-scoped, finite reads for the ROUND snapshot and replay protocol.
+//!
+//! Authorization and generation/scope binding belong to the HTTP layer. Each
+//! call finishes its read transaction before returning any owned response data;
+//! no stream or slow client can retain a SQLite transaction through these types.
+
+use serde::Serialize;
+use sqlx::{Connection, Row, SqliteConnection};
+
+use super::RoundStore;
+
+pub(crate) const REPLAY_LIMIT: usize = 16;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ReplayBounds {
+    /// Global committed event watermark, including events outside this project.
+    pub head: i64,
+    /// Minimum valid last-applied cursor for this project's seven-day window.
+    pub floor: i64,
+}
+
+#[derive(Debug)]
+pub(crate) struct RoundSnapshot {
+    pub bounds: ReplayBounds,
+    pub observed_at: String,
+    pub name: String,
+    pub repository_id: String,
+    pub tasks: Vec<SnapshotTask>,
+    pub sessions: Vec<SnapshotSession>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct SnapshotTask {
+    pub task_uuid: String,
+    pub task_id: String,
+    pub title: String,
+    pub status: String,
+    // Decimal strings preserve SQLite's full i64 range in browser JSON.
+    pub row_version: String,
+    pub last_event_sequence: Option<String>,
+    pub parent_task_uuid: Option<String>,
+    pub owner_agent_uuid: Option<String>,
+    pub reviewer_agent_uuid: Option<String>,
+    pub archived_at: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct SnapshotSession {
+    pub session_id: String,
+    pub session_number: String,
+    pub session_status: String,
+    pub started_at: String,
+}
+
+#[derive(Debug)]
+pub(crate) struct ReplayBatch {
+    pub bounds: ReplayBounds,
+    pub events: Vec<ReplayRow>,
+}
+
+#[derive(Debug)]
+pub(crate) struct ReplayRow {
+    pub sequence: i64,
+    pub event_id: String,
+    pub event_type: String,
+    pub task_uuid: Option<String>,
+    pub row_version: Option<i64>,
+}
+
+// This first SELECT establishes the SQLite read snapshot and samples its time.
+// The floor uses SQLite receipt time, never the source's occurred_at clock.
+// Facts remain append-only: expiry changes the replay boundary, not storage.
+type ProjectRead = (String, String, i64, i64, String);
+
+async fn project_read(
+    connection: &mut SqliteConnection,
+    project: &str,
+) -> Result<Option<ProjectRead>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT p.name, p.repository_id,
+           COALESCE((SELECT MAX(sequence_number) FROM development_events), 0),
+           COALESCE((SELECT MAX(sequence_number) FROM development_events
+                     WHERE project_id = p.project_id
+                       AND julianday(received_at) < julianday('now', '-7 days')), 0),
+           strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         FROM projects p WHERE p.project_id = ?",
+    )
+    .bind(project)
+    .fetch_optional(connection)
+    .await
+}
+
+impl RoundStore {
+    /// Reads all implemented ROUND task and development-session collections
+    /// together with their bounds. This is not the future full dashboard schema
+    /// (agents, Git, quality, risks, ADRs and reports are separate work).
+    pub(crate) async fn round_snapshot(
+        &mut self,
+        project: &str,
+    ) -> Result<Option<RoundSnapshot>, sqlx::Error> {
+        let mut transaction = self.connection.begin().await?;
+        let Some((name, repository_id, head, floor, observed_at)) =
+            project_read(&mut transaction, project).await?
+        else {
+            transaction.commit().await?;
+            return Ok(None);
+        };
+
+        let tasks = sqlx::query(
+            "SELECT t.task_uuid, t.task_id, t.title, p.status,
+                    CAST(p.row_version AS TEXT) AS row_version,
+                    CAST(p.last_event_sequence AS TEXT) AS last_event_sequence,
+                    t.parent_task_uuid, t.owner_agent_uuid,
+                    t.reviewer_agent_uuid, t.archived_at
+             FROM development_tasks t
+             JOIN task_projection p
+               ON p.project_id = t.project_id AND p.task_uuid = t.task_uuid
+             WHERE t.project_id = ? ORDER BY t.task_id, t.task_uuid",
+        )
+        .bind(project)
+        .fetch_all(&mut *transaction)
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok(SnapshotTask {
+                task_uuid: row.try_get("task_uuid")?,
+                task_id: row.try_get("task_id")?,
+                title: row.try_get("title")?,
+                status: row.try_get("status")?,
+                row_version: row.try_get("row_version")?,
+                last_event_sequence: row.try_get("last_event_sequence")?,
+                parent_task_uuid: row.try_get("parent_task_uuid")?,
+                owner_agent_uuid: row.try_get("owner_agent_uuid")?,
+                reviewer_agent_uuid: row.try_get("reviewer_agent_uuid")?,
+                archived_at: row.try_get("archived_at")?,
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()?;
+
+        let sessions = sqlx::query(
+            "SELECT s.session_id, CAST(s.session_number AS TEXT) AS session_number,
+                    s.session_status, s.started_at
+             FROM development_sessions s WHERE s.project_id = ?
+             ORDER BY s.session_number, s.session_id",
+        )
+        .bind(project)
+        .fetch_all(&mut *transaction)
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok(SnapshotSession {
+                session_id: row.try_get("session_id")?,
+                session_number: row.try_get("session_number")?,
+                session_status: row.try_get("session_status")?,
+                started_at: row.try_get("started_at")?,
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()?;
+
+        transaction.commit().await?;
+        Ok(Some(RoundSnapshot {
+            bounds: ReplayBounds { head, floor },
+            observed_at,
+            name,
+            repository_id,
+            tasks,
+            sessions,
+        }))
+    }
+
+    /// Returns at most REPLAY_LIMIT safe rows from one committed read snapshot.
+    /// Out-of-window or future cursors return their bounds and no rows so the
+    /// caller can distinguish 410 from 400 before starting an SSE response.
+    pub(crate) async fn replay_after(
+        &mut self,
+        project: &str,
+        after: i64,
+    ) -> Result<Option<ReplayBatch>, sqlx::Error> {
+        let mut transaction = self.connection.begin().await?;
+        let Some((_, _, head, floor, _)) = project_read(&mut transaction, project).await? else {
+            transaction.commit().await?;
+            return Ok(None);
+        };
+
+        let events = if after < floor || after > head {
+            Vec::new()
+        } else {
+            sqlx::query(
+                "SELECT sequence_number, event_id, event_type, task_uuid,
+                        result_task_version
+                 FROM development_events
+                 WHERE project_id = ? AND sequence_number > ? AND sequence_number <= ?
+                 ORDER BY sequence_number LIMIT ?",
+            )
+            .bind(project)
+            .bind(after)
+            .bind(head)
+            .bind(REPLAY_LIMIT as i64)
+            .fetch_all(&mut *transaction)
+            .await?
+            .into_iter()
+            .map(|row| {
+                Ok(ReplayRow {
+                    sequence: row.try_get("sequence_number")?,
+                    event_id: row.try_get("event_id")?,
+                    event_type: row.try_get("event_type")?,
+                    task_uuid: row.try_get("task_uuid")?,
+                    row_version: row.try_get("result_task_version")?,
+                })
+            })
+            .collect::<Result<Vec<_>, sqlx::Error>>()?
+        };
+
+        transaction.commit().await?;
+        Ok(Some(ReplayBatch {
+            bounds: ReplayBounds { head, floor },
+            events,
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{InitialTaskStatus, NewDevelopmentSession, NewProject, NewTask};
+
+    async fn fixture() -> RoundStore {
+        let connection = SqliteConnection::connect("sqlite::memory:").await.unwrap();
+        let mut store = RoundStore { connection };
+        sqlx::raw_sql(include_str!("../../migrations/0001_round.sql"))
+            .execute(&mut store.connection)
+            .await
+            .unwrap();
+        for project in ["synthetic-a", "synthetic-b"] {
+            store
+                .register_project(NewProject {
+                    project_id: project,
+                    repository_id: project,
+                    name: project,
+                })
+                .await
+                .unwrap();
+            store
+                .register_task(NewTask {
+                    project_id: project,
+                    task_uuid: "00000000-0000-4000-8000-000000000001",
+                    task_id: "SYNTHETIC-01",
+                    title: project,
+                    initial_status: InitialTaskStatus::Ready,
+                })
+                .await
+                .unwrap();
+            store
+                .register_development_session(NewDevelopmentSession {
+                    project_id: project,
+                    session_id: "00000000-0000-4000-8000-000000000002",
+                    session_number: 9_007_199_254_740_993,
+                    initiator: "synthetic-private-principal",
+                })
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO event_sources(project_id, source_id, principal_id, source_kind)
+                 VALUES (?, 'synthetic-source', 'synthetic-private-principal', 'operator')",
+            )
+            .bind(project)
+            .execute(&mut store.connection)
+            .await
+            .unwrap();
+        }
+        store
+    }
+
+    async fn event(store: &mut RoundStore, project: &str, index: i64, receipt: &str) {
+        sqlx::query(
+            r#"INSERT INTO development_events(
+                event_id, project_id, source_id, principal_id, event_type,
+                schema_version, idempotency_key, canonical_hash,
+                development_session_id, occurred_at, received_at, payload_json)
+             VALUES (?, ?, 'synthetic-source', 'synthetic-private-principal',
+                     'synthetic.observed', 1, ?, zeroblob(32),
+                     '00000000-0000-4000-8000-000000000002',
+                     '2000-01-01T00:00:00.000Z', ?,
+                     '{"synthetic_private_payload":"must not be exported"}')"#,
+        )
+        .bind(format!("synthetic-event-{index}"))
+        .bind(project)
+        .bind(format!("synthetic-key-{index}"))
+        .bind(receipt)
+        .execute(&mut store.connection)
+        .await
+        .unwrap();
+    }
+
+    async fn now(store: &mut RoundStore) -> String {
+        sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')")
+            .fetch_one(&mut store.connection)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn snapshot_has_global_head_and_only_project_core_records() {
+        let mut store = fixture().await;
+        let receipt = now(&mut store).await;
+        event(&mut store, "synthetic-b", 1, &receipt).await;
+        let snapshot = store.round_snapshot("synthetic-a").await.unwrap().unwrap();
+        assert_eq!(snapshot.bounds, ReplayBounds { head: 1, floor: 0 });
+        assert_eq!(snapshot.name, "synthetic-a");
+        assert_eq!(snapshot.repository_id, "synthetic-a");
+        assert!(snapshot.observed_at.ends_with('Z'));
+        assert_eq!(snapshot.tasks.len(), 1);
+        let task = serde_json::to_value(&snapshot.tasks[0]).unwrap();
+        assert_eq!(task["title"], "synthetic-a");
+        assert_eq!(task["row_version"], "0");
+        assert!(task["last_event_sequence"].is_null());
+        assert_eq!(snapshot.sessions.len(), 1);
+        let session = serde_json::to_value(&snapshot.sessions[0]).unwrap();
+        assert_eq!(session["session_number"], "9007199254740993");
+        assert!(session.get("initiator").is_none());
+        assert!(store.round_snapshot("absent").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn replay_is_bounded_ordered_and_scoped_without_requiring_contiguous_ids() {
+        let mut store = fixture().await;
+        let receipt = now(&mut store).await;
+        for index in 1..=40 {
+            let project = if index % 2 == 0 {
+                "synthetic-a"
+            } else {
+                "synthetic-b"
+            };
+            event(&mut store, project, index, &receipt).await;
+        }
+        let batch = store.replay_after("synthetic-a", 0).await.unwrap().unwrap();
+        assert_eq!(batch.bounds, ReplayBounds { head: 40, floor: 0 });
+        assert_eq!(batch.events.len(), REPLAY_LIMIT);
+        assert_eq!(batch.events[0].sequence, 2);
+        assert_eq!(batch.events[REPLAY_LIMIT - 1].sequence, 32);
+        assert!(
+            batch
+                .events
+                .windows(2)
+                .all(|pair| pair[0].sequence < pair[1].sequence)
+        );
+        assert_eq!(batch.events[0].event_id, "synthetic-event-2");
+        assert_eq!(batch.events[0].event_type, "synthetic.observed");
+        assert!(batch.events[0].task_uuid.is_none());
+        assert!(batch.events[0].row_version.is_none());
+        let rest = store
+            .replay_after("synthetic-a", 32)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            rest.events
+                .iter()
+                .map(|row| row.sequence)
+                .collect::<Vec<_>>(),
+            vec![34, 36, 38, 40]
+        );
+        assert!(store.replay_after("absent", 0).await.unwrap().is_none());
+        for cursor in [-1, 40, 41] {
+            let batch = store
+                .replay_after("synthetic-a", cursor)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(batch.bounds.head, 40);
+            assert!(batch.events.is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn floor_uses_project_receipts_and_does_not_delete_old_facts() {
+        let mut store = fixture().await;
+        let receipt = now(&mut store).await;
+        event(&mut store, "synthetic-a", 1, "2000-01-01T00:00:00.000Z").await;
+        event(&mut store, "synthetic-b", 2, "2000-01-01T00:00:00.000Z").await;
+        event(&mut store, "synthetic-a", 3, &receipt).await;
+        let expired = store.replay_after("synthetic-a", 0).await.unwrap().unwrap();
+        assert_eq!(expired.bounds, ReplayBounds { head: 3, floor: 1 });
+        assert!(expired.events.is_empty());
+        let valid = store.replay_after("synthetic-a", 1).await.unwrap().unwrap();
+        assert_eq!(valid.events.len(), 1);
+        assert_eq!(valid.events[0].sequence, 3);
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM development_events")
+            .fetch_one(&mut store.connection)
+            .await
+            .unwrap();
+        assert_eq!(count, 3);
+    }
+}
