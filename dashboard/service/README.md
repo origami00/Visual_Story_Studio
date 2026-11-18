@@ -28,3 +28,34 @@ cargo +1.100.0 test --locked --offline --release --manifest-path dashboard/servi
 ```
 
 测试使用临时合成数据库。覆盖归属与依赖约束、双键冲突、授权撤销、任务执行事实与项目状态分离、迁移与投影回滚、检查点重建、并发初始化及备份恢复。实际监听、浏览器认证引导、SSE 和真实项目路径随后续消费阶段验证。
+
+## DDP-02-ROUND Windows 启动
+
+在仓库根目录构建 Windows release 二进制。PowerShell 7 启动器默认选择 Development 并等待 Enter 后关闭。`-VerifyOnly` 完成已认证状态检查后关闭。
+
+```powershell
+cargo +1.100.0 build --locked --manifest-path dashboard/service/Cargo.toml --release --target x86_64-pc-windows-msvc -j 1
+./scripts/dashboard/start-dashboard.ps1 -Environment Development
+./scripts/dashboard/start-dashboard.ps1 -Environment Development -ProjectId <现有项目UUID> -VerifyOnly
+```
+
+| 环境 | 回环端口 | Windows 用户目录 |
+|---|---:|---|
+| Development | 4310 | LocalAppData\VisualStoryStudio\Dashboard\Development |
+| Staging | 4311 | LocalAppData\VisualStoryStudio\Dashboard\Staging |
+| Production | 4312 | LocalAppData\VisualStoryStudio\Dashboard\Production |
+
+可信目录由 Windows Known Folder API 解析。服务核验托管目录及文件的所有者、DACL、重解析点和链接身份。私有目录继承授权限于当前 Windows 用户 SID。信任范围包含该 SID 运行的本机启动器和服务。运行期间持有环境实例锁及目录句柄。
+
+第一次运行在私有配置目录写入初始化记录，然后调用状态库安全发布逻辑。启动中断后按初始化记录继续，版本、环境、实例或数据代次有差异则拒绝开库。已标记就绪却缺少数据库时进入恢复检查。端口占用和二次启动报告明确错误，现有服务继续运行。
+
+启动器通过重定向的私有输入管道交接一次性随机凭据。服务进程在实际 IPv4 回环 TCP 连接上核验 Windows 所属 PID，再在同一连接完成 nonce 兑换与认证状态检查。终端仅输出经检查的就绪元数据。nonce 有效期 60 秒，进程内只读 Bearer 有效期 300 秒。默认启动授予状态查询范围，显式指定已登记项目 UUID 后可读取该项目。
+
+| 方法与路径 | 访问 |
+|---|---|
+| GET `/api/v1/system/health` | 匿名最小存活信息 |
+| POST `/api/v1/auth/bootstrap` | 可信启动器的一次性兑换，校验精确 Host 与 Origin |
+| GET `/api/v1/system/status` | 已认证的实例、环境、库就绪和范围 |
+| GET `/api/v1/project` | 已认证且与令牌绑定的项目读取 |
+
+请求和响应使用 Authorization 和进程内有效期。浏览器配对界面与持久游标分别随 DDP-04 和 DDP-03 接入。测试在临时目录和回环端口验证启动、认证、关闭及重启，实际安装目录由后续发布验收覆盖。

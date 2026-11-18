@@ -5,8 +5,9 @@ edition = "2024"
 rust-version = "1.94"
 publish = false
 
-[lib]
-path = "src/store/mod.rs"
+[[bin]]
+name = "vss-dashboard"
+path = "src/main.rs"
 
 [dependencies]
 serde = { version = "=1.0.229", features = ["derive"] }
@@ -15,6 +16,25 @@ sha2 = { version = "=0.11.1", default-features = false }
 sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
 tempfile = "=3.27.0"
 thiserror = "=2.0.21"
+
+[target.'cfg(windows)'.dependencies]
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+getrandom = "=0.4.3"
+hex = "=0.4.3"
+http-body-util = "=0.1.5"
+hyper = { version = "=1.12.0", features = ["client", "http1"] }
+hyper-util = { version = "=0.1.21", features = ["tokio"] }
+tokio = { version = "=1.54.1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+] }
 
 [dev-dependencies]
 tokio = { version = "=1.54.1", features = ["macros", "rt", "time"] }
