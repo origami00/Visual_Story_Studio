@@ -37,6 +37,8 @@ try {
     if (url.pathname === '/api/v1/events/stream') streams.push({ after: url.searchParams.has('after'), cursor: request.headers()['last-event-id'] || null, generation: request.headers()['x-vss-data-generation'], scope: request.headers()['x-vss-scope-binding'] });
   });
   await context.addInitScript(() => {
+    window.__vssOfflineEvents = 0;
+    addEventListener('offline', () => window.__vssOfflineEvents++);
     const original = window.fetch;
     const active = new Set();
     window.__vssDisconnect = () => { for (const controller of active) controller.abort(); active.clear(); };
@@ -114,7 +116,8 @@ try {
     assert.ok(streams.some(item => item.cursor === cursorBeforeFailure && !item.after));
     pass('aborted IndexedDB write preserves rendered task and reconnects from committed cursor');
     pass('native event commits SQLite and real SSE updates task');
-    await context.setOffline(true); await page.evaluate(() => window.__vssDisconnect());
+    await context.setOffline(true);
+    assert.ok(await page.evaluate(() => !navigator.onLine && window.__vssOfflineEvents > 0));
     await page.getByTestId('connection').filter({ hasText: '连接中断' }).waitFor();
     await context.setOffline(false);
     await page.getByTestId('connection').filter({ hasText: '实时连接' }).waitFor();
@@ -160,4 +163,5 @@ try {
   console.log(JSON.stringify({ status: 'validation', checks, browser: browser.version(), synthetic: true }));
   successful = true;
 } finally { clearTimeout(watchdog); await browser?.close(); await fixture.close(successful); }
+
 
