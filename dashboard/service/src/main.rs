@@ -18,10 +18,11 @@ fn main() -> std::process::ExitCode {
 #[cfg(windows)]
 mod windows_main {
     use std::io::{self, BufRead, Read, Write};
+    use std::path::PathBuf;
 
     use vss_dashboard_service::{
         Environment,
-        runtime::{LaunchOptions, Runtime},
+        runtime::{ControlCommand, LaunchOptions, Runtime, read_control_command},
     };
 
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -32,9 +33,20 @@ mod windows_main {
             Some("production") => Environment::Production,
             _ => return Err("Expected environment development, staging or production.".into()),
         };
-        let project_id = arguments.next();
+        let first = arguments.next();
+        let (project_id, flag) = match first.as_deref() {
+            Some("--browser-resources") => (None, first),
+            _ => (first, arguments.next()),
+        };
+        let resources = match flag.as_deref() {
+            None => None,
+            Some("--browser-resources") => Some(PathBuf::from(
+                arguments.next().ok_or("Missing browser resource path.")?,
+            )),
+            _ => return Err("Expected --browser-resources followed by an absolute path.".into()),
+        };
         if arguments.next().is_some() {
-            return Err("Expected an environment and optional project UUID.".into());
+            return Err("Unexpected dashboard launch argument.".into());
         }
         require_launcher_pipe()?;
         let bootstrap = read_bootstrap(io::stdin().lock())?;
@@ -48,17 +60,12 @@ mod windows_main {
                 bootstrap,
             })
             .await?;
+            let dashboard = match resources {
+                Some(dist) => dashboard.with_browser(&dist)?,
+                None => dashboard,
+            };
+            let approve = dashboard.browser_approver();
             let (stop, signal) = tokio::sync::oneshot::channel();
-            // The private stdin control pipe stops the process on "stop" or EOF.
-            // An ordinary thread makes a blocked stdin read independent of Tokio shutdown.
-            std::thread::Builder::new()
-                .name("dashboard-control".into())
-                .spawn(move || {
-                    let mut input = io::stdin().lock().take(7);
-                    let mut frame = Vec::new();
-                    let _ = input.read_until(b'\n', &mut frame);
-                    let _ = stop.send(());
-                })?;
             dashboard
                 .run_verified(
                     async {
@@ -68,12 +75,34 @@ mod windows_main {
                         let mut output = io::stdout().lock();
                         serde_json::to_writer(&mut output, ready)?;
                         writeln!(output)?;
-                        output.flush()
+                        output.flush()?;
+                        std::thread::Builder::new()
+                            .name("dashboard-control".into())
+                            .spawn(move || {
+                                let _ = run_control(approve);
+                                let _ = stop.send(());
+                            })?;
+                        Ok(())
                     },
                 )
                 .await?;
             Ok(())
         })
+    }
+
+    fn run_control(approve: impl Fn(&str) -> bool) -> io::Result<()> {
+        let mut input = io::stdin().lock();
+        while let Some(command) = read_control_command(&mut input)? {
+            let result = match command {
+                ControlCommand::Stop => break,
+                ControlCommand::Pair(code) if approve(&code) => "VSS_PAIR_ACCEPTED",
+                _ => "VSS_PAIR_REJECTED",
+            };
+            let mut output = io::stdout().lock();
+            writeln!(output, "{result}")?;
+            output.flush()?;
+        }
+        Ok(())
     }
 
     fn require_launcher_pipe() -> io::Result<()> {
