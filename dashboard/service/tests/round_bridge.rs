@@ -212,6 +212,21 @@ async fn persisted_counts(db: &mut SqliteConnection) -> (i64, i64, i64, i64) {
     .unwrap()
 }
 
+fn assert_public_projection(contents: &str) {
+    for private in [
+        PATH_MARKER,
+        ARGV_MARKER,
+        "repositoryPath",
+        "worktreePorcelainRecords",
+        "core.fsmonitor=false",
+    ] {
+        assert!(
+            !contents.contains(private),
+            "bridge projection leaked {private}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn imports_native_v01_with_attribution_and_replays_only_exact_bytes() {
     let export = native_export();
@@ -237,6 +252,10 @@ async fn imports_native_v01_with_attribution_and_replays_only_exact_bytes() {
     wrong_version["version"] = json!("0.2");
     let mut duplicate = br#"{"version":"0.1","#.to_vec();
     duplicate.extend_from_slice(&export.bytes[1..]);
+    let nested_duplicate = std::str::from_utf8(&export.bytes)
+        .unwrap()
+        .replacen(r#""taskId""#, r#""taskId":"QA-1","taskId""#, 1)
+        .into_bytes();
     for (scenario, session, raw) in [
         (
             "wrong task",
@@ -250,6 +269,7 @@ async fn imports_native_v01_with_attribution_and_replays_only_exact_bytes() {
             serde_json::to_vec(&wrong_version).unwrap(),
         ),
         ("duplicate version", SESSION, duplicate),
+        ("duplicate nested task ID", SESSION, nested_duplicate),
     ] {
         let result = reports::import_bridge(&mut store, &binding, session, &raw).await;
         assert!(
@@ -271,8 +291,8 @@ async fn imports_native_v01_with_attribution_and_replays_only_exact_bytes() {
     assert_eq!(imported.package_hash, hex::encode(digest));
     assert_eq!(persisted_counts(&mut db).await, (before.0 + 1, 1, 0, 0));
 
-    let evidence: (String, String, String, Vec<u8>, Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT kind, source_id, principal_id, content_hash, controlled_locator, command_arguments_json
+    let evidence: (String, String, String, String, Vec<u8>, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT kind, source_id, principal_id, trust_level, content_hash, controlled_locator, command_arguments_json
          FROM evidence WHERE project_id = ? AND evidence_id = ?",
     )
     .bind(PROJECT)
@@ -286,10 +306,37 @@ async fn imports_native_v01_with_attribution_and_replays_only_exact_bytes() {
             "bridge_v01".into(),
             SOURCE.into(),
             PRINCIPAL.into(),
+            "external_declaration".into(),
             digest.to_vec(),
             None,
             None
         )
+    );
+
+    let (bridge_event_id, payload): (String, String) = sqlx::query_as(
+        "SELECT event_id, payload_json FROM development_events
+         WHERE project_id = ? AND development_session_id = ? AND event_type = 'project.updated'
+           AND json_extract(payload_json, '$.action') = 'bridge_import'",
+    )
+    .bind(PROJECT)
+    .bind(SESSION)
+    .fetch_one(&mut db)
+    .await
+    .unwrap();
+    assert_public_projection(&payload);
+    let projection: Value = serde_json::from_str(&payload).unwrap();
+    assert_eq!(projection["schema"], SCHEMA);
+    assert_eq!(projection["schema_version"], "0.1");
+    assert_eq!(projection["mapping_version"], 1);
+    assert_eq!(projection["package_hash"], imported.package_hash);
+    assert_eq!(projection["task_uuid"], TASK);
+    assert_eq!(projection["role_id"], "E02");
+    assert_eq!(projection["snapshot_atomic"], false);
+    assert_eq!(projection["changes"], export.document["FileChange"]);
+    assert_eq!(projection["staged_paths"], json!([FILE]));
+    assert_eq!(
+        projection["git_command_count"],
+        export.document["Evidence"].as_array().unwrap().len()
     );
 
     let finalized = reports::finalize(
@@ -319,7 +366,20 @@ async fn imports_native_v01_with_attribution_and_replays_only_exact_bytes() {
         ["A", "B", "C", "D", "E", "F", "G"]
     );
     let source_id = format!("evidence:{}", imported.evidence_id);
-    assert!(sealed.sources.iter().any(|source| source.id == source_id));
+    assert!(
+        sealed
+            .sources
+            .iter()
+            .any(|source| { source.id == source_id && source.kind == "bridge_v01" })
+    );
+    let event_id = format!("event:{bridge_event_id}");
+    assert!(sealed.sources.iter().any(|source| source.id == event_id));
+    assert!(sealed.sections[0].entries.iter().any(|entry| {
+        entry.kind == EntryKind::Declaration
+            && entry.text.contains(&imported.package_hash)
+            && entry.source_ids.contains(&source_id)
+            && entry.source_ids.contains(&event_id)
+    }));
     let section_b = &sealed.sections[1];
     assert!(section_b.entries.iter().any(|entry| {
         entry.kind == EntryKind::Declaration
@@ -327,7 +387,9 @@ async fn imports_native_v01_with_attribution_and_replays_only_exact_bytes() {
             && entry.source_ids.contains(&source_id)
     }));
     assert!(sealed.sections[2].entries.iter().any(|entry| {
-        entry.text.contains(&export.head) && entry.source_ids.contains(&source_id)
+        entry.kind == EntryKind::Declaration
+            && entry.text.contains(&export.head)
+            && entry.source_ids.contains(&source_id)
     }));
     assert!(
         sealed.sections[3]
@@ -343,14 +405,7 @@ async fn imports_native_v01_with_attribution_and_replays_only_exact_bytes() {
     );
 
     let public = serde_json::to_string(&sealed).unwrap();
-    for private in [
-        PATH_MARKER,
-        ARGV_MARKER,
-        "repositoryPath",
-        "worktreePorcelainRecords",
-    ] {
-        assert!(!public.contains(private), "public report leaked {private}");
-    }
+    assert_public_projection(&public);
     let task = store.task_state(PROJECT, TASK).await.unwrap().unwrap();
     assert_eq!((task.status.as_str(), task.row_version), ("ready", 0));
     let sealed_counts = persisted_counts(&mut db).await;
