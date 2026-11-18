@@ -149,6 +149,25 @@ pub async fn finalize(
         Some(id) => id,
         None => super::uuid()?,
     };
+    // Persist the declaration before selecting the seal watermark. Its event
+    // establishes who submitted this exact summary, without proving delivery.
+    let declaration_key = format!(
+        "report-declaration-v1:{}",
+        super::hash_hex(receipt_key.as_bytes())
+    );
+    super::append(
+        &mut tx,
+        b,
+        session_id,
+        &declaration_key,
+        &json!({
+            "component": "round_report_v1", "action": "declaration", "request_hash": request_hash,
+            "summary": summary, "revision": revision,
+        }),
+    )
+    .await?;
+    let declaration_event: String = sqlx::query_scalar("SELECT event_id FROM development_events WHERE project_id=? AND source_id=? AND principal_id=? AND idempotency_key=?")
+        .bind(&b.project_id).bind(&b.source_id).bind(&b.principal_id).bind(&declaration_key).fetch_one(&mut *tx).await?;
     let cutoff: i64 = sqlx::query_scalar(
         "SELECT COALESCE(MAX(sequence_number),0) FROM development_events WHERE project_id=?",
     )
@@ -157,7 +176,13 @@ pub async fn finalize(
     .await?;
     let local = super::local_facts::collect(&mut tx, &b.project_id, session_id, cutoff).await?;
     let context = super::context_facts::collect(&mut tx, &b.project_id, session_id, cutoff).await?;
-    let (sections, coverage, evidence) = assemble(session_id, cutoff, &summary, local, context)?;
+    let (sections, coverage, evidence) = assemble(
+        &format!("event:{declaration_event}"),
+        cutoff,
+        &summary,
+        local,
+        context,
+    )?;
     if !requested_evidence.is_subset(&evidence) {
         return Err(ReportError::Forbidden);
     }
@@ -247,7 +272,9 @@ fn validate_uuid(value: &str) -> Result<(), ReportError> {
 }
 
 fn validate_binding(b: &Binding) -> Result<(), ReportError> {
-    validate_uuid(&b.project_id)?;
+    if b.project_id.is_empty() || b.project_id.len() > 128 {
+        return Err(ReportError::Invalid);
+    }
     if b.source_id.is_empty()
         || b.source_id.len() > 256
         || b.principal_id.is_empty()
@@ -488,7 +515,7 @@ async fn existing_report(
 }
 
 fn assemble(
-    session: &str,
+    declaration_source: &str,
     cutoff: i64,
     summary: &str,
     local: Fragment,
@@ -507,12 +534,11 @@ fn assemble(
     let mut all_evidence = local.evidence_ids;
     all_evidence.extend(context.evidence_ids);
     let evidence = evidence_set(&all_evidence)?;
-    let session_source = format!("session:{session}");
-    if !all_sources.iter().any(|s| s.id == session_source) {
+    if !all_sources.iter().any(|s| s.id == declaration_source) {
         all_sources.push(Source {
-            id: session_source.clone(),
-            kind: "session".into(),
-            label: "Development session".into(),
+            id: declaration_source.to_owned(),
+            kind: "event".into(),
+            label: "Authenticated session initiator submission".into(),
         });
     }
     let mut sources: BTreeMap<String, Source> = BTreeMap::new();
@@ -544,7 +570,7 @@ fn assemble(
         Entry {
             kind: EntryKind::Declaration,
             text: format!("Session initiator declaration (unverified): {summary}"),
-            source_ids: vec![session_source],
+            source_ids: vec![declaration_source.to_owned()],
             cutoff_sequence: cutoff.to_string(),
         },
     ));
@@ -694,7 +720,7 @@ mod tests {
     #[test]
     fn assembly_is_deterministic_complete_and_classified() {
         let (sections, coverage, evidence) = assemble(
-            SESSION,
+            "event:declaration",
             9,
             "Submitted result.",
             fragment(false),
@@ -702,7 +728,7 @@ mod tests {
         )
         .unwrap();
         let (other_sections, other_coverage, other_evidence) = assemble(
-            SESSION,
+            "event:declaration",
             9,
             "Submitted result.",
             Fragment::default(),
@@ -742,7 +768,13 @@ mod tests {
         let mut missing = fragment(false);
         missing.sources.remove(0);
         assert!(matches!(
-            assemble(SESSION, 9, "Summary", missing, Fragment::default()),
+            assemble(
+                "event:declaration",
+                9,
+                "Summary",
+                missing,
+                Fragment::default()
+            ),
             Err(ReportError::Database)
         ));
         let mut collision = fragment(false);
@@ -752,19 +784,37 @@ mod tests {
             label: "Contradiction".into(),
         });
         assert!(matches!(
-            assemble(SESSION, 9, "Summary", collision, Fragment::default()),
+            assemble(
+                "event:declaration",
+                9,
+                "Summary",
+                collision,
+                Fragment::default()
+            ),
             Err(ReportError::Database)
         ));
         let mut mismatch = fragment(false);
         mismatch.evidence_ids.clear();
         assert!(matches!(
-            assemble(SESSION, 9, "Summary", mismatch, Fragment::default()),
+            assemble(
+                "event:declaration",
+                9,
+                "Summary",
+                mismatch,
+                Fragment::default()
+            ),
             Err(ReportError::Database)
         ));
         let mut future = fragment(false);
         future.entries[0].1.cutoff_sequence = "10".into();
         assert!(matches!(
-            assemble(SESSION, 9, "Summary", future, Fragment::default()),
+            assemble(
+                "event:declaration",
+                9,
+                "Summary",
+                future,
+                Fragment::default()
+            ),
             Err(ReportError::Database)
         ));
     }
