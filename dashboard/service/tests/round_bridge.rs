@@ -43,7 +43,7 @@ struct NativeExport {
     head: String,
 }
 
-fn native_export() -> NativeExport {
+fn native_export(object_format: &str) -> NativeExport {
     let temp = tempfile::Builder::new()
         .prefix(PATH_MARKER)
         .tempdir()
@@ -53,7 +53,12 @@ fn native_export() -> NativeExport {
     fs::create_dir(&base).unwrap();
     git(
         &base,
-        &["init", "--template=", "--initial-branch=bridge-base"],
+        &[
+            "init",
+            "--template=",
+            "--initial-branch=bridge-base",
+            &format!("--object-format={object_format}"),
+        ],
     );
     fs::write(base.join(FILE), "initial\n").unwrap();
     git(&base, &["add", "--", FILE]);
@@ -229,7 +234,17 @@ fn assert_public_projection(contents: &str) {
 
 #[tokio::test]
 async fn imports_native_v01_with_attribution_and_replays_only_exact_bytes() {
-    let export = native_export();
+    verify_native_import("sha1", 40).await;
+}
+
+#[tokio::test]
+async fn seals_native_export_from_sha256_git_repository() {
+    verify_native_import("sha256", 64).await;
+}
+
+async fn verify_native_import(object_format: &str, head_length: usize) {
+    let export = native_export(object_format);
+    assert_eq!(export.head.len(), head_length);
     let temp = tempfile::tempdir().unwrap();
     let db_path = temp.path().join("round.sqlite");
     let identity = StoreIdentity {
