@@ -1595,13 +1595,13 @@ async fn register_fixture_github_target(
     .unwrap();
 }
 
-struct GitHubFixtureTransport<'a> {
+struct GitHubFixtureTransport {
     pull_number: u64,
-    head: &'a str,
+    head: String,
     expected: std::collections::VecDeque<String>,
 }
 
-impl crate::collectors::github::ReadTransport for GitHubFixtureTransport<'_> {
+impl crate::collectors::github::ReadTransport for GitHubFixtureTransport {
     fn get(
         &mut self,
         path: &str,
@@ -1684,7 +1684,7 @@ async fn sync_github_fixture(
         binding,
         GitHubFixtureTransport {
             pull_number,
-            head,
+            head: head.into(),
             expected,
         },
     )
