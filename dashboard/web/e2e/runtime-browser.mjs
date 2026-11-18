@@ -36,6 +36,17 @@ try {
     if (url.origin !== fixture.ready.origin) foreign.push('foreign request');
     if (url.pathname === '/api/v1/events/stream') streams.push({ after: url.searchParams.has('after'), cursor: request.headers()['last-event-id'] || null, generation: request.headers()['x-vss-data-generation'], scope: request.headers()['x-vss-scope-binding'] });
   });
+  await context.addInitScript(() => {
+    const original = window.fetch;
+    const active = new Set();
+    window.__vssDisconnect = () => { for (const controller of active) controller.abort(); active.clear(); };
+    window.fetch = function (input, options = {}) {
+      if (!String(input).includes('/events/stream')) return original.call(this, input, options);
+      const controller = new AbortController(); active.add(controller);
+      const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
+      return original.call(this, input, { ...options, signal });
+    };
+  });
   const page = await context.newPage();
   let snapshots = 0;
   const snapshotBodies = [];
@@ -103,7 +114,7 @@ try {
     assert.ok(streams.some(item => item.cursor === cursorBeforeFailure && !item.after));
     pass('aborted IndexedDB write preserves rendered task and reconnects from committed cursor');
     pass('native event commits SQLite and real SSE updates task');
-    await context.setOffline(true);
+    await context.setOffline(true); await page.evaluate(() => window.__vssDisconnect());
     await page.getByTestId('connection').filter({ hasText: '连接中断' }).waitFor();
     await context.setOffline(false);
     await page.getByTestId('connection').filter({ hasText: '实时连接' }).waitFor();
@@ -117,7 +128,7 @@ try {
       if (!injected) { injected = true; await route.fulfill({ status: 410, contentType: 'application/json', body: '{"code":"SYNTHETIC_EXPIRED_CURSOR"}' }); }
       else await route.continue();
     });
-    await context.setOffline(true);
+    await context.setOffline(true); await page.evaluate(() => window.__vssDisconnect());
     await page.getByTestId('connection').filter({ hasText: '连接中断' }).waitFor();
     await context.setOffline(false);
     await page.getByTestId('connection').filter({ hasText: '实时连接' }).waitFor();
@@ -131,7 +142,7 @@ try {
   for (const status of [401, 403]) {
     if (status === 403) await pair(page);
     await context.route('**/api/v1/events/stream*', route => route.fulfill({ status, contentType: 'application/json', body: '{}' }));
-    await context.setOffline(true);
+    await context.setOffline(true); await page.evaluate(() => window.__vssDisconnect());
     await page.getByTestId('connection').filter({ hasText: '连接中断' }).waitFor();
     await context.setOffline(false);
     await page.getByTestId('connection').filter({ hasText: status === 401 ? '授权已失效' : '无权访问' }).waitFor();
@@ -149,3 +160,4 @@ try {
   console.log(JSON.stringify({ status: 'validation', checks, browser: browser.version(), synthetic: true }));
   successful = true;
 } finally { clearTimeout(watchdog); await browser?.close(); await fixture.close(successful); }
+
