@@ -518,6 +518,45 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn pull_requests_rechecks_credentials_after_waiting_for_store() {
+        use sqlx::Connection;
+        let state = test_state(Some("synthetic-a"));
+        let mut connection = sqlx::SqliteConnection::connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0001_round.sql"))
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO projects(project_id,repository_id,name) VALUES ('synthetic-a','opaque','fixture')")
+            .execute(&mut connection).await.unwrap();
+        *state.store.lock().await = Some(crate::RoundStore { connection });
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_str(&format!("Bearer {}", "08".repeat(32))).unwrap(),
+        );
+        let guard = state.store.lock().await;
+        let mut pending = std::pin::pin!(pull_requests(
+            State(state.clone()),
+            Extension(RequestContext {
+                request_id: "synthetic-request".into()
+            }),
+            Uri::from_static("/api/v1/git/pull-requests"),
+            headers,
+        ));
+        // Poll once: initial authentication succeeds, then the held store lock blocks.
+        std::future::poll_fn(|cx| {
+            assert!(std::future::Future::poll(pending.as_mut(), cx).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+        state.auth.lock().unwrap().token = None;
+        drop(guard);
+        assert_eq!(pending.await.status(), StatusCode::UNAUTHORIZED);
+    }
+
     #[test]
     fn cursor_accepts_exactly_one_canonical_sqlite_integer() {
         let mut headers = HeaderMap::new();
