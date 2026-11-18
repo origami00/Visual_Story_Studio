@@ -23,6 +23,13 @@ try {
     if (url.pathname === '/api/v1/events/stream') streams.push({ after: url.searchParams.has('after'), cursor: request.headers()['last-event-id'] || null });
   });
   const page = await context.newPage();
+  let snapshots = 0;
+  const snapshotBodies = [];
+  page.on('response', async response => {
+    if (new URL(response.url()).pathname === '/api/v1/project/overview' && response.status() === 200) {
+      try { snapshotBodies.push(await response.json()); snapshots++; } catch { /* failed transport is exercised separately */ }
+    }
+  });
   await page.goto(fixture.ready.origin);
   assert.equal(await page.locator('#tasks').count(), 0);
   pass('unauthenticated UI exposes no project projection');
@@ -36,6 +43,15 @@ try {
     await target.locator('#tasks').waitFor();
   };
   await pair(page); pass('keyboard pairing through real native controller');
+  await page.waitForFunction(() => document.querySelector('#tasks'));
+  assert.ok(snapshotBodies.length);
+  for (const body of snapshotBodies) {
+    assert.equal(body.project_id, fixture.ready.project_id);
+    for (const row of body.data.evidence) assert.deepEqual(Object.keys(row).sort(), ['captured_at', 'evidence_id', 'exit_code', 'kind', 'trust_level']);
+    const serialized = JSON.stringify(body);
+    for (const hidden of ['synthetic-beta-evidence', 'synthetic-private-locator', 'synthetic-private-argument', 'principal_id', 'controlled_locator']) assert.ok(!serialized.includes(hidden));
+  }
+  pass('authenticated real snapshot is project-bound and evidence has exactly public metadata keys');
   const empty = process.env.VSS_DASHBOARD_FIXTURE_EMPTY === '1';
   if (empty) {
     assert.ok((await page.locator('body').innerText()).includes('Synthetic Empty'));
@@ -60,10 +76,31 @@ try {
     assert.ok(streams.length >= 2); assert.ok(streams.every(item => !item.after));
     assert.ok(streams.at(-1).cursor);
     pass('offline reconnect uses Last-Event-ID without after');
+    const beforeResync = snapshots;
+    let injected = false;
+    await context.route('**/api/v1/events/stream*', async route => {
+      if (!injected) { injected = true; await route.fulfill({ status: 410, contentType: 'application/json', body: '{"code":"SYNTHETIC_EXPIRED_CURSOR"}' }); }
+      else await route.continue();
+    });
+    await context.setOffline(true); await context.setOffline(false);
+    await page.getByTestId('connection').filter({ hasText: '实时连接' }).waitFor();
+    assert.ok(injected && snapshots > beforeResync);
+    await context.unroute('**/api/v1/events/stream*');
+    pass('injected stream 410 triggers a fresh real consistent snapshot');
   }
   await page.evaluate(() => { document.documentElement.style.zoom = '2'; });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   pass('200 percent zoom has no horizontal document overflow');
+  for (const status of [401, 403]) {
+    if (status === 403) await pair(page);
+    await context.route('**/api/v1/events/stream*', route => route.fulfill({ status, contentType: 'application/json', body: '{}' }));
+    await context.setOffline(true); await context.setOffline(false);
+    await page.getByTestId('connection').filter({ hasText: status === 401 ? '授权已失效' : '无权访问' }).waitFor();
+    assert.equal(await page.locator('#tasks').count(), 0);
+    const stopped = streams.length; await page.waitForTimeout(1500); assert.equal(streams.length, stopped);
+    await context.unroute('**/api/v1/events/stream*');
+    pass(`injected ${status} clears projection and stops reconnect`);
+  }
   const second = await context.newPage(); await second.goto(fixture.ready.origin);
   assert.equal(await second.locator('#tasks').count(), 0);
   await page.reload(); assert.equal(await page.locator('#tasks').count(), 0);
