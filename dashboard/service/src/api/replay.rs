@@ -338,6 +338,7 @@ fn visible_frame(row: ReplayRow) -> Frame {
         }
         "agent.started"
         | "agent.task_started"
+        | "project.updated"
         | "git.working_tree_changed"
         | "test.succeeded"
         | "test.failed"
@@ -367,6 +368,7 @@ mod tests {
             row_version: None,
         };
         for name in [
+            "project.updated",
             "git.working_tree_changed",
             "test.succeeded",
             "test.failed",

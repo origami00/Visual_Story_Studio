@@ -92,7 +92,7 @@ export async function* frames(body: ReadableStream<Uint8Array>) {
   } finally { try { await reader.cancel(); } finally { reader.releaseLock(); } }
 }
 const refreshEvents = new Set([
-  "task.updated", "agent.started", "agent.task_started", "git.working_tree_changed",
+  "task.updated", "agent.started", "agent.task_started", "project.updated", "git.working_tree_changed",
   "test.succeeded", "test.failed", "build.succeeded", "build.failed",
 ]);
 

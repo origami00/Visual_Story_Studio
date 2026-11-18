@@ -29,7 +29,7 @@ describe("committed ROUND snapshot and replay",() => {
     expect(() => action(result[1],"8")).toThrow(HttpError);
   });
   it.each([
-    "task.updated", "agent.started", "agent.task_started", "git.working_tree_changed",
+    "task.updated", "agent.started", "agent.task_started", "project.updated", "git.working_tree_changed",
     "test.succeeded", "test.failed", "build.succeeded", "build.failed",
   ])("refreshes %s across gaps and drops committed duplicates", name => {
     const frame = {name,id:head,data:JSON.stringify({sequence_number:head})};
