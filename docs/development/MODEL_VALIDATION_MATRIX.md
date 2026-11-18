@@ -292,3 +292,15 @@ The historical T01/T02 tables and scores above describe the versions actually te
 The role configuration defaults are now GPT-6.2 Astra for Astra-family architecture roles and GPT-6.1 Sol for Sol-family engineering roles. A task-level router may override the active model for a particular invocation. The GPT-6 Astra override is cost-sensitive and should be exceptional. GPT-6.2 Sol remains an option, not an automatic coding upgrade.
 
 Routing is based on task type, observed quality, risk and total delivery cost—not model version labels. Track per-task model ID, input/output usage when available, retries, test results, review findings, elapsed time, human correction effort and acceptance outcome. Evaluate total cost per accepted delivery rather than token price alone. No new comparative benchmark is required by this policy; normal product QA remains mandatory.
+
+
+## 14. Dual-Sol production allocation — 2026-11-18
+
+The user explicitly requires GPT-6.2 Sol to perform substantial production work. It must not be reduced to an occasional fallback. GPT-6.1 Sol and GPT-6.2 Sol are co-primary coding models. The initial 16 Sol-family role defaults are split evenly:
+
+- GPT-6.1 Sol: B02 SQL implementation, C02 business services, D02 creative editor, E01 Tauri integration, F03 performance engineering, G03 backend QA, G04 frontend/E2E QA, G05 release acceptance.
+- GPT-6.2 Sol: B03 data migrations, B04 data integrity, C04 API/CLI, D01 frontend architecture, D03 story structure UI, E02 project filesystem, E03 application integration, G02 database QA.
+
+Both groups contain substantial implementation and engineering work. The split is an initial non-overlapping workload assignment to enable parallel throughput, not a claim that one Sol model is universally better. The scheduler may assign any suitable task to either Sol model when its workspace and file ownership are isolated. The user-observed advantage of GPT-6.1 Sol should be honored for task types where it has been demonstrated, while GPT-6.2 Sol receives sustained workload rather than waiting for GPT-6.1 Sol to fail.
+
+The updated configuration contract test asserts exactly eight Sol roles on each model, in addition to allowing both model IDs and preserving role-family reasoning-effort constraints.
