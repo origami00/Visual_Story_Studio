@@ -454,7 +454,8 @@ mod tests {
                 .bind("00000000-0000-4000-8000-000000000001")
                 .execute(&mut store.connection).await.unwrap();
             // Opaque repository registrations support a separately verified target.
-            sqlx::query("UPDATE projects SET repository_id='opaque' WHERE project_id=?")
+            sqlx::query("UPDATE projects SET repository_id=? WHERE project_id=?")
+                .bind(format!("opaque-{project}"))
                 .bind(project)
                 .execute(&mut store.connection)
                 .await
