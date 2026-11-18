@@ -102,9 +102,13 @@ def main():
     )
     sol_defaults = [tomllib.loads((directory / f"vss_{role.lower()}.toml").read_text(encoding="utf-8"))["model"] for role, _, model in rows if model == "Sol"]
     require(sol_defaults.count("gpt-6.1-sol") == 8, "Expected eight Sol roles defaulting to GPT-6.1 Sol")
-    require(sol_defaults.count("gpt-6.2-sol") == 8, "Expected eight Sol roles defaulting to GPT-6.2 Sol")
+    require(sol_defaults.count("gpt-6.2-sol") == 7, "Expected seven Sol roles defaulting to GPT-6.2 Sol after frontend design reassignment")
+    design_roles = {"D01", "D04", "I01", "I02", "I03"}
+    for role in design_roles:
+        config = tomllib.loads((directory / f"vss_{role.lower()}.toml").read_text(encoding="utf-8"))
+        require(config["model"] == "gpt-6.2-astra", f"{role}: all frontend design roles must use GPT-6.2 Astra")
     require(len(ALLOWED_MODELS) == 6, "Expected exactly six selectable model IDs across the model pool")
-    print("PASS: 30 role files, nine departments, six-model pool, balanced dual-Sol defaults, task-specialized defaults and model/effort mapping and project defaults")
+    print("PASS: 30 role files, nine departments, six-model pool, dual-Sol defaults and GPT-6.2 Astra frontend-design ownership, task-specialized defaults and model/effort mapping and project defaults")
 
 
 if __name__ == "__main__":
