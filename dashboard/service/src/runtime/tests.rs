@@ -941,6 +941,8 @@ async fn browser_fixture() {
     let empty = std::env::var_os("VSS_DASHBOARD_FIXTURE_EMPTY").is_some_and(|value| value == "1");
     let live_github = !empty
         && std::env::var_os("VSS_DASHBOARD_FIXTURE_GITHUB").is_some_and(|value| value == "1");
+    let live_reports = !empty
+        && std::env::var_os("VSS_DASHBOARD_FIXTURE_REPORTS").is_some_and(|value| value == "1");
     let live_git = std::env::var_os("VSS_DASHBOARD_FIXTURE_GIT")
         .filter(|_| !empty)
         .map(PathBuf::from);
@@ -991,6 +993,11 @@ async fn browser_fixture() {
     }
     if live_github {
         register_github_fixture(&mut seed.store).await;
+    } else if live_reports {
+        register_fixture_github_source(&mut seed.store, ALPHA).await;
+    }
+    if live_reports {
+        register_report_fixture(&mut seed.store).await;
     }
     for (project, event) in [
         (ALPHA, "60000000-0000-4000-8000-000000000010"),
@@ -1057,33 +1064,8 @@ async fn browser_fixture() {
     }
     connection.close().await.unwrap();
 
-    let live_paths = if let Some(git_exe) = live_git {
-        let live_base = fixture.path().join("synthetic-live-locator");
-        std::fs::create_dir(&live_base).unwrap();
-        let live_base = live_base.canonicalize().unwrap();
-        let paths = crate::collectors::local::LocalPaths {
-            worktree: live_base.join("worktree"),
-            common_dir: live_base.join("worktree/.git"),
-            git_exe: git_exe.canonicalize().unwrap(),
-            inbox: live_base.join("inbox"),
-        };
-        std::fs::create_dir(&paths.worktree).unwrap();
-        std::fs::create_dir(&paths.inbox).unwrap();
-        fixture_git(&paths, &["init", "--template=", "--initial-branch=main"]);
-        fixture_git(
-            &paths,
-            &[
-                "-c",
-                "user.name=Fixture",
-                "-c",
-                "user.email=fixture@example.invalid",
-                "commit",
-                "--allow-empty",
-                "--no-gpg-sign",
-                "-m",
-                "Synthetic fixture",
-            ],
-        );
+    let live_paths = if let Some(git_exe) = &live_git {
+        let paths = init_fixture_git(fixture.path(), "synthetic-live-locator", git_exe);
         collect_local_in(
             fixture.path(),
             env,
@@ -1098,6 +1080,15 @@ async fn browser_fixture() {
     } else {
         None
     };
+    let report_fixture = live_reports.then(|| {
+        let git_exe = live_git.unwrap_or_else(|| {
+            std::env::split_paths(&std::env::var_os("PATH").expect("fixture requires PATH"))
+                .map(|dir| dir.join("git.exe"))
+                .find(|path| path.is_file())
+                .expect("report fixture requires local git.exe")
+        });
+        ReportFixture::new(fixture.path(), &git_exe)
+    });
 
     let mut scoped = options(env);
     scoped.project_id = Some(if empty { EMPTY } else { ALPHA }.into());
@@ -1128,21 +1119,42 @@ async fn browser_fixture() {
             })
             .unwrap()
     };
+    let runtime = match &report_fixture {
+        Some(report) => runtime
+            .with_report_writer(ReportWriterOptions {
+                binding: report_fixture_binding(ALPHA),
+                bearer: report.bearer,
+                csrf: report.csrf,
+            })
+            .unwrap(),
+        None => runtime,
+    };
     let address = runtime.address;
     let approve = runtime.browser_approver();
     enum FixtureCommand {
         Event,
         Import { known_coverage: bool },
         SyncGitHub { pull_number: u64 },
+        Report(ReportFixtureCommand),
     }
     let (events, mut incoming) = tokio::sync::mpsc::channel(1);
     runtime
         .run_verified(
             async {
                 while let Some(command) = incoming.recv().await {
+                    if let FixtureCommand::Report(command) = command {
+                        if let Some(report) = &report_fixture {
+                            report.run(command, address, fixture.path(), &database, &identity).await;
+                            println!("VSS_FIXTURE_REPORT_ACCEPTED");
+                        } else {
+                            println!("VSS_FIXTURE_REPORT_REJECTED");
+                        }
+                        continue;
+                    }
                     if let FixtureCommand::SyncGitHub { pull_number } = command {
                         if live_github {
-                            sync_github_fixture(&database, &identity, pull_number).await;
+                            let binding = github_fixture_binding(ALPHA, pull_number);
+                            sync_github_fixture(&database, &identity, &binding, GITHUB_HEAD).await;
                             println!("VSS_FIXTURE_GITHUB_ACCEPTED");
                         } else {
                             println!("VSS_FIXTURE_GITHUB_REJECTED");
@@ -1202,6 +1214,10 @@ async fn browser_fixture() {
                                 b"import-unknown" => Some(FixtureCommand::Import { known_coverage: false }),
                                 b"github-success" => Some(FixtureCommand::SyncGitHub { pull_number: GITHUB_SUCCESS }),
                                 b"github-limit" => Some(FixtureCommand::SyncGitHub { pull_number: GITHUB_LIMITED }),
+                                b"report-create" => Some(FixtureCommand::Report(ReportFixtureCommand::Create)),
+                                b"report-seal" => Some(FixtureCommand::Report(ReportFixtureCommand::Seal)),
+                                b"report-revise" => Some(FixtureCommand::Report(ReportFixtureCommand::Revise)),
+                                b"report-new" => Some(FixtureCommand::Report(ReportFixtureCommand::New)),
                                 _ => None,
                             };
                             if let Some(command) = command {
@@ -1224,6 +1240,279 @@ async fn browser_fixture() {
         )
         .await
         .unwrap();
+}
+
+const REPORT_SESSION: &str = "30000000-0000-4000-8000-000000000071";
+const REPORT_NEXT: &str = "30000000-0000-4000-8000-000000000072";
+const REPORT_FOREIGN: &str = "30000000-0000-4000-8000-000000000073";
+const REPORT_TASK: &str = "50000000-0000-4000-8000-000000000071";
+const REPORT_FOREIGN_TASK: &str = "50000000-0000-4000-8000-000000000073";
+const REPORT_FIRST_RUN: &str = "70000000-0000-4000-8000-000000000071";
+const REPORT_LATE_RUN: &str = "70000000-0000-4000-8000-000000000072";
+const REPORT_SNAPSHOT: &str = "70000000-0000-4000-8000-000000000073";
+const REPORT_SUMMARY: &str = "Synthetic delivery at initial review";
+const REPORT_REVISED_SUMMARY: &str = "Synthetic delivery with late verification metadata";
+
+fn report_fixture_binding(project_id: &str) -> crate::reports::Binding {
+    crate::reports::Binding {
+        project_id: project_id.into(),
+        source_id: "synthetic-report-source".into(),
+        principal_id: "synthetic-report-operator".into(),
+        task_uuids: vec![if project_id == ALPHA {
+            REPORT_TASK.into()
+        } else {
+            REPORT_FOREIGN_TASK.into()
+        }],
+    }
+}
+
+async fn register_report_fixture(store: &mut RoundStore) {
+    use crate::{EventSourceKind, InitialTaskStatus, NewEventSource, NewTask, reports};
+
+    for (project_id, task_uuid, title) in [
+        (ALPHA, REPORT_TASK, "Round report acceptance"),
+        (BETA, REPORT_FOREIGN_TASK, "Synthetic foreign-only task"),
+    ] {
+        let binding = report_fixture_binding(project_id);
+        store
+            .register_task(NewTask {
+                project_id,
+                task_uuid,
+                task_id: "DDP-07",
+                title,
+                initial_status: InitialTaskStatus::Ready,
+            })
+            .await
+            .unwrap();
+        store
+            .register_event_source(NewEventSource {
+                project_id,
+                source_id: &binding.source_id,
+                principal_id: &binding.principal_id,
+                source_kind: EventSourceKind::Operator,
+            })
+            .await
+            .unwrap();
+    }
+
+    let foreign = report_fixture_binding(BETA);
+    reports::create(
+        store,
+        &foreign,
+        "fixture-foreign-create",
+        &reports::Create {
+            session_id: REPORT_FOREIGN.into(),
+            task_uuids: vec![REPORT_FOREIGN_TASK.into()],
+            goal: "Synthetic foreign-only goal".into(),
+        },
+    )
+    .await
+    .unwrap();
+    reports::finalize(
+        store,
+        &foreign,
+        REPORT_FOREIGN,
+        "fixture-foreign-finalize",
+        &reports::Finalize {
+            expected_session_version: 0,
+            summary: "Synthetic foreign-only report".into(),
+            evidence_ids: Vec::new(),
+            revise: false,
+        },
+    )
+    .await
+    .unwrap();
+}
+
+#[derive(Clone, Copy)]
+enum ReportFixtureCommand {
+    Create,
+    Seal,
+    Revise,
+    New,
+}
+
+struct ReportFixture {
+    paths: crate::collectors::local::LocalPaths,
+    bearer: [u8; 32],
+    csrf: [u8; 32],
+}
+
+impl ReportFixture {
+    fn new(base: &Path, git_exe: &Path) -> Self {
+        let mut bearer = [0; 32];
+        let mut csrf = [0; 32];
+        getrandom::fill(&mut bearer).unwrap();
+        getrandom::fill(&mut csrf).unwrap();
+        Self {
+            paths: init_fixture_git(base, "synthetic-report-locator", git_exe),
+            bearer,
+            csrf,
+        }
+    }
+
+    async fn run(
+        &self,
+        command: ReportFixtureCommand,
+        address: SocketAddrV4,
+        base: &Path,
+        database: &Path,
+        identity: &StoreIdentity,
+    ) {
+        use serde_json::json;
+
+        let mut client = Client::connect(address).await;
+        match command {
+            ReportFixtureCommand::Create | ReportFixtureCommand::New => {
+                let (session_id, key) = if matches!(command, ReportFixtureCommand::New) {
+                    (REPORT_NEXT, "fixture-create-next")
+                } else {
+                    (REPORT_SESSION, "fixture-create")
+                };
+                let path = "/api/v1/sessions";
+                let mut input = json!({
+                    "session_id": session_id,
+                    "task_uuids": [REPORT_TASK],
+                    "goal": "Check round report history with synthetic evidence"
+                });
+                let (status, first) = self.write(&mut client, path, key, &input).await;
+                assert_eq!(status, StatusCode::CREATED);
+                let first = &first["data"]["result"];
+                assert_eq!(first["session_id"], session_id);
+                assert_eq!(first["session_version"], 0);
+                assert_eq!(first["replayed"], false);
+                if session_id == REPORT_SESSION {
+                    self.check_replay(&mut client, path, key, &input, first)
+                        .await;
+                    input["goal"] = json!("Synthetic changed request");
+                    let (status, _) = self.write(&mut client, path, key, &input).await;
+                    assert_eq!(status, StatusCode::CONFLICT);
+                }
+            }
+            ReportFixtureCommand::Seal | ReportFixtureCommand::Revise => {
+                let revise = matches!(command, ReportFixtureCommand::Revise);
+                let run_id = if revise {
+                    REPORT_LATE_RUN
+                } else {
+                    REPORT_FIRST_RUN
+                };
+                let report = report_fixture_binding(ALPHA);
+                let binding = LocalBinding {
+                    project_id: report.project_id,
+                    source_id: report.source_id,
+                    principal_id: report.principal_id,
+                    development_session_id: REPORT_SESSION.into(),
+                    task_uuid: REPORT_TASK.into(),
+                    worktree_id: "synthetic-report-worktree".into(),
+                };
+                let env = Environment::Development;
+                if !revise {
+                    collect_local_in(
+                        base,
+                        env,
+                        &binding,
+                        LocalAction::Register {
+                            paths: self.paths.clone(),
+                        },
+                    )
+                    .await
+                    .unwrap();
+                    std::fs::write(
+                        self.paths.worktree.join("round-report-notes.txt"),
+                        b"fixture notes\n",
+                    )
+                    .unwrap();
+                    collect_local_in(
+                        base,
+                        env,
+                        &binding,
+                        LocalAction::Scan {
+                            snapshot_id: REPORT_SNAPSHOT.into(),
+                        },
+                    )
+                    .await
+                    .unwrap();
+                    let mut github_binding = github_fixture_binding(ALPHA, GITHUB_SUCCESS);
+                    github_binding.development_session_id = REPORT_SESSION.into();
+                    github_binding.task_uuid = REPORT_TASK.into();
+                    let mut writer = RoundStore::open(database, identity).await.unwrap();
+                    register_fixture_github_target(
+                        &mut writer,
+                        &github_binding,
+                        GITHUB_REPO,
+                        GITHUB_REPO_ID,
+                    )
+                    .await;
+                    writer.close().await.unwrap();
+                    let head = fixture_git(&self.paths, &["rev-parse", "HEAD"]);
+                    let head = std::str::from_utf8(&head).unwrap().trim();
+                    sync_github_fixture(database, identity, &github_binding, head).await;
+                }
+                import_live_receipt(base, env, &binding, &self.paths, run_id, !revise).await;
+                let path = format!("/api/v1/sessions/{REPORT_SESSION}/finalize");
+                let key = if revise {
+                    "fixture-report-v2"
+                } else {
+                    "fixture-report-v1"
+                };
+                let mut input = json!({
+                    "expected_session_version": u32::from(revise),
+                    "summary": if revise { REPORT_REVISED_SUMMARY } else { REPORT_SUMMARY },
+                    "evidence_ids": [run_id],
+                    "revise": revise,
+                });
+                let (status, first) = self.write(&mut client, &path, key, &input).await;
+                assert_eq!(status, StatusCode::OK);
+                let first = &first["data"]["result"];
+                assert_eq!(first["revision"], 1 + u32::from(revise));
+                assert_eq!(first["session_version"], first["revision"]);
+                assert_eq!(first["replayed"], false);
+                self.check_replay(&mut client, &path, key, &input, first)
+                    .await;
+                input["summary"] = json!("Synthetic conflicting summary");
+                let (status, _) = self.write(&mut client, &path, key, &input).await;
+                assert_eq!(status, StatusCode::CONFLICT);
+            }
+        }
+    }
+
+    async fn write(
+        &self,
+        client: &mut Client,
+        path: &str,
+        key: &str,
+        input: &Value,
+    ) -> (StatusCode, Value) {
+        let response = client
+            .raw(
+                Method::POST,
+                path,
+                Some(&hex::encode(self.bearer)),
+                &[
+                    ("Content-Type", "application/json"),
+                    ("Idempotency-Key", key),
+                    ("X-CSRF-Token", &hex::encode(self.csrf)),
+                ],
+                Bytes::from(serde_json::to_vec(input).unwrap()),
+            )
+            .await;
+        receipt(response).await
+    }
+
+    async fn check_replay(
+        &self,
+        client: &mut Client,
+        path: &str,
+        key: &str,
+        input: &Value,
+        first: &Value,
+    ) {
+        let (status, response) = self.write(client, path, key, input).await;
+        assert_eq!(status, StatusCode::OK);
+        let mut expected = first.clone();
+        expected["replayed"] = true.into();
+        assert_eq!(response["data"]["result"], expected);
+    }
 }
 
 const GITHUB_SUCCESS: u64 = 41;
@@ -1249,19 +1538,8 @@ fn github_fixture_binding(
 }
 
 async fn register_github_fixture(store: &mut RoundStore) {
-    use crate::collectors::github::{self, Target};
-
     for project_id in [ALPHA, BETA] {
-        let binding = github_fixture_binding(project_id, GITHUB_SUCCESS);
-        store
-            .register_event_source(crate::NewEventSource {
-                project_id,
-                source_id: &binding.source_id,
-                principal_id: &binding.principal_id,
-                source_kind: crate::EventSourceKind::Operator,
-            })
-            .await
-            .unwrap();
+        register_fixture_github_source(store, project_id).await;
     }
     for (project_id, repository, repository_id, pull_number) in [
         (ALPHA, GITHUB_REPO, GITHUB_REPO_ID, GITHUB_SUCCESS),
@@ -1273,27 +1551,57 @@ async fn register_github_fixture(store: &mut RoundStore) {
             GITHUB_FOREIGN,
         ),
     ] {
-        github::register(
+        register_fixture_github_target(
             store,
             &github_fixture_binding(project_id, pull_number),
-            &Target {
-                repository: repository.into(),
-                repository_id,
-                base_branch: "main".into(),
-                interval_seconds: 60,
-            },
+            repository,
+            repository_id,
         )
-        .await
-        .unwrap();
+        .await;
     }
 }
 
-struct GitHubFixtureTransport {
+async fn register_fixture_github_source(store: &mut RoundStore, project_id: &str) {
+    let binding = github_fixture_binding(project_id, GITHUB_SUCCESS);
+    store
+        .register_event_source(crate::NewEventSource {
+            project_id,
+            source_id: &binding.source_id,
+            principal_id: &binding.principal_id,
+            source_kind: crate::EventSourceKind::Operator,
+        })
+        .await
+        .unwrap();
+}
+
+async fn register_fixture_github_target(
+    store: &mut RoundStore,
+    binding: &crate::collectors::github::Binding,
+    repository: &str,
+    repository_id: u64,
+) {
+    use crate::collectors::github::{self, Target};
+    github::register(
+        store,
+        binding,
+        &Target {
+            repository: repository.into(),
+            repository_id,
+            base_branch: "main".into(),
+            interval_seconds: 60,
+        },
+    )
+    .await
+    .unwrap();
+}
+
+struct GitHubFixtureTransport<'a> {
     pull_number: u64,
+    head: &'a str,
     expected: std::collections::VecDeque<String>,
 }
 
-impl crate::collectors::github::ReadTransport for GitHubFixtureTransport {
+impl crate::collectors::github::ReadTransport for GitHubFixtureTransport<'_> {
     fn get(
         &mut self,
         path: &str,
@@ -1319,7 +1627,7 @@ impl crate::collectors::github::ReadTransport for GitHubFixtureTransport {
         } else if path.ends_with("/pulls/41") {
             json!({
                 "number": GITHUB_SUCCESS, "state": "open", "draft": false, "merged": false,
-                "updated_at": "2026-11-18T03:01:00Z", "head": {"sha": GITHUB_HEAD},
+                "updated_at": "2026-11-18T03:01:00Z", "head": {"sha": self.head},
                 "base": {"ref": "main", "sha": "2".repeat(40),
                     "repo": {"id": GITHUB_REPO_ID, "full_name": GITHUB_REPO}},
                 "body": "synthetic-github-raw-pr"
@@ -1330,7 +1638,7 @@ impl crate::collectors::github::ReadTransport for GitHubFixtureTransport {
             ]}}])
         } else {
             json!({"total_count": 1, "check_runs": [{
-                "id": 41001, "name": GITHUB_CHECK, "head_sha": GITHUB_HEAD,
+                "id": 41001, "name": GITHUB_CHECK, "head_sha": self.head,
                 "status": "completed", "conclusion": "success", "app": {"id": 15368},
                 "details_url": "https://example.invalid/synthetic-github-raw-check"
             }]})
@@ -1346,16 +1654,22 @@ impl crate::collectors::github::ReadTransport for GitHubFixtureTransport {
     }
 }
 
-async fn sync_github_fixture(database: &Path, identity: &StoreIdentity, pull_number: u64) {
+async fn sync_github_fixture(
+    database: &Path,
+    identity: &StoreIdentity,
+    binding: &crate::collectors::github::Binding,
+    head: &str,
+) {
     use crate::collectors::github::{self, CiState, SyncIssue};
 
+    let pull_number = binding.pull_number;
     let repo = format!("/repos/{GITHUB_REPO}");
     let pr_path = format!("{repo}/pulls/{pull_number}");
     let expected = if pull_number == GITHUB_SUCCESS {
         [
             pr_path.clone(),
             format!("{repo}/rules/branches/main"),
-            format!("{repo}/commits/{GITHUB_HEAD}/check-runs?filter=all&per_page=100&page=1"),
+            format!("{repo}/commits/{head}/check-runs?filter=all&per_page=100&page=1"),
             pr_path,
         ]
         .into_iter()
@@ -1367,9 +1681,10 @@ async fn sync_github_fixture(database: &Path, identity: &StoreIdentity, pull_num
     let mut writer = RoundStore::open(database, identity).await.unwrap();
     let view = github::sync_with(
         &mut writer,
-        &github_fixture_binding(ALPHA, pull_number),
+        binding,
         GitHubFixtureTransport {
             pull_number,
+            head,
             expected,
         },
     )
@@ -1379,8 +1694,8 @@ async fn sync_github_fixture(database: &Path, identity: &StoreIdentity, pull_num
     assert_eq!(view.pull_number, pull_number);
     if pull_number == GITHUB_SUCCESS {
         assert_eq!(view.ci, CiState::Success);
-        assert_eq!(view.pr.unwrap().head_sha, GITHUB_HEAD);
-        assert_eq!(view.last_success_head.as_deref(), Some(GITHUB_HEAD));
+        assert_eq!(view.pr.unwrap().head_sha, head);
+        assert_eq!(view.last_success_head.as_deref(), Some(head));
     } else {
         assert_eq!(view.ci, CiState::Unknown);
         assert_eq!(view.issue, Some(SyncIssue::RateLimited));
@@ -1388,6 +1703,40 @@ async fn sync_github_fixture(database: &Path, identity: &StoreIdentity, pull_num
         assert!(view.last_success_at.is_none());
         assert!(view.next_sync_at >= view.last_attempt_at.unwrap() + 120);
     }
+}
+
+fn init_fixture_git(
+    base: &Path,
+    name: &str,
+    git_exe: &Path,
+) -> crate::collectors::local::LocalPaths {
+    let base = base.join(name);
+    std::fs::create_dir(&base).unwrap();
+    let base = base.canonicalize().unwrap();
+    let paths = crate::collectors::local::LocalPaths {
+        worktree: base.join("worktree"),
+        common_dir: base.join("worktree/.git"),
+        git_exe: git_exe.canonicalize().unwrap(),
+        inbox: base.join("inbox"),
+    };
+    std::fs::create_dir(&paths.worktree).unwrap();
+    std::fs::create_dir(&paths.inbox).unwrap();
+    fixture_git(&paths, &["init", "--template=", "--initial-branch=main"]);
+    fixture_git(
+        &paths,
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "--allow-empty",
+            "--no-gpg-sign",
+            "-m",
+            "Synthetic fixture",
+        ],
+    );
+    paths
 }
 
 fn fixture_git(paths: &crate::collectors::local::LocalPaths, args: &[&str]) -> Vec<u8> {

@@ -2,11 +2,16 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
 // Never forward child output: readiness and approval lines can contain bindings.
-export async function startFixture({ root, dist, executable, empty = false }) {
+export async function startFixture({ root, dist, executable, empty = false, reports = false }) {
   const args = ['runtime::tests::browser_fixture', '--ignored', '--exact', '--nocapture'];
   const child = spawn(executable || 'cargo', executable ? args : ['test', '--manifest-path', 'dashboard/service/Cargo.toml', '--lib', ...args.slice(0, 1), '--', ...args.slice(1)], {
     cwd: root, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, VSS_DASHBOARD_FIXTURE_DIST: dist, VSS_DASHBOARD_FIXTURE_EMPTY: empty ? '1' : '0' },
+    env: {
+      ...process.env,
+      VSS_DASHBOARD_FIXTURE_DIST: dist,
+      VSS_DASHBOARD_FIXTURE_EMPTY: empty ? '1' : '0',
+      VSS_DASHBOARD_FIXTURE_REPORTS: reports ? '1' : '0',
+    },
   });
   const lines = createInterface({ input: child.stdout });
   const pending = new Set();
