@@ -707,30 +707,30 @@ async fn old_sha_tests_builds_and_remote_success_are_not_current_quality_facts()
     f.trace_sources(&report).await;
     assert!(!report.gaps.is_empty());
     let quality = report.sections.iter().find(|s| s.code == "D").unwrap();
-    assert!(
-        quality
+    let current = f.head();
+    // Retaining an old success is legitimate only with attribution, both SHAs
+    // and an explicit applicability gap. It must never become current quality.
+    for n in [31, 32] {
+        let evidence = format!("evidence:{}", id(n));
+        let old_run = quality
             .entries
             .iter()
-            .any(|e| matches!(e.kind, EntryKind::Gap)),
-        "current head lacks test/build/remote quality evidence"
-    );
-    // Old observations may be retained as explicitly historical facts. They
-    // cannot be described as a current passing result for the newer local SHA.
-    for e in &quality.entries {
-        if matches!(e.kind, EntryKind::Fact)
-            && e.source_ids.iter().any(|s| {
-                s == &format!("evidence:{}", id(31)) || s == &format!("evidence:{}", id(32))
-            })
-        {
-            assert!(
-                e.text.contains(&old),
-                "historical run must carry its exact old source SHA"
-            );
-            assert!(
-                !e.text.to_ascii_lowercase().contains("current=true"),
-                "old run cannot be current"
-            );
-        }
+            .find(|e| e.source_ids.contains(&evidence))
+            .expect("historical run remains traceable");
+        assert!(matches!(old_run.kind, EntryKind::Declaration));
+        assert!(old_run.text.contains(&old) && old_run.text.contains(&current));
+        assert!(
+            old_run.text.contains("different SHA"),
+            "historical run applicability is explicit"
+        );
+        assert!(
+            report
+                .sections
+                .iter()
+                .flat_map(|s| &s.entries)
+                .any(|e| { matches!(e.kind, EntryKind::Gap) && e.source_ids.contains(&evidence) }),
+            "old success requires an attributed current-quality gap"
+        );
     }
     f.task_unchanged().await;
     store.close().await.unwrap();
