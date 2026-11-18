@@ -19,8 +19,8 @@ const PAGE_LIMIT: u32 = 100;
 const TASK_LIMIT: usize = 1_000;
 const JSON_LIMIT: usize = 1_048_576;
 
-fn safe_id(id: &str) -> bool {
-    !id.is_empty()
+pub(crate) fn safe_id(id: &str) -> bool {
+    !matches!(id, "" | "." | "..")
         && id.len() <= 256
         && id
             .bytes()
@@ -28,7 +28,7 @@ fn safe_id(id: &str) -> bool {
 }
 
 fn identity(project: &str, session: Option<&str>) -> Result<(), ReportError> {
-    if !crate::store::is_uuid(project) || session.is_some_and(|id| !crate::store::is_uuid(id)) {
+    if !super::safe_id(project) || session.is_some_and(|id| !safe_id(id)) {
         return Err(ReportError::Invalid);
     }
     Ok(())
@@ -50,7 +50,7 @@ async fn project_exists(db: &mut SqliteConnection, project: &str) -> Result<(), 
 
 fn session_row(row: &sqlx::sqlite::SqliteRow) -> Result<SessionRow, ReportError> {
     let id: String = row.try_get("session_id")?;
-    if !crate::store::is_uuid(&id) {
+    if !safe_id(&id) {
         return Err(ReportError::Unsupported);
     }
     Ok(SessionRow {
@@ -294,16 +294,31 @@ pub async fn report(
     }
     let mut tx = store.connection.begin().await?;
     project_exists(&mut tx, project).await?;
+    let sealed = sealed_in(&mut tx, project, session_id, revision).await?;
+    tx.commit().await?;
+    Ok(sealed)
+}
+
+// Both historical reads and the next revision verify the same immutable predecessor.
+pub(super) async fn sealed_in(
+    db: &mut SqliteConnection,
+    project: &str,
+    session_id: &str,
+    revision: Option<u32>,
+) -> Result<Sealed, ReportError> {
     let row = sqlx::query(
-        "SELECT report_id, revision, cutoff_sequence, sections_json, coverage_json, content_hash
+        "SELECT report_id, revision, cutoff_sequence, CASE WHEN length(CAST(sections_json AS BLOB)) <= ? THEN sections_json END AS sections_json,
+                CASE WHEN length(CAST(coverage_json AS BLOB)) <= ? THEN coverage_json END AS coverage_json, content_hash
          FROM development_reports WHERE project_id = ? AND development_session_id = ?
            AND (? IS NULL OR revision = ?) ORDER BY revision DESC LIMIT 1",
     )
+    .bind(JSON_LIMIT as i64)
+    .bind(JSON_LIMIT as i64)
     .bind(project)
     .bind(session_id)
     .bind(revision.map(i64::from))
     .bind(revision.map(i64::from))
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *db)
     .await?
     .ok_or(ReportError::NotFound)?;
     let id: String = row.try_get("report_id")?;
@@ -313,8 +328,12 @@ pub async fn report(
     let rev =
         u32::try_from(row.try_get::<i64, _>("revision")?).map_err(|_| ReportError::Unsupported)?;
     let cutoff = row.try_get::<i64, _>("cutoff_sequence")?.to_string();
-    let (sections, coverage) =
-        decode(row.try_get("sections_json")?, row.try_get("coverage_json")?)?;
+    let (sections, coverage) = decode(
+        row.try_get::<Option<&str>, _>("sections_json")?
+            .ok_or(ReportError::Limit)?,
+        row.try_get::<Option<&str>, _>("coverage_json")?
+            .ok_or(ReportError::Limit)?,
+    )?;
     let hash = super::report_hash(project, session_id, &id, rev, &cutoff, &sections, &coverage)?;
     if hash != hex::encode(row.try_get::<Vec<u8>, _>("content_hash")?) {
         return Err(ReportError::Integrity);
@@ -370,7 +389,7 @@ pub async fn report(
     .bind(&id)
     .bind(i64::from(rev))
     .bind((expected_evidence.len() + 1) as i64)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut *db)
     .await?;
     if evidence_links
         .into_iter()
@@ -379,7 +398,6 @@ pub async fn report(
     {
         return Err(ReportError::Integrity);
     }
-    tx.commit().await?;
     Ok(Sealed {
         report_id: id,
         session_id: session_id.to_owned(),

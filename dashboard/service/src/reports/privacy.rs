@@ -94,7 +94,11 @@ pub(crate) fn public_text(text: &str, max_bytes: usize) -> bool {
         "凭据",
     ] {
         for (i, _) in lower.match_indices(marker) {
-            let rest = lower[i + marker.len()..].trim_start();
+            let suffix = lower[i + marker.len()..].trim_start();
+            let rest = suffix
+                .strip_prefix(['"', '\''])
+                .unwrap_or(suffix)
+                .trim_start();
             if rest.starts_with(['=', ':', '：'])
                 || rest.starts_with("is ")
                 || rest.starts_with("was ")
@@ -130,6 +134,8 @@ mod tests {
     fn protects_operator_text_without_losing_structured_evidence_or_relative_paths() {
         for value in [
             "note Password = placeholder",
+            r#"{"password": "placeholder"}"#,
+            "'token': 'placeholder'",
             "the token is placeholder",
             "凭据：占位",
             "output=/workspace/private/result",

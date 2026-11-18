@@ -1,8 +1,6 @@
 //! INT-002 v0.1 import. A package is an external declaration from a registered operator.
 
-use super::{
-    Binding, BridgeResult, ReportError, append, authorized_session, hash_hex, public_text, uuid,
-};
+use super::{Binding, BridgeResult, ReportError, append, authorized_session, hash_hex, uuid};
 use crate::collectors::local::{excluded_path, is_relative_windows_path};
 use crate::store::{RoundStore, is_uuid, parse_payload};
 use serde_json::{Map, Value, json};
@@ -457,11 +455,12 @@ fn git_queries(
             .strip_prefix(&["-c", "core.fsmonitor=false"])
             .and_then(|args| args.strip_suffix(*fixed))
             .ok_or(ReportError::Invalid)?;
-        if (index < 6 && !overrides.is_empty())
-            || overrides.len() % 2 != 0
-            || !overrides
-                .chunks_exact(2)
-                .all(|arg| arg[0] == "-c" && filter_override(arg[1]))
+        let (option_pairs, tail) = overrides.as_chunks::<2>();
+        if (index < 6 && !option_pairs.is_empty())
+            || !tail.is_empty()
+            || !option_pairs
+                .iter()
+                .all(|[flag, value]| *flag == "-c" && filter_override(value))
         {
             return Err(ReportError::Invalid);
         }

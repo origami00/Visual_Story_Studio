@@ -166,18 +166,13 @@ fn report_query(query: Option<&str>) -> Option<Option<u32>> {
     (value != 0).then_some(Some(value))
 }
 
-fn session_path(path: Result<Path<String>, PathRejection>) -> Option<String> {
+fn readable_session_path(path: Result<Path<String>, PathRejection>) -> Option<String> {
     let Path(id) = path.ok()?;
-    let bytes = id.as_bytes();
-    (bytes.len() == 36
-        && bytes.iter().enumerate().all(|(i, b)| {
-            if [8, 13, 18, 23].contains(&i) {
-                *b == b'-'
-            } else {
-                b.is_ascii_digit() || (b'a'..=b'f').contains(b)
-            }
-        }))
-    .then_some(id)
+    crate::reports::history_id(&id).then_some(id)
+}
+fn writable_session_path(path: Result<Path<String>, PathRejection>) -> Option<String> {
+    let Path(id) = path.ok()?;
+    crate::store::is_uuid(&id).then_some(id)
 }
 
 enum Read {
@@ -269,7 +264,7 @@ pub(super) async fn session(
     if !authenticated(&state, &headers) {
         return unauthorized(&context);
     }
-    let Some(id) = session_path(path) else {
+    let Some(id) = readable_session_path(path) else {
         return invalid(&context);
     };
     if uri.query().is_some() {
@@ -288,7 +283,7 @@ pub(super) async fn report(
     if !authenticated(&state, &headers) {
         return unauthorized(&context);
     }
-    let Some(id) = session_path(path) else {
+    let Some(id) = readable_session_path(path) else {
         return invalid(&context);
     };
     let Some(revision) = report_query(uri.query()) else {
@@ -351,7 +346,7 @@ pub(super) async fn finalize(
     path: Result<Path<String>, PathRejection>,
     request: Request,
 ) -> Response {
-    let Some(id) = session_path(path) else {
+    let Some(id) = writable_session_path(path) else {
         return invalid(&context);
     };
     write(&state, &context, Some(id), request).await

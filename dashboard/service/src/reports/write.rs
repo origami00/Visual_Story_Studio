@@ -462,42 +462,8 @@ async fn existing_report(
         return Err(ReportError::Unsupported);
     }
     let version = u32::try_from(version).map_err(|_| ReportError::Limit)?;
-    let row = sqlx::query("SELECT report_id,revision,cutoff_sequence,sections_json,coverage_json,content_hash FROM development_reports WHERE project_id=? AND development_session_id=? ORDER BY revision DESC LIMIT 1")
-        .bind(project).bind(session).fetch_one(&mut *db).await?;
-    let report_id: String = row.try_get("report_id")?;
-    let revision: i64 = row.try_get("revision")?;
-    let sections_json: String = row.try_get("sections_json")?;
-    let coverage_json: String = row.try_get("coverage_json")?;
-    if sections_json.len() + coverage_json.len() > MAX_REPORT_BYTES {
-        return Err(ReportError::Limit);
-    }
-    let sections: Vec<Section> =
-        serde_json::from_str(&sections_json).map_err(|_| ReportError::Unsupported)?;
-    let coverage: CoverageIndex =
-        serde_json::from_str(&coverage_json).map_err(|_| ReportError::Unsupported)?;
-    if sections.len() != 7
-        || sections
-            .iter()
-            .zip(SECTIONS)
-            .any(|(s, (code, _))| s.code != code)
-    {
-        return Err(ReportError::Unsupported);
-    }
-    let cutoff: i64 = row.try_get("cutoff_sequence")?;
-    let stored: Vec<u8> = row.try_get("content_hash")?;
-    let expected = super::report_hash(
-        project,
-        session,
-        &report_id,
-        revision as u32,
-        &cutoff.to_string(),
-        &sections,
-        &coverage,
-    )?;
-    if hex::encode(stored) != expected {
-        return Err(ReportError::Unsupported);
-    }
-    Ok((version, Some(report_id)))
+    let previous = super::history::sealed_in(db, project, session, Some(version)).await?;
+    Ok((version, Some(previous.report_id)))
 }
 
 fn assemble(
