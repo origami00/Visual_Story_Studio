@@ -250,6 +250,73 @@ async fn two_linked_worktrees_persist_exact_git_changes_and_scope() {
     }
     assert_eq!(f.count("git_snapshots").await, 4);
     let before = f.count("development_events").await;
+    assert_eq!(before, 2, "each worktree change must produce one event");
+    execute(
+        &mut store,
+        &f.binding(0),
+        LocalAction::Scan { snapshot_id: id(1) },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        f.count("git_snapshots").await,
+        4,
+        "stable retry cannot duplicate a capture"
+    );
+    store
+        .register_event_source(NewEventSource {
+            project_id: P,
+            source_id: "second-local-qa",
+            principal_id: "second-principal",
+            source_kind: EventSourceKind::Operator,
+        })
+        .await
+        .unwrap();
+    let mut second = f.binding(0);
+    second.source_id = "second-local-qa".into();
+    second.principal_id = "second-principal".into();
+    assert!(
+        execute(
+            &mut store,
+            &second,
+            LocalAction::Scan {
+                snapshot_id: id(12)
+            }
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        execute(&mut store, &second, LocalAction::Import { run_id: id(99) })
+            .await
+            .is_err()
+    );
+    assert!(
+        execute(
+            &mut store,
+            &second,
+            LocalAction::Register { paths: f.paths(0) }
+        )
+        .await
+        .is_err()
+    );
+    let moved = f._root.path().join("registered-tree-moved");
+    fs::rename(&f.trees[0], &moved).unwrap();
+    fs::create_dir(&f.trees[0]).unwrap();
+    fs::copy(moved.join(".git"), f.trees[0].join(".git")).unwrap();
+    assert!(
+        execute(
+            &mut store,
+            &f.binding(0),
+            LocalAction::Scan {
+                snapshot_id: id(13)
+            }
+        )
+        .await
+        .is_err(),
+        "replacement directory must not inherit registration"
+    );
+    assert_eq!(f.count("git_snapshots").await, 4);
     let mut cross = f.binding(0);
     cross.project_id = "other-project".into();
     assert!(
