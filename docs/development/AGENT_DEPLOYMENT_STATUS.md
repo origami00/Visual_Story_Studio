@@ -6,7 +6,13 @@
 
 [原验收范围](FND011_ACCEPTANCE_PACKAGE.md) · [本轮回执](reports/2026-11-16-g1-acceptance-development-report.md)
 
-## 2026-11-18 用户批准的模型升级\n\n用户决定将原 GPT-6 Astra 岗位统一升级为 GPT-6.2 Astra（`gpt-6.2-astra`），将原 GPT-6.1 Sol 岗位统一升级为 GPT-6.2 Sol（`gpt-6.2-sol`）。Terra 与 Luna 保持原配置；30 岗位职责、推理强度、权限和并发治理不变。\n\n本次配置升级已在独立分支 `chore/gpt-6-2-agent-model-upgrade` 修改对应岗位 TOML。当前客户端是否识别并成功启动两个新模型，尚待在用户的 Codex 桌面端进行回读和真实启动验证；不得将配置提交等同于运行验收。历史部署表保留 2026-11-15 当时模型 ID，不回写历史记录。\n\n## 2026-11-15 初始部署样本
+## 2026-11-18 用户批准的模型升级
+
+用户决定建立六模型池：GPT-6.2 Astra（`gpt-6.2-astra`）为 Astra 主力层，GPT-6 Astra（`gpt-6-astra`）为下位层；GPT-6.2 Sol（`gpt-6.2-sol`）为 Sol 主力层，GPT-6.1 Sol（`gpt-6.1-sol`）为下位层；GPT-6.1 Terra（`gpt-6.1-terra`）与 GPT-6 Luna（`gpt-6-luna`）维持专业模型定位。
+
+30 个岗位当前 TOML 默认仍采用 GPT-6.2 Astra / GPT-6.2 Sol 主力层（Terra/Luna 岗位不变）；下位模型作为任务调度可选项，按任务风险与复杂度选择并在对应 Agent 启动配置中设置单一 `model` 值。Codex Agent TOML 不假设支持单文件多模型数组。当前客户端对两个 GPT-6.2 新 ID 的识别和真实启动仍待桌面端验证。历史部署表保留 2026-11-15 当时模型 ID，不回写历史记录。
+
+六模型调度原则：复杂架构、事务不变量、安全关键判断与高风险审查使用 GPT-6.2 Astra；低风险、范围明确的架构辅助可使用 GPT-6 Astra。主要工程实现与复杂调试使用 GPT-6.2 Sol；低风险、可独立测试的小任务可使用 GPT-6.1 Sol。任务升级不得绕过 QA、权限、PR/CI 和所有者复核。\n\n## 2026-11-15 初始部署样本
 
 **工作树：** `F:/VSS-Worktrees/fnd003-deploy`，分支 `codex/fnd003-deploy`
 
