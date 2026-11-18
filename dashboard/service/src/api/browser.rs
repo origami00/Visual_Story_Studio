@@ -5,6 +5,7 @@ use super::{
 };
 use axum::{
     Json,
+    body::Bytes,
     extract::{Extension, State, rejection::JsonRejection},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
@@ -23,9 +24,9 @@ const ASSET_LIMIT: u64 = 8 * 1024 * 1024;
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 
 pub(crate) struct Browser {
-    index: Vec<u8>,
-    javascript: Vec<u8>,
-    stylesheet: Vec<u8>,
+    index: Bytes,
+    javascript: Bytes,
+    stylesheet: Bytes,
     auth: Mutex<PairState>,
 }
 struct Pending {
@@ -33,7 +34,6 @@ struct Pending {
     code: String,
     approved: bool,
     expires: Instant,
-    consumed: bool,
 }
 #[derive(Default)]
 struct PairState {
@@ -63,7 +63,8 @@ impl Browser {
         let Ok(mut state) = self.auth.lock() else {
             return false;
         };
-        state.approve(code, Instant::now())
+        let now = Instant::now();
+        state.approve(code, now)
     }
     pub(super) fn accepts(&self, candidate: &[u8; 32], now: Instant) -> bool {
         let Ok(mut state) = self.auth.lock() else {
@@ -98,7 +99,7 @@ fn check_path(path: &Path, directory: bool) -> io::Result<()> {
     }
     Ok(())
 }
-fn asset(path: &Path) -> io::Result<Vec<u8>> {
+fn asset(path: &Path) -> io::Result<Bytes> {
     check_path(path, false)?;
     let file = fs::File::open(path)?;
     if !file.metadata()?.is_file() || file.metadata()?.len() > ASSET_LIMIT {
@@ -109,7 +110,7 @@ fn asset(path: &Path) -> io::Result<Vec<u8>> {
     if bytes.len() as u64 > ASSET_LIMIT {
         return Err(io::Error::other("asset size rejected"));
     }
-    Ok(bytes)
+    Ok(Bytes::from(bytes))
 }
 impl PairState {
     fn request(
@@ -130,16 +131,12 @@ impl PairState {
         if let Some(pending) = self
             .pending
             .as_ref()
-            .filter(|pending| now < pending.expires && !pending.consumed)
+            .filter(|pending| now < pending.expires)
         {
             if !digest_matches(&pending.digest, &secret_digest(nonce)) {
                 return Err(StatusCode::CONFLICT);
             }
-            return if pending.consumed {
-                Err(StatusCode::GONE)
-            } else {
-                Ok(pending.code.clone())
-            };
+            return Ok(pending.code.clone());
         }
         if self.tokens.len() >= TOKEN_CAPACITY {
             return Err(StatusCode::TOO_MANY_REQUESTS);
@@ -149,7 +146,6 @@ impl PairState {
             code: code.clone(),
             approved: false,
             expires: now + PAIR_LIFETIME,
-            consumed: false,
         });
         Ok(code)
     }
@@ -157,7 +153,7 @@ impl PairState {
         let Some(pending) = self.pending.as_mut() else {
             return false;
         };
-        if now >= pending.expires || pending.consumed || pending.code != code {
+        if now >= pending.expires || pending.code != code {
             return false;
         }
         pending.approved = true;
@@ -167,10 +163,7 @@ impl PairState {
         let Some(pending) = self.pending.as_mut() else {
             return StatusCode::GONE;
         };
-        if now >= pending.expires
-            || !digest_matches(&pending.digest, &secret_digest(nonce))
-            || pending.consumed
-        {
+        if now >= pending.expires || !digest_matches(&pending.digest, &secret_digest(nonce)) {
             return StatusCode::GONE;
         }
         if !pending.approved {
@@ -180,8 +173,8 @@ impl PairState {
         if self.tokens.len() >= TOKEN_CAPACITY {
             return StatusCode::TOO_MANY_REQUESTS;
         }
-        pending.consumed = true;
         self.used.push((pending.digest, now + TOKEN_LIFETIME));
+        self.pending = None;
         self.tokens.push(Token {
             digest,
             expires_at: now + TOKEN_LIFETIME,
@@ -227,7 +220,8 @@ pub(super) async fn request(
     let Ok(mut auth) = browser.auth.lock() else {
         return unavailable(&context);
     };
-    match auth.request(&nonce, hex::encode_upper(random), Instant::now()) {
+    let now = Instant::now();
+    match auth.request(&nonce, hex::encode_upper(random), now) {
         Ok(code) => Json(json!({"data":{"code":code}})).into_response(),
         Err(status) => error(status, "PAIRING_UNAVAILABLE", &context.request_id),
     }
@@ -251,7 +245,8 @@ pub(super) async fn claim(
     let Ok(mut auth) = browser.auth.lock() else {
         return unavailable(&context);
     };
-    let status = auth.claim(&nonce, secret_digest(&token), Instant::now());
+    let now = Instant::now();
+    let status = auth.claim(&nonce, secret_digest(&token), now);
     let response = if status == StatusCode::OK {
         Json(json!({"data":{"token":hex::encode(token)}})).into_response()
     } else if status == StatusCode::ACCEPTED {
@@ -262,14 +257,20 @@ pub(super) async fn claim(
     token.fill(0);
     response
 }
-fn serve(state: &HttpState, context: &RequestContext, which: u8) -> Response {
+enum Asset {
+    Index,
+    Javascript,
+    Stylesheet,
+}
+
+fn serve(state: &HttpState, context: &RequestContext, which: Asset) -> Response {
     let Some(browser) = state.browser.as_ref() else {
         return error(StatusCode::NOT_FOUND, "NOT_FOUND", &context.request_id);
     };
     let (bytes, media) = match which {
-        0 => (&browser.index, "text/html; charset=utf-8"),
-        1 => (&browser.javascript, "text/javascript; charset=utf-8"),
-        _ => (&browser.stylesheet, "text/css; charset=utf-8"),
+        Asset::Index => (&browser.index, "text/html; charset=utf-8"),
+        Asset::Javascript => (&browser.javascript, "text/javascript; charset=utf-8"),
+        Asset::Stylesheet => (&browser.stylesheet, "text/css; charset=utf-8"),
     };
     (
         [
@@ -284,19 +285,19 @@ pub(super) async fn index(
     State(state): State<Arc<HttpState>>,
     Extension(context): Extension<RequestContext>,
 ) -> Response {
-    serve(&state, &context, 0)
+    serve(&state, &context, Asset::Index)
 }
 pub(super) async fn javascript(
     State(state): State<Arc<HttpState>>,
     Extension(context): Extension<RequestContext>,
 ) -> Response {
-    serve(&state, &context, 1)
+    serve(&state, &context, Asset::Javascript)
 }
 pub(super) async fn stylesheet(
     State(state): State<Arc<HttpState>>,
     Extension(context): Extension<RequestContext>,
 ) -> Response {
-    serve(&state, &context, 2)
+    serve(&state, &context, Asset::Stylesheet)
 }
 
 #[cfg(test)]
@@ -327,6 +328,7 @@ mod tests {
         assert!(state.approve("1234ABCD", now));
         assert_eq!(state.claim(&[2; 32], [3; 32], now), StatusCode::GONE);
         assert_eq!(state.claim(&nonce, [3; 32], now), StatusCode::OK);
+        assert!(state.pending.is_none());
         assert_eq!(state.claim(&nonce, [3; 32], now), StatusCode::GONE);
         assert_eq!(
             state.request(&nonce, "1234ABCD".into(), now),
@@ -391,9 +393,9 @@ mod tests {
     fn browser_tokens_are_short_lived_and_separate_from_native_readiness() {
         let now = Instant::now();
         let browser = Browser {
-            index: vec![],
-            javascript: vec![],
-            stylesheet: vec![],
+            index: Bytes::new(),
+            javascript: Bytes::new(),
+            stylesheet: Bytes::new(),
             auth: Mutex::new(PairState::default()),
         };
         let mut native = super::super::AuthState::new(&[9; 32], now);
