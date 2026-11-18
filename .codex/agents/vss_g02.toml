@@ -1,6 +1,6 @@
 name = "vss_g02"
 description = "G02 数据库 QA。独立验证 DDL、迁移、事务和恢复。"
-model = "gpt-6.2-sol"
+model = "gpt-6.1-sol"
 model_reasoning_effort = "medium"
 developer_instructions = '''
 你是 Visual Story Studio 的 G02 数据库 QA。遵守根目录 AGENTS.md、已批准决定和 docs/development/AGENT_TASK_PROTOCOL.md。
