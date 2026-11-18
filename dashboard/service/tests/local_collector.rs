@@ -207,6 +207,15 @@ async fn two_linked_worktrees_persist_exact_git_changes_and_scope() {
         execute(&mut store, &b, LocalAction::Register { paths: f.paths(n) })
             .await
             .unwrap();
+        execute(
+            &mut store,
+            &b,
+            LocalAction::Scan {
+                snapshot_id: id(70 + n as u32),
+            },
+        )
+        .await
+        .unwrap();
         fs::write(f.trees[n].join("暂存.txt"), format!("stage {n}\n")).unwrap();
         git(&f.git, &f.trees[n], &["add", "暂存.txt"]);
         fs::write(f.trees[n].join("未暂存.txt"), "unstaged\n").unwrap();
@@ -239,7 +248,7 @@ async fn two_linked_worktrees_persist_exact_git_changes_and_scope() {
         assert!(rows.contains(&("未暂存.txt".into(), " M".into())));
         assert!(rows.contains(&("新增中文.txt".into(), "??".into())));
     }
-    assert_eq!(f.count("git_snapshots").await, 2);
+    assert_eq!(f.count("git_snapshots").await, 4);
     let before = f.count("development_events").await;
     let mut cross = f.binding(0);
     cross.project_id = "other-project".into();
@@ -280,7 +289,7 @@ async fn two_linked_worktrees_persist_exact_git_changes_and_scope() {
     assert_eq!(f.count("development_events").await, before);
     store.close().await.unwrap();
     let reopened = RoundStore::open(&f.db, &f.identity).await.unwrap();
-    assert_eq!(f.count("git_snapshots").await, 2);
+    assert_eq!(f.count("git_snapshots").await, 4);
     reopened.close().await.unwrap();
 }
 
