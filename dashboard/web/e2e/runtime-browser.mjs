@@ -162,6 +162,14 @@ try {
   pass('no uncaught page errors or foreign requests');
   console.log(JSON.stringify({ status: 'validation', checks, browser: browser.version(), synthetic: true }));
   successful = true;
-} finally { clearTimeout(watchdog); await browser?.close(); await fixture.close(successful); }
+} catch (error) {
+  console.error(`FAIL ${error instanceof Error ? error.message.split('\n')[0] : 'browser assertion'}`);
+  process.exitCode = 1;
+} finally {
+  clearTimeout(watchdog);
+  await browser?.close();
+  try { await fixture.close(successful); }
+  catch { console.error('FAIL fixture did not exit cleanly with status zero'); process.exitCode = 1; }
+}
 
 
