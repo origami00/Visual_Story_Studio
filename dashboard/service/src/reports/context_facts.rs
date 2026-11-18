@@ -1,7 +1,7 @@
 //! Transaction-scoped context. External packages remain declarations; CI never
 //! supplies human review, architecture decisions, or owner authorization.
 use super::{EntryKind, Fragment, ReportError, Source};
-use crate::collectors::github::{CiState, GitHubView};
+use crate::collectors::github::{CiState, GitHubView, SyncIssue};
 use serde_json::Value;
 use sqlx::{Row, SqliteConnection};
 
@@ -29,9 +29,8 @@ fn reference(kind: &str, id: &str) -> Result<String, ReportError> {
 // not publish path-like, credential-like, or markup-bearing tokens from them.
 fn public_text(text: &str) -> String {
     if !super::public_text(text, 8192) {
-        return "[redacted: public text validation failed]".into();
+        return "[已隐去不适合公开的内容]".into();
     }
-    let mut out = Vec::new();
     for token in text.split_whitespace() {
         let lower = token.to_ascii_lowercase();
         if token.contains(['\\', '<', '>', '`'])
@@ -44,12 +43,28 @@ fn public_text(text: &str) -> String {
             || lower.starts_with("github_pat_")
             || token.chars().any(char::is_control)
         {
-            out.push("[redacted]");
-        } else {
-            out.push(token);
+            return "[已隐去不适合公开的内容]".into();
         }
     }
-    out.join(" ")
+    text.to_owned()
+}
+
+fn sync_issue(issue: Option<SyncIssue>) -> &'static str {
+    match issue {
+        None => "未记录",
+        Some(SyncIssue::Offline) => "GitHub 不可用（offline）",
+        Some(SyncIssue::Forbidden) => "读取权限不足（forbidden）",
+        Some(SyncIssue::RateLimited) => "请求受限（rate_limited）",
+        Some(SyncIssue::NotFound) => "远端资源不可用（not_found）",
+        Some(SyncIssue::Incomplete) => "观测不完整（incomplete）",
+        Some(SyncIssue::HeadChanged) => "采集期间 HEAD 变化（head_changed）",
+        Some(SyncIssue::Protocol) => "响应格式不受支持（protocol）",
+    }
+}
+
+fn observed_time(at: Option<i64>) -> String {
+    at.map(|value| value.to_string())
+        .unwrap_or_else(|| "未记录".into())
 }
 
 fn source(f: &mut Fragment, id: String, kind: &str, label: &str) -> String {
@@ -65,6 +80,33 @@ fn source(f: &mut Fragment, id: String, kind: &str, label: &str) -> String {
 
 fn gap(f: &mut Fragment, section: &str, text: &str, cutoff: i64) {
     f.line(section, EntryKind::Gap, text, vec![], cutoff);
+}
+
+fn declaration_line(
+    f: &mut Fragment,
+    section: &str,
+    prefix: &str,
+    text: &str,
+    refs: Vec<String>,
+    cutoff: i64,
+) {
+    if super::public_declaration(text, 8192) {
+        f.line(
+            section,
+            EntryKind::Declaration,
+            format!("{prefix}{text}"),
+            refs,
+            cutoff,
+        );
+    } else {
+        f.line(
+            section,
+            EntryKind::Gap,
+            "声明内容未通过公开展示校验，已隐去；需提供适合公开的声明。",
+            refs,
+            cutoff,
+        );
+    }
 }
 
 pub(super) async fn collect(
@@ -95,10 +137,10 @@ pub(super) async fn collect(
         "Development session",
     );
     f.line("A", EntryKind::Fact, format!(
-        "Project {}; session number {}; session state {}; started {}; initiator: {} (private identity withheld). Session state is separate from task acceptance.",
+        "项目 {}；会话编号 {}；会话状态 {}；开始时间 {}；发起者：{}（内部身份不公开）。会话状态与任务验收分别记录。",
         public_text(row.try_get::<&str,_>("name")?), row.try_get::<i64,_>("session_number")?,
         row.try_get::<&str,_>("session_status")?, public_text(row.try_get::<&str,_>("started_at")?),
-        if row.try_get::<bool,_>("operator_initiator")? {"registered operator"} else {"unverified stored initiator"}
+        if row.try_get::<bool,_>("operator_initiator")? {"已登记的操作者"} else {"登记身份尚未核验"}
     ), vec![sr.clone()], cutoff);
 
     let goals: Vec<(String,Option<String>)> = sqlx::query_as(
@@ -121,18 +163,12 @@ pub(super) async fn collect(
                 "event",
                 "Operator session creation",
             );
-            f.line(
-                "A",
-                EntryKind::Declaration,
-                format!("Operator-declared goal: {}", public_text(goal)),
-                vec![er],
-                cutoff,
-            );
+            declaration_line(&mut f, "A", "操作者申报目标：", goal, vec![er], cutoff);
         }
         [] => gap(
             &mut f,
             "A",
-            "No eligible operator-declared goal was captured for this session at the cutoff.",
+            "截至报告水位，本会话没有可引用的操作者目标声明。",
             cutoff,
         ),
         _ => return Err(ReportError::Conflict),
@@ -157,7 +193,16 @@ pub(super) async fn collect(
         );
         let last: Option<i64> = t.try_get("last_event_sequence")?;
         if last.is_some_and(|n| n > cutoff) {
-            f.line("E", EntryKind::Gap, format!("Task {} has a newer projection than this cutoff; its state/version are unavailable here.", public_text(t.try_get("task_id")?)), vec![tr], cutoff);
+            f.line(
+                "E",
+                EntryKind::Gap,
+                format!(
+                    "任务 {} 的当前投影晚于报告水位，本报告无法确定其状态和版本。",
+                    public_text(t.try_get("task_id")?)
+                ),
+                vec![tr],
+                cutoff,
+            );
             continue;
         }
         let status: String = t.try_get("status")?;
@@ -180,7 +225,7 @@ pub(super) async fn collect(
             "A",
             EntryKind::Fact,
             format!(
-                "Assigned task {}: state {}, version {}.",
+                "本会话任务 {}：状态 {}，版本 {}。",
                 public_text(t.try_get("task_id")?),
                 status,
                 t.try_get::<i64, _>("row_version")?
@@ -189,11 +234,11 @@ pub(super) async fn collect(
             cutoff,
         );
     }
-    f.line("E", EntryKind::Fact, format!("Session scope contains {} assigned tasks; visible state counts: {}. These counts describe the assigned scope and are not a project completion percentage.", tasks.len(), counts.iter().map(|(k,v)| format!("{k}={v}")).collect::<Vec<_>>().join(", ")), vec![sr.clone()], cutoff);
+    f.line("E", EntryKind::Fact, format!("本会话分配了 {} 项任务；可见状态计数：{}。计数仅覆盖本会话分配范围，不代表项目完成比例。", tasks.len(), counts.iter().map(|(k,v)| format!("{k}={v}")).collect::<Vec<_>>().join("，")), vec![sr.clone()], cutoff);
     gap(
         &mut f,
         "E",
-        "Project-wide phase, completion percentage, and overall delivery acceptance were not collected by this session report.",
+        "本会话未采集项目整体阶段、完成比例或整体交付验收结果。",
         cutoff,
     );
     agents(db, project, session, cutoff, &mut f).await?;
@@ -203,10 +248,16 @@ pub(super) async fn collect(
     gap(
         &mut f,
         "F",
-        "Risk coverage is incomplete. Missing observations and empty imported risk lists do not establish that this session or project is risk-free.",
+        "风险评估覆盖不完整；缺失观测或导入包的空风险清单不能证明没有风险。",
         cutoff,
     );
-    f.line("G", EntryKind::Suggestion, "Resolve the recorded evidence gaps and review scoped changes, tests, architecture decisions, and owner authorization before advancing task acceptance. This suggestion is not a task assignment or approval.", vec![], cutoff);
+    f.line(
+        "G",
+        EntryKind::Suggestion,
+        "建议先补齐已列出的证据缺口，核对本轮变更、测试、架构决策和所有者授权，再推进任务验收。",
+        vec![],
+        cutoff,
+    );
     if f.entries.len() > 4096 {
         return Err(ReportError::Limit);
     }
@@ -254,20 +305,35 @@ async fn agents(
                 "Assigned session task",
             ));
         }
-        f.line("A",EntryKind::Fact,format!("Role {} has an actual AgentSession observation: {}{}. This records an execution observation only; current running and connection states are unknown.",public_text(row.try_get("agent_id")?),row.try_get::<&str,_>("event_type")?, if task.is_some(){" for an assigned task"}else{""}),refs,cutoff);
+        f.line(
+            "A",
+            EntryKind::Fact,
+            format!(
+                "岗位 {} 的实际 AgentSession 已记录事件 {}{}；当前运行和连接状态未知。",
+                public_text(row.try_get("agent_id")?),
+                row.try_get::<&str, _>("event_type")?,
+                if task.is_some() {
+                    "，关联本会话分配的任务"
+                } else {
+                    ""
+                }
+            ),
+            refs,
+            cutoff,
+        );
     }
     if rows.is_empty() {
         gap(
             f,
             "A",
-            "No eligible actual AgentSession start observation exists for this session; task assignment does not establish an AgentSession.",
+            "本会话没有可引用的实际 AgentSession 启动观测；任务分配记录不足以确认运行会话。",
             cutoff,
         );
     }
     gap(
         f,
         "E",
-        "No supported heartbeat/current connection observation was collected. Agent activity, running state and disconnection cannot be inferred from task state or role assignment.",
+        "未采集心跳或当前连接观测，无法据此判断 Agent 是否活跃、运行或失联。",
         cutoff,
     );
     Ok(())
@@ -352,21 +418,36 @@ async fn github(
         {
             return Err(ReportError::Invalid);
         }
-        let issue = v
-            .issue
-            .map(|i| format!("{i}"))
-            .unwrap_or_else(|| "none recorded".into());
-        f.line("C",EntryKind::Fact,format!("Registered GitHub PR #{} for this session/task: observed head {}; PR state {}; freshness {}; last attempt {:?}; last success {:?}; issue {}.",v.pull_number,head,v.pr.as_ref().map(|p|public_text(&p.state)).unwrap_or_else(||"unknown".into()),if fresh{"current"}else{"stale or unavailable"},v.last_attempt_at,v.last_success_at,issue),refs.clone(),cutoff);
-        f.line("D",EntryKind::Fact,format!("PR #{} required-check CI for head {}: {}. Freshness is evaluated when sealing; stale success is unavailable. Required-check observations do not establish independent QA, an approved ADR, owner approval, or merge eligibility.",v.pull_number,head,ci),refs.clone(),cutoff);
+        let issue = sync_issue(v.issue);
+        f.line("C",EntryKind::Fact,format!("本会话任务的 GitHub PR #{}：观测 HEAD {}；PR 状态 {}；观测{}；最近尝试/成功（Unix 秒）{}/{}；问题：{}。",v.pull_number,head,v.pr.as_ref().map(|p|public_text(&p.state)).unwrap_or_else(||"unknown".into()),if fresh{"仍在有效期内"}else{"已过期或不可用"},observed_time(v.last_attempt_at),observed_time(v.last_success_at),issue),refs.clone(),cutoff);
+        f.line(
+            "D",
+            EntryKind::Fact,
+            format!(
+                "PR #{} 必需检查 CI（HEAD {}）：{}。以报告封存时的有效期为准。",
+                v.pull_number, head, ci
+            ),
+            refs.clone(),
+            cutoff,
+        );
         if !fresh || ci == "unknown" {
-            f.line("F",EntryKind::Gap,format!("PR #{} has no current conclusive required-check CI observation for this session.",v.pull_number),refs.clone(),cutoff);
+            f.line(
+                "F",
+                EntryKind::Gap,
+                format!(
+                    "PR #{} 在本会话中没有仍有效且结论明确的必需检查 CI 观测。",
+                    v.pull_number
+                ),
+                refs.clone(),
+                cutoff,
+            );
         }
         let local: Vec<_> = heads.iter().filter(|h| h.task_uuid == task).collect();
         if local.is_empty() || head == "unknown" {
             f.line(
                 "F",
                 EntryKind::Gap,
-                "A local/remote head comparison is unavailable for this task at the cutoff.",
+                "截至报告水位，本任务缺少可用于比对的本地或远端 HEAD。",
                 refs.clone(),
                 cutoff,
             );
@@ -379,20 +460,40 @@ async fn github(
                 "event",
                 "DDP-05 local Git observation event",
             ));
-            f.line("F",if h.head_sha==head {EntryKind::Fact}else{EntryKind::Gap},format!("Task-scoped local observed head {} and PR #{} observed head {}: {}. Separate worktrees remain separate observations.",h.head_sha,v.pull_number,head,if h.head_sha==head{"same SHA"}else{"mismatch; remote CI cannot validate this local head"}),compare,cutoff);
+            f.line(
+                "F",
+                if h.head_sha == head {
+                    EntryKind::Fact
+                } else {
+                    EntryKind::Gap
+                },
+                format!(
+                    "本任务的本地观测 HEAD {}，PR #{} 观测 HEAD {}：{}。各工作树分别比对。",
+                    h.head_sha,
+                    v.pull_number,
+                    head,
+                    if h.head_sha == head {
+                        "SHA 相同"
+                    } else {
+                        "SHA 不一致，远端 CI 不适用于该本地 HEAD"
+                    }
+                ),
+                compare,
+                cutoff,
+            );
         }
     }
     if rows.is_empty() {
         gap(
             f,
             "C",
-            "No registered same-session GitHub PR observation is available at the cutoff.",
+            "截至报告水位，本会话没有可引用的已登记 GitHub PR 观测。",
             cutoff,
         );
         gap(
             f,
             "D",
-            "Required remote CI is unknown; no eligible same-session GitHub observation was collected.",
+            "缺少本会话的有效 GitHub 观测，远端必需检查 CI 未知。",
             cutoff,
         );
     }
@@ -460,16 +561,35 @@ async fn bridge(
         );
         let refs = vec![er, ev];
         f.evidence_ids.push(id);
-        f.line("A",EntryKind::Declaration,format!("Imported INT-002 v0.1 declaration (mapping 1, package SHA-256 {}), declared task {}, role {}. It does not create an AgentSession or heartbeat.",hash,public_text(p["task_id"].as_str().unwrap_or("unknown")),public_text(p["role_id"].as_str().unwrap_or("unknown"))),refs.clone(),cutoff);
-        f.line("A",EntryKind::Declaration,format!("Imported package capture interval: {} through {} (externally declared timestamps).",public_text(p["capture_started_at"].as_str().unwrap_or("unknown")),public_text(p["capture_ended_at"].as_str().unwrap_or("unknown"))),refs.clone(),cutoff);
+        f.line(
+            "A",
+            EntryKind::Declaration,
+            format!(
+                "已导入 INT-002 v0.1 外部声明，映射版本 1；包 SHA-256 {}；申报任务 {}、岗位 {}。",
+                hash,
+                public_text(p["task_id"].as_str().unwrap_or("unknown")),
+                public_text(p["role_id"].as_str().unwrap_or("unknown"))
+            ),
+            refs.clone(),
+            cutoff,
+        );
+        f.line(
+            "A",
+            EntryKind::Declaration,
+            format!(
+                "导入包申报的采集时间：{} 至 {}。",
+                public_text(p["capture_started_at"].as_str().unwrap_or("unknown")),
+                public_text(p["capture_ended_at"].as_str().unwrap_or("unknown"))
+            ),
+            refs.clone(),
+            cutoff,
+        );
         if let Some(summary) = p["summary"].as_str() {
-            f.line(
+            declaration_line(
+                f,
                 "B",
-                EntryKind::Declaration,
-                format!(
-                    "Imported operator-declared summary: {}",
-                    public_text(summary)
-                ),
+                "导入包中的操作者摘要：",
+                summary,
                 refs.clone(),
                 cutoff,
             );
@@ -480,7 +600,7 @@ async fn bridge(
         {
             return Err(ReportError::Invalid);
         }
-        f.line("C",EntryKind::Declaration,format!("Imported Git declaration: head {}; branch {}; detached {}; clean {}; snapshot_atomic=false; declared changed paths {}. Historical package values are not replaced by current local HEAD.",head,public_text(p["branch"].as_str().unwrap_or("unknown")),detached,clean,changes),refs.clone(),cutoff);
+        f.line("C",EntryKind::Declaration,format!("导入包 Git 声明：HEAD {}；分支 {}；detached={}；clean={}；snapshot_atomic=false；申报 {} 条路径变更。保留包内历史值。",head,public_text(p["branch"].as_str().unwrap_or("unknown")),detached,clean,changes),refs.clone(),cutoff);
         for field in ["changes", "staged_paths", "unstaged_paths"] {
             let items = p[field].as_array().ok_or(ReportError::Invalid)?;
             if items.len() > 4096 {
@@ -493,19 +613,21 @@ async fn bridge(
                     item.as_str()
                 }
                 .ok_or(ReportError::Invalid)?;
+                let label = match field {
+                    "changes" => "变更",
+                    "staged_paths" => "已暂存",
+                    _ => "未暂存",
+                };
                 f.line(
                     "C",
                     EntryKind::Declaration,
-                    format!(
-                        "Imported {field} path: {} (external declaration).",
-                        public_text(path)
-                    ),
+                    format!("导入包申报的{label}路径：{}。", public_text(path)),
                     refs.clone(),
                     cutoff,
                 );
             }
         }
-        f.line("D",EntryKind::Declaration,format!("Imported package declares {} Git-query commands. They are Git query evidence, not test/build execution or a QA review. No commands were executed by import.",queries),refs.clone(),cutoff);
+        f.line("D",EntryKind::Declaration,format!("导入包申报了 {} 次 Git 查询；这些记录不属于测试、构建或 QA 审查，导入过程未执行命令。",queries),refs.clone(),cutoff);
         if let Some(items) = p["git_queries"].as_array() {
             if items.len() > 256 {
                 return Err(ReportError::Limit);
@@ -513,22 +635,28 @@ async fn bridge(
             for item in items {
                 let operation = item["operation"].as_str().ok_or(ReportError::Invalid)?;
                 let exit = item["exit_code"].as_i64().ok_or(ReportError::Invalid)?;
-                f.line("D",EntryKind::Declaration,format!("Imported Git query {}: declared interval {} through {}; declared exit code {}.",public_text(operation),public_text(item["started_at"].as_str().unwrap_or("unknown")),public_text(item["ended_at"].as_str().unwrap_or("unknown")),exit),refs.clone(),cutoff);
+                f.line(
+                    "D",
+                    EntryKind::Declaration,
+                    format!(
+                        "导入包申报的 Git 查询 {}：{} 至 {}；退出码 {}。",
+                        public_text(operation),
+                        public_text(item["started_at"].as_str().unwrap_or("unknown")),
+                        public_text(item["ended_at"].as_str().unwrap_or("unknown")),
+                        exit
+                    ),
+                    refs.clone(),
+                    cutoff,
+                );
             }
         }
         for (section, text) in [
             (
                 "E",
-                "Imported progress and heartbeat coverage is unknown; no percentage or task transition is inferred.",
+                "导入包未采集项目进度或心跳，无法提供完成比例或任务状态转换。",
             ),
-            (
-                "F",
-                "Imported risk coverage is unassessed; an empty risk collection does not establish absence of risk.",
-            ),
-            (
-                "G",
-                "Imported next-action coverage is uncollected; no action assignment is inferred.",
-            ),
+            ("F", "导入包未评估风险；空风险清单不代表没有风险。"),
+            ("G", "导入包未采集下一步计划，没有可据此确认的任务派发。"),
         ] {
             f.line(section, EntryKind::Declaration, text, refs.clone(), cutoff);
         }
@@ -538,13 +666,7 @@ async fn bridge(
             }
             for item in coverage {
                 if let Some(text) = item.as_str() {
-                    f.line(
-                        "F",
-                        EntryKind::Declaration,
-                        format!("Imported coverage: {}", public_text(text)),
-                        refs.clone(),
-                        cutoff,
-                    );
+                    declaration_line(f, "F", "导入包覆盖说明：", text, refs.clone(), cutoff);
                 }
             }
         }
@@ -614,18 +736,29 @@ async fn quality(
         );
         let ev = source(f, reference("evidence", &id)?, kind, label);
         f.evidence_ids.push(id);
-        f.line("D",EntryKind::Declaration,format!("Recorded quality-check declaration: kind {}; source {}; conclusion {}. Reviewer independence, architecture approval, and owner authorization require separate identity and scope verification.",public_text(row.try_get("check_kind")?),public_text(row.try_get("source_sha")?),public_text(row.try_get("conclusion")?)),vec![er,ev],cutoff);
+        let conclusion: &str = row.try_get("conclusion")?;
+        if !super::public_declaration(conclusion, 8192) {
+            f.line(
+                "D",
+                EntryKind::Gap,
+                "质量检查的声明结论未通过公开展示校验，已隐去。",
+                vec![er, ev],
+                cutoff,
+            );
+            continue;
+        }
+        f.line("D",EntryKind::Declaration,format!("已记录的质量检查声明：类型 {}；源码 SHA {}；结论 {}。审查独立性、架构批准和所有者授权尚需核对身份及范围。",public_text(row.try_get("check_kind")?),public_text(row.try_get("source_sha")?),conclusion),vec![er,ev],cutoff);
     }
     gap(
         f,
         "D",
-        "This collector does not establish independent QA approval, an approved ADR, or explicit owner approval. Required-check CI and imported declarations are separate evidence classes.",
+        "当前来源不足以确认独立 QA 批准、已批准的 ADR 或所有者明确批准；必需检查 CI 和导入声明另行记录。",
         cutoff,
     );
     gap(
         f,
         "F",
-        "Review independence, ADR applicability, and owner approval remain unverified by this report collector.",
+        "审查独立性、ADR 适用范围和所有者批准尚未核验。",
         cutoff,
     );
     Ok(())
@@ -692,7 +825,7 @@ mod tests {
         let f = collect(&mut db, "p", "round", cutoff).await.unwrap();
         assert!(f.entries.iter().any(|(_, e)| {
             e.text
-                .contains(&format!("head {}: success", "a".repeat(40)))
+                .contains(&format!("HEAD {}）：success", "a".repeat(40)))
         }));
         assert!(
             !f.entries
@@ -720,11 +853,11 @@ mod tests {
         let f = collect(&mut db, "p", "round", cutoff).await.unwrap();
         assert!(f.entries.iter().any(|(_, e)| {
             e.text
-                .contains(&format!("head {}: unknown", "a".repeat(40)))
+                .contains(&format!("HEAD {}）：unknown", "a".repeat(40)))
         }));
         assert!(!f.entries.iter().any(|(_, e)| {
             e.text
-                .contains(&format!("head {}: success", "a".repeat(40)))
+                .contains(&format!("HEAD {}）：success", "a".repeat(40)))
         }));
     }
 
@@ -779,7 +912,7 @@ mod tests {
         assert!(!text.contains("Users"));
         assert!(!text.contains("private"));
         assert!(!text.contains("123"));
-        assert!(text.contains("redacted"));
+        assert!(text.contains("已隐去"));
         assert_eq!(
             public_text("normal repository/file.rs"),
             "normal repository/file.rs"
@@ -790,5 +923,33 @@ mod tests {
         assert!(reference("event", "a-b_c.1").is_ok());
         assert!(reference("event", r"C:\private").is_err());
         assert!(reference("event", &"x".repeat(129)).is_err());
+    }
+
+    #[test]
+    fn supplied_declarations_keep_their_wording_and_spacing() {
+        let mut f = Fragment::default();
+        declaration_line(
+            &mut f,
+            "B",
+            "导入包中的操作者摘要：",
+            "原文  keep wording。",
+            vec![],
+            1,
+        );
+        assert_eq!(
+            f.entries[0].1.text,
+            "导入包中的操作者摘要：原文  keep wording。"
+        );
+        assert_eq!(f.entries[0].1.kind, EntryKind::Declaration);
+        declaration_line(
+            &mut f,
+            "B",
+            "导入包中的操作者摘要：",
+            r"output=C:\private\result",
+            vec![],
+            1,
+        );
+        assert_eq!(f.entries[1].1.kind, EntryKind::Gap);
+        assert!(!f.entries[1].1.text.contains("private"));
     }
 }
