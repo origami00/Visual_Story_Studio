@@ -104,7 +104,11 @@ impl Fixture {
             store
                 .register_project(NewProject {
                     project_id: p,
-                    repository_id: "example/test",
+                    repository_id: if p == PROJECT {
+                        "example/test"
+                    } else {
+                        "example/other"
+                    },
                     name: "Synthetic round QA",
                 })
                 .await
@@ -217,11 +221,13 @@ impl Fixture {
             ),
             Some(name) => (binary, vec!["--exact".into(), name.into()], "test"),
         };
+        let started = self.utc().await;
         let out = Command::new(&exe)
             .current_dir(&self.tree)
             .args(&args)
             .output()
             .unwrap();
+        let finished = self.utc().await;
         assert_eq!(
             out.status.success(),
             test != Some("fails"),
@@ -231,7 +237,7 @@ impl Fixture {
         argv.extend(args);
         let log = [out.stdout, out.stderr].concat();
         fs::write(self.inbox.join(format!("{}.log", id(n))), &log).unwrap();
-        let mut receipt = json!({"schema_version":1,"run_id":id(n),"kind":kind,"project_id":b.project_id,"worktree_id":b.worktree_id,"source_id":b.source_id,"development_session_id":b.development_session_id,"task_uuid":b.task_uuid,"source_sha":self.head(),"environment":"development","command":argv,"started_at":"2026-11-18T03:00:00Z","finished_at":"2026-11-18T03:00:01Z","exit_code":out.status.code().unwrap(),"log_sha256":hex::encode(Sha256::digest(&log))});
+        let mut receipt = json!({"schema_version":1,"run_id":id(n),"kind":kind,"project_id":b.project_id,"worktree_id":b.worktree_id,"source_id":b.source_id,"development_session_id":b.development_session_id,"task_uuid":b.task_uuid,"source_sha":self.head(),"environment":"development","command":argv,"started_at":started,"finished_at":finished,"exit_code":out.status.code().unwrap(),"log_sha256":hex::encode(Sha256::digest(&log))});
         if test.is_some() {
             receipt["total_count"] = json!(1);
             receipt["failed_count"] = json!(if out.status.success() { 0 } else { 1 });
@@ -245,6 +251,12 @@ impl Fixture {
         local::execute(store, b, LocalAction::Import { run_id: id(n) })
             .await
             .unwrap();
+    }
+    async fn utc(&self) -> String {
+        sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+            .fetch_one(&mut self.db().await)
+            .await
+            .unwrap()
     }
     async fn db(&self) -> SqliteConnection {
         SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&self.db))
@@ -720,10 +732,6 @@ async fn old_sha_tests_builds_and_remote_success_are_not_current_quality_facts()
         assert!(matches!(old_run.kind, EntryKind::Declaration));
         assert!(old_run.text.contains(&old) && old_run.text.contains(&current));
         assert!(
-            old_run.text.contains("different SHA"),
-            "historical run applicability is explicit"
-        );
-        assert!(
             report
                 .sections
                 .iter()
@@ -732,6 +740,12 @@ async fn old_sha_tests_builds_and_remote_success_are_not_current_quality_facts()
             "old success requires an attributed current-quality gap"
         );
     }
+    assert!(
+        report.sections.iter().flat_map(|s| &s.entries).any(|e| {
+            matches!(e.kind, EntryKind::Gap) && e.text.contains(&old) && e.text.contains(&current)
+        }),
+        "old remote success must have an explicit gap against the new local head"
+    );
     f.task_unchanged().await;
     store.close().await.unwrap();
 }
