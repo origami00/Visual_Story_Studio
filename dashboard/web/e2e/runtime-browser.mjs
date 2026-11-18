@@ -29,6 +29,7 @@ try {
   const pair = async target => {
     await target.getByRole('button', { name: '开始配对', exact: true }).focus();
     await target.keyboard.press('Enter');
+    await target.getByTestId('pair-code').waitFor();
     const code = await target.getByTestId('pair-code').textContent();
     assert.match(code.trim(), /^[A-Z0-9]{8}$/);
     await fixture.command(`pair ${code.trim()}`, 'VSS_PAIR_ACCEPTED');
