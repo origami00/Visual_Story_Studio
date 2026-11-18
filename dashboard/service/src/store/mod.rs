@@ -23,7 +23,7 @@ pub(crate) use replay::{REPLAY_LIMIT, ReplayBatch, ReplayRow};
 
 /// Owns one SQLite connection. Application callers serialize a single owner's operations.
 pub struct RoundStore {
-    connection: SqliteConnection,
+    pub(crate) connection: SqliteConnection,
 }
 
 pub(crate) fn is_uuid(value: &str) -> bool {

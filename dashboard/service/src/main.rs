@@ -17,22 +17,45 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(windows)]
 mod windows_main {
-    use std::io::{self, BufRead, Write};
+    use std::io::{self, BufRead, Read, Write};
     use std::path::PathBuf;
 
     use vss_dashboard_service::{
         Environment,
-        runtime::{ControlCommand, LaunchOptions, Runtime, read_control_command},
+        collectors::local::{LocalAction, LocalBinding},
+        runtime::{ControlCommand, LaunchOptions, Runtime, collect_local, read_control_command},
     };
 
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let mut arguments = std::env::args().skip(1);
-        let environment = match arguments.next().as_deref() {
+        let first_arg = arguments.next();
+        let collecting = first_arg.as_deref() == Some("collect-local");
+        let environment_arg = if collecting {
+            arguments.next()
+        } else {
+            first_arg
+        };
+        let environment = match environment_arg.as_deref() {
             Some("development") => Environment::Development,
             Some("staging") => Environment::Staging,
             Some("production") => Environment::Production,
             _ => return Err("Expected environment development, staging or production.".into()),
         };
+        if collecting {
+            if arguments.next().is_some() {
+                return Err("Expected collect-local followed by the environment.".into());
+            }
+            require_launcher_pipe()?;
+            let (binding, action) = read_local_request(io::stdin().lock())?;
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            let value = runtime
+                .block_on(collect_local(environment, &binding, action))
+                .map_err(|error| -> Box<dyn std::error::Error> { error })?;
+            writeln!(io::stdout().lock(), "{value}")?;
+            return Ok(());
+        }
         let first = arguments.next();
         let (project_id, flag) = match first.as_deref() {
             Some("--browser-resources") => (None, first),
@@ -88,6 +111,30 @@ mod windows_main {
                 .await?;
             Ok(())
         })
+    }
+
+    fn read_local_request(reader: impl Read) -> io::Result<(LocalBinding, LocalAction)> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Request {
+            binding: LocalBinding,
+            action: LocalAction,
+        }
+
+        const LIMIT: u64 = 32 * 1024;
+        let mut bytes = Vec::new();
+        reader.take(LIMIT + 1).read_to_end(&mut bytes)?;
+        let invalid = || {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid local collector request",
+            )
+        };
+        if bytes.len() as u64 > LIMIT {
+            return Err(invalid());
+        }
+        let Request { binding, action } = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+        Ok((binding, action))
     }
 
     fn run_control(approve: impl Fn(&str) -> bool) -> io::Result<()> {
@@ -150,6 +197,21 @@ mod windows_main {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn local_request_uses_one_bounded_frame_and_rejects_paths_on_scan() {
+            let mut request = serde_json::json!({
+                "binding":{"project_id":"p","source_id":"s","principal_id":"operator",
+                           "development_session_id":"d","task_uuid":"t","worktree_id":"w"},
+                "action":{"operation":"scan","snapshot_id":"one"}
+            });
+            let (b, action) = read_local_request(request.to_string().as_bytes()).unwrap();
+            assert_eq!(b.worktree_id, "w");
+            assert!(matches!(action, LocalAction::Scan { .. }));
+            request["action"]["worktree"] = "unregistered".into();
+            assert!(read_local_request(request.to_string().as_bytes()).is_err());
+            assert!(read_local_request([b' '; 32 * 1024 + 1].as_slice()).is_err());
+        }
 
         #[test]
         fn private_bootstrap_frame_is_bounded_and_leaves_the_stop_frame_unread() {

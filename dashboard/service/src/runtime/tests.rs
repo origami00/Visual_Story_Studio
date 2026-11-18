@@ -18,6 +18,40 @@ const ALPHA: &str = "10000000-0000-4000-8000-000000000001";
 const BETA: &str = "10000000-0000-4000-8000-000000000002";
 const NONCE: [u8; 32] = [7; 32];
 
+#[tokio::test]
+async fn collection_opens_only_initialized_environment_directories() {
+    let temp = tempfile::tempdir().unwrap();
+    let b = LocalBinding {
+        project_id: ALPHA.into(),
+        worktree_id: "test-tree".into(),
+        source_id: "source".into(),
+        principal_id: "operator".into(),
+        task_uuid: BETA.into(),
+        development_session_id: ALPHA.into(),
+    };
+    let scan = || LocalAction::Scan {
+        snapshot_id: BETA.into(),
+    };
+    assert!(
+        collect_local_in(temp.path(), Environment::Development, &b, scan())
+            .await
+            .is_err()
+    );
+    assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
+    let _dev = windows::prepare_root(temp.path(), Environment::Development).unwrap();
+    assert!(
+        collect_local_in(temp.path(), Environment::Staging, &b, scan())
+            .await
+            .is_err()
+    );
+    assert!(
+        !temp
+            .path()
+            .join("VisualStoryStudio/Dashboard/Staging")
+            .exists()
+    );
+}
+
 fn options(environment: Environment) -> LaunchOptions {
     LaunchOptions {
         environment,
@@ -442,6 +476,8 @@ const STREAM_TASK: &str = "50000000-0000-4000-8000-000000000011";
 const EVENT_ONE: &str = "60000000-0000-4000-8000-000000000011";
 const EVENT_TWO: &str = "60000000-0000-4000-8000-000000000012";
 const FOREIGN_EVENT: &str = "60000000-0000-4000-8000-000000000013";
+const LIVE_RUN: &str = "70000000-0000-4000-8000-000000000011";
+const LIVE_UNKNOWN_RUN: &str = "70000000-0000-4000-8000-000000000012";
 
 impl Client {
     async fn raw(
@@ -903,6 +939,9 @@ async fn browser_fixture() {
 
     const EMPTY: &str = "10000000-0000-4000-8000-000000000003";
     let empty = std::env::var_os("VSS_DASHBOARD_FIXTURE_EMPTY").is_some_and(|value| value == "1");
+    let live_git = std::env::var_os("VSS_DASHBOARD_FIXTURE_GIT")
+        .filter(|_| !empty)
+        .map(PathBuf::from);
     let dist = PathBuf::from(
         std::env::var_os("VSS_DASHBOARD_FIXTURE_DIST").expect("set the fixture dist path"),
     );
@@ -929,6 +968,25 @@ async fn browser_fixture() {
         .unwrap();
     register_event_fixture(&mut seed.store, ALPHA, "alpha", "Synthetic Alpha").await;
     register_event_fixture(&mut seed.store, BETA, "beta", "Synthetic Beta").await;
+    let live_binding = LocalBinding {
+        project_id: ALPHA.into(),
+        source_id: "synthetic-live-source".into(),
+        principal_id: "synthetic-live-principal".into(),
+        development_session_id: STREAM_SESSION.into(),
+        task_uuid: STREAM_TASK.into(),
+        worktree_id: "synthetic-live-worktree".into(),
+    };
+    if live_git.is_some() {
+        seed.store
+            .register_event_source(crate::NewEventSource {
+                project_id: ALPHA,
+                source_id: &live_binding.source_id,
+                principal_id: &live_binding.principal_id,
+                source_kind: crate::EventSourceKind::Operator,
+            })
+            .await
+            .unwrap();
+    }
     for (project, event) in [
         (ALPHA, "60000000-0000-4000-8000-000000000010"),
         (BETA, FOREIGN_EVENT),
@@ -967,7 +1025,7 @@ async fn browser_fixture() {
     // Fixed rows exercise the real evidence read model and its public-field boundary.
     let mut connection = SqliteConnection::connect_with(
         &SqliteConnectOptions::new()
-            .filename(database)
+            .filename(&database)
             .foreign_keys(true),
     )
     .await
@@ -992,6 +1050,48 @@ async fn browser_fixture() {
         .unwrap();
     }
     connection.close().await.unwrap();
+
+    let live_paths = if let Some(git_exe) = live_git {
+        let live_base = fixture.path().join("synthetic-live-locator");
+        std::fs::create_dir(&live_base).unwrap();
+        let live_base = live_base.canonicalize().unwrap();
+        let paths = crate::collectors::local::LocalPaths {
+            worktree: live_base.join("worktree"),
+            common_dir: live_base.join("worktree/.git"),
+            git_exe: git_exe.canonicalize().unwrap(),
+            inbox: live_base.join("inbox"),
+        };
+        std::fs::create_dir(&paths.worktree).unwrap();
+        std::fs::create_dir(&paths.inbox).unwrap();
+        fixture_git(&paths, &["init", "--template=", "--initial-branch=main"]);
+        fixture_git(
+            &paths,
+            &[
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "commit",
+                "--allow-empty",
+                "--no-gpg-sign",
+                "-m",
+                "Synthetic fixture",
+            ],
+        );
+        collect_local_in(
+            fixture.path(),
+            env,
+            &live_binding,
+            LocalAction::Register {
+                paths: paths.clone(),
+            },
+        )
+        .await
+        .unwrap();
+        Some(paths)
+    } else {
+        None
+    };
 
     let mut scoped = options(env);
     scoped.project_id = Some(if empty { EMPTY } else { ALPHA }.into());
@@ -1024,11 +1124,37 @@ async fn browser_fixture() {
     };
     let address = runtime.address;
     let approve = runtime.browser_approver();
+    enum FixtureCommand {
+        Event,
+        Import { known_coverage: bool },
+    }
     let (events, mut incoming) = tokio::sync::mpsc::channel(1);
     runtime
         .run_verified(
             async {
-                while incoming.recv().await.is_some() {
+                while let Some(command) = incoming.recv().await {
+                    if let FixtureCommand::Import { known_coverage } = command {
+                        if let Some(paths) = &live_paths {
+                            let (run_id, event_kind) = if known_coverage {
+                                (LIVE_RUN, "test.succeeded")
+                            } else {
+                                (LIVE_UNKNOWN_RUN, "project.updated")
+                            };
+                            import_live_receipt(fixture.path(), env, &live_binding, paths, run_id, known_coverage).await;
+                            let mut reader = SqliteConnection::connect_with(
+                                &SqliteConnectOptions::new().filename(&database).read_only(true),
+                            ).await.unwrap();
+                            let kinds: Vec<String> = sqlx::query_scalar(
+                                "SELECT event_type FROM development_events WHERE project_id = ? AND event_id = ?",
+                            ).bind(ALPHA).bind(run_id).fetch_all(&mut reader).await.unwrap();
+                            reader.close().await.unwrap();
+                            assert_eq!(kinds, [event_kind]);
+                            println!("VSS_FIXTURE_IMPORT_ACCEPTED");
+                        } else {
+                            println!("VSS_FIXTURE_IMPORT_REJECTED");
+                        }
+                        continue;
+                    }
                     if empty {
                         println!("VSS_FIXTURE_EVENT_REJECTED");
                     } else {
@@ -1054,8 +1180,14 @@ async fn browser_fixture() {
                     .spawn(move || {
                         let mut input = io::stdin().lock();
                         while let Ok(Some(frame)) = control::read_control_frame(&mut input) {
-                            if frame == b"event" {
-                                if events.blocking_send(()).is_err() {
+                            let command = match frame.as_slice() {
+                                b"event" => Some(FixtureCommand::Event),
+                                b"import" => Some(FixtureCommand::Import { known_coverage: true }),
+                                b"import-unknown" => Some(FixtureCommand::Import { known_coverage: false }),
+                                _ => None,
+                            };
+                            if let Some(command) = command {
+                                if events.blocking_send(command).is_err() {
                                     break;
                                 }
                                 continue;
@@ -1074,6 +1206,77 @@ async fn browser_fixture() {
         )
         .await
         .unwrap();
+}
+
+fn fixture_git(paths: &crate::collectors::local::LocalPaths, args: &[&str]) -> Vec<u8> {
+    let mut git = std::process::Command::new(&paths.git_exe);
+    git.current_dir(&paths.worktree).args(args);
+    for (name, _) in std::env::vars_os() {
+        if name
+            .to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("GIT_")
+        {
+            git.env_remove(name);
+        }
+    }
+    let output = git
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "NUL")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "synthetic git command failed");
+    output.stdout
+}
+
+async fn import_live_receipt(
+    base: &Path,
+    env: Environment,
+    binding: &LocalBinding,
+    paths: &crate::collectors::local::LocalPaths,
+    run_id: &str,
+    known_coverage: bool,
+) {
+    use sha2::{Digest, Sha256};
+
+    const FILE: &str = "synthetic-live-argument";
+    let sha = fixture_git(paths, &["rev-parse", "HEAD"]);
+    std::fs::write(paths.worktree.join(FILE), b"synthetic fixture\n").unwrap();
+    fixture_git(paths, &["-c", "core.autocrlf=false", "add", "--", FILE]);
+    let args = ["diff", "--check", "HEAD", "--", FILE];
+    let mut log = fixture_git(paths, &args);
+    log.extend_from_slice(b"synthetic-live-log: git diff --check exited 0\n");
+    std::fs::write(paths.inbox.join(format!("{run_id}.log")), &log).unwrap();
+    let mut run = serde_json::json!({
+        "schema_version": 1, "run_id": run_id, "kind": "test",
+        "project_id": binding.project_id, "worktree_id": binding.worktree_id,
+        "source_id": binding.source_id, "development_session_id": binding.development_session_id,
+        "task_uuid": binding.task_uuid, "source_sha": std::str::from_utf8(&sha).unwrap().trim(),
+        "environment": env.as_str(), "command": ["git.exe", "diff", "--check", "HEAD", "--", FILE],
+        "started_at": "2026-11-18T03:00:02Z", "finished_at": "2026-11-18T03:00:03Z",
+        "exit_code": 0, "log_sha256": hex::encode(Sha256::digest(&log)),
+    });
+    if known_coverage {
+        run["total_count"] = 1.into();
+        run["failed_count"] = 0.into();
+        run["skipped_count"] = 0.into();
+    }
+    std::fs::write(
+        paths.inbox.join(format!("{run_id}.json")),
+        serde_json::to_vec(&run).unwrap(),
+    )
+    .unwrap();
+    let result = collect_local_in(
+        base,
+        env,
+        binding,
+        LocalAction::Import {
+            run_id: run_id.into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(result["run_id"], run_id);
 }
 
 async fn publish_fixture_event(address: SocketAddrV4, bearer: &str, csrf: &str) {

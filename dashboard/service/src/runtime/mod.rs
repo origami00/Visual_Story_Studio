@@ -21,8 +21,10 @@ use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, oneshot, watch};
 
+use crate::collectors::local::{self, CollectionResult, LocalAction, LocalBinding};
 use crate::{DatabaseError, Environment, RoundStore, StoreIdentity, api};
 use windows::SecureRoot;
+pub(crate) use windows::{check_collection_file, file_identity, pin_base, pin_executable};
 
 pub use crate::api::ingest::AdapterOptions;
 pub use control::{ControlCommand, read_control_command};
@@ -456,6 +458,40 @@ impl IdentityRecord {
         }
         Ok(())
     }
+}
+
+/// Run an operator collection against a previously initialized Dashboard environment.
+/// The UI keeps its instance lease. Its stream polls SQLite for external commits.
+pub async fn collect_local(
+    environment: Environment,
+    binding: &LocalBinding,
+    action: LocalAction,
+) -> CollectionResult<serde_json::Value> {
+    let base = windows::local_app_data()?;
+    collect_local_in(&base, environment, binding, action).await
+}
+
+async fn collect_local_in(
+    base: &Path,
+    environment: Environment,
+    binding: &LocalBinding,
+    action: LocalAction,
+) -> CollectionResult<serde_json::Value> {
+    let root = windows::existing_root(base, environment)?;
+    let files = StoreFiles::in_root(&root);
+    let state = files.inspect(&root)?;
+    if !state.config || !state.database {
+        return Err(RuntimeError::MissingDatabase.into());
+    }
+    let record = IdentityRecord::read(&files.config)?;
+    if record.phase != IdentityPhase::Ready {
+        return Err(RuntimeError::InvalidIdentityRecord.into());
+    }
+    let identity = record.bind(environment)?;
+    let mut store = RoundStore::open(&files.database, &identity).await?;
+    let result = local::execute(&mut store, binding, action).await;
+    store.close().await?;
+    result
 }
 
 async fn open_bound_store(

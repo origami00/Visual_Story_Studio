@@ -73,6 +73,21 @@ pub(crate) fn local_app_data() -> Result<PathBuf, PathError> {
 }
 
 pub(crate) fn prepare_root(base: &Path, environment: Environment) -> Result<SecureRoot, PathError> {
+    environment_root(base, environment, true)
+}
+
+pub(crate) fn existing_root(
+    base: &Path,
+    environment: Environment,
+) -> Result<SecureRoot, PathError> {
+    environment_root(base, environment, false)
+}
+
+fn environment_root(
+    base: &Path,
+    environment: Environment,
+    initialize: bool,
+) -> Result<SecureRoot, PathError> {
     let (base, mut directories) = pin_base(base)?;
     let owner = user_sid()?;
     let descriptor = security_descriptor(&format!(
@@ -81,17 +96,17 @@ pub(crate) fn prepare_root(base: &Path, environment: Environment) -> Result<Secu
 
     // This ancestor is shared with the main application. Preserve its existing ACL.
     let shared = base.join("VisualStoryStudio");
-    directories.push(prepare_directory(&shared, None)?);
+    directories.push(prepare_directory(&shared, None, initialize)?);
 
     let dashboard = shared.join("Dashboard");
     let private = Some((owner.as_str(), &descriptor));
-    directories.push(prepare_directory(&dashboard, private)?);
+    directories.push(prepare_directory(&dashboard, private, initialize)?);
     let environment = dashboard.join(match environment {
         Environment::Development => "Development",
         Environment::Staging => "Staging",
         Environment::Production => "Production",
     });
-    directories.push(prepare_directory(&environment, private)?);
+    directories.push(prepare_directory(&environment, private, initialize)?);
 
     let [config, data, runtime] = ["config", "data", "runtime"].map(|name| environment.join(name));
     let children = [&config, &data, &runtime];
@@ -104,7 +119,8 @@ pub(crate) fn prepare_root(base: &Path, environment: Environment) -> Result<Secu
     for (path, file) in children.into_iter().zip(existing) {
         let file = match file {
             Some(file) => file,
-            None => create_directory(path, private)?,
+            None if initialize => create_directory(path, private)?,
+            None => return Err(io::Error::from(io::ErrorKind::NotFound).into()),
         };
         directories.push(file);
     }
@@ -171,7 +187,7 @@ impl SecureRoot {
     }
 }
 
-fn pin_base(base: &Path) -> Result<(PathBuf, Vec<File>), PathError> {
+pub(crate) fn pin_base(base: &Path) -> Result<(PathBuf, Vec<File>), PathError> {
     let mut components = base.components();
     let drive = match (components.next(), components.next()) {
         (Some(Component::Prefix(prefix)), Some(Component::RootDir)) => match prefix.kind() {
@@ -232,13 +248,41 @@ fn pin_base(base: &Path) -> Result<(PathBuf, Vec<File>), PathError> {
     Ok((path, directories))
 }
 
+/// Keep the selected native executable in place and read-only while Git runs.
+pub(crate) fn pin_executable(path: &Path) -> Result<File, PathError> {
+    let file = no_follow()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)?;
+    // The installed Git for Windows cmd/git.exe can have multiple NTFS names.
+    // This open denies write and delete sharing on the underlying file.
+    let info = disk_file_info(&file)?;
+    if info.dwFileAttributes
+        & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_DIRECTORY)
+        != 0
+    {
+        return Err(PathError::UnsafePath(
+            "expected an installed Git executable",
+        ));
+    }
+    require_final_name(&file, path)?;
+    Ok(file)
+}
+
+pub(crate) fn check_collection_file(path: &Path) -> Result<(), PathError> {
+    let file = no_follow().access_mode(FILE_READ_ATTRIBUTES).open(path)?;
+    verify_object(&file, false)
+}
+
 fn prepare_directory(
     path: &Path,
     private: Option<(&str, &LocalAllocation)>,
+    initialize: bool,
 ) -> Result<File, PathError> {
     match open_directory(path, private.map(|(owner, _)| owner))? {
         Some(file) => Ok(file),
-        None => create_directory(path, private),
+        None if initialize => create_directory(path, private),
+        None => Err(io::Error::from(io::ErrorKind::NotFound).into()),
     }
 }
 
@@ -306,6 +350,28 @@ fn verify_regular(file: &File, path: &Path, owner: &str) -> Result<(), PathError
 }
 
 fn verify_object(file: &File, directory: bool) -> Result<(), PathError> {
+    let info = disk_file_info(file)?;
+    let attributes = info.dwFileAttributes;
+    if attributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE) != 0
+        || (attributes & FILE_ATTRIBUTE_DIRECTORY != 0) != directory
+        || (!directory && info.nNumberOfLinks != 1)
+    {
+        return Err(PathError::UnsafePath(
+            "unexpected Windows object attributes or link count",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn file_identity(file: &File) -> Result<(u32, u64), PathError> {
+    let info = disk_file_info(file)?;
+    Ok((
+        info.dwVolumeSerialNumber,
+        (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+    ))
+}
+
+fn disk_file_info(file: &File) -> Result<BY_HANDLE_FILE_INFORMATION, PathError> {
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     let handle = file.as_raw_handle();
     // SAFETY: file owns a live handle and info is a writable output buffer.
@@ -318,16 +384,7 @@ fn verify_object(file: &File, directory: bool) -> Result<(), PathError> {
     if unsafe { GetFileInformationByHandle(handle, &mut info) } == 0 {
         return Err(io::Error::last_os_error().into());
     }
-    let attributes = info.dwFileAttributes;
-    if attributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE) != 0
-        || (attributes & FILE_ATTRIBUTE_DIRECTORY != 0) != directory
-        || (!directory && info.nNumberOfLinks != 1)
-    {
-        return Err(PathError::UnsafePath(
-            "unexpected Windows object attributes or link count",
-        ));
-    }
-    Ok(())
+    Ok(info)
 }
 
 fn final_name(file: &File) -> Result<PathBuf, PathError> {
