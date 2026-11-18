@@ -1,6 +1,6 @@
 # Candidate Model Validation Matrix
 
-**Status:** Model allocation confirmed by user; T01 and T02 reviewed; no further model benchmark planned  
+**Status:** GPT-6.2 Astra and GPT-6.2 Sol model ID upgrade requested by user on 2026-11-18; existing T01/T02 records remain historical evidence; no further model benchmark planned  
 **Repository:** Visual Story Studio  
 **Validation scope:** Codex desktop model availability and user-provided T01 outputs
 
@@ -10,12 +10,12 @@ The user confirms all four models can be selected in the Codex desktop app and a
 
 | Candidate | Published model ID | Desktop selectable | Reasoning tiers |
 |---|---|---|---|
-| GPT-6 Astra | `gpt-6-astra` | confirmed by user | all tiers confirmed by user |
-| GPT-6.1 Sol | `gpt-6.1-sol` | confirmed by user | all tiers confirmed by user |
+| GPT-6.2 Astra | `gpt-6.2-astra` | pending live Codex confirmation | pending live Codex confirmation |
+| GPT-6.2 Sol | `gpt-6.2-sol` | pending live Codex confirmation | pending live Codex confirmation |
 | GPT-6.1 Terra | `gpt-6.1-terra` | confirmed by user | all tiers confirmed by user |
 | GPT-6 Luna | `gpt-6-luna` | confirmed by user | all tiers confirmed by user |
 
-The earlier screenshot showed recent use of Sol at Max / 快速, Sol at Max / 标准, and Astra at 高 / 标准. The user later confirmed all four models and all reasoning tiers are selectable.
+The original T01/T02 benchmark records below refer to the model versions tested at that time and are retained as historical evidence, not as a claim about GPT-6.2. The requested GPT-6.2 model IDs must be confirmed in the current Codex model picker before deployment is considered validated.\n\nThe earlier screenshot showed recent use of Sol at Max / 快速, Sol at Max / 标准, and Astra at 高 / 标准. The user later confirmed all four models and all reasoning tiers are selectable.
 
 ## 2. T01 benchmark definition
 
