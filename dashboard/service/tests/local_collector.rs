@@ -309,6 +309,10 @@ async fn actual_test_build_receipts_retries_failures_and_invalid_inputs() {
     let mut argv = vec![rustc.to_string_lossy().into_owned()];
     argv.extend(buildargs);
     let v = f.receipt(20, "build", 0, argv, [out.stdout, out.stderr].concat());
+    let mut v = v;
+    for key in ["total_count", "failed_count", "skipped_count"] {
+        v.as_object_mut().unwrap().remove(key);
+    }
     f.write(20, &v);
     execute(&mut store, &b, LocalAction::Import { run_id: id(20) })
         .await
