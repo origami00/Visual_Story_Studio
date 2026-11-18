@@ -296,11 +296,24 @@ Routing is based on task type, observed quality, risk and total delivery cost—
 
 ## 14. Dual-Sol production allocation — 2026-11-18
 
-The user explicitly requires GPT-6.2 Sol to perform substantial production work. It must not be reduced to an occasional fallback. GPT-6.1 Sol and GPT-6.2 Sol are co-primary coding models. The initial 16 Sol-family role defaults are split evenly:
+The user explicitly requires GPT-6.2 Sol to perform substantial production work. It must not be reduced to an occasional fallback. GPT-6.1 Sol and GPT-6.2 Sol are co-primary coding models. The 15 remaining Sol-family role defaults are split across both models (8/7) after frontend architecture/design roles moved to GPT-6.2 Astra:
 
 - GPT-6.1 Sol: B02 SQL implementation, C02 business services, D02 creative editor, E01 Tauri integration, F03 performance engineering, G03 backend QA, G04 frontend/E2E QA, G05 release acceptance.
-- GPT-6.2 Sol: B03 data migrations, B04 data integrity, C04 API/CLI, D01 frontend architecture, D03 story structure UI, E02 project filesystem, E03 application integration, G02 database QA.
+- GPT-6.2 Sol: B03 data migrations, B04 data integrity, C04 API/CLI, D03 story structure UI implementation, E02 project filesystem, E03 application integration, G02 database QA.
 
 Both groups contain substantial implementation and engineering work. The split is an initial non-overlapping workload assignment to enable parallel throughput, not a claim that one Sol model is universally better. The scheduler may assign any suitable task to either Sol model when its workspace and file ownership are isolated. The user-observed advantage of GPT-6.1 Sol should be honored for task types where it has been demonstrated, while GPT-6.2 Sol receives sustained workload rather than waiting for GPT-6.1 Sol to fail.
 
-The updated configuration contract test asserts exactly eight Sol roles on each model, in addition to allowing both model IDs and preserving role-family reasoning-effort constraints.
+The updated configuration contract test asserts eight GPT-6.1 Sol roles and seven GPT-6.2 Sol roles, and verifies D01/D04/I01/I02/I03 all default to GPT-6.2 Astra, in addition to allowing all six model IDs and preserving role-family reasoning-effort constraints.
+
+
+## 15. Frontend design ownership — 2026-11-18
+
+The user directs that all Visual Story Studio frontend design work be assigned to GPT-6.2 Astra. This includes:
+
+- D01 frontend architecture: frontend structure, information architecture, component boundaries and overall experience architecture.
+- D04 visualization interface: visual design and interaction specifications for graphs, maps and asset presentation.
+- I01 design system: visual language, component design and design tokens.
+- I02 interaction/accessibility: interaction patterns, keyboard behavior, accessibility design and consistency specifications.
+- I03 UX: creative workflow experience design, usability criteria and UX acceptance.
+
+These five roles now default to `gpt-6.2-astra`. GPT-6.1 Terra remains in the six-model pool for other specialist visual tasks but is no longer the owner/default model for VSS frontend design. Frontend feature implementation remains distributed between GPT-6.1 Sol and GPT-6.2 Sol (e.g. D02/D03), according to the dual-Sol coding allocation. The design authority belongs to GPT-6.2 Astra; implementation authority remains with the assigned coding role. All work remains subject to independent QA and the existing PR/CI/owner review rules.
