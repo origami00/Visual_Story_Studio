@@ -17,7 +17,7 @@ MODEL = {
 ALLOWED_MODELS = {model for options in MODEL.values() for model, _ in options}
 DEFAULT_MODEL = {
     "Astra": ("gpt-6.2-astra", "high"),
-    "Sol": {("gpt-6.1-sol", "medium"), ("gpt-6.2-sol", "medium")},
+    "Sol": None,
     "Terra": ("gpt-6.1-terra", "medium"),
     "Luna": ("gpt-6-luna", "low"),
 }
