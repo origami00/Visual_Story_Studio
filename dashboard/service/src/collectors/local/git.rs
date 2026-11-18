@@ -1,5 +1,5 @@
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -11,6 +11,7 @@ use thiserror::Error;
 use super::paths::{checked_dir, excluded};
 
 const MAX_RECORD_BYTES: usize = 8 * 1024 * 1024;
+const MAX_CONFIG_BYTES: usize = 256 * 1024;
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_TRACKED_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_ENTRIES: usize = 100_000;
@@ -40,6 +41,8 @@ pub(crate) enum GitError {
     Registration,
     #[error("Git metadata is unavailable, invalid, or unsupported")]
     Metadata,
+    #[error("Git status depends on configuration outside the supported observation scope")]
+    Configuration,
     #[error("Worktree entries are unavailable, invalid, or unsupported")]
     Worktree,
     #[error("Git observation exceeded its size or entry limit")]
@@ -62,8 +65,18 @@ pub(super) fn observe(
     common_dir: &Path,
     worktree: &Path,
 ) -> Result<GitObservation, GitError> {
-    let deadline = Instant::now() + SCAN_TIMEOUT;
     let git_exe = checked_executable(git_exe)?;
+    let profile = ConfigLocations::platform(&git_exe)?;
+    observe_registered(&git_exe, common_dir, worktree, &profile)
+}
+
+fn observe_registered(
+    git_exe: &Path,
+    common_dir: &Path,
+    worktree: &Path,
+    profile: &ConfigLocations,
+) -> Result<GitObservation, GitError> {
+    let deadline = Instant::now() + SCAN_TIMEOUT;
     let worktree = checked_dir(worktree).map_err(|_| GitError::Registration)?;
     let common = checked_dir(common_dir).map_err(|_| GitError::Registration)?;
     let admin = worktree_admin(&worktree, &common)?;
@@ -72,17 +85,18 @@ pub(super) fn observe(
     let objects = checked_dir(&common.join("objects")).map_err(|_| GitError::Metadata)?;
     verify_objects(&objects, deadline)?;
 
-    // Git sees a private administrative directory. Source configuration, hooks, refs,
-    // attributes in the source admin, and the original index are never used by status.
+    // Only checked rules and validated scalar settings enter the private Git directory.
+    // Status uses an admitted copy of the index and the verified commit ID.
     let scratch = tempfile::tempdir().map_err(|_| GitError::Metadata)?;
     let git = IsolatedGit {
-        executable: &git_exe,
+        executable: git_exe,
         worktree: &worktree,
         admin: scratch.path(),
         objects: &objects,
         deadline,
     };
     prepare_admin(&git, &head, &common, &index)?;
+    let settings = configure_status(&git, &admin, &common, profile)?;
     let commit = git.run(
         "resolve HEAD",
         &["rev-parse", "--verify", "HEAD^{commit}"],
@@ -108,6 +122,7 @@ pub(super) fn observe(
     )?;
 
     let untracked = walk_worktree(&worktree, &tracked, deadline)?;
+    ensure_no_active_filters(&git, &settings.filters, &tracked)?;
     let status = git.run(
         "read status",
         &[
@@ -123,24 +138,16 @@ pub(super) fn observe(
     )?;
     let mut changes = parse_status(&status)?;
     if !untracked.is_empty() {
-        let mut input = Vec::new();
-        for path in &untracked {
-            input.extend_from_slice(path.as_bytes());
-            input.push(0);
-            if input.len() > MAX_RECORD_BYTES {
-                return Err(GitError::Limit);
-            }
-        }
         let ignored = git.run(
             "read ignores",
             &["check-ignore", "--stdin", "-z"],
-            Some(input),
+            Some(path_records(&untracked)?),
             true,
         )?;
         let ignored: BTreeSet<_> = records(&ignored)?.collect();
         for path in untracked {
             if !ignored.contains(path.as_str()) {
-                changes.insert(path, "??".into());
+                changes.insert((path, "??".into()));
             }
         }
     }
@@ -402,6 +409,244 @@ fn prepare_admin(
     Ok(())
 }
 
+#[derive(Default)]
+struct ConfigLocations {
+    configs: Vec<PathBuf>,
+    ignore: Option<PathBuf>,
+    attributes: Vec<PathBuf>,
+}
+
+impl ConfigLocations {
+    #[cfg(windows)]
+    fn platform(executable: &Path) -> Result<Self, GitError> {
+        // Git for Windows may be launched through cmd/git.exe or mingw*/bin/git.exe.
+        let has_name = |path: &Path, expected: &str| {
+            path.file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case(expected))
+        };
+        let executable_dir = executable.parent().ok_or(GitError::Configuration)?;
+        let prefix = executable_dir.parent().ok_or(GitError::Configuration)?;
+        let install = if has_name(executable_dir, "cmd") {
+            prefix
+        } else if has_name(executable_dir, "bin")
+            && (has_name(prefix, "mingw64") || has_name(prefix, "mingw32"))
+        {
+            prefix.parent().ok_or(GitError::Configuration)?
+        } else {
+            return Err(GitError::Configuration);
+        };
+        let mut paths = Self::default();
+        if let Some(program_data) = std::env::var_os("ProgramData") {
+            paths
+                .configs
+                .push(PathBuf::from(program_data).join("Git/config"));
+        }
+        paths.configs.push(install.join("etc/gitconfig"));
+        paths.attributes.push(install.join("etc/gitattributes"));
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or(GitError::Configuration)?;
+        let xdg = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".config"))
+            .join("git");
+        paths.configs.push(xdg.join("config"));
+        paths.configs.push(home.join(".gitconfig"));
+        paths.ignore = Some(xdg.join("ignore"));
+        paths.attributes.push(xdg.join("attributes"));
+        Ok(paths)
+    }
+
+    #[cfg(not(windows))]
+    fn platform(_: &Path) -> Result<Self, GitError> {
+        Err(GitError::Configuration)
+    }
+}
+
+#[derive(Default)]
+struct StatusSettings {
+    autocrlf: Option<&'static str>,
+    eol: Option<&'static str>,
+    worktree_config: bool,
+    filters: BTreeSet<String>,
+}
+
+impl StatusSettings {
+    fn read_layer(&mut self, git: &IsolatedGit<'_>, path: &Path) -> Result<(), GitError> {
+        let Some(data) = optional_file(path, MAX_CONFIG_BYTES)? else {
+            return Ok(());
+        };
+        let output = git.run(
+            "read status settings",
+            &[
+                "config", "--file", "-", "--no-includes", "--null", "--get-regexp",
+                r"^(core\.(autocrlf|eol|attributesfile|excludesfile|bare|worktree)|extensions\.worktreeconfig|include\.path|includeif\..*\.path|filter\..*\.(clean|process|required))$",
+            ],
+            Some(data),
+            true,
+        )?;
+        for record in records(&output)? {
+            let (key, value) = record.split_once('\n').unwrap_or((record, ""));
+            let lower = value.to_ascii_lowercase();
+            match key {
+                "core.autocrlf" => {
+                    self.autocrlf = Some(if lower == "input" {
+                        "input"
+                    } else if config_bool(record, value)? {
+                        "true"
+                    } else {
+                        "false"
+                    })
+                }
+                "core.eol" => {
+                    self.eol = Some(match lower.as_str() {
+                        "lf" => "lf",
+                        "crlf" => "crlf",
+                        "native" => "native",
+                        _ => return Err(GitError::Configuration),
+                    })
+                }
+                "extensions.worktreeconfig" => self.worktree_config = config_bool(record, value)?,
+                "core.bare" if !config_bool(record, value)? => {}
+                key if key.starts_with("filter.") => {
+                    let (name, property) = key["filter.".len()..]
+                        .rsplit_once('.')
+                        .ok_or(GitError::Configuration)?;
+                    if (property == "required" && config_bool(record, value)?)
+                        || (property != "required" && !value.is_empty())
+                    {
+                        self.filters.insert(name.to_owned());
+                    }
+                }
+                // Includes and explicitly redirected rules may live outside registered roots.
+                _ => return Err(GitError::Configuration),
+            }
+        }
+        Ok(())
+    }
+}
+
+fn config_bool(record: &str, value: &str) -> Result<bool, GitError> {
+    Ok(match value.to_ascii_lowercase().as_str() {
+        "true" | "yes" | "on" => true,
+        "false" | "no" | "off" => false,
+        "" => !record.contains('\n'),
+        value => value.parse::<i32>().map_err(|_| GitError::Configuration)? != 0,
+    })
+}
+
+fn optional_file(path: &Path, limit: usize) -> Result<Option<Vec<u8>>, GitError> {
+    let root = path
+        .ancestors()
+        .last()
+        .filter(|root| root.is_absolute())
+        .ok_or(GitError::Configuration)?;
+    #[cfg(windows)]
+    {
+        use std::path::Prefix;
+        if !matches!(root.components().next(), Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+        {
+            return Err(GitError::Configuration);
+        }
+    }
+    let parent = path.parent().ok_or(GitError::Configuration)?;
+    if !optional_directories(root, parent)? || !metadata_exists(path)? {
+        return Ok(None);
+    }
+    metadata_file(path, limit).map(Some)
+}
+
+fn configure_status(
+    git: &IsolatedGit<'_>,
+    admin: &Path,
+    common: &Path,
+    profile: &ConfigLocations,
+) -> Result<StatusSettings, GitError> {
+    let mut settings = StatusSettings::default();
+    for path in &profile.configs {
+        settings.read_layer(git, path)?;
+    }
+    settings.read_layer(git, &common.join("config"))?;
+    if settings.worktree_config {
+        settings.read_layer(git, &admin.join("config.worktree"))?;
+    }
+    let mut config = File::options()
+        .append(true)
+        .open(git.admin.join("config"))
+        .map_err(|_| GitError::Metadata)?;
+    writeln!(config, "[core]").map_err(|_| GitError::Metadata)?;
+    for (key, value) in [("autocrlf", settings.autocrlf), ("eol", settings.eol)] {
+        if let Some(value) = value {
+            writeln!(config, "{key}={value}").map_err(|_| GitError::Metadata)?;
+        }
+    }
+    if let Some(path) = &profile.ignore
+        && let Some(bytes) = optional_file(path, MAX_RECORD_BYTES)?
+    {
+        fs::write(git.admin.join("global-ignore"), bytes).map_err(|_| GitError::Metadata)?;
+    }
+    let mut attributes = Vec::new();
+    for path in &profile.attributes {
+        if let Some(bytes) = optional_file(path, MAX_RECORD_BYTES)? {
+            if attributes.len() + bytes.len() + 1 > MAX_RECORD_BYTES {
+                return Err(GitError::Limit);
+            }
+            attributes.extend_from_slice(&bytes);
+            attributes.push(b'\n');
+        }
+    }
+    if !attributes.is_empty() {
+        fs::write(git.admin.join("global-attributes"), attributes)
+            .map_err(|_| GitError::Metadata)?;
+    }
+    Ok(settings)
+}
+
+fn ensure_no_active_filters(
+    git: &IsolatedGit<'_>,
+    filters: &BTreeSet<String>,
+    tracked: &BTreeSet<String>,
+) -> Result<(), GitError> {
+    if !filters.is_empty() && !tracked.is_empty() {
+        let output = git.run(
+            "read filter attributes",
+            &["check-attr", "--stdin", "-z", "filter"],
+            Some(path_records(tracked)?),
+            false,
+        )?;
+        let mut records = records(&output)?;
+        for path in tracked {
+            if records.next() != Some(path) || records.next() != Some("filter") {
+                return Err(GitError::Metadata);
+            }
+            let attribute = records.next().ok_or(GitError::Metadata)?;
+            if filters.contains(attribute) {
+                return Err(GitError::Configuration);
+            }
+        }
+        if records.next().is_some() {
+            return Err(GitError::Metadata);
+        }
+    }
+    Ok(())
+}
+
+fn path_records(paths: &BTreeSet<String>) -> Result<Vec<u8>, GitError> {
+    let mut input = Vec::new();
+    for path in paths {
+        input.extend_from_slice(path.as_bytes());
+        input.push(0);
+        if input.len() > MAX_RECORD_BYTES {
+            return Err(GitError::Limit);
+        }
+    }
+    Ok(input)
+}
+
 fn admitted_index(output: &[u8], oid_len: usize) -> Result<(BTreeSet<String>, Vec<u8>), GitError> {
     let mut tracked = BTreeSet::new();
     let mut filtered = Vec::new();
@@ -536,8 +781,8 @@ fn path_case(value: &str) -> String {
     value.to_owned()
 }
 
-fn parse_status(output: &[u8]) -> Result<BTreeMap<String, String>, GitError> {
-    let mut changes = BTreeMap::new();
+fn parse_status(output: &[u8]) -> Result<BTreeSet<(String, String)>, GitError> {
+    let mut changes = BTreeSet::new();
     for record in records(output)? {
         let bytes = record.as_bytes();
         if bytes.len() < 4
@@ -548,10 +793,7 @@ fn parse_status(output: &[u8]) -> Result<BTreeMap<String, String>, GitError> {
             return Err(GitError::Metadata);
         }
         let path = relative_windows_path(&record[3..])?;
-        if !excluded(Path::new(path))
-            && changes
-                .insert(path.to_owned(), record[..2].to_owned())
-                .is_some()
+        if !excluded(Path::new(path)) && !changes.insert((path.to_owned(), record[..2].to_owned()))
         {
             return Err(GitError::Metadata);
         }
@@ -698,7 +940,7 @@ impl IsolatedGit<'_> {
         operation: &'static str,
         argv: &[&str],
         input: Option<Vec<u8>>,
-        allow_empty_ignore_result: bool,
+        allow_no_match: bool,
     ) -> Result<Vec<u8>, GitError> {
         within(self.deadline)?;
         let mut command = Command::new(self.executable);
@@ -719,6 +961,16 @@ impl IsolatedGit<'_> {
             .env("GIT_ALLOW_PROTOCOL", "")
             .env("GIT_NO_REPLACE_OBJECTS", "1")
             .env("LC_ALL", "C")
+            .arg("-c")
+            .arg(format!(
+                "core.excludesFile={}",
+                git_path(&self.admin.join("global-ignore"))?
+            ))
+            .arg("-c")
+            .arg(format!(
+                "core.attributesFile={}",
+                git_path(&self.admin.join("global-attributes"))?
+            ))
             .args([
                 "--no-pager",
                 "-c",
@@ -733,6 +985,8 @@ impl IsolatedGit<'_> {
                 "core.fileMode=false",
                 "-c",
                 "core.protectNTFS=true",
+                "-c",
+                "core.longPaths=true",
                 "-c",
                 "core.ignoreStat=false",
                 "-c",
@@ -791,9 +1045,7 @@ impl IsolatedGit<'_> {
         if output.len() > MAX_RECORD_BYTES {
             return Err(GitError::Limit);
         }
-        if !status.success()
-            && !(allow_empty_ignore_result && status.code() == Some(1) && output.is_empty())
-        {
+        if !status.success() && !(allow_no_match && status.code() == Some(1) && output.is_empty()) {
             return Err(GitError::Exit { operation, status });
         }
         if let Some(input_result) = input_result {
@@ -850,6 +1102,18 @@ mod tests {
         );
     }
 
+    fn fixture_observe(git: &Path, common: &Path, tree: &Path) -> Result<GitObservation, GitError> {
+        observe_registered(git, common, tree, &ConfigLocations::default())
+    }
+
+    fn changes(observation: GitObservation) -> BTreeSet<(String, String)> {
+        observation
+            .changes
+            .into_iter()
+            .map(|item| (item.relative_path, item.git_status))
+            .collect()
+    }
+
     #[test]
     fn observes_exact_worktrees_with_chinese_paths_and_exclusions() {
         let git = git_executable();
@@ -859,7 +1123,7 @@ mod tests {
         fs::create_dir(&main).unwrap();
         fixture_git(&git, &main, &["init", "-b", "main"]);
         fs::write(main.join(".gitignore"), "*.ignored\n").unwrap();
-        fs::write(main.join(".gitattributes"), "跟踪.txt filter=trap\n").unwrap();
+        fs::write(main.join(".gitattributes"), "missing.txt filter=trap\n").unwrap();
         fs::write(main.join("跟踪.txt"), "initial\n").unwrap();
         fixture_git(
             &git,
@@ -874,12 +1138,12 @@ mod tests {
         );
 
         let common = main.join(".git");
-        let initial = observe(&git, &common, &main).unwrap();
+        let initial = fixture_observe(&git, &common, &main).unwrap();
         assert_eq!(initial.branch.as_deref(), Some("main"));
         assert!(initial.changes.is_empty());
         fixture_git(&git, &main, &["pack-refs", "--all"]);
         assert_eq!(
-            observe(&git, &common, &main).unwrap().head_sha,
+            fixture_observe(&git, &common, &main).unwrap().head_sha,
             initial.head_sha
         );
 
@@ -892,46 +1156,117 @@ mod tests {
         fs::write(main.join(".env"), "excluded synthetic value\n").unwrap();
         fixture_git(&git, &main, &["add", "--", ".env"]);
 
-        // Fault if Git attempts to load workstation or repository-supplied commands.
-        fs::write(common.join("broken-config"), "[broken\n").unwrap();
-        let mut configuration = File::options()
-            .append(true)
-            .open(common.join("config"))
-            .unwrap();
-        configuration.write_all(
-            b"\n[include]\npath = broken-config\n[core]\nfsmonitor = invalid-fsmonitor-command\n[filter \"trap\"]\nclean = invalid-clean-command\nrequired = true\n"
-        ).unwrap();
+        // These command values are source data. Neither may be executed during a scan.
+        fixture_git(
+            &git,
+            &main,
+            &["config", "filter.trap.clean", "invalid-clean-command"],
+        );
+        fixture_git(&git, &main, &["config", "filter.trap.required", "true"]);
+        fixture_git(
+            &git,
+            &main,
+            &["config", "core.fsmonitor", "invalid-fsmonitor-command"],
+        );
 
-        let actual = observe(&git, &common, &main).unwrap();
+        let actual = fixture_observe(&git, &common, &main).unwrap();
         assert_eq!(actual.head_sha, initial.head_sha);
         assert_eq!(actual.branch.as_deref(), Some("main"));
         assert_eq!(
-            actual
-                .changes
-                .into_iter()
-                .map(|item| (item.relative_path, item.git_status))
-                .collect::<BTreeMap<_, _>>(),
-            BTreeMap::from([
+            changes(actual),
+            BTreeSet::from([
                 ("跟踪.txt".into(), "MM".into()),
                 ("新增.txt".into(), "??".into())
             ])
         );
 
         fs::write(linked.join("辅助.txt"), "different worktree\n").unwrap();
-        let detached = observe(&git, &common, &linked).unwrap();
+        let detached = fixture_observe(&git, &common, &linked).unwrap();
         assert_eq!(detached.head_sha, initial.head_sha);
         assert_eq!(detached.branch, None);
         assert_eq!(detached.changes.len(), 1);
         assert_eq!(detached.changes[0].relative_path, "辅助.txt");
         assert!(matches!(
-            observe(&git, &common, &linked.join("missing")),
+            fixture_observe(&git, &common, &linked.join("missing")),
             Err(GitError::Registration)
         ));
         fs::write(linked.join(".git"), "gitdir: ../unregistered\n").unwrap();
         assert!(matches!(
-            observe(&git, &common, &linked),
+            fixture_observe(&git, &common, &linked),
             Err(GitError::Registration)
         ));
+
+        fs::write(main.join(".gitattributes"), "跟踪.txt filter=trap\n").unwrap();
+        assert!(matches!(
+            fixture_observe(&git, &common, &main),
+            Err(GitError::Configuration)
+        ));
+        fs::write(common.join("broken-config"), "[broken\n").unwrap();
+        let mut config = File::options()
+            .append(true)
+            .open(common.join("config"))
+            .unwrap();
+        config
+            .write_all(b"\n[include]\npath = broken-config\n")
+            .unwrap();
+        assert!(matches!(
+            fixture_observe(&git, &common, &main),
+            Err(GitError::Configuration)
+        ));
+    }
+
+    #[test]
+    fn uses_verified_eol_and_ignore_layers_and_preserves_both_status_rows() {
+        let git = git_executable();
+        let fixture = tempfile::tempdir().unwrap();
+        let tree = fixture.path().join("checkout");
+        fs::create_dir(&tree).unwrap();
+        fixture_git(&git, &tree, &["init", "-b", "main"]);
+        fixture_git(&git, &tree, &["config", "core.autocrlf", "true"]);
+        let common = tree.join(".git");
+        fs::write(tree.join("checkout.txt"), b"ordinary CRLF\r\n").unwrap();
+        fixture_git(&git, &tree, &["add", "checkout.txt"]);
+        fixture_git(&git, &tree, &["commit", "-m", "CRLF fixture"]);
+        assert!(
+            fixture_observe(&git, &common, &tree)
+                .unwrap()
+                .changes
+                .is_empty()
+        );
+
+        fs::write(common.join("info/exclude"), "*.local-ignore\n").unwrap();
+        fs::write(common.join("info/attributes"), "checkout.txt text\n").unwrap();
+        fs::write(tree.join("local.local-ignore"), b"ignored\n").unwrap();
+        fs::write(tree.join("profile.profile-ignore"), b"ignored\n").unwrap();
+        let profile_config = fixture.path().join("profile-config");
+        let profile_ignore = fixture.path().join("profile-ignore");
+        fs::write(&profile_config, "[core]\nautocrlf=false\neol=lf\n").unwrap();
+        fs::write(&profile_ignore, "*.profile-ignore\n").unwrap();
+        let layers = ConfigLocations {
+            configs: vec![profile_config],
+            ignore: Some(profile_ignore),
+            ..ConfigLocations::default()
+        };
+        assert!(
+            observe_registered(&git, &common, &tree, &layers)
+                .unwrap()
+                .changes
+                .is_empty()
+        );
+
+        fs::write(tree.join("checkout.txt"), b"real edit\r\n").unwrap();
+        assert_eq!(
+            changes(observe_registered(&git, &common, &tree, &layers).unwrap()),
+            BTreeSet::from([("checkout.txt".into(), " M".into())])
+        );
+        fixture_git(&git, &tree, &["rm", "--cached", "checkout.txt"]);
+        assert_eq!(
+            changes(observe_registered(&git, &common, &tree, &layers).unwrap()),
+            BTreeSet::from([
+                ("checkout.txt".into(), "D ".into()),
+                ("checkout.txt".into(), "??".into())
+            ])
+        );
     }
 
     #[test]
