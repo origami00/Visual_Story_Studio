@@ -148,7 +148,7 @@ pub(super) async fn register(
         || b.pull_number == 0
         || b.pull_number > i64::MAX as u64
         || t.base_branch.is_empty()
-        || !(15..=86400).contains(&t.interval_seconds)
+        || !(60..=86400).contains(&t.interval_seconds)
     {
         return Err(StoreError::Invalid);
     }
@@ -243,7 +243,7 @@ fn display(mut view: GitHubView, at: i64) -> GitHubView {
         view.ci = CiState::Unknown;
         view.checks.clear();
     }
-    if view.sync_status == "collecting" && view.next_sync_at <= at {
+    if view.sync_status == "syncing" && view.next_sync_at <= at {
         view.sync_status = "stale".into();
     }
     view
@@ -273,7 +273,7 @@ fn start(state: &mut State, at: i64) -> Result<Claim, StoreError> {
     state.lease_until = at + LEASE_SECONDS;
     state.view.last_attempt_at = Some(at);
     state.view.next_sync_at = state.lease_until;
-    state.view.sync_status = "collecting".into();
+    state.view.sync_status = "syncing".into();
     state.view.ci = CiState::Unknown;
     state.view.checks.clear();
     state.action = "started".into();
@@ -342,6 +342,10 @@ fn apply_sample(state: &mut State, sample: &Sample, at: i64) {
     state.action = "finished".into();
     if let Some(pr) = &sample.pr {
         state.view.pr = Some(pr.clone());
+    } else if sample.issue == Some(SyncIssue::HeadChanged) {
+        // A coherence failure makes the prior visible head unreliable. Keep
+        // last_success_head solely as historical metadata.
+        state.view.pr = None;
     }
     if issue.is_none() {
         state.failures = 0;
@@ -350,7 +354,8 @@ fn apply_sample(state: &mut State, sample: &Sample, at: i64) {
         state.view.last_success_at = Some(at);
         state.view.last_success_head = sample.pr.as_ref().map(|p| p.head_sha.clone());
         state.view.sync_status = "fresh".into();
-        state.view.next_sync_at = at + i64::from(state.target.interval_seconds);
+        state.view.next_sync_at = (at + i64::from(state.target.interval_seconds))
+            .max(sample.retry_not_before.unwrap_or(0));
     } else {
         state.failures = state.failures.saturating_add(1);
         let delay = (i64::from(state.target.interval_seconds) * (1i64 << state.failures.min(10)))
@@ -427,7 +432,7 @@ mod tests {
                 repository: "owner/repo".into(),
                 repository_id: 123,
                 base_branch: "main".into(),
-                interval_seconds: 30,
+                interval_seconds: 60,
             },
         )
     }
@@ -455,7 +460,7 @@ mod tests {
         register(&mut store, &b, &t).await.unwrap();
         register(&mut store, &b, &t).await.unwrap();
         let mut changed = t.clone();
-        changed.interval_seconds = 31;
+        changed.interval_seconds = 61;
         assert!(matches!(
             register(&mut store, &b, &changed).await,
             Err(StoreError::Conflict)
@@ -504,21 +509,21 @@ mod tests {
         assert!(current(&state, &second, 221));
         apply_sample(&mut state, &good("a"), 221);
         assert_eq!(state.view.ci, CiState::Success);
-        assert_eq!(display(state.view.clone(), 251).ci, CiState::Unknown);
-        start(&mut state, 251).unwrap();
+        assert_eq!(display(state.view.clone(), 281).ci, CiState::Unknown);
+        start(&mut state, 281).unwrap();
         let mut offline = good("b");
         offline.issue = Some(SyncIssue::Offline);
-        offline.retry_not_before = Some(400);
-        apply_sample(&mut state, &offline, 252);
+        offline.retry_not_before = Some(500);
+        apply_sample(&mut state, &offline, 282);
         assert_eq!(state.view.ci, CiState::Unknown);
         assert_eq!(state.view.pr.as_ref().unwrap().head_sha, "b".repeat(40));
         assert_eq!(state.view.last_success_head, Some("a".repeat(40)));
         assert_eq!(state.view.last_success_at, Some(221));
-        assert_eq!(state.view.next_sync_at, 400);
+        assert_eq!(state.view.next_sync_at, 500);
         offline.retry_not_before = None;
-        apply_sample(&mut state, &offline, 401);
-        assert_eq!(state.view.next_sync_at, 521);
-        apply_sample(&mut state, &good("b"), 522);
+        apply_sample(&mut state, &offline, 501);
+        assert_eq!(state.view.next_sync_at, 741);
+        apply_sample(&mut state, &good("b"), 742);
         assert_eq!(state.failures, 0);
         assert_eq!(state.view.last_success_head, Some("b".repeat(40)));
     }
@@ -580,5 +585,47 @@ mod tests {
         let mut other = t.clone();
         other.repository = "other/repo".into();
         assert!(register(&mut store, &b, &other).await.is_err());
+    }
+    #[tokio::test]
+    async fn published_syncing_status_and_head_change_clear_invalid_current_head() {
+        let (mut store, b, t) = fixture().await;
+        register(&mut store, &b, &t).await.unwrap();
+        let mut state = latest(&mut store.connection, &b).await.unwrap().unwrap();
+        apply_sample(&mut state, &good("a"), 100);
+        start(&mut state, 160).unwrap();
+        assert_eq!(state.view.sync_status, "syncing");
+        let changed = Sample {
+            pr: None,
+            ci: CiState::Unknown,
+            checks: vec![],
+            issue: Some(SyncIssue::HeadChanged),
+            retry_not_before: None,
+        };
+        apply_sample(&mut state, &changed, 161);
+        assert_eq!(state.view.pr, None);
+        assert_eq!(state.view.ci, CiState::Unknown);
+        assert_eq!(state.view.last_success_head, Some("a".repeat(40)));
+        assert_eq!(state.view.last_success_at, Some(100));
+    }
+    #[tokio::test]
+    async fn successful_observation_honors_remaining_rate_deadline() {
+        let (mut store, b, t) = fixture().await;
+        register(&mut store, &b, &t).await.unwrap();
+        let mut state = latest(&mut store.connection, &b).await.unwrap().unwrap();
+        let mut sample = good("a");
+        sample.retry_not_before = Some(100000);
+        apply_sample(&mut state, &sample, 100);
+        assert_eq!(state.view.sync_status, "fresh");
+        assert_eq!(state.view.ci, CiState::Success);
+        assert_eq!(state.view.next_sync_at, 100000);
+        sample.retry_not_before = Some(101);
+        apply_sample(&mut state, &sample, 100);
+        assert_eq!(state.view.next_sync_at, 160);
+        let mut too_fast = t.clone();
+        too_fast.interval_seconds = 59;
+        assert!(matches!(
+            register(&mut store, &b, &too_fast).await,
+            Err(StoreError::Invalid)
+        ));
     }
 }
