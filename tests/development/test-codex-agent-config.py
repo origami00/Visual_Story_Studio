@@ -86,7 +86,7 @@ def main():
             "approval_policy": "never",
             "allow_login_shell": False,
             "web_search": "disabled",
-            "agents": {"max_concurrent_threads_per_session": 6, "max_depth": 1},
+            "agents": {"max_concurrent_threads_per_session": 12, "max_depth": 1},
         }
         and project["allow_login_shell"] is False
         and all(type(limit) is int for limit in project["agents"].values()),
