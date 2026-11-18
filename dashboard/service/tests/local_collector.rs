@@ -174,15 +174,21 @@ impl Fixture {
             .unwrap()
     }
     async fn count(&self, table: &str) -> i64 {
-        sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
-            .fetch_one(&mut self.db().await)
-            .await
-            .unwrap()
+        sqlx::query_scalar(match table {
+            "git_snapshots" => "SELECT count(*) FROM git_snapshots",
+            "development_events" => "SELECT count(*) FROM development_events",
+            "test_runs" => "SELECT count(*) FROM test_runs",
+            "build_runs" => "SELECT count(*) FROM build_runs",
+            _ => panic!("unsupported QA table"),
+        })
+        .fetch_one(&mut self.db().await)
+        .await
+        .unwrap()
     }
     fn receipt(&self, n: u32, kind: &str, code: i32, command: Vec<String>, log: Vec<u8>) -> Value {
         let run = id(n);
         fs::write(self.inbox.join(format!("{run}.log")), &log).unwrap();
-        json!({"schema_version":1,"run_id":run,"kind":kind,"project_id":P,"worktree_id":"qa-worktree-0","source_id":"local-qa","development_session_id":S,"task_uuid":T,"source_sha":git(&self.git,&self.trees[0], &["rev-parse","HEAD"]),"environment":"development","command":command,"started_at":"2026-11-18T03:00:00Z","finished_at":"2026-11-18T03:00:01Z","exit_code":code,"log_sha256":format!("{:x}",Sha256::digest(&log)),"total_count":1,"failed_count":if code==0 {0}else{1},"skipped_count":0})
+        json!({"schema_version":1,"run_id":run,"kind":kind,"project_id":P,"worktree_id":"qa-worktree-0","source_id":"local-qa","development_session_id":S,"task_uuid":T,"source_sha":git(&self.git,&self.trees[0], &["rev-parse","HEAD"]),"environment":"development","command":command,"started_at":"2026-11-18T03:00:00Z","finished_at":"2026-11-18T03:00:01Z","exit_code":code,"log_sha256":hex::encode(Sha256::digest(&log)),"total_count":1,"failed_count":if code==0 {0}else{1},"skipped_count":0})
     }
     fn write(&self, n: u32, v: &Value) {
         fs::write(
