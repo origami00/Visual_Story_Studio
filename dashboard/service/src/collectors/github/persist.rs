@@ -1,6 +1,6 @@
 //! Immutable, versioned collector state. BEGIN IMMEDIATE serializes lease claims;
 //! every completion rechecks authority and fences expired/replaced claims.
-use super::{Binding, CiState, GitHubView, Sample, SyncIssue, Target};
+use super::{Binding, CiState, GitHubView, PrFact, Sample, SyncIssue, Target};
 use crate::store::RoundStore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -51,6 +51,10 @@ struct State {
     lease_until: i64,
     failures: u32,
     action: String,
+    #[serde(default)]
+    observed_pr: Option<PrFact>,
+    #[serde(default)]
+    candidate_pr: Option<PrFact>,
 }
 
 async fn now(db: &mut SqliteConnection) -> Result<i64, sqlx::Error> {
@@ -217,6 +221,8 @@ pub(super) async fn register(
             lease_until: 0,
             failures: 0,
             action: "registered".into(),
+            observed_pr: None,
+            candidate_pr: None,
         };
         append(&mut tx, b, &state).await?;
     }
@@ -305,6 +311,41 @@ pub(super) async fn finish(
     Ok(view)
 }
 
+// GitHub's normalized UTC representation has second precision and lexical
+// chronological ordering. Bound and validate before retaining remote metadata.
+fn safe_pr(pr: &PrFact, target: &Target) -> bool {
+    let shape = pr.head_sha.len() == 40
+        && pr.head_sha.bytes().all(|c| c.is_ascii_hexdigit())
+        && pr.base_branch == target.base_branch
+        && pr.base_branch.len() <= 200
+        && matches!(pr.state.as_str(), "draft" | "open" | "closed" | "merged")
+        && pr.updated_at.len() == 20
+        && pr.updated_at.bytes().enumerate().all(|(i, c)| match i {
+            4 | 7 => c == b'-',
+            10 => c == b'T',
+            13 | 16 => c == b':',
+            19 => c == b'Z',
+            _ => c.is_ascii_digit(),
+        });
+    if !shape {
+        return false;
+    }
+    let part = |from: usize, to: usize| pr.updated_at[from..to].parse::<u32>().unwrap_or_default();
+    let year = part(0, 4);
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    let days = match part(5, 7) {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => 28 + u32::from(leap),
+        _ => 0,
+    };
+    year > 0
+        && (1..=days).contains(&part(8, 10))
+        && part(11, 13) <= 23
+        && part(14, 16) <= 59
+        && part(17, 19) <= 59
+}
+
 fn apply_sample(state: &mut State, sample: &Sample, at: i64) {
     let mut issue = sample.issue;
     if sample.checks.len() > 1000
@@ -324,11 +365,39 @@ fn apply_sample(state: &mut State, sample: &Sample, at: i64) {
     if sample.pr.is_none() && issue.is_none() {
         issue = Some(SyncIssue::Incomplete);
     }
+    let mut publish_pr = false;
+    if let Some(pr) = &sample.pr {
+        if !safe_pr(pr, &state.target) {
+            issue = Some(SyncIssue::Protocol);
+        } else {
+            let previous = state.observed_pr.as_ref().or(state.view.pr.as_ref());
+            let older = previous.is_some_and(|old| pr.updated_at < old.updated_at);
+            let conflict = previous
+                .is_some_and(|old| pr.updated_at == old.updated_at && pr.head_sha != old.head_sha);
+            let reconfirmed = state.candidate_pr.as_ref().is_some_and(|candidate| {
+                candidate.head_sha == pr.head_sha && candidate.updated_at == pr.updated_at
+            });
+            if older || (conflict && !(reconfirmed && sample.issue.is_none())) {
+                // Save both sides in this immutable state event, without
+                // replacing newer observed metadata or success provenance.
+                state.candidate_pr = Some(pr.clone());
+                issue = Some(SyncIssue::HeadChanged);
+            } else {
+                publish_pr = true;
+                state.observed_pr = Some(pr.clone());
+                if issue.is_none() {
+                    state.candidate_pr = None;
+                }
+            }
+        }
+    }
     state.version += 1;
     state.nonce = None;
     state.lease_until = 0;
     state.action = "finished".into();
-    if let Some(pr) = &sample.pr {
+    if let Some(pr) = &sample.pr
+        && publish_pr
+    {
         state.view.pr = Some(pr.clone());
     } else if sample.issue == Some(SyncIssue::HeadChanged) {
         // A coherence failure makes the prior visible head unreliable. Keep
@@ -433,7 +502,12 @@ mod tests {
                 head_sha: head.repeat(40),
                 base_branch: "main".into(),
                 state: "open".into(),
-                updated_at: "2026-11-18T00:00:00Z".into(),
+                updated_at: if head == "a" {
+                    "2026-11-18T00:00:01Z"
+                } else {
+                    "2026-11-18T00:00:02Z"
+                }
+                .into(),
             }),
             ci: CiState::Success,
             checks: vec![],
@@ -647,5 +721,49 @@ mod tests {
         assert_eq!(view.next_sync_at, at + 3600);
         let views = project_views(&mut store.connection, "p").await.unwrap();
         assert_eq!(views[0].ci, CiState::Unknown);
+    }
+    #[tokio::test]
+    async fn older_upstream_result_cannot_replace_newer_head_or_success_provenance() {
+        let (mut store, b, t) = fixture().await;
+        register(&mut store, &b, &t).await.unwrap();
+        let mut state = latest(&mut store.connection, &b).await.unwrap().unwrap();
+        apply_sample(&mut state, &good("b"), 100);
+        apply_sample(&mut state, &good("a"), 200);
+        assert_eq!(state.view.pr.as_ref().unwrap().head_sha, "b".repeat(40));
+        assert_eq!(state.view.last_success_head, Some("b".repeat(40)));
+        assert_eq!(state.view.last_success_at, Some(100));
+        assert_eq!(state.view.ci, CiState::Unknown);
+        assert_eq!(state.view.issue, Some(SyncIssue::HeadChanged));
+        assert_eq!(
+            state.candidate_pr.as_ref().unwrap().head_sha,
+            "a".repeat(40)
+        );
+        // Even repeated old responses cannot bypass the upstream time fence.
+        apply_sample(&mut state, &good("a"), 300);
+        assert_eq!(state.view.ci, CiState::Unknown);
+        assert_eq!(state.view.last_success_at, Some(100));
+    }
+    #[tokio::test]
+    async fn equal_time_conflicting_heads_require_coherent_reconfirmation() {
+        let (mut store, b, t) = fixture().await;
+        register(&mut store, &b, &t).await.unwrap();
+        let mut state = latest(&mut store.connection, &b).await.unwrap().unwrap();
+        apply_sample(&mut state, &good("b"), 100);
+        let mut candidate = good("a");
+        candidate.pr.as_mut().unwrap().updated_at = "2026-11-18T00:00:02Z".into();
+        apply_sample(&mut state, &candidate, 200);
+        append(&mut store.connection, &b, &state).await.unwrap();
+        assert_eq!(state.view.pr.as_ref().unwrap().head_sha, "b".repeat(40));
+        assert_eq!(state.view.ci, CiState::Unknown);
+        assert_eq!(state.view.last_success_at, Some(100));
+        let mut restored = latest(&mut store.connection, &b).await.unwrap().unwrap();
+        apply_sample(&mut restored, &candidate, 300);
+        assert_eq!(restored.view.pr.as_ref().unwrap().head_sha, "a".repeat(40));
+        assert_eq!(restored.view.ci, CiState::Success);
+        assert_eq!(restored.view.last_success_at, Some(300));
+        assert_eq!(restored.candidate_pr, None);
+        let prior = latest(&mut store.connection, &b).await.unwrap().unwrap();
+        assert_eq!(prior.candidate_pr.unwrap().head_sha, "a".repeat(40));
+        assert_eq!(prior.view.pr.unwrap().head_sha, "b".repeat(40));
     }
 }
