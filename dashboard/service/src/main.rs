@@ -17,19 +17,28 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(windows)]
 mod windows_main {
+    use serde::Deserialize;
     use std::io::{self, BufRead, Read, Write};
     use std::path::PathBuf;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use vss_dashboard_service::{
         Environment,
-        collectors::local::{LocalAction, LocalBinding},
-        runtime::{ControlCommand, LaunchOptions, Runtime, collect_local, read_control_command},
+        collectors::{
+            github::{Binding as GitHubBinding, Target},
+            local::{LocalAction, LocalBinding},
+        },
+        runtime::{
+            ControlCommand, LaunchOptions, Runtime, collect_local, read_control_command,
+            register_github, sync_github,
+        },
     };
 
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let mut arguments = std::env::args().skip(1);
         let first_arg = arguments.next();
-        let collecting = first_arg.as_deref() == Some("collect-local");
+        let github = first_arg.as_deref() == Some("collect-github");
+        let collecting = github || first_arg.as_deref() == Some("collect-local");
         let environment_arg = if collecting {
             arguments.next()
         } else {
@@ -43,13 +52,19 @@ mod windows_main {
         };
         if collecting {
             if arguments.next().is_some() {
-                return Err("Expected collect-local followed by the environment.".into());
+                return Err("Expected only the environment after the collector name.".into());
             }
             require_launcher_pipe()?;
-            let (binding, action) = read_local_request(io::stdin().lock())?;
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
+            if github {
+                let request = read_frame(io::stdin().lock())?;
+                return runtime
+                    .block_on(run_github(environment, request))
+                    .map_err(|e| -> Box<dyn std::error::Error> { e });
+            }
+            let (binding, action) = read_local_request(io::stdin().lock())?;
             let value = runtime
                 .block_on(collect_local(environment, &binding, action))
                 .map_err(|error| -> Box<dyn std::error::Error> { error })?;
@@ -121,6 +136,63 @@ mod windows_main {
             action: LocalAction,
         }
 
+        let Request { binding, action } = read_frame(reader)?;
+        Ok((binding, action))
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct GitHubRequest {
+        binding: GitHubBinding,
+        action: GitHubAction,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
+    enum GitHubAction {
+        Register { target: Target },
+        Sync { token: Option<String> },
+        Watch { token: Option<String> },
+    }
+
+    async fn run_github(
+        environment: Environment,
+        request: GitHubRequest,
+    ) -> vss_dashboard_service::collectors::github::SyncResult<()> {
+        let GitHubRequest { binding, action } = request;
+        let (watch, token) = match action {
+            GitHubAction::Register { target } => {
+                register_github(environment, &binding, &target).await?;
+                writeln!(
+                    io::stdout().lock(),
+                    "{}",
+                    serde_json::json!({"pull_number":binding.pull_number})
+                )?;
+                return Ok(());
+            }
+            GitHubAction::Sync { token } => (false, token),
+            GitHubAction::Watch { token } => (true, token),
+        };
+        let mut previous = None;
+        loop {
+            let view = sync_github(environment, &binding, token.clone()).await?;
+            if previous.as_ref() != Some(&view) {
+                let mut output = io::stdout().lock();
+                serde_json::to_writer(&mut output, &view)?;
+                writeln!(output)?;
+                output.flush()?;
+            }
+            if !watch {
+                return Ok(());
+            }
+            let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+            let wait = view.next_sync_at.saturating_sub(now as i64).clamp(1, 3600) as u64;
+            previous = Some(view);
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+        }
+    }
+
+    fn read_frame<T: serde::de::DeserializeOwned>(reader: impl Read) -> io::Result<T> {
         const LIMIT: u64 = 32 * 1024;
         let mut bytes = Vec::new();
         reader.take(LIMIT + 1).read_to_end(&mut bytes)?;
@@ -133,8 +205,9 @@ mod windows_main {
         if bytes.len() as u64 > LIMIT {
             return Err(invalid());
         }
-        let Request { binding, action } = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-        Ok((binding, action))
+        let message = serde_json::from_slice(&bytes).map_err(|_| invalid());
+        bytes.fill(0);
+        message
     }
 
     fn run_control(approve: impl Fn(&str) -> bool) -> io::Result<()> {
@@ -197,6 +270,21 @@ mod windows_main {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn github_request_accepts_a_private_token_only_for_sync_or_watch() {
+            let binding = serde_json::json!({"project_id":"p","source_id":"s","principal_id":"owner",
+                "development_session_id":"round","task_uuid":"task","pull_number":43});
+            let mut request = serde_json::json!({"binding":binding, "action":{"operation":"watch","token":"fixture-only"}});
+            let decoded: GitHubRequest = read_frame(request.to_string().as_bytes()).unwrap();
+            assert!(matches!(decoded.action, GitHubAction::Watch { .. }));
+            request["action"]["origin"] = "https://fixture.invalid".into();
+            assert!(read_frame::<GitHubRequest>(request.to_string().as_bytes()).is_err());
+            request["action"] = serde_json::json!({"operation":"register","target":{
+                "repository":"example/test","repository_id":12,"base_branch":"main","interval_seconds":300
+            },"token":"fixture-only"});
+            assert!(read_frame::<GitHubRequest>(request.to_string().as_bytes()).is_err());
+        }
 
         #[test]
         fn local_request_uses_one_bounded_frame_and_rejects_paths_on_scan() {

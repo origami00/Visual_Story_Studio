@@ -8,7 +8,9 @@ const require = createRequire(resolve(process.env.VSS_PLAYWRIGHT_ROOT || resolve
 const { chromium } = require('playwright');
 const checks = [];
 const pass = name => { checks.push(name); console.log(`PASS ${checks.length}: ${name}`); };
-const fixture = await startFixture({ root, dist: resolve(process.env.VSS_DASHBOARD_FIXTURE_DIST || resolve(root, 'dashboard/web/dist')), executable: process.env.VSS_FIXTURE_EXE, empty: process.env.VSS_DASHBOARD_FIXTURE_EMPTY === '1' });
+const empty = process.env.VSS_DASHBOARD_FIXTURE_EMPTY === '1';
+const liveGitHub = !empty && process.env.VSS_DASHBOARD_FIXTURE_GITHUB === '1';
+const fixture = await startFixture({ root, dist: resolve(process.env.VSS_DASHBOARD_FIXTURE_DIST || resolve(root, 'dashboard/web/dist')), executable: process.env.VSS_FIXTURE_EXE, empty });
 let browser;
 let successful = false;
 const watchdog = setTimeout(() => { console.error('FAIL browser watchdog'); process.exitCode = 1; browser?.close(); fixture.close(); }, 180000);
@@ -51,11 +53,17 @@ try {
     };
   });
   const page = await context.newPage();
+  if (liveGitHub) await page.clock.install();
   let snapshots = 0;
   const snapshotBodies = [];
+  let overviewRequest;
   page.on('response', async response => {
     if (new URL(response.url()).pathname === '/api/v1/project/overview' && response.status() === 200) {
-      try { snapshotBodies.push(await response.json()); snapshots++; } catch { /* failed transport is exercised separately */ }
+      try {
+        snapshotBodies.push(await response.json());
+        overviewRequest = response.request();
+        snapshots++;
+      } catch { /* failed transport is exercised separately */ }
     }
   });
   await page.goto(fixture.ready.origin);
@@ -80,7 +88,6 @@ try {
     for (const hidden of ['synthetic-beta-evidence', 'synthetic-private-locator', 'synthetic-private-argument', 'principal_id', 'controlled_locator']) assert.ok(!serialized.includes(hidden));
   }
   pass('authenticated real snapshot is project-bound and evidence has exactly public metadata keys');
-  const empty = process.env.VSS_DASHBOARD_FIXTURE_EMPTY === '1';
   if (empty) {
     assert.ok((await page.locator('body').innerText()).includes('Synthetic Empty'));
     assert.equal(await page.locator('#tasks button').count(), 0);
@@ -102,6 +109,9 @@ try {
     assert.match(await page.locator('#evidence').innerText(), /synthetic-alpha-evidence/);
     assert.equal(await page.locator('#evidence dd').filter({ hasText: /^0$/ }).count(), 1);
     pass('real project/task/current/history/evidence views and foreign-project isolation');
+    if (liveGitHub) {
+      await checkGitHub({ page, fixture, streams, overviewRequest, initial: snapshotBodies.at(-1) });
+    }
     if (process.env.VSS_DASHBOARD_FIXTURE_GIT) {
       await page.getByTestId('connection').filter({ hasText: '实时连接' }).waitFor();
       const streamCount = streams.length;
@@ -216,4 +226,137 @@ try {
   await browser?.close();
   try { await fixture.close(successful); }
   catch { console.error('FAIL fixture did not exit cleanly with status zero'); process.exitCode = 1; }
+}
+
+async function checkGitHub({ page, fixture, streams, overviewRequest, initial }) {
+  const repository = 'fixture-owner/synthetic-alpha';
+  const head = 'abcdef0123456789abcdef0123456789abcdef01';
+  const rows = body => body.data.github_pull_requests;
+  const pull = (body, number) => rows(body).find(row => row.pull_number === number);
+  const detail = number => page.locator('#task-detail .pull-detail').filter({
+    has: page.getByRole('link', { name: `${repository} #${number}`, exact: true }),
+  });
+  const field = (card, label) => card.locator('dl > div').filter({
+    has: page.getByText(label, { exact: true }),
+  }).locator('dd');
+  const hidden = [
+    'synthetic-beta-github', 'synthetic-github-private-source', 'synthetic-github-private-principal',
+    'synthetic-github-raw-pr', 'synthetic-github-raw-check', 'synthetic-github-raw-error',
+  ];
+  const publicKeys = [
+    'task_uuid', 'development_session_id', 'repository', 'pull_number', 'pr', 'ci', 'checks',
+    'sync_status', 'last_attempt_at', 'last_success_at', 'last_success_head', 'issue', 'fresh_until', 'next_sync_at',
+  ].sort();
+  function assertProjection(body) {
+    assert.equal(body.project_id, fixture.ready.project_id);
+    assert.deepEqual(rows(body).map(row => row.pull_number).sort((a, b) => a - b), [41, 42]);
+    const serialized = JSON.stringify(body);
+    for (const marker of hidden) assert.ok(!serialized.includes(marker));
+    for (const row of rows(body)) {
+      assert.equal(row.repository, repository);
+      assert.equal(row.task_uuid, body.data.tasks.find(task => task.task_id === 'DDP-03').task_uuid);
+      assert.equal(row.development_session_id, body.data.sessions[0].session_id);
+      assert.deepEqual(Object.keys(row).sort(), publicKeys);
+    }
+  }
+  assertProjection(initial);
+  for (const number of [41, 42]) {
+    const row = pull(initial, number);
+    assert.equal(row.sync_status, 'never');
+    assert.equal(row.ci, 'unknown');
+    assert.equal(row.last_attempt_at, null);
+    assert.equal(row.last_success_at, null);
+    assert.equal(await field(detail(number), '同步状态').innerText(), '尚未采集');
+    assert.equal(await field(detail(number), '当前 CI 汇总').innerText(), '未知');
+  }
+  pass('registered GitHub targets initially show unknown and the full snapshot includes only this project');
+
+  await page.getByTestId('connection').filter({ hasText: '实时连接' }).waitFor();
+  const streamCount = streams.length;
+  let navigated = false;
+  const observeNavigation = () => { navigated = true; };
+  page.on('framenavigated', observeNavigation);
+  async function sync(command, number, matches, prior) {
+    const refresh = page.waitForResponse(async response => {
+      if (response.status() !== 200 || new URL(response.url()).pathname !== '/api/v1/project/overview') return false;
+      return matches(pull(await response.json(), number));
+    });
+    const [, response] = await Promise.all([fixture.command(command, 'VSS_FIXTURE_GITHUB_ACCEPTED'), refresh]);
+    const refreshed = await response.json();
+    assertProjection(refreshed);
+    assert.ok(BigInt(refreshed.data.watermark) > BigInt(prior.data.watermark));
+    assert.equal(streams.length, streamCount);
+    assert.equal(navigated, false);
+    return refreshed;
+  }
+
+  const success = await sync('github-success', 41, row => row?.ci === 'success', initial);
+  const good = pull(success, 41);
+  assert.equal(good.sync_status, 'fresh');
+  assert.equal(good.issue, null);
+  assert.deepEqual(good.pr, { head_sha: head, base_branch: 'main', state: 'open', updated_at: '2026-11-18T03:01:00Z' });
+  assert.equal(good.last_success_head, head);
+  assert.ok(good.last_success_at > 0 && good.last_attempt_at > 0);
+  assert.ok(good.fresh_until > good.last_success_at);
+  assert.ok(good.next_sync_at >= good.last_attempt_at + 240 && good.fresh_until < good.next_sync_at);
+  assert.deepEqual(good.checks, [{ name: 'synthetic-required-check', app_id: 15368, state: 'success' }]);
+  await field(detail(41), '当前 CI 汇总').filter({ hasText: /^通过$/u }).waitFor();
+  assert.equal(await field(detail(41), '最近观测的提交').innerText(), head);
+  assert.match(await field(detail(41), '必需检查').innerText(), /synthetic-required-check.*通过/u);
+  assert.equal(await detail(41).getByRole('link').getAttribute('href'), `https://github.com/${repository}/pull/41`);
+  assert.equal(await field(detail(41), '最近同步成功').locator('time').getAttribute('datetime'), new Date(good.last_success_at * 1000).toISOString());
+  pass('same-head completed required check and last success reach the UI on the existing SQLite/SSE connection');
+
+  const limited = await sync('github-limit', 42, row => row?.issue === 'rate_limited', success);
+  const unknown = pull(limited, 42);
+  assert.equal(unknown.sync_status, 'stale');
+  assert.equal(unknown.ci, 'unknown');
+  assert.equal(unknown.pr, null);
+  assert.equal(unknown.last_success_at, null);
+  assert.equal(unknown.last_success_head, null);
+  assert.deepEqual(unknown.checks, []);
+  assert.ok(unknown.next_sync_at >= unknown.last_attempt_at + 120);
+  await field(detail(42), '同步状态').filter({ hasText: /^已过期 · 请求受限（403 \/ 429）$/u }).waitFor();
+  assert.equal(await field(detail(42), '当前 CI 汇总').innerText(), '未知');
+  assert.equal(await detail(42).getByText('通过', { exact: false }).count(), 0);
+  assert.equal(await field(detail(41), '当前 CI 汇总').innerText(), '通过');
+  for (const marker of hidden) assert.equal(await page.getByText(marker, { exact: false }).count(), 0);
+  assert.equal(streams.length, streamCount);
+  assert.equal(navigated, false);
+  page.off('framenavigated', observeNavigation);
+  pass('synthetic 429 persists a bounded retry and renders unknown without a pass or disclosure');
+
+  const endpoint = `${fixture.ready.origin}/api/v1/git/pull-requests`;
+  const anonymous = await page.request.get(endpoint, { maxRedirects: 0 });
+  assert.equal(anonymous.status(), 401);
+  const authorization = await overviewRequest.headerValue('authorization');
+  assert.ok(authorization);
+  const authorized = await page.request.get(endpoint, {
+    headers: { Authorization: authorization },
+    maxRedirects: 0,
+  });
+  assert.equal(authorized.status(), 200);
+  const response = await authorized.json();
+  assert.equal(response.project_id, fixture.ready.project_id);
+  assert.deepEqual(response.data.pull_requests, rows(limited));
+  pass('standalone GitHub read requires a paired viewer and matches the project-bound public snapshot');
+
+  let expiryReads = 0;
+  const observeOverview = request => {
+    if (new URL(request.url()).pathname === '/api/v1/project/overview') expiryReads++;
+  };
+  page.on('request', observeOverview);
+  const remaining = good.fresh_until * 1000 - await page.evaluate(() => Date.now());
+  assert.ok(remaining > 0);
+  await page.clock.fastForward(remaining + 500);
+  await field(detail(41), '同步状态').filter({ hasText: /^已过期$/u }).waitFor();
+  assert.equal(await field(detail(41), '当前 CI 汇总').innerText(), '未知');
+  assert.match(await field(detail(41), '必需检查').innerText(), /synthetic-required-check.*未知/u);
+  assert.equal(await field(detail(41), '最近观测的提交').innerText(), head);
+  assert.ok(await page.evaluate(() => Date.now()) < good.next_sync_at * 1000);
+  await page.getByTestId('connection').filter({ hasText: '实时连接' }).waitFor();
+  assert.equal(streams.length, streamCount);
+  assert.equal(expiryReads, 0);
+  page.off('request', observeOverview);
+  pass('freshness expires before the deferred retry and Edge shows unknown on the existing snapshot and SSE connection');
 }

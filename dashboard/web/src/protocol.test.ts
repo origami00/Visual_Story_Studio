@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { action, frames, type Frame, HttpError, reconcile, sequence, snapshot } from "./protocol";
+import { action, currentChecks, frames, type Frame, HttpError, reconcile, sequence, snapshot } from "./protocol";
 
 const head = "9007199254740993";
 const fixture = () => ({
@@ -46,5 +46,31 @@ describe("committed ROUND snapshot and replay",() => {
     expect(reconcile(s,s,head)).toBe(s);
     expect(() => reconcile(s,s,"9007199254740994")).toThrow();
     expect(() => reconcile(s,{...s,data:{...s.data,scope_binding:"z"}},head)).toThrow(HttpError);
+  });
+});
+
+describe("GitHub round projection", () => {
+  const sha = "a".repeat(40);
+  const row = { task_uuid:"task",development_session_id:"round",repository:"owner/repo",pull_number:12,
+    pr:{head_sha:sha,base_branch:"main",state:"open",updated_at:"2026-01-01T00:00:00Z"},ci:"success",
+    checks:[{name:"build",app_id:null,state:"success"}],sync_status:"fresh",last_attempt_at:1,
+    last_success_at:1,last_success_head:sha,issue:null,next_sync_at:86460,fresh_until:60 } as const;
+  const read = (value:unknown) => snapshot({...fixture(),data:{...fixture().data,github_pull_requests:value}}).data.github_pull_requests;
+  it("accepts older projections without PR records", () => expect(snapshot(fixture()).data.github_pull_requests).toEqual([]));
+  it.each([null,[{...row,repository:"host/../repo"}],[{...row,repository:"host/.."}],
+    [{...row,pull_number:0}],[{...row,pr:{...row.pr,head_sha:"abc"}}],[{...row,next_sync_at:1e18}],[{...row,fresh_until:-1}],
+    [{...row,checks:[{name:"x",app_id:null,state:"green"}]}]].map(value => ({value})))("rejects malformed projections", ({value}) => {
+    expect(() => read(value)).toThrow();
+  });
+  it("requires live same-head completed collection for current checks", () => {
+    expect(currentChecks(read([row])[0],true,59)).toBe(true);
+    expect(currentChecks(read([row])[0],false,59)).toBe(false);
+    expect(currentChecks(read([row])[0],true,60)).toBe(false);
+    expect(currentChecks(read([row])[0],true,61)).toBe(false);
+    for (const patch of [{fresh_until:undefined},{fresh_until:null},{sync_status:"never"},{sync_status:"stale"},{sync_status:"syncing"},{ci:"unknown"},
+      {issue:"offline"},{last_success_head:"b".repeat(40)},{last_success_at:null},{pr:null}]) {
+      expect(currentChecks(read([{...row,...patch}])[0],true,59)).toBe(false);
+    }
+    expect(currentChecks(read([{...row,ci:"failure"}])[0],true,59)).toBe(true);
   });
 });

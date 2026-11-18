@@ -58,3 +58,6 @@ strong,small{display:block}
 .pair-command{background:#121a16;padding:.8rem 1rem;border-radius:.35rem}.pair-command span{color:#b9c7bf;font-size:.85rem}.pair-command pre{font-size:1.18rem;white-space:pre-wrap}
 @media(max-width:62rem){.rail{position:static;width:auto;padding:.85rem 1rem;border-right:0;border-bottom:1px solid #35403d}nav{display:flex;flex-wrap:wrap;margin-top:.55rem}nav a{padding:.25rem .5rem}main{margin:0}}
 @media(max-width:46rem){.task-grid{grid-template-columns:1fr}#task-detail{border-left:0;border-top:1px solid #36423e}.records li{justify-content:flex-start}.records li>div{width:100%}.project{margin:1.5rem 0}.round{padding:1rem}.task-list button{flex-wrap:wrap}}
+
+.pull-detail { overflow-wrap:anywhere; }
+.pull-detail ul { margin:0; padding-inline-start:1.2em; }

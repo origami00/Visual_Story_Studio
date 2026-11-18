@@ -28,6 +28,17 @@ pub(crate) struct RoundSnapshot {
     pub tasks: Vec<SnapshotTask>,
     pub sessions: Vec<SnapshotSession>,
     pub evidence: Vec<SnapshotEvidence>,
+    #[cfg(windows)]
+    pub github_pull_requests: Vec<crate::collectors::github::GitHubView>,
+}
+
+/// GitHub-only snapshot avoids loading task/session/evidence collections.
+#[cfg(windows)]
+#[derive(Debug)]
+pub(crate) struct GitHubSnapshot {
+    pub bounds: ReplayBounds,
+    pub observed_at: String,
+    pub pull_requests: Vec<crate::collectors::github::GitHubView>,
 }
 
 #[derive(Debug, Serialize)]
@@ -102,8 +113,7 @@ async fn project_read(
 
 impl RoundStore {
     /// Reads all implemented ROUND task and development-session collections
-    /// together with their bounds. This is not the future full dashboard schema
-    /// (agents, Git, quality, risks, ADRs and reports are separate work).
+    /// and safe GitHub views together with their bounds in one read transaction.
     pub(crate) async fn round_snapshot(
         &mut self,
         project: &str,
@@ -177,6 +187,9 @@ impl RoundStore {
                     exit_code: row.try_get("exit_code")?,
                 })
             }).collect::<Result<Vec<_>, sqlx::Error>>()?;
+        #[cfg(windows)]
+        let github_pull_requests =
+            crate::collectors::github::project_views(&mut transaction, project).await?;
         transaction.commit().await?;
         Ok(Some(RoundSnapshot {
             bounds: ReplayBounds { head, floor },
@@ -186,6 +199,32 @@ impl RoundStore {
             tasks,
             sessions,
             evidence,
+            #[cfg(windows)]
+            github_pull_requests,
+        }))
+    }
+
+    /// Reads the same typed GitHub DTOs as overview, with bounds established
+    /// before reading observations. The collector runs no network operations here.
+    #[cfg(windows)]
+    pub(crate) async fn github_snapshot(
+        &mut self,
+        project: &str,
+    ) -> Result<Option<GitHubSnapshot>, sqlx::Error> {
+        let mut transaction = self.connection.begin().await?;
+        let Some((_, _, head, floor, observed_at)) =
+            project_read(&mut transaction, project).await?
+        else {
+            transaction.commit().await?;
+            return Ok(None);
+        };
+        let pull_requests =
+            crate::collectors::github::project_views(&mut transaction, project).await?;
+        transaction.commit().await?;
+        Ok(Some(GitHubSnapshot {
+            bounds: ReplayBounds { head, floor },
+            observed_at,
+            pull_requests,
         }))
     }
 
@@ -247,6 +286,10 @@ mod tests {
 
     async fn fixture() -> RoundStore {
         let connection = SqliteConnection::connect("sqlite::memory:").await.unwrap();
+        fixture_on(connection).await
+    }
+
+    async fn fixture_on(connection: SqliteConnection) -> RoundStore {
         let mut store = RoundStore { connection };
         sqlx::raw_sql(include_str!("../../migrations/0001_round.sql"))
             .execute(&mut store.connection)
@@ -320,6 +363,36 @@ mod tests {
             .unwrap()
     }
 
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn github_read_transaction_keeps_watermark_during_wal_writer_commit() {
+        use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
+        let temp = tempfile::tempdir().unwrap();
+        let options = SqliteConnectOptions::new()
+            .filename(temp.path().join("synthetic.sqlite"))
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal);
+        let mut store = fixture_on(SqliteConnection::connect_with(&options).await.unwrap()).await;
+        let mut writer = RoundStore {
+            connection: SqliteConnection::connect_with(&options).await.unwrap(),
+        };
+        let receipt = now(&mut writer).await;
+        let mut tx = store.connection.begin().await.unwrap();
+        let before = project_read(&mut tx, "synthetic-a").await.unwrap().unwrap();
+        assert_eq!(before.2, 0);
+        event(&mut writer, "synthetic-a", 1, &receipt).await;
+        // This is the same helper/read transaction sequence used by both endpoints.
+        let views = crate::collectors::github::project_views(&mut tx, "synthetic-a")
+            .await
+            .unwrap();
+        assert!(views.is_empty());
+        let pinned = project_read(&mut tx, "synthetic-a").await.unwrap().unwrap();
+        assert_eq!(pinned.2, before.2);
+        tx.commit().await.unwrap();
+        let next = store.github_snapshot("synthetic-a").await.unwrap().unwrap();
+        assert_eq!(next.bounds.head, 1);
+    }
+
     #[tokio::test]
     async fn snapshot_has_global_head_and_only_project_core_records() {
         let mut store = fixture().await;
@@ -367,6 +440,71 @@ mod tests {
         ] {
             assert!(value.get(forbidden).is_none());
         }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn github_snapshots_are_scoped_and_standalone_matches_full() {
+        use crate::collectors::github::{Binding, Target, register};
+        let mut store = fixture().await;
+        for project in ["synthetic-a", "synthetic-b"] {
+            sqlx::query("INSERT INTO development_session_tasks(project_id,development_session_id,task_uuid) VALUES (?,?,?)")
+                .bind(project)
+                .bind("00000000-0000-4000-8000-000000000002")
+                .bind("00000000-0000-4000-8000-000000000001")
+                .execute(&mut store.connection).await.unwrap();
+            // Opaque repository registrations support a separately verified target.
+            sqlx::query("UPDATE projects SET repository_id=? WHERE project_id=?")
+                .bind(format!("opaque-{project}"))
+                .bind(project)
+                .execute(&mut store.connection)
+                .await
+                .unwrap();
+            register(
+                &mut store,
+                &Binding {
+                    project_id: project.into(),
+                    source_id: "synthetic-source".into(),
+                    principal_id: "synthetic-private-principal".into(),
+                    development_session_id: "00000000-0000-4000-8000-000000000002".into(),
+                    task_uuid: "00000000-0000-4000-8000-000000000001".into(),
+                    pull_number: if project == "synthetic-a" { 27 } else { 28 },
+                },
+                &Target {
+                    repository: "owner/repo".into(),
+                    repository_id: 123,
+                    base_branch: "main".into(),
+                    interval_seconds: 60,
+                },
+            )
+            .await
+            .unwrap();
+        }
+        let full = store.round_snapshot("synthetic-a").await.unwrap().unwrap();
+        let only = store.github_snapshot("synthetic-a").await.unwrap().unwrap();
+        assert_eq!(full.bounds, only.bounds);
+        assert_eq!(full.github_pull_requests, only.pull_requests);
+        assert_eq!(only.pull_requests.len(), 1);
+        assert_eq!(only.pull_requests[0].pull_number, 27);
+        let wire = serde_json::to_string(&only.pull_requests).unwrap();
+        assert!(!wire.contains("synthetic-private-principal"));
+        assert!(!wire.contains("synthetic-source"));
+        assert!(store.github_snapshot("absent").await.unwrap().is_none());
+        // The narrow endpoint must remain independent from unrelated collections.
+        sqlx::query("DROP TABLE evidence")
+            .execute(&mut store.connection)
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .github_snapshot("synthetic-a")
+                .await
+                .unwrap()
+                .unwrap()
+                .pull_requests
+                .len(),
+            1
+        );
     }
 
     #[tokio::test]

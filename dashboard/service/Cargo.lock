@@ -1243,6 +1243,7 @@ dependencies = [
  "getrandom",
  "hex",
  "http-body-util",
+ "httpdate",
  "hyper",
  "hyper-util",
  "serde",
