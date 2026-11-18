@@ -67,8 +67,27 @@ try {
     await page.locator('#sessions').waitFor(); await page.locator('#evidence').waitFor();
     pass('real project/task/current/history/evidence views and foreign-project isolation');
     if (process.env.VSS_BROWSER_SCREENSHOT) await page.screenshot({ path: resolve(process.env.VSS_BROWSER_SCREENSHOT), fullPage: true });
+    const cursorBeforeFailure = await page.evaluate(async () => {
+      const database = (await indexedDB.databases()).find(item => item.name?.startsWith('vss-round-'));
+      if (!database) throw new Error('missing committed cache');
+      const db = await new Promise((ok, fail) => { const request = indexedDB.open(database.name); request.onsuccess = () => ok(request.result); request.onerror = fail; });
+      const record = await new Promise((ok, fail) => { const request = db.transaction('projection').objectStore('projection').get('current'); request.onsuccess = () => ok(request.result); request.onerror = fail; });
+      db.close();
+      const original = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args) {
+        const request = original.apply(this, args);
+        if (this.name === 'projection') { IDBObjectStore.prototype.put = original; this.transaction.abort(); window.__vssAbortObserved = true; }
+        return request;
+      };
+      return record.cursor;
+    });
     await fixture.command('event', 'VSS_FIXTURE_EVENT_ACCEPTED');
+    await page.waitForFunction(() => window.__vssAbortObserved === true);
+    await page.locator('#task-detail [data-status="ready"]').waitFor();
+    await page.getByTestId('connection').filter({ hasText: '连接中断' }).waitFor();
     await page.locator('#task-detail [data-status="in_progress"]').waitFor();
+    assert.ok(streams.some(item => item.cursor === cursorBeforeFailure && !item.after));
+    pass('aborted IndexedDB write preserves rendered task and reconnects from committed cursor');
     pass('native event commits SQLite and real SSE updates task');
     await context.setOffline(true);
     await page.getByTestId('connection').filter({ hasText: '连接中断' }).waitFor();
