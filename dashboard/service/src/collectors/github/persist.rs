@@ -223,6 +223,7 @@ pub(super) async fn register(
                 last_attempt_at: None,
                 last_success_at: None,
                 last_success_head: None,
+                fresh_until: None,
                 issue: None,
                 next_sync_at: at,
             },
@@ -238,7 +239,7 @@ pub(super) async fn register(
 }
 
 fn display(mut view: GitHubView, at: i64) -> GitHubView {
-    if view.sync_status == "fresh" && view.next_sync_at <= at {
+    if view.sync_status == "fresh" && view.fresh_until.is_none_or(|until| until <= at) {
         view.sync_status = "stale".into();
         view.ci = CiState::Unknown;
         view.checks.clear();
@@ -274,6 +275,7 @@ fn start(state: &mut State, at: i64) -> Result<Claim, StoreError> {
     state.view.last_attempt_at = Some(at);
     state.view.next_sync_at = state.lease_until;
     state.view.sync_status = "syncing".into();
+    state.view.fresh_until = None;
     state.view.ci = CiState::Unknown;
     state.view.checks.clear();
     state.action = "started".into();
@@ -354,6 +356,7 @@ fn apply_sample(state: &mut State, sample: &Sample, at: i64) {
         state.view.last_success_at = Some(at);
         state.view.last_success_head = sample.pr.as_ref().map(|p| p.head_sha.clone());
         state.view.sync_status = "fresh".into();
+        state.view.fresh_until = Some(at + i64::from(state.target.interval_seconds));
         state.view.next_sync_at = (at + i64::from(state.target.interval_seconds))
             .max(sample.retry_not_before.unwrap_or(0));
     } else {
@@ -363,6 +366,7 @@ fn apply_sample(state: &mut State, sample: &Sample, at: i64) {
         state.view.ci = CiState::Unknown;
         state.view.checks.clear();
         state.view.sync_status = "stale".into();
+        state.view.fresh_until = None;
         state.view.next_sync_at = (at + delay).max(sample.retry_not_before.unwrap_or(0));
     }
     state.view.issue = issue;
@@ -392,6 +396,7 @@ pub(crate) async fn project_views(
             state.view = display(state.view, at);
             if !enabled {
                 state.view.sync_status = "stale".into();
+                state.view.fresh_until = None;
                 state.view.ci = CiState::Unknown;
                 state.view.checks.clear();
                 state.view.issue = Some(SyncIssue::Forbidden);
@@ -618,6 +623,16 @@ mod tests {
         assert_eq!(state.view.sync_status, "fresh");
         assert_eq!(state.view.ci, CiState::Success);
         assert_eq!(state.view.next_sync_at, 100000);
+        assert_eq!(state.view.fresh_until, Some(160));
+        assert_eq!(display(state.view.clone(), 159).ci, CiState::Success);
+        let expired = display(state.view.clone(), 160);
+        assert_eq!(expired.sync_status, "stale");
+        assert_eq!(expired.ci, CiState::Unknown);
+        assert!(expired.checks.is_empty());
+        assert_eq!(expired.next_sync_at, 100000);
+        let mut old = state.view.clone();
+        old.fresh_until = None;
+        assert_eq!(display(old, 101).ci, CiState::Unknown);
         sample.retry_not_before = Some(101);
         apply_sample(&mut state, &sample, 100);
         assert_eq!(state.view.next_sync_at, 160);
@@ -627,5 +642,24 @@ mod tests {
             register(&mut store, &b, &too_fast).await,
             Err(StoreError::Invalid)
         ));
+    }
+    #[tokio::test]
+    async fn persisted_rate_gate_does_not_extend_freshness_or_issue_a_new_claim() {
+        let (mut store, b, t) = fixture().await;
+        register(&mut store, &b, &t).await.unwrap();
+        let at = now(&mut store.connection).await.unwrap();
+        let mut state = latest(&mut store.connection, &b).await.unwrap().unwrap();
+        let mut sample = good("a");
+        sample.retry_not_before = Some(at + 3600);
+        apply_sample(&mut state, &sample, at - 120);
+        append(&mut store.connection, &b, &state).await.unwrap();
+        let Begin::Wait(view) = begin(&mut store, &b).await.unwrap() else {
+            panic!("rate deadline must suppress remote claim")
+        };
+        assert_eq!(view.sync_status, "stale");
+        assert_eq!(view.ci, CiState::Unknown);
+        assert_eq!(view.next_sync_at, at + 3600);
+        let views = project_views(&mut store.connection, "p").await.unwrap();
+        assert_eq!(views[0].ci, CiState::Unknown);
     }
 }
