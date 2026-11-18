@@ -14,6 +14,8 @@ const VERSION: &str = "0.1";
 const MAPPING_VERSION: u32 = 1;
 const MAX_PACKAGE_BYTES: usize = 1024 * 1024;
 const MAX_EVENT_BYTES: usize = 60 * 1024;
+const MAX_OBSERVATIONS_PER_COLLECTION: usize = 4096;
+const MAX_PUBLIC_PATH_ENTRIES: usize = 2048;
 
 pub async fn import(
     store: &mut RoundStore,
@@ -253,27 +255,31 @@ fn private_name(value: &str) -> bool {
         return true;
     }
     let lower = value.to_ascii_lowercase();
-    lower.split('/').any(|part| {
-        [
-            "ghp_",
-            "gho_",
-            "ghs_",
-            "ghu_",
-            "ghr_",
-            "github_pat_",
-            "sk-proj-",
-            "sk-ant-",
-            "xoxb-",
-            "xoxp-",
-            "akia",
-            "asia",
-        ]
-        .iter()
-        .any(|prefix| part.starts_with(prefix) && part.len() >= 16)
-    }) || lower
-        .as_bytes()
-        .windows(2)
-        .any(|pair| pair[0] == b'~' && pair[1].is_ascii_digit())
+    credential_marker(&lower)
+        || lower
+            .as_bytes()
+            .windows(2)
+            .any(|pair| pair[0] == b'~' && pair[1].is_ascii_digit())
+}
+
+fn credential_marker(lower: &str) -> bool {
+    [
+        "ghp_",
+        "gho_",
+        "ghs_",
+        "ghu_",
+        "ghr_",
+        "github_pat_",
+        "sk-proj-",
+        "sk-ant-",
+        "xoxb-",
+        "xoxp-",
+    ]
+    .iter()
+    .any(|prefix| lower.contains(prefix))
+        || lower
+            .split(|ch: char| !ch.is_ascii_alphanumeric())
+            .any(|word| word.len() >= 20 && (word.starts_with("akia") || word.starts_with("asia")))
 }
 
 fn safe_relative_name(value: &str) -> Result<bool, ReportError> {
@@ -289,6 +295,7 @@ fn public_declaration(value: &str) -> bool {
         && public_text(value, 2000)
         && !value.chars().any(hidden_character)
         && !value.contains(['/', '=', '@', '%'])
+        && !credential_marker(&lower)
         && ![
             "credential",
             "password",
@@ -330,7 +337,7 @@ fn public_branch(value: &str) -> bool {
 }
 
 fn names(value: &Value) -> Result<(usize, Vec<&str>), ReportError> {
-    let input = array(value)?;
+    let input = observations(value)?;
     let mut seen = BTreeSet::new();
     let mut paths = Vec::new();
     for path in input {
@@ -343,6 +350,14 @@ fn names(value: &Value) -> Result<(usize, Vec<&str>), ReportError> {
         }
     }
     Ok((input.len(), paths))
+}
+
+fn observations(value: &Value) -> Result<&[Value], ReportError> {
+    let entries = array(value)?;
+    if entries.len() > MAX_OBSERVATIONS_PER_COLLECTION {
+        return Err(ReportError::Limit);
+    }
+    Ok(entries)
 }
 
 const QUERIES: &[(&str, &[&str])] = &[
@@ -548,7 +563,7 @@ fn project(input: &Value, session_id: &str) -> Result<Value, ReportError> {
     let (staged_count, staged_paths) = names(&snapshot["stagedDiffNames"])?;
     let (unstaged_count, unstaged_paths) = names(&snapshot["unstagedDiffNames"])?;
 
-    let input_changes = array(&package["FileChange"])?;
+    let input_changes = observations(&package["FileChange"])?;
     if clean != input_changes.is_empty() {
         return Err(ReportError::Invalid);
     }
@@ -570,14 +585,15 @@ fn project(input: &Value, session_id: &str) -> Result<Value, ReportError> {
             changes.push(json!({"path": path, "status": status}));
         }
     }
+    if changes.len() + staged_paths.len() + unstaged_paths.len() > MAX_PUBLIC_PATH_ENTRIES {
+        return Err(ReportError::Limit);
+    }
     let git_queries = git_queries(&package["Evidence"], start, end)?;
     let report = &package["DevelopmentReport"];
     let declared = optional_string(&report["B"]["summary"])?;
     validate_report(
         report,
-        session_id,
-        task,
-        role,
+        session,
         head,
         input_changes.len(),
         git_queries.len(),
@@ -586,6 +602,7 @@ fn project(input: &Value, session_id: &str) -> Result<Value, ReportError> {
 
     let mut coverage = vec![
         "The imported Git observations were collected sequentially.",
+        "Repository and worktree locations and raw Git arguments were withheld.",
         "Pull request and remote synchronization were not collected.",
         "Test, build and independent review results were not collected.",
         "Project progress and heartbeat were not observed.",
@@ -607,7 +624,7 @@ fn project(input: &Value, session_id: &str) -> Result<Value, ReportError> {
         coverage.push("Some relative Git names were withheld by the public evidence policy.");
     }
     Ok(json!({
-        "schema": SCHEMA, "schema_version": VERSION, "mapping_version": MAPPING_VERSION,
+        "schema": SCHEMA, "schema_version": VERSION, "schema_status": "proposed", "mapping_version": MAPPING_VERSION,
         "task_id": task, "role_id": role, "capture_started_at": start, "capture_ended_at": end,
         "head": head, "branch": public_branch, "detached": detached, "clean": clean,
         "snapshot_atomic": false, "changes": changes, "staged_paths": staged_paths,
@@ -620,16 +637,15 @@ fn project(input: &Value, session_id: &str) -> Result<Value, ReportError> {
 
 fn validate_report(
     report: &Value,
-    session: &str,
-    task: &str,
-    role: &str,
+    session: &Map<String, Value>,
     head: &str,
     changes: usize,
     queries: usize,
     summary: Option<&str>,
 ) -> Result<(), ReportError> {
     let expected = json!({
-        "A": {"label": "本轮概览", "type": "session_overview", "taskId": task, "roleId": role, "sessionId": session},
+        "A": {"label": "本轮概览", "type": "session_overview", "taskId": session["taskId"],
+            "roleId": session["roleId"], "sessionId": session["sessionId"]},
         "B": {"label": "开发成果", "type": "development_outcomes", "source": "operator_declaration", "summary": summary},
         "C": {"label": "Git变更", "type": "git_changes", "observedHead": head, "pullRequest": null,
             "remoteSync": null, "snapshotAtomic": false, "observedWorkingTreeChangeCount": changes,
