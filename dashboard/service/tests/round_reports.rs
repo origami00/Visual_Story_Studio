@@ -503,6 +503,18 @@ async fn native_create_collect_finalize_read_and_explicit_late_revision_are_immu
         Err(reports::ReportError::Conflict)
     ));
     f.run(&mut store, &local, 4, Some("fails")).await;
+    let late_replay = reports::finalize(
+        &mut store,
+        &b,
+        SESSION,
+        "final-native",
+        &finalize_input(0, vec![id(1), id(2), id(3)]),
+    )
+    .await
+    .unwrap();
+    assert!(late_replay.replayed);
+    assert_eq!(late_replay.revision, Some(1));
+    assert_eq!(late_replay.content_hash, first.content_hash);
     assert_eq!(
         serde_json::to_string(
             &reports::report(&mut store, PROJECT, SESSION, None)
@@ -570,6 +582,7 @@ async fn native_create_collect_finalize_read_and_explicit_late_revision_are_immu
         .unwrap();
     assert_eq!(detail.revisions.len(), 2);
     assert_eq!(detail.session.latest_revision, 2);
+    assert_eq!(detail.session.session_status, "done");
     assert_eq!(detail.task_uuids, vec![TASK]);
     assert_eq!(
         reports::sessions(&mut store, PROJECT, None, 20)
