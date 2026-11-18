@@ -15,6 +15,12 @@ MODEL = {
     "Luna": {("gpt-6-luna", "low")},
 }
 ALLOWED_MODELS = {model for options in MODEL.values() for model, _ in options}
+DEFAULT_MODEL = {
+    "Astra": ("gpt-6.2-astra", "high"),
+    "Sol": ("gpt-6.1-sol", "medium"),
+    "Terra": ("gpt-6.1-terra", "medium"),
+    "Luna": ("gpt-6-luna", "low"),
+}
 DISABLED = dict.fromkeys(
     ("apps", "plugins", "memories", "request_permissions_tool"), False
 )
@@ -64,8 +70,8 @@ def main():
             f"{role}: description does not identify the registered role",
         )
         require(
-            (config["model"], config["model_reasoning_effort"]) in MODEL[model],
-            f"{role}: model or reasoning effort changed from approved deployment mapping",
+            (config["model"], config["model_reasoning_effort"]) == DEFAULT_MODEL[model],
+            f"{role}: default model or reasoning effort changed from task-specialized default mapping",
         )
         instructions = config["developer_instructions"]
         require(
@@ -94,7 +100,7 @@ def main():
         "Project Agent defaults changed; review approval, sandbox and dispatch limits",
     )
     require(len(ALLOWED_MODELS) == 6, "Expected exactly six selectable model IDs across the model pool")
-    print("PASS: 30 role files, nine departments, six-model pool, model/effort mapping and project defaults")
+    print("PASS: 30 role files, nine departments, six-model pool, task-specialized defaults and model/effort mapping and project defaults")
 
 
 if __name__ == "__main__":
