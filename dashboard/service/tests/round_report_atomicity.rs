@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use sha2::{Digest, Sha256};
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use tokio::sync::Barrier;
 use vss_dashboard_service::{
@@ -103,7 +104,7 @@ impl Fixture {
             serde_json::json!([project, worktree, SOURCE, PRINCIPAL, TASK, session, locator]);
         let seal = format!(
             "scope-sha256:{}",
-            reports::hash_hex(seal.to_string().as_bytes())
+            hex::encode(Sha256::digest(seal.to_string().as_bytes()))
         );
         sqlx::query("INSERT INTO worktree_registry(project_id,worktree_id,controlled_locator) VALUES(?,?,?)")
             .bind(project).bind(worktree).bind(locator).execute(&mut db).await.unwrap();
@@ -303,7 +304,7 @@ async fn same_finalize_key_race_replays_one_immutable_revision() {
     assert_eq!(business(&left), business(&right));
     assert_ne!(left.replayed, right.replayed);
     let state = snapshot(&fixture).await;
-    assert_eq!((state.reports.len(), state.events.len()), (1, 2));
+    assert_eq!((state.reports.len(), state.events.len()), (1, 3));
     assert_eq!(state.sessions[0].3, "done");
     assert_tasks_untouched(&state);
 }
@@ -340,7 +341,7 @@ async fn different_finalize_keys_race_has_one_winner_and_one_version_conflict() 
         pair => panic!("expected one fresh revision and one conflict: {pair:?}"),
     };
     let before = snapshot(&fixture).await;
-    assert_eq!((before.reports.len(), before.events.len()), (1, 2));
+    assert_eq!((before.reports.len(), before.events.len()), (1, 3));
     assert!(matches!(
         reports::finalize(&mut second, &b, SESSION, loser_key, &input).await,
         Err(ReportError::Conflict)
@@ -423,6 +424,17 @@ async fn lost_responses_reopen_and_old_key_after_new_revision_return_original_bu
 #[tokio::test]
 async fn used_keys_recheck_revoked_operator_and_narrowed_task_capability() {
     let (fixture, mut store) = Fixture::new().await;
+    let unrelated_task = "a7100000-0000-4000-8000-000000000002";
+    store
+        .register_task(NewTask {
+            project_id: PROJECT,
+            task_uuid: unrelated_task,
+            task_id: "G02-UNRELATED",
+            title: "A separate valid task grant",
+            initial_status: InitialTaskStatus::Ready,
+        })
+        .await
+        .unwrap();
     let b = binding(PROJECT);
     let create = create_input(SESSION);
     let seal = finalize_input(0);
@@ -434,7 +446,8 @@ async fn used_keys_recheck_revoked_operator_and_narrowed_task_capability() {
         .unwrap();
     let before = snapshot(&fixture).await;
     let mut narrowed = binding(PROJECT);
-    narrowed.task_uuids.clear();
+    // Keep a valid nonempty capability while removing the session's assigned task.
+    narrowed.task_uuids = vec![unrelated_task.into()];
     assert!(matches!(
         reports::create(&mut store, &narrowed, "used-create", &create).await,
         Err(ReportError::Forbidden)
@@ -485,7 +498,7 @@ async fn identical_ids_and_keys_in_two_projects_keep_reports_and_revocation_sepa
             state.reports.len(),
             state.events.len()
         ),
-        (2, 2, 6)
+        (2, 2, 8)
     );
     assert_eq!(
         state
@@ -531,7 +544,7 @@ async fn identical_ids_and_keys_in_two_projects_keep_reports_and_revocation_sepa
     assert_tasks_untouched(&state);
 }
 
-async fn fail_seal_then_retry(fault_sql: &str) {
+async fn fail_seal_then_retry(fault_sql: &'static str) {
     let (fixture, mut store) = Fixture::new().await;
     let b = binding(PROJECT);
     reports::create(&mut store, &b, "create", &create_input(SESSION))
@@ -575,7 +588,8 @@ async fn fail_seal_then_retry(fault_sql: &str) {
     assert_eq!(result.revision, Some(1));
     let committed = snapshot(&fixture).await;
     assert_eq!(committed.reports.len(), before.reports.len() + 1);
-    assert_eq!(committed.events.len(), before.events.len() + 1);
+    // Sealing records the submitted declaration and the final receipt/notification.
+    assert_eq!(committed.events.len(), before.events.len() + 2);
     assert_eq!(committed.sources.len(), before.sources.len() + 2);
     assert_eq!(committed.sessions[0].3, "done");
     let replay = reports::finalize(&mut store, &b, SESSION, "retry-after-fault", &input)
