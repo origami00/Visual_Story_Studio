@@ -78,7 +78,8 @@ pub(super) async fn collect(
     }
     let mut f = Fragment::default();
     let row = sqlx::query(
-        "SELECT s.session_number,s.session_status,s.started_at,p.name
+        "SELECT s.session_number,s.session_status,s.started_at,p.name,
+         EXISTS(SELECT 1 FROM event_sources es WHERE es.project_id=s.project_id AND es.principal_id=s.initiator AND es.source_kind='operator' AND es.enabled=1) AS operator_initiator
          FROM development_sessions s JOIN projects p ON p.project_id=s.project_id
          WHERE s.project_id=? AND s.session_id=? AND p.archived_at IS NULL",
     )
@@ -94,16 +95,18 @@ pub(super) async fn collect(
         "Development session",
     );
     f.line("A", EntryKind::Fact, format!(
-        "Project {}; session number {}; session state {}; started {}; initiator: authenticated operator (private identity withheld). Session state is separate from task acceptance.",
+        "Project {}; session number {}; session state {}; started {}; initiator: {} (private identity withheld). Session state is separate from task acceptance.",
         public_text(row.try_get::<&str,_>("name")?), row.try_get::<i64,_>("session_number")?,
-        row.try_get::<&str,_>("session_status")?, public_text(row.try_get::<&str,_>("started_at")?)
+        row.try_get::<&str,_>("session_status")?, public_text(row.try_get::<&str,_>("started_at")?),
+        if row.try_get::<bool,_>("operator_initiator")? {"registered operator"} else {"unverified stored initiator"}
     ), vec![sr.clone()], cutoff);
 
     let goals: Vec<(String,Option<String>)> = sqlx::query_as(
         "SELECT e.event_id,CASE WHEN length(e.payload_json)<=? THEN json_extract(e.payload_json,'$.goal') END FROM development_events e
          JOIN event_sources s ON s.project_id=e.project_id AND s.source_id=e.source_id AND s.principal_id=e.principal_id
+         JOIN development_sessions ds ON ds.project_id=e.project_id AND ds.session_id=e.development_session_id AND ds.initiator=e.principal_id
          WHERE e.project_id=? AND e.development_session_id=? AND e.sequence_number<=?
-         AND e.event_type='project.updated' AND s.source_kind='operator' AND s.enabled=1
+         AND e.schema_version=1 AND e.event_type='project.updated' AND s.source_kind='operator' AND s.enabled=1
          AND json_extract(e.payload_json,'$.component')='round_report_v1'
          AND json_extract(e.payload_json,'$.action') IN ('create','created')
          AND json_type(e.payload_json,'$.goal')='text'
@@ -223,7 +226,7 @@ async fn agents(
          JOIN development_events e ON e.project_id=a.project_id AND e.development_session_id=a.development_session_id AND e.agent_session_id=a.agent_session_id AND e.agent_uuid=a.agent_uuid AND e.principal_id=a.principal_id
          JOIN event_sources s ON s.project_id=e.project_id AND s.source_id=e.source_id AND s.principal_id=e.principal_id
          WHERE a.project_id=? AND a.development_session_id=? AND e.sequence_number<=? AND s.enabled=1
-         AND e.event_type IN ('agent.started','agent.task_started') ORDER BY e.sequence_number LIMIT ?",
+         AND e.schema_version=1 AND e.event_type IN ('agent.started','agent.task_started') ORDER BY e.sequence_number LIMIT ?",
     ).bind(project).bind(session).bind(cutoff).bind(LIMIT+1).fetch_all(&mut *db).await?;
     if rows.len() > LIMIT as usize {
         return Err(ReportError::Limit);
@@ -286,7 +289,7 @@ async fn github(
          FROM development_events e JOIN event_sources s ON s.project_id=e.project_id AND s.source_id=e.source_id AND s.principal_id=e.principal_id
          JOIN projects p ON p.project_id=e.project_id JOIN development_session_tasks st ON st.project_id=e.project_id AND st.development_session_id=e.development_session_id AND st.task_uuid=e.task_uuid
          JOIN development_tasks t ON t.project_id=st.project_id AND t.task_uuid=st.task_uuid
-         WHERE e.project_id=? AND e.development_session_id=? AND e.sequence_number<=? AND e.event_type='project.updated'
+         WHERE e.project_id=? AND e.development_session_id=? AND e.sequence_number<=? AND e.schema_version=1 AND e.event_type='project.updated'
          AND s.source_kind='operator' AND t.archived_at IS NULL AND json_extract(e.payload_json,'$.component')='github_collector_round_v1')
          SELECT event_id,task_uuid,CASE WHEN length(payload_json)<=? THEN payload_json END AS payload_json,source_id,principal_id,enabled,repository_id FROM ranked WHERE rank=1 ORDER BY task_uuid,event_id LIMIT ?",
     ).bind(project).bind(session).bind(cutoff).bind(PAYLOAD_LIMIT).bind(LIMIT+1).fetch_all(&mut *db).await?;
@@ -408,7 +411,7 @@ async fn bridge(
          FROM development_events e JOIN event_sources s ON s.project_id=e.project_id AND s.source_id=e.source_id AND s.principal_id=e.principal_id
          JOIN evidence v ON v.project_id=e.project_id AND v.evidence_id=json_extract(e.payload_json,'$.evidence_id') AND v.source_id=e.source_id AND v.principal_id=e.principal_id
          JOIN development_session_tasks st ON st.project_id=e.project_id AND st.development_session_id=e.development_session_id AND st.task_uuid=json_extract(e.payload_json,'$.task_uuid')
-         WHERE e.project_id=? AND e.development_session_id=? AND e.sequence_number<=? AND e.event_type='project.updated'
+         WHERE e.project_id=? AND e.development_session_id=? AND e.sequence_number<=? AND e.schema_version=1 AND e.event_type='project.updated'
          AND s.source_kind='operator' AND s.enabled=1 AND v.kind='bridge_v01' AND v.trust_level='external_declaration'
          AND json_extract(e.payload_json,'$.component')='round_report_v1' AND json_extract(e.payload_json,'$.action')='bridge_import'
          ORDER BY e.sequence_number LIMIT ?",
@@ -563,7 +566,11 @@ async fn quality(
          FROM quality_checks q JOIN evidence v ON v.project_id=q.project_id AND v.evidence_id=q.evidence_id
          JOIN development_events e ON e.project_id=q.project_id AND e.task_uuid=q.task_uuid AND (e.event_id=v.evidence_id OR json_extract(e.payload_json,'$.evidence_id')=v.evidence_id) AND e.source_id=v.source_id AND e.principal_id=v.principal_id
          JOIN event_sources s ON s.project_id=e.project_id AND s.source_id=e.source_id AND s.principal_id=e.principal_id
-         WHERE q.project_id=? AND e.development_session_id=? AND e.sequence_number<=? AND s.enabled=1
+         WHERE q.project_id=? AND e.development_session_id=? AND e.sequence_number<=? AND e.schema_version=1 AND s.enabled=1
+         AND json_extract(e.payload_json,'$.quality_check_id')=q.quality_check_id
+         AND json_extract(e.payload_json,'$.check_kind')=q.check_kind
+         AND json_extract(e.payload_json,'$.source_sha')=q.source_sha
+         AND json_extract(e.payload_json,'$.conclusion')=q.conclusion
          ORDER BY v.evidence_id,e.event_id LIMIT ?",
     ).bind(project).bind(session).bind(cutoff).bind(LIMIT+1).fetch_all(&mut *db).await?;
     if rows.len() > LIMIT as usize {
@@ -703,7 +710,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn expired_or_revoked_github_success_is_unknown() {
+    async fn revoked_github_success_is_unknown() {
         let mut db = database().await;
         let cutoff = remote(&mut db, "included-event", "round", &"a".repeat(40)).await;
         sqlx::query("UPDATE event_sources SET enabled=0 WHERE project_id='p'")
@@ -719,6 +726,49 @@ mod tests {
             e.text
                 .contains(&format!("head {}: success", "a".repeat(40)))
         }));
+    }
+
+    #[tokio::test]
+    async fn imported_sha256_git_stays_an_attributed_declaration() {
+        let mut db = database().await;
+        let hash = "00".repeat(32);
+        let sha = "a".repeat(64);
+        let p = serde_json::json!({
+            "component":"round_report_v1","action":"bridge_import","evidence_id":"bridge-id",
+            "schema":"vss.development-session.bridge","schema_version":"0.1","mapping_version":1,
+            "package_hash":hash,"request_hash":hash,"task_uuid":"task","task_id":"T01","role_id":"E03",
+            "capture_started_at":"2026-11-18T01:00:00+00:00","capture_ended_at":"2026-11-18T01:01:00+00:00",
+            "head":sha,"branch":"main","detached":false,"clean":false,"snapshot_atomic":false,
+            "changes":[{"path":"src/example.rs","status":" M"}],"staged_paths":[],"unstaged_paths":["src/example.rs"],
+            "change_count":1,"git_command_count":1,"git_queries":[],"summary":"Declared change","coverage":["Tests were not collected."]
+        });
+        sqlx::query("INSERT INTO evidence(project_id,evidence_id,kind,source_id,principal_id,trust_level,content_hash,captured_at) VALUES('p','bridge-id','bridge_v01','operator-source','private-operator','external_declaration',zeroblob(32),'2026-11-18T01:00:00Z')").execute(&mut db).await.unwrap();
+        let cutoff=sqlx::query("INSERT INTO development_events(event_id,project_id,source_id,principal_id,event_type,schema_version,idempotency_key,canonical_hash,development_session_id,occurred_at,payload_json) VALUES('bridge-event','p','operator-source','private-operator','project.updated',1,'bridge-key',zeroblob(32),'round','2026-11-18T01:00:00Z',?)")
+            .bind(p.to_string()).execute(&mut db).await.unwrap().last_insert_rowid();
+        let mut f = Fragment::default();
+        bridge(&mut db, "p", "round", cutoff, &mut f).await.unwrap();
+        assert!(
+            f.entries
+                .iter()
+                .all(|(_, e)| matches!(e.kind, EntryKind::Declaration))
+        );
+        assert!(f.entries.iter().any(|(_, e)| e.text.contains(&sha)));
+        assert!(
+            f.entries
+                .iter()
+                .any(|(_, e)| e.text.contains("src/example.rs"))
+        );
+        assert_eq!(f.evidence_ids, vec!["bridge-id"]);
+        assert!(
+            !f.entries
+                .iter()
+                .any(|(_, e)| e.text.contains("private-operator"))
+        );
+        let mut before = Fragment::default();
+        bridge(&mut db, "p", "round", cutoff - 1, &mut before)
+            .await
+            .unwrap();
+        assert!(before.entries.is_empty());
     }
 
     #[test]
