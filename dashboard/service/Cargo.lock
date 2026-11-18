@@ -1239,6 +1239,7 @@ name = "vss-dashboard-service"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "futures-util",
  "getrandom",
  "hex",
  "http-body-util",

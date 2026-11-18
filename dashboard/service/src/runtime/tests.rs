@@ -434,3 +434,456 @@ async fn incomplete_request_drain_closes_sqlite_before_the_next_launch() {
     );
     next.serve(future::ready(())).await.unwrap();
 }
+
+const STREAM_SESSION: &str = "30000000-0000-4000-8000-000000000011";
+const STREAM_AGENT: &str = "20000000-0000-4000-8000-000000000011";
+const STREAM_AGENT_SESSION: &str = "40000000-0000-4000-8000-000000000011";
+const STREAM_TASK: &str = "50000000-0000-4000-8000-000000000011";
+const EVENT_ONE: &str = "60000000-0000-4000-8000-000000000011";
+const EVENT_TWO: &str = "60000000-0000-4000-8000-000000000012";
+const FOREIGN_EVENT: &str = "60000000-0000-4000-8000-000000000013";
+
+impl Client {
+    async fn raw(
+        &mut self,
+        method: Method,
+        path: &str,
+        token: Option<&str>,
+        additional: &[(&str, &str)],
+        body: Bytes,
+    ) -> hyper::Response<hyper::body::Incoming> {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, &self.authority)
+            .header(header::ORIGIN, &self.origin);
+        if let Some(token) = token {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        for (key, value) in additional {
+            request = request.header(*key, *value);
+        }
+        self.send
+            .send_request(request.body(Full::new(body)).unwrap())
+            .await
+            .unwrap()
+    }
+}
+
+async fn receipt(response: hyper::Response<hyper::body::Incoming>) -> (StatusCode, Value) {
+    let status = response.status();
+    let response = tokio::time::timeout(Duration::from_secs(5), response.into_body().collect())
+        .await
+        .unwrap()
+        .unwrap()
+        .to_bytes();
+    (status, serde_json::from_slice(&response).unwrap())
+}
+
+struct Frames {
+    body: hyper::body::Incoming,
+    bytes: Vec<u8>,
+}
+
+impl Frames {
+    async fn next_event_id(&mut self) -> Option<String> {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                while let Some(end) = self.bytes.windows(2).position(|pair| pair == b"\n\n") {
+                    let frame: Vec<u8> = self.bytes.drain(..end + 2).collect();
+                    let text = std::str::from_utf8(&frame).unwrap();
+                    if let Some(id) = text.lines().find_map(|line| line.strip_prefix("id:")) {
+                        assert!(!text.contains(FOREIGN_EVENT));
+                        return Some(id.trim().to_owned());
+                    }
+                }
+                let frame = self.body.frame().await?.unwrap();
+                if let Some(data) = frame.data_ref() {
+                    self.bytes.extend_from_slice(data);
+                    assert!(self.bytes.len() < 65536);
+                }
+            }
+        })
+        .await
+        .unwrap()
+    }
+}
+
+async fn register_event_fixture(store: &mut RoundStore, project_id: &str, repository_id: &str) {
+    use crate::*;
+    store
+        .register_project(NewProject {
+            project_id,
+            repository_id,
+            name: repository_id,
+        })
+        .await
+        .unwrap();
+    store
+        .assign_project_agent(project_id, STREAM_AGENT)
+        .await
+        .unwrap();
+    store
+        .register_development_session(NewDevelopmentSession {
+            project_id,
+            session_id: STREAM_SESSION,
+            session_number: 1,
+            initiator: "owner",
+        })
+        .await
+        .unwrap();
+    store
+        .register_task(NewTask {
+            project_id,
+            task_uuid: STREAM_TASK,
+            task_id: "DDP-03",
+            title: "Replay test",
+            initial_status: InitialTaskStatus::Ready,
+        })
+        .await
+        .unwrap();
+    store
+        .assign_development_session_task(project_id, STREAM_SESSION, STREAM_TASK)
+        .await
+        .unwrap();
+    store
+        .register_agent_session(NewAgentSession {
+            project_id,
+            agent_session_id: STREAM_AGENT_SESSION,
+            agent_uuid: STREAM_AGENT,
+            development_session_id: STREAM_SESSION,
+            principal_id: "fixture-principal",
+        })
+        .await
+        .unwrap();
+    store
+        .assign_agent_session_task(
+            project_id,
+            STREAM_AGENT_SESSION,
+            STREAM_SESSION,
+            STREAM_TASK,
+        )
+        .await
+        .unwrap();
+    store
+        .register_event_source(NewEventSource {
+            project_id,
+            source_id: "fixture-source",
+            principal_id: "fixture-principal",
+            source_kind: EventSourceKind::Agent,
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn scoped_ingest_and_sse_replay_survive_client_disconnect() {
+    use crate::{AgentExecution, EventInput, EventKind, EventScope, NewAgent};
+
+    let fixture = tempfile::tempdir().unwrap();
+    let env = Environment::Development;
+    let mut seeded = Runtime::start_in(fixture.path(), options(env), 0)
+        .await
+        .unwrap();
+    seeded
+        .store
+        .register_agent(NewAgent {
+            agent_uuid: STREAM_AGENT,
+            agent_id: "A01",
+            role: "fixture",
+        })
+        .await
+        .unwrap();
+    register_event_fixture(&mut seeded.store, ALPHA, "alpha").await;
+    register_event_fixture(&mut seeded.store, BETA, "beta").await;
+
+    seeded
+        .store
+        .append_event(
+            EventScope {
+                project_id: BETA,
+                source_id: "fixture-source",
+                principal_id: "fixture-principal",
+            },
+            EventInput {
+                schema_version: 1,
+                event_id: FOREIGN_EVENT,
+                kind: EventKind::AgentTaskStarted,
+                idempotency_key: "foreign",
+                development_session_id: STREAM_SESSION,
+                task_uuid: Some(STREAM_TASK),
+                agent: Some(AgentExecution {
+                    agent_uuid: STREAM_AGENT,
+                    agent_session_id: STREAM_AGENT_SESSION,
+                }),
+                occurred_at: "2026-11-18T03:00:00Z",
+                correlation_id: None,
+                source_epoch: None,
+                source_sequence: None,
+                expected_version: None,
+                payload_json: "{}",
+            },
+        )
+        .await
+        .unwrap();
+    seeded.serve(future::ready(())).await.unwrap();
+
+    let mut scoped = options(env);
+    scoped.project_id = Some(ALPHA.to_owned());
+    let writer_secret = [11; 32];
+    let csrf_secret = [13; 32];
+    let runtime = Runtime::start_in(fixture.path(), scoped, 0)
+        .await
+        .unwrap()
+        .with_adapter(AdapterOptions {
+            project_id: ALPHA.into(),
+            source_id: "fixture-source".into(),
+            principal_id: "fixture-principal".into(),
+            development_session_id: STREAM_SESSION.into(),
+            agent_uuid: STREAM_AGENT.into(),
+            agent_session_id: STREAM_AGENT_SESSION.into(),
+            task_uuid: STREAM_TASK.into(),
+            bearer: writer_secret,
+            csrf: csrf_secret,
+        })
+        .unwrap();
+    let server = serve(runtime).await;
+    let mut reader = Client::connect(server.address).await;
+    let (code, bootstrap) = reader.bootstrap().await;
+    assert_eq!(code, StatusCode::OK);
+    let reader_token = bootstrap["data"]["token"].as_str().unwrap();
+    let (status, snapshot) = receipt(
+        reader
+            .raw(
+                Method::GET,
+                "/api/v1/project/overview?snapshot=full",
+                Some(reader_token),
+                &[],
+                Bytes::new(),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(snapshot["data"]["watermark"], "1");
+    let generation = snapshot["data_generation"].as_str().unwrap();
+    let binding = snapshot["data"]["scope_binding"].as_str().unwrap();
+
+    let mut writer = Client::connect(server.address).await;
+    let writer_token = hex::encode(writer_secret);
+    let csrf = hex::encode(csrf_secret);
+    let path = format!("/api/v1/sessions/{STREAM_SESSION}/events");
+    let headers = [
+        ("Content-Type", "application/json"),
+        ("Idempotency-Key", "round-start"),
+        ("X-VSS-CSRF-Token", csrf.as_str()),
+    ];
+    let data = Bytes::from(
+        serde_json::json!({
+            "event_id":EVENT_ONE,"schema_version":1,"kind":"task.started",
+            "occurred_at":"2026-11-18T03:00:01Z","task_uuid":STREAM_TASK,"expected_version":0,
+            "payload":{"name":"a fixture"}
+        })
+        .to_string(),
+    );
+
+    let rejected = writer
+        .raw(
+            Method::POST,
+            &path,
+            Some(reader_token),
+            &headers,
+            data.clone(),
+        )
+        .await;
+    assert!(matches!(
+        receipt(rejected).await.0,
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+    ));
+    let rejected = writer
+        .raw(
+            Method::POST,
+            &path,
+            Some(&writer_token),
+            &headers[..2],
+            data.clone(),
+        )
+        .await;
+    assert_eq!(receipt(rejected).await.0, StatusCode::FORBIDDEN);
+    let (status, committed) = receipt(
+        writer
+            .raw(
+                Method::POST,
+                &path,
+                Some(&writer_token),
+                &headers,
+                data.clone(),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(committed["data"]["sequence_number"], "2");
+    let (status, same) = receipt(
+        writer
+            .raw(Method::POST, &path, Some(&writer_token), &headers, data)
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(same["data"]["sequence_number"], "2");
+    assert_eq!(same["data"]["replayed"], true);
+
+    let bound = [
+        ("X-VSS-Data-Generation", generation),
+        ("X-VSS-Scope-Binding", binding),
+    ];
+    let stale = [
+        (
+            "X-VSS-Data-Generation",
+            "70000000-0000-4000-8000-000000000000",
+        ),
+        bound[1],
+    ];
+    for (url, headers, expected) in [
+        (
+            "/api/v1/events/stream?after=1",
+            stale.as_slice(),
+            StatusCode::GONE,
+        ),
+        (
+            "/api/v1/events/stream?after=999",
+            bound.as_slice(),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        assert_eq!(
+            receipt(
+                reader
+                    .raw(Method::GET, url, Some(reader_token), headers, Bytes::new())
+                    .await
+            )
+            .await
+            .0,
+            expected
+        );
+    }
+
+    let conflicting = [bound[0], bound[1], ("Last-Event-ID", "1")];
+    assert_eq!(
+        receipt(
+            reader
+                .raw(
+                    Method::GET,
+                    "/api/v1/events/stream?after=1",
+                    Some(reader_token),
+                    &conflicting,
+                    Bytes::new()
+                )
+                .await
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    let wrong_binding = [bound[0], ("X-VSS-Scope-Binding", "invalid")];
+    assert_eq!(
+        receipt(
+            reader
+                .raw(
+                    Method::GET,
+                    "/api/v1/events/stream?after=1",
+                    Some(reader_token),
+                    &wrong_binding,
+                    Bytes::new()
+                )
+                .await
+        )
+        .await
+        .0,
+        StatusCode::GONE
+    );
+
+    let mut stream_client = Client::connect(server.address).await;
+    let response = stream_client
+        .raw(
+            Method::GET,
+            "/api/v1/events/stream?after=1",
+            Some(reader_token),
+            &bound,
+            Bytes::new(),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut frames = Frames {
+        body: response.into_body(),
+        bytes: Vec::new(),
+    };
+    assert_eq!(frames.next_event_id().await.as_deref(), Some("2"));
+    drop(frames);
+    drop(stream_client);
+
+    let mut reconnected = Client::connect(server.address).await;
+    let again = [bound[0], bound[1], ("Last-Event-ID", "1")];
+    let response = reconnected
+        .raw(
+            Method::GET,
+            "/api/v1/events/stream",
+            Some(reader_token),
+            &again,
+            Bytes::new(),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut frames = Frames {
+        body: response.into_body(),
+        bytes: Vec::new(),
+    };
+    assert_eq!(frames.next_event_id().await.as_deref(), Some("2"));
+
+    let data = Bytes::from(
+        serde_json::json!({
+            "event_id":EVENT_TWO,"schema_version":1,"kind":"agent.task_started",
+            "occurred_at":"2026-11-18T03:00:02Z","task_uuid":STREAM_TASK,"payload":{}
+        })
+        .to_string(),
+    );
+    let headers = [
+        headers[0],
+        ("Idempotency-Key", "agent-observation"),
+        headers[2],
+    ];
+    assert_eq!(
+        receipt(
+            writer
+                .raw(Method::POST, &path, Some(&writer_token), &headers, data)
+                .await
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+    assert_eq!(frames.next_event_id().await.as_deref(), Some("3"));
+    let (code, latest) = receipt(
+        reader
+            .raw(
+                Method::GET,
+                "/api/v1/project/overview?snapshot=full",
+                Some(reader_token),
+                &[],
+                Bytes::new(),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(latest["data"]["watermark"], "3");
+    assert_eq!(latest["data"]["tasks"][0]["status"], "in_progress");
+    assert_eq!(latest["data"]["tasks"][0]["row_version"], "1");
+    drop(reader);
+    drop(writer);
+    // The service's closing signal drains the still-connected SSE client.
+    server.stop().await;
+    drop(frames);
+    drop(reconnected);
+}

@@ -9,6 +9,7 @@ mod events;
 mod observation;
 mod projection;
 mod registry;
+mod replay;
 
 use sqlx::SqliteConnection;
 
@@ -18,6 +19,7 @@ pub use events::{
 };
 pub use projection::{ProjectionError, SnapshotSeal, TaskState};
 pub use registry::*;
+pub(crate) use replay::{REPLAY_LIMIT, ReplayBatch, ReplayRow};
 
 /// Owns one SQLite connection. Application callers serialize a single owner's operations.
 pub struct RoundStore {
