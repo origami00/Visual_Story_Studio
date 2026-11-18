@@ -10,8 +10,22 @@ const checks = [];
 const pass = name => { checks.push(name); console.log(`PASS ${checks.length}: ${name}`); };
 const fixture = await startFixture({ root, dist: resolve(process.env.VSS_DASHBOARD_FIXTURE_DIST || resolve(root, 'dashboard/web/dist')), executable: process.env.VSS_FIXTURE_EXE, empty: process.env.VSS_DASHBOARD_FIXTURE_EMPTY === '1' });
 let browser;
+let successful = false;
 const watchdog = setTimeout(() => { console.error('FAIL browser watchdog'); process.exitCode = 1; browser?.close(); fixture.close(); }, 180000);
 try {
+  for (const endpoint of ['request', 'claim']) {
+    for (const body of ['[]', '{"nonce":"a","nonce":"b"}', '{"nonce":"a","extra":true}']) {
+      const response = await fetch(`${fixture.ready.origin}/api/v1/auth/pairing/${endpoint}`, { method: 'POST', headers: { Origin: fixture.ready.origin, 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(5000) });
+      assert.equal(response.status, 400);
+    }
+    for (const origin of [undefined, 'http://invalid.example']) {
+      const response = await fetch(`${fixture.ready.origin}/api/v1/auth/pairing/${endpoint}`, { method: 'POST', headers: { ...(origin ? { Origin: origin } : {}), 'Content-Type': 'application/json' }, body: '{"nonce":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}', signal: AbortSignal.timeout(5000) });
+      assert.ok([400, 403].includes(response.status));
+    }
+  }
+  const approval = await fetch(`${fixture.ready.origin}/api/v1/auth/pairing/approve`, { method: 'POST', headers: { Origin: fixture.ready.origin }, signal: AbortSignal.timeout(5000) });
+  assert.equal(approval.status, 404);
+  pass('real pairing endpoints reject malformed bodies and invalid Origin; no HTTP approval route');
   browser = await chromium.launch({ executablePath: process.env.VSS_EDGE_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', headless: true });
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   context.setDefaultTimeout(12000);
@@ -133,4 +147,5 @@ try {
   assert.deepEqual(errors, []); assert.deepEqual(foreign, []);
   pass('no uncaught page errors or foreign requests');
   console.log(JSON.stringify({ status: 'validation', checks, browser: browser.version(), synthetic: true }));
-} finally { clearTimeout(watchdog); await browser?.close(); await fixture.close(); }
+  successful = true;
+} finally { clearTimeout(watchdog); await browser?.close(); await fixture.close(successful); }

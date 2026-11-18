@@ -12,6 +12,7 @@ export async function startFixture({ root, dist, executable, empty = false }) {
   const pending = new Set();
   let readiness;
   let exited = false;
+  let exitCode;
   child.stderr.resume();
   const wait = (prefix, timeout = 60000) => new Promise((resolve, reject) => {
     if (prefix === 'VSS_FIXTURE_READY ' && readiness) return resolve(readiness);
@@ -29,12 +30,13 @@ export async function startFixture({ root, dist, executable, empty = false }) {
     }
   });
   const fail = () => { exited = true; for (const item of pending) { clearTimeout(item.timer); item.reject(new Error('fixture exited before checkpoint')); } pending.clear(); };
-  child.on('error', fail); child.on('exit', fail);
+  child.on('error', fail); child.on('exit', code => { exitCode = code; fail(); });
   try {
     const ready = await wait('VSS_FIXTURE_READY ', 120000);
-    return { ready, async command(command, receipt) { const result = wait(receipt); child.stdin.write(`${command}\n`); return result; }, async close() {
+    return { ready, async command(command, receipt) { const result = wait(receipt); child.stdin.write(`${command}\n`); return result; }, async close(expectSuccess = false) {
       if (!exited) { child.stdin.end('stop\n'); await Promise.race([new Promise(resolve => child.once('exit', resolve)), new Promise(resolve => setTimeout(resolve, 5000))]); }
       if (!exited) child.kill(); lines.close();
+      if (expectSuccess && (!exited || exitCode !== 0)) throw new Error('fixture did not exit cleanly with status zero');
     } };
   } catch (error) { child.kill(); lines.close(); throw error; }
 }
