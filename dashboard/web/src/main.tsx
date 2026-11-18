@@ -20,8 +20,8 @@ function Field({label,children}:{label:string;children:ReactNode}) {
   return <div><dt>{label}</dt><dd>{children ?? "未记录"}</dd></div>;
 }
 const ciLabels = {success:"通过",failure:"失败",pending:"等待中",unknown:"未知"};
-const issueLabels = {offline:"离线",forbidden:"访问被拒绝（403）",rate_limited:"请求受限（403 / 429）",
-  not_found:"找不到 PR",incomplete:"采集不完整",head_changed:"提交已变化",protocol:"响应无效"};
+const issueLabels = {offline:"离线",forbidden:"读取权限不足",rate_limited:"请求受限（403 / 429）",
+  not_found:"远端资源不可用",incomplete:"采集不完整",head_changed:"提交已变化",protocol:"响应无效"};
 function SyncTime({seconds}:{seconds:number|null}) {
   return seconds === null ? <>尚无记录</> : <Time value={new Date(seconds * 1000).toISOString()}/>;
 }
