@@ -6,16 +6,20 @@
 
 ## 1. Model identity and availability
 
-The user confirms all four models can be selected in the Codex desktop app and all reasoning tiers are available.
+The user previously confirmed GPT-6 Astra, GPT-6.1 Sol, GPT-6.1 Terra and GPT-6 Luna as selectable. On 2026-11-18 the user established a six-model pool by adding GPT-6.2 Astra and GPT-6.2 Sol as the primary tier while retaining GPT-6 Astra and GPT-6.1 Sol as lower-tier options. The two GPT-6.2 IDs still require live confirmation in the current Codex desktop client.
 
 | Candidate | Published model ID | Desktop selectable | Reasoning tiers |
 |---|---|---|---|
 | GPT-6.2 Astra | `gpt-6.2-astra` | pending live Codex confirmation | pending live Codex confirmation |
+| GPT-6 Astra (lower tier) | `gpt-6-astra` | previously confirmed by user | previously confirmed by user |
 | GPT-6.2 Sol | `gpt-6.2-sol` | pending live Codex confirmation | pending live Codex confirmation |
-| GPT-6.1 Terra | `gpt-6.1-terra` | confirmed by user | all tiers confirmed by user |
-| GPT-6 Luna | `gpt-6-luna` | confirmed by user | all tiers confirmed by user |
+| GPT-6.1 Sol (lower tier) | `gpt-6.1-sol` | previously confirmed by user | previously confirmed by user |
+| GPT-6.1 Terra | `gpt-6.1-terra` | previously confirmed by user | previously confirmed by user |
+| GPT-6 Luna | `gpt-6-luna` | previously confirmed by user | previously confirmed by user |
 
-The original T01/T02 benchmark records below refer to the model versions tested at that time and are retained as historical evidence, not as a claim about GPT-6.2. The requested GPT-6.2 model IDs must be confirmed in the current Codex model picker before deployment is considered validated.\n\nThe earlier screenshot showed recent use of Sol at Max / 快速, Sol at Max / 标准, and Astra at 高 / 标准. The user later confirmed all four models and all reasoning tiers are selectable.
+The original T01/T02 benchmark records below refer to the model versions tested at that time and are retained as historical evidence, not as a claim about GPT-6.2. The requested GPT-6.2 model IDs must be confirmed in the current Codex model picker before deployment is considered validated.
+
+The earlier screenshot showed recent use of Sol at Max / 快速, Sol at Max / 标准, and Astra at 高 / 标准. The user later confirmed all four models and all reasoning tiers are selectable.
 
 ## 2. T01 benchmark definition
 
@@ -252,3 +256,23 @@ The user has confirmed that this four-model division is the intended model alloc
 The exact role-by-role mapping is maintained in `AGENT_ROSTER.md` V1.0 and is authoritative for initial deployment.
 
 This is a user-approved engineering allocation based on T01/T02 evidence and user preference. It is not a claim that each model has been exhaustively tested across every task category. Do not continue model benchmarking unless the user asks. Continue ordinary software testing, code review, security checks and release validation for all actual product changes.
+
+
+## 12. Six-model tiering decision — 2026-11-18
+
+The active agent model pool contains exactly six model IDs:
+
+| Tier | Model | Model ID | Intended use |
+|---|---|---|---|
+| Primary | GPT-6.2 Astra | `gpt-6.2-astra` | High-complexity architecture, cross-module decisions, core Rust, transaction invariants and high-risk review |
+| Lower | GPT-6 Astra | `gpt-6-astra` | Bounded low-risk architecture support, routine analysis and preliminary review; escalate complexity to GPT-6.2 Astra |
+| Primary | GPT-6.2 Sol | `gpt-6.2-sol` | Main engineering implementation, complex debugging and multi-step fixes |
+| Lower | GPT-6.1 Sol | `gpt-6.1-sol` | Low-risk, tightly scoped, independently testable implementation and small fixes; escalate complexity or repeated failures to GPT-6.2 Sol |
+| Specialist | GPT-6.1 Terra | `gpt-6.1-terra` | UI, visual reasoning, interaction and accessibility |
+| Specialist | GPT-6 Luna | `gpt-6-luna` | Documentation, task organization and bounded DevOps support |
+
+Each Codex custom Agent TOML retains one active `model` value; do not invent an array or multi-model field unsupported by the Codex schema. The scheduler/owner may select one of the six model IDs for a given agent invocation or update its active configuration. Current role TOMLs default to the two GPT-6.2 primary models for Astra/Sol roles, with Terra/Luna unchanged. The lower-tier IDs remain approved selectable alternatives for matching task classes, not replacements for the primary defaults.
+
+Model tier selection never relaxes task scope, sandbox, permissions, independent QA, CI, PR review or repository-owner merge requirements. Escalate by risk, dependency breadth, invariant sensitivity, debugging complexity or repeated failure. Do not treat model self-confidence as sufficient evidence.
+
+The historical T01/T02 tables and scores above describe the versions actually tested at the time. They are not benchmark results for GPT-6.2 and must not be relabelled as such. No new comparative benchmark is authorized by this decision.
