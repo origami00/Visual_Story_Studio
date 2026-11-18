@@ -387,7 +387,7 @@ async fn actual_test_build_receipts_retries_failures_and_invalid_inputs() {
     assert_eq!(f.count("test_runs").await, 2);
 
     // A real successful receipt remains attached to the revision actually tested.
-    let original: Value =
+    let mut original: Value =
         serde_json::from_slice(&fs::read(f.inbox.join(format!("{}.json", id(21)))).unwrap())
             .unwrap();
     original["exit_code"] = json!(0);
