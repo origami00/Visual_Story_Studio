@@ -107,7 +107,47 @@ pub(super) async fn overview(
             "tasks": snapshot.tasks,
             "sessions": snapshot.sessions,
             "evidence": snapshot.evidence,
+            "github_pull_requests": snapshot.github_pull_requests,
         }),
+    )
+}
+
+pub(super) async fn pull_requests(
+    State(state): State<Arc<HttpState>>,
+    Extension(context): Extension<RequestContext>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    if !authenticated(&state, &headers) {
+        return unauthorized(&context);
+    }
+    let Some(project) = state.project_id.as_deref() else {
+        return forbidden(&context);
+    };
+    // Scope is fixed by the launcher; request parameters cannot select a project.
+    if uri.query().is_some() {
+        return invalid(&context);
+    }
+    let snapshot = {
+        let mut slot = state.store.lock().await;
+        let Some(store) = slot.as_mut() else {
+            return unavailable(&context);
+        };
+        match store.github_snapshot(project).await {
+            Ok(Some(snapshot)) => snapshot,
+            Ok(None) => return forbidden(&context),
+            Err(_) => return unavailable(&context),
+        }
+    };
+    if !authenticated(&state, &headers) {
+        return unauthorized(&context);
+    }
+    envelope(
+        &state,
+        &context,
+        snapshot.observed_at,
+        Some(snapshot.bounds.head),
+        json!({ "pull_requests": snapshot.pull_requests }),
     )
 }
 
@@ -394,6 +434,88 @@ mod tests {
             );
         }
         assert!(matches!(visible_frame(row("test.unknown")), Frame::Resync));
+    }
+
+    fn test_state(project: Option<&str>) -> Arc<HttpState> {
+        let now = Instant::now();
+        let mut auth = super::super::AuthState::new(&[7; 32], now);
+        assert!(auth.exchange(&[7; 32], super::super::secret_digest(&[8; 32]), now));
+        Arc::new(HttpState {
+            authority: "127.0.0.1:4310".into(),
+            origin: "http://127.0.0.1:4310".into(),
+            identity: crate::StoreIdentity {
+                app_identity: "synthetic".into(),
+                environment: crate::Environment::Development,
+                instance_id: "synthetic-instance".into(),
+                data_generation: "synthetic-generation".into(),
+            },
+            project_id: project.map(str::to_owned),
+            store: Arc::new(tokio::sync::Mutex::new(None)),
+            auth: std::sync::Mutex::new(auth),
+            adapter: None,
+            browser: None,
+            commit_watch: watch::channel(0).0,
+            closing: watch::channel(false).1,
+        })
+    }
+
+    #[tokio::test]
+    async fn pull_requests_requires_auth_selected_project_and_exact_query() {
+        let context = || {
+            Extension(RequestContext {
+                request_id: "synthetic-request".into(),
+            })
+        };
+        let uri = || Uri::from_static("/api/v1/git/pull-requests");
+        let mut headers = HeaderMap::new();
+        let state = test_state(Some("synthetic-a"));
+        assert_eq!(
+            pull_requests(State(state.clone()), context(), uri(), headers.clone())
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_str(&format!("Bearer {}", "08".repeat(32))).unwrap(),
+        );
+        assert_eq!(
+            pull_requests(State(test_state(None)), context(), uri(), headers.clone())
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            pull_requests(
+                State(state.clone()),
+                context(),
+                Uri::from_static("/api/v1/git/pull-requests?project=synthetic-b"),
+                headers.clone()
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            pull_requests(State(state.clone()), context(), uri(), headers.clone())
+                .await
+                .status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        state
+            .auth
+            .lock()
+            .unwrap()
+            .token
+            .as_mut()
+            .unwrap()
+            .expires_at = Instant::now();
+        assert_eq!(
+            pull_requests(State(state), context(), uri(), headers)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
     }
 
     #[test]

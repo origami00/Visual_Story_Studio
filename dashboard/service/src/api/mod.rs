@@ -149,6 +149,7 @@ pub(crate) fn router(
             post(ingest::append).layer(DefaultBodyLimit::max(64 * 1024)),
         )
         .route("/api/v1/project/overview", get(replay::overview))
+        .route("/api/v1/git/pull-requests", get(replay::pull_requests))
         .route("/api/v1/events/stream", get(replay::stream))
         .route("/api/v1/system/status", get(status))
         .route("/api/v1/project", get(project))
