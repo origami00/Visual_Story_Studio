@@ -2,7 +2,7 @@
 
 ## 开发驾驶舱 · 2026-11-18
 
-DDP-04-ROUND 的浏览器工作台已随 PR #42 合入主干 `cb69367f467ca582e60b98c540a2323d503a2681`，主干 Foundation 通过。DDP-05-ROUND 状态为 `review`。Windows 原生采集器可读取已登记工作树的 Git 状态，导入带源码版本的测试与构建回执，并通过已有 SSE 连接刷新证据。完整 DDP-05 的文件监听仍待 T03。 [PR #42](https://github.com/origami00/Visual_Story_Studio/pull/42) · [主干 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/44236360191) · [本轮 A–G](docs/development/reports/2026-11-18-ddp05-round-development-report.md) · [统一路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
+DDP-05-ROUND 的本地采集已随 PR #43 合入主干 `8131f67fa643c30453beca60833a065080eb4c83`，主干 Foundation 成功。DDP-06-ROUND 为 `review`。任务详情显示所选轮次的 PR、观测 head、必需 CI、最近成功同步时间和下一次允许读取的时间。观测先于限流期限到期时，面板会将 CI 显示为未知。 [PR #43](https://github.com/origami00/Visual_Story_Studio/pull/43) · [主干验证](https://github.com/origami00/Visual_Story_Studio/actions/runs/44240950107) · [本轮 A–G](docs/development/reports/2026-11-18-ddp06-round-development-report.md)
 
 ## Foundation 放行 · 2026-11-16
 

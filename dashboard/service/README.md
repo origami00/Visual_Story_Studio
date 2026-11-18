@@ -146,3 +146,38 @@ Invoke-LocalCollection @{ operation = 'import'; run_id = $runId }
 JSON 上限为 64 KiB，日志上限为 16 MiB。已有运行 ID 和相同内容可重投。同 ID 的内容冲突会拒绝。SQLite 记录回执声明的源码 SHA，因此迟到的测试仍归属当时的版本。信任级别 `observed` 对应直接读取的 Git 事实，`reported` 对应运行工具提交的命令结果，`hash_verified` 对应已核对字节的日志。测试计数未知、零用例或全跳过时，成功退出仅更新项目证据，不产生 `test.succeeded`。
 
 补扫适用于采集期间保持稳定的本地工程工作树。采集器过滤资产、凭据、数据库、备份和缓存，保留范围内的相对路径与两字符 Git 状态。Git 对象、配置、命令输出和读取时间均有上限。遇到配置 include、自定义规则重定向、作用于目标文件的外部转换过滤器、不支持的安装布局或文件身份变化时，会给出诊断。两次补扫之间出现又消失的修改属于观测空档。文件监听器及其 T03 验证列在完整 DDP-05 范围。 [采集与验收边界](../../docs/development/dashboard/DDP-00-ROUND-ADMISSION.md)
+
+## DDP-06-ROUND GitHub 只读同步
+
+`vss-dashboard.exe collect-github development` 从标准输入管道接收一个不超过 32 KiB 的 UTF-8 JSON 请求。先在本地 registry 登记项目、操作员来源、会话和已分配的任务。下面的 PowerShell 7 示例使用这些登记值。`$dashboardExe` 是已构建的本机程序，`$readOnlyToken` 由调用方的凭据提供方交付到当前进程内存。
+
+~~~powershell
+$binding = @{
+    project_id = $projectId
+    source_id = $sourceId
+    principal_id = $principalId
+    development_session_id = $sessionId
+    task_uuid = $taskUuid
+    pull_number = 43
+}
+function Invoke-GitHubObservation([hashtable]$action) {
+    @{ binding = $binding; action = $action } |
+        ConvertTo-Json -Depth 5 -Compress | & $dashboardExe collect-github development
+    if ($LASTEXITCODE -ne 0) { throw "GitHub observation failed ($LASTEXITCODE)" }
+}
+Invoke-GitHubObservation @{ operation = 'register'; target = @{
+    repository = 'origami00/Visual_Story_Studio'
+    repository_id = 1458086705
+    base_branch = 'main'
+    interval_seconds = 300
+} }
+Invoke-GitHubObservation @{ operation = 'sync'; token = $readOnlyToken }
+~~~
+
+`register` 固定仓库名称及数值 ID、目标分支、PR、操作员和任务归属，间隔可取 60 至 86400 秒。公开资源允许省略 `token`。私有仓库可使用只安装到该仓库的 GitHub App，授予 `Metadata`、`Pull requests`、`Checks` 读取权限。`sync` 和 `watch` 在当前进程持有凭据。登记记录、事件和浏览器数据均只保存业务字段。 [PR 读取权限](https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request) · [分支规则权限](https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch) · [Check Runs 权限](https://docs.github.com/en/rest/checks/runs#list-check-runs-for-a-git-reference)
+
+`sync` 执行一次到期检查并输出当前观测 JSON。需要持续补偿时，运行 `Invoke-GitHubObservation @{ operation = 'watch'; token = $readOnlyToken }`。前台进程运行期间按持久化的 `next_sync_at` 续查，按 Ctrl+C 可停止前台进程。重启后复用已有重试期限。同一目标的并发进程共享 120 秒租约，完成写入前再次检查来源授权和领取版本。
+
+采集器在固定的 `api.github.com` 上用 WinHTTP 发起 HTTPS GET。读取 PR、目标分支的生效规则集、同 head 的 check runs，最后重新读取 PR。检查分页每页 100 项，最多 4 页。连接直连 GitHub，每次请求最多 15 秒、响应体最多 2 MiB。整轮的 30 秒时间窗在请求之间以及处理响应时核对。VSS 的 `validate-foundation` 必须对应 GitHub Actions App `15368`。同名运行无法唯一归属、缺少检查、身份不匹配、重复或不完整的分页都会使结果留为未知。该视图的通过判断覆盖明确绑定 App 的规则集 check runs。传统分支保护、旧式 commit status 与完整合并资格另行核对。
+
+已配对的只读浏览器可从 `GET /api/v1/git/pull-requests` 的 `data.pull_requests` 或项目完整快照的 `data.github_pull_requests` 读取同一项目下的视图。任务详情按开发会话和任务筛选。`last_success_at` 是最近一次成功同步时间，`last_success_head` 是对应提交。`fresh_until` 是当前观测的有效期，`next_sync_at` 是允许再次访问网络的时间。断线、权限拒绝、观测过期或 head 冲突会清除当前绿色结论，已提交的历史记录可追溯。出现 429 时，采集器结合 `Retry-After`、GitHub 的重置时间及本地退避安排下次尝试。私有仓库授权、代理网络和长时间运行的部署验证仍待实际环境复验。
