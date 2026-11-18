@@ -1,12 +1,12 @@
 # Candidate Model Validation Matrix
 
-**Status:** GPT-6.2 Astra and GPT-6.2 Sol model ID upgrade requested by user on 2026-11-18; existing T01/T02 records remain historical evidence; no further model benchmark planned  
+**Status:** Six-model routing policy revised by user on 2026-11-18 based on observed coding performance and relative cost; historical T01/T02 records retained without reinterpretation  
 **Repository:** Visual Story Studio  
 **Validation scope:** Codex desktop model availability and user-provided T01 outputs
 
 ## 1. Model identity and availability
 
-The user previously confirmed GPT-6 Astra, GPT-6.1 Sol, GPT-6.1 Terra and GPT-6 Luna as selectable. On 2026-11-18 the user established a six-model pool by adding GPT-6.2 Astra and GPT-6.2 Sol as the primary tier while retaining GPT-6 Astra and GPT-6.1 Sol as lower-tier options. The two GPT-6.2 IDs still require live confirmation in the current Codex desktop client.
+The user previously confirmed GPT-6 Astra, GPT-6.1 Sol, GPT-6.1 Terra and GPT-6 Luna as selectable. The six-model pool also includes GPT-6.2 Astra and GPT-6.2 Sol; their live availability still requires confirmation in the current Codex desktop client. On 2026-11-18 the user clarified that GPT-6 Astra and GPT-6.1 Sol have stronger observed coding ability than their corresponding GPT-6.2 models, and GPT-6 Astra has a higher overall price. This is the user's operational evidence and must guide routing; do not infer that newer versions are better coders or cheaper.
 
 | Candidate | Published model ID | Desktop selectable | Reasoning tiers |
 |---|---|---|---|
@@ -276,3 +276,19 @@ Each Codex custom Agent TOML retains one active `model` value; do not invent an 
 Model tier selection never relaxes task scope, sandbox, permissions, independent QA, CI, PR review or repository-owner merge requirements. Escalate by risk, dependency breadth, invariant sensitivity, debugging complexity or repeated failure. Do not treat model self-confidence as sufficient evidence.
 
 The historical T01/T02 tables and scores above describe the versions actually tested at the time. They are not benchmark results for GPT-6.2 and must not be relabelled as such. No new comparative benchmark is authorized by this decision.
+
+
+## 13. User-approved task routing and cost policy — 2026-11-18
+
+| Model | Default task role | Cost/performance handling |
+|---|---|---|
+| GPT-6.1 Sol | Default code implementation model | Prefer for ordinary Rust/React, services, APIs, DDL, tests and routine debugging based on user's observed coding results |
+| GPT-6 Astra | Specialist high-capability coding model | User reports stronger coding ability than GPT-6.2 Astra but higher overall price; reserve for high-difficulty/high-impact implementation, critical refactors, difficult defects, or escalation where expected quality/time gain justifies cost |
+| GPT-6.2 Astra | Architecture and complex reasoning | Prefer for system design, cross-module reasoning, requirements decomposition, invariants and high-risk design review; do not assume it is the default code generator |
+| GPT-6.2 Sol | Selective alternative | Keep available; do not make it default for code absent task-specific evidence. Select when its task fit or observed result justifies it |
+| GPT-6.1 Terra | Visual/UI/interaction specialist | Continue specialist routing |
+| GPT-6 Luna | Documentation/DevOps/triage assistant | Continue bounded support routing |
+
+The role configuration defaults are now GPT-6.2 Astra for Astra-family architecture roles and GPT-6.1 Sol for Sol-family engineering roles. A task-level router may override the active model for a particular invocation. The GPT-6 Astra override is cost-sensitive and should be exceptional. GPT-6.2 Sol remains an option, not an automatic coding upgrade.
+
+Routing is based on task type, observed quality, risk and total delivery cost—not model version labels. Track per-task model ID, input/output usage when available, retries, test results, review findings, elapsed time, human correction effort and acceptance outcome. Evaluate total cost per accepted delivery rather than token price alone. No new comparative benchmark is required by this policy; normal product QA remains mandatory.
