@@ -14,6 +14,8 @@ use sqlx::{Connection, SqliteConnection};
 use tempfile::{NamedTempFile, TempDir};
 use thiserror::Error;
 
+use super::is_uuid;
+
 // "VSDB": Dashboard file type, independent of the desktop and project databases.
 const APPLICATION_ID: i32 = 0x5653_4442;
 const SCHEMA_VERSION: i64 = 1;
@@ -47,7 +49,9 @@ pub struct StoreIdentity {
 
 #[derive(Debug, Error)]
 pub enum DatabaseError {
-    #[error("database identity is incomplete")]
+    #[error(
+        "database identity requires an app identity and canonical instance and generation UUIDs"
+    )]
     InvalidIdentity,
     #[error("database path must name a file and be valid UTF-8")]
     InvalidPath,
@@ -175,14 +179,12 @@ pub(crate) async fn restore(
 }
 
 fn validate_identity(identity: &StoreIdentity) -> Result<(), DatabaseError> {
-    for field in [
-        &identity.app_identity,
-        &identity.instance_id,
-        &identity.data_generation,
-    ] {
-        if field.trim().is_empty() || field.contains('\0') {
-            return Err(DatabaseError::InvalidIdentity);
-        }
+    if identity.app_identity.trim().is_empty()
+        || identity.app_identity.contains('\0')
+        || !is_uuid(&identity.instance_id)
+        || !is_uuid(&identity.data_generation)
+    {
+        return Err(DatabaseError::InvalidIdentity);
     }
     Ok(())
 }
@@ -212,7 +214,7 @@ fn migration_checksum(script: &str) -> [u8; 32] {
 async fn initialize(
     connection: &mut SqliteConnection,
     identity: &StoreIdentity,
-    script: &str,
+    script: &'static str,
 ) -> Result<(), DatabaseError> {
     let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
     let result = apply_migration(&mut transaction, identity, script).await;
@@ -227,7 +229,7 @@ async fn initialize(
 async fn apply_migration(
     connection: &mut SqliteConnection,
     identity: &StoreIdentity,
-    script: &str,
+    script: &'static str,
 ) -> Result<(), sqlx::Error> {
     sqlx::raw_sql(script).execute(&mut *connection).await?;
     sqlx::query(
@@ -245,10 +247,9 @@ async fn apply_migration(
         .bind(migration_checksum(script).as_slice())
         .execute(&mut *connection)
         .await?;
-    let markers = format!(
-        "PRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = {SCHEMA_VERSION};"
-    );
-    sqlx::raw_sql(&markers).execute(connection).await?;
+    sqlx::raw_sql("PRAGMA application_id = 0x56534442; PRAGMA user_version = 1;")
+        .execute(connection)
+        .await?;
     Ok(())
 }
 
@@ -548,6 +549,11 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(foreign_keys, 1);
+            let sqlite_version: String = sqlx::query_scalar("SELECT sqlite_version()")
+                .fetch_one(&mut writer)
+                .await
+                .unwrap();
+            assert_eq!(sqlite_version, "3.54.1");
             let before = files(&directory);
             assert!(fs::metadata(sidecar(&path, "-wal")).unwrap().len() > 32);
             assert!(sidecar(&path, "-shm").exists());
@@ -561,9 +567,9 @@ mod tests {
                 Environment::Development
             };
             let mut wrong_instance = owner.clone();
-            wrong_instance.instance_id.push_str("-wrong");
+            wrong_instance.instance_id = "00000000-0000-4000-8000-000000000099".to_owned();
             let mut old_generation = owner.clone();
-            old_generation.data_generation.push_str("-old");
+            old_generation.data_generation = "00000000-0000-4000-8000-000000000098".to_owned();
             for wrong in [wrong_app, wrong_environment, wrong_instance, old_generation] {
                 assert!(matches!(
                     open(&path, &wrong).await,
@@ -571,6 +577,14 @@ mod tests {
                 ));
                 assert_eq!(files(&directory), before);
             }
+
+            let mut malformed = owner.clone();
+            malformed.instance_id.push_str("-invalid");
+            assert!(matches!(
+                open(&path, &malformed).await,
+                Err(DatabaseError::InvalidIdentity)
+            ));
+            assert_eq!(files(&directory), before);
 
             let mut reader = open(&path, &owner).await.unwrap();
             assert_eq!(sample_count(&mut reader).await, 1);
@@ -623,12 +637,12 @@ mod tests {
         let path = root.path().join("versions.sqlite");
         let connection = create(&path, &owner).await.unwrap();
         connection.close().await.unwrap();
-        for version in [0, SCHEMA_VERSION + 1] {
+        for (version, pragma) in [
+            (0, "PRAGMA user_version = 0"),
+            (2, "PRAGMA user_version = 2"),
+        ] {
             let mut connection = standalone_connection(&path).await.unwrap();
-            sqlx::query(&format!("PRAGMA user_version = {version}"))
-                .execute(&mut connection)
-                .await
-                .unwrap();
+            sqlx::query(pragma).execute(&mut connection).await.unwrap();
             connection.close().await.unwrap();
             let before = files(root.path());
             assert!(matches!(
@@ -662,10 +676,11 @@ mod tests {
         let owner = identity(Environment::Development);
         // A competing migration record makes the final INSERT fail after DDL
         // and the first identity write have succeeded in the same transaction.
-        let failing = format!(
-            "{ROUND_MIGRATION}\nINSERT INTO schema_migrations(version, checksum) VALUES (1, zeroblob(32));"
+        let failing = concat!(
+            include_str!("../../migrations/0001_round.sql"),
+            "\nINSERT INTO schema_migrations(version, checksum) VALUES (1, zeroblob(32));"
         );
-        let error = initialize(&mut connection, &owner, &failing)
+        let error = initialize(&mut connection, &owner, failing)
             .await
             .unwrap_err();
         assert!(
@@ -810,7 +825,13 @@ mod tests {
         connection.close().await.unwrap();
         let before = files(root.path());
         assert!(matches!(
-            restore(&snapshot, &destination, &owner, "new-generation").await,
+            restore(
+                &snapshot,
+                &destination,
+                &owner,
+                "00000000-0000-4000-8000-000000000098"
+            )
+            .await,
             Err(DatabaseError::IntegrityCheck)
         ));
         assert_eq!(files(root.path()), before);

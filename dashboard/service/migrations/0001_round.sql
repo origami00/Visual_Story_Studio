@@ -371,6 +371,13 @@ CREATE TABLE development_reports (
     UNIQUE (project_id, development_session_id, revision),
     FOREIGN KEY (project_id, development_session_id) REFERENCES development_sessions(project_id, session_id)
 ) STRICT;
+CREATE TRIGGER development_reports_cutoff BEFORE INSERT ON development_reports
+WHEN NEW.cutoff_sequence > 0 AND NOT EXISTS (
+    SELECT 1 FROM development_events
+    WHERE project_id = NEW.project_id AND sequence_number = NEW.cutoff_sequence
+) BEGIN
+    SELECT RAISE(ABORT, 'report cutoff is outside the project history');
+END;
 CREATE TRIGGER development_reports_no_update BEFORE UPDATE ON development_reports BEGIN
     SELECT RAISE(ABORT, 'report revisions are immutable');
 END;
@@ -383,9 +390,17 @@ CREATE TABLE report_sources (
     revision INTEGER NOT NULL,
     evidence_id TEXT NOT NULL,
     PRIMARY KEY (project_id, report_id, revision, evidence_id),
-    FOREIGN KEY (project_id, report_id, revision) REFERENCES development_reports(project_id, report_id, revision),
+    FOREIGN KEY (project_id, report_id, revision) REFERENCES development_reports(project_id, report_id, revision) DEFERRABLE INITIALLY DEFERRED,
     FOREIGN KEY (project_id, evidence_id) REFERENCES evidence(project_id, evidence_id)
 ) STRICT;
+-- Stage the links in the same transaction before publishing the revision.
+CREATE TRIGGER report_sources_no_late_insert BEFORE INSERT ON report_sources
+WHEN EXISTS (
+    SELECT 1 FROM development_reports
+    WHERE project_id = NEW.project_id AND report_id = NEW.report_id AND revision = NEW.revision
+) BEGIN
+    SELECT RAISE(ABORT, 'report revision sources are sealed');
+END;
 CREATE TRIGGER report_sources_no_update BEFORE UPDATE ON report_sources BEGIN
     SELECT RAISE(ABORT, 'report sources are immutable');
 END;
