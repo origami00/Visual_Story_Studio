@@ -286,6 +286,10 @@ mod tests {
 
     async fn fixture() -> RoundStore {
         let connection = SqliteConnection::connect("sqlite::memory:").await.unwrap();
+        fixture_on(connection).await
+    }
+
+    async fn fixture_on(connection: SqliteConnection) -> RoundStore {
         let mut store = RoundStore { connection };
         sqlx::raw_sql(include_str!("../../migrations/0001_round.sql"))
             .execute(&mut store.connection)
@@ -357,6 +361,36 @@ mod tests {
             .fetch_one(&mut store.connection)
             .await
             .unwrap()
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn github_read_transaction_keeps_watermark_during_wal_writer_commit() {
+        use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
+        let temp = tempfile::tempdir().unwrap();
+        let options = SqliteConnectOptions::new()
+            .filename(temp.path().join("synthetic.sqlite"))
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal);
+        let mut store = fixture_on(SqliteConnection::connect_with(&options).await.unwrap()).await;
+        let mut writer = RoundStore {
+            connection: SqliteConnection::connect_with(&options).await.unwrap(),
+        };
+        let receipt = now(&mut writer).await;
+        let mut tx = store.connection.begin().await.unwrap();
+        let before = project_read(&mut tx, "synthetic-a").await.unwrap().unwrap();
+        assert_eq!(before.2, 0);
+        event(&mut writer, "synthetic-a", 1, &receipt).await;
+        // This is the same helper/read transaction sequence used by both endpoints.
+        let views = crate::collectors::github::project_views(&mut tx, "synthetic-a")
+            .await
+            .unwrap();
+        assert!(views.is_empty());
+        let pinned = project_read(&mut tx, "synthetic-a").await.unwrap().unwrap();
+        assert_eq!(pinned.2, before.2);
+        tx.commit().await.unwrap();
+        let next = store.github_snapshot("synthetic-a").await.unwrap().unwrap();
+        assert_eq!(next.bounds.head, 1);
     }
 
     #[tokio::test]
