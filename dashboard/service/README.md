@@ -31,11 +31,11 @@ cargo +1.100.0 test --locked --offline --release --manifest-path dashboard/servi
 
 ## DDP-02-ROUND Windows 启动
 
-在仓库根目录构建 Windows release 二进制。PowerShell 7 启动器默认选择 Development 并等待 Enter 后关闭。`-VerifyOnly` 完成已认证状态检查后关闭。
+在仓库根目录构建 Windows release 二进制。PowerShell 7 启动器的原生模式由 `-NoBrowser` 启用，默认选择 Development 并等待 Enter 后关闭。`-VerifyOnly` 完成已认证状态检查后关闭。
 
 ```powershell
 cargo +1.100.0 build --locked --manifest-path dashboard/service/Cargo.toml --release --target x86_64-pc-windows-msvc -j 1
-./scripts/dashboard/start-dashboard.ps1 -Environment Development
+./scripts/dashboard/start-dashboard.ps1 -Environment Development -NoBrowser
 ./scripts/dashboard/start-dashboard.ps1 -Environment Development -ProjectId <现有项目UUID> -VerifyOnly
 ```
 
@@ -69,3 +69,30 @@ cargo +1.100.0 build --locked --manifest-path dashboard/service/Cargo.toml --rel
 `POST /api/v1/sessions/{session_id}/events` 接收同一开发会话的单个已登记 Agent 事件。原生受信宿主通过 `Runtime::with_adapter` 配置一个绑定项目、来源、主体、会话和任务的独立短期授权，运行时重新核验来源权限与任务归属。写请求需要精确 Host/Origin、专用 Bearer、独立 CSRF 及 `Idempotency-Key`。受信宿主为每个实例与授权独立生成新的密码学随机凭据，并在发送凭据之前核对连接所属进程。默认 PowerShell 启动模式使用只读范围。适配器凭据的实际分发和浏览器缓存分别由后续接入阶段交付。
 
 重复事件使用原序号回执。状态投影与事件在同一事务提交。客户端提交本地投影及游标后可以用该游标续读。浏览器 IndexedDB、标签页缓存和页面集成在 DDP-04 验证。
+
+## DDP-04-ROUND 浏览器面板
+
+使用 [T04 已核验版本](../../docs/development/audits/t04-frontend-probe/README.md)构建浏览器资源。在仓库根目录使用 PowerShell 7 执行：
+
+```powershell
+Push-Location dashboard/web
+pnpm install --frozen-lockfile --registry=https://registry.npmjs.org
+pnpm typecheck
+pnpm test
+pnpm build
+Pop-Location
+cargo +1.100.0 build --locked --manifest-path dashboard/service/Cargo.toml --release --target x86_64-pc-windows-msvc -j 1
+```
+
+启动时为 `-ProjectId` 传入所选环境已登记的 Dashboard 研发项目 UUID。打开终端核验并打印的回环地址，在浏览器申请配对，再回同一终端输入 `pair CODE`。使用浏览器显示的八位大写十六进制码替换 `CODE`。终端隐藏键入内容，反馈配对结果。空行或 `stop` 关闭服务。无项目绑定的启动仍可用于原生实例状态检查。
+
+```powershell
+./scripts/dashboard/start-dashboard.ps1 -Environment Development -ProjectId <已登记的Dashboard项目UUID>
+```
+
+- 服务启动时加载可信构建目录的 `index.html`、`assets/app.js` 和 `assets/app.css`，固定路由从内存提供资源。浏览器通过同一回环源读取 API。
+- `POST /api/v1/auth/pairing/request` 和 `POST /api/v1/auth/pairing/claim` 接收仅含 `nonce` 的 JSON 对象。配对请求保留 90 秒，同一实例同时接受一个待批准请求。私有输入管道批准后一次性发放 300 秒的只读令牌，绑定当前实例、环境、项目和数据库代次。刷新或过期后重新配对。
+- `GET /api/v1/project/overview?snapshot=full` 同时返回范围内项目、任务、开发会话及证据公开字段。证据公开字段为 `evidence_id`、`kind`、`trust_level`、`captured_at`、`exit_code`。
+- 面板在 IndexedDB 同一事务提交快照与已应用游标。网络中断时保留并标记最后一次已观察的数据。恢复使用已提交游标，410 触发重新取快照，认证失败停止续流。各标签页及刷新后的新页面使用独立缓存键。
+
+开发、构建和合成测试使用可信工作树与固定构建配置。发布前复核 Vite/Vitest 的开发依赖公告与生产资产边界。 [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)
