@@ -10,7 +10,7 @@ use axum::{
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
-use serde_json::json;
+use serde_json::{json, value::RawValue};
 use std::{
     fs,
     io::{self, Read},
@@ -182,7 +182,14 @@ impl PairState {
         StatusCode::OK
     }
 }
-fn parse(body: Result<Json<BootstrapRequest>, JsonRejection>) -> Result<[u8; 32], StatusCode> {
+fn parse_object(raw: &str) -> Result<BootstrapRequest, StatusCode> {
+    if !raw.trim_start().starts_with('{') {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    serde_json::from_str(raw).map_err(|_| StatusCode::BAD_REQUEST)
+}
+
+fn parse(body: Result<Json<Box<RawValue>>, JsonRejection>) -> Result<[u8; 32], StatusCode> {
     let body = body
         .map_err(|rejection| {
             if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
@@ -192,6 +199,7 @@ fn parse(body: Result<Json<BootstrapRequest>, JsonRejection>) -> Result<[u8; 32]
             }
         })?
         .0;
+    let body = parse_object(body.get())?;
     if !body
         .nonce
         .bytes()
@@ -204,7 +212,7 @@ fn parse(body: Result<Json<BootstrapRequest>, JsonRejection>) -> Result<[u8; 32]
 pub(super) async fn request(
     State(state): State<Arc<HttpState>>,
     Extension(context): Extension<RequestContext>,
-    body: Result<Json<BootstrapRequest>, JsonRejection>,
+    body: Result<Json<Box<RawValue>>, JsonRejection>,
 ) -> Response {
     let Some(browser) = state.browser.as_ref() else {
         return error(StatusCode::NOT_FOUND, "NOT_FOUND", &context.request_id);
@@ -229,7 +237,7 @@ pub(super) async fn request(
 pub(super) async fn claim(
     State(state): State<Arc<HttpState>>,
     Extension(context): Extension<RequestContext>,
-    body: Result<Json<BootstrapRequest>, JsonRejection>,
+    body: Result<Json<Box<RawValue>>, JsonRejection>,
 ) -> Response {
     let Some(browser) = state.browser.as_ref() else {
         return error(StatusCode::NOT_FOUND, "NOT_FOUND", &context.request_id);
@@ -375,19 +383,28 @@ mod tests {
     }
     #[test]
     fn pairing_nonce_is_canonical_and_schema_is_closed() {
-        assert!(
-            parse(Ok(Json(BootstrapRequest {
-                nonce: "ab".repeat(32)
-            })))
-            .is_ok()
-        );
-        for nonce in ["AB".repeat(32), "ab".repeat(31), "zz".repeat(32)] {
-            assert!(parse(Ok(Json(BootstrapRequest { nonce }))).is_err());
+        fn body(raw: &str) -> Result<Json<Box<RawValue>>, JsonRejection> {
+            Ok(Json(serde_json::from_str(raw).unwrap()))
         }
-        assert!(serde_json::from_str::<BootstrapRequest>(r#"{"nonce":"a","nonce":"b"}"#).is_err());
-        assert!(
-            serde_json::from_str::<BootstrapRequest>(r#"{"nonce":"a","approved":true}"#).is_err()
-        );
+        let canonical = format!(r#"{{"nonce":"{}"}}"#, "ab".repeat(32));
+        assert!(parse(body(&canonical)).is_ok());
+        for nonce in ["AB".repeat(32), "ab".repeat(31), "zz".repeat(32)] {
+            let raw = format!(r#"{{"nonce":"{nonce}"}}"#);
+            assert!(parse(body(&raw)).is_err());
+        }
+        for raw in [
+            format!(r#"["{}"]"#, "ab".repeat(32)),
+            format!(
+                r#"{{"nonce":"{}","nonce":"{}"}}"#,
+                "ab".repeat(32),
+                "ab".repeat(32)
+            ),
+            format!(r#"{{"nonce":"{}","approved":true}}"#, "ab".repeat(32)),
+            "null".into(),
+            "{}".into(),
+        ] {
+            assert!(parse(body(&raw)).is_err());
+        }
     }
     #[test]
     fn browser_tokens_are_short_lived_and_separate_from_native_readiness() {
