@@ -1,12 +1,12 @@
 # DDP-00 数据、事件与桥接契约
 
-任务 DDP-00，A02 主责，G01 独立审查，状态 proposed。所有新增物理字段、约束、索引和协议规则等待审查。本文是 DDP-01 的建模输入，不是已执行 DDL，不改变主应用数据库。[架构范围](DDP-00-ARCHITECTURE.md)
+任务 DDP-00，A02 主责，G01 独立审查，状态 review。所有者已确认 DDP-D01 的身份范围和 DDP-D02 的独立任务执行事件。物理字段、约束、索引和其余协议规则仍待审查。本文作为驾驶舱 DDP-01 的建模输入。[架构范围](DDP-00-ARCHITECTURE.md)
 
 ## 1 通用物理约定
 
-候选内部实体主键为 TEXT UUID，任务公开编号保持 `P0-02` 等原编号，Agent 公开岗位号保持 `A01` 等原编号。物理层分别用 `task_uuid/task_id`、`agent_uuid/agent_id` 区分，公开编号在项目范围唯一。该二层映射解决 V1.0 UUID 原则与 API 示例编号的歧义，等待 DDP-D01 决策。不得将角色号伪造成一次运行的会话身份。
+候选内部实体主键为 TEXT UUID。任务公开编号 `task_id` 在项目内唯一。Agent 的公开岗位号 `agent_id` 在同一环境实例内唯一，例如一个实例只登记一个 `A01`，两个项目可以分别分配该岗位。物理层用 `task_uuid/task_id`、`agent_uuid/agent_id` 区分内部标识和公开编号。岗位号、执行主体和每次运行的会话身份分别记录。[DDP-D01 裁决](DDP-00-ROUND-ADMISSION.md)
 
-每张项目所属表均持有 `project_id`，通过父表 `(project_id, id)` 唯一键与复合外键约束同项目归属。Agent 注册可为实例级，分配和 AgentSession 仍必须绑定项目。时间保存 UTC ISO 8601，客户端显示本地时区。可变投影带 `row_version`、`last_event_sequence`，历史实体追加记录。归档用 `archived_at`，不级联删除事件或验收证据。外键在每个连接启用，缺失父记录不采用关闭外键方式导入。
+每张项目所属表均持有 `project_id`，通过父表 `(project_id, id)` 唯一键与复合外键约束同项目归属。Agent 在环境实例登记。任务分配和 AgentSession 通过同一项目与岗位的关联引用该登记。会话引用的任务也须属于该项目。审查证据保留项目、实际执行主体、岗位和被审查的 head。时间保存 UTC ISO 8601，客户端显示本地时区。可变投影带 `row_version`、`last_event_sequence`，历史实体追加记录。归档用 `archived_at`，不级联删除事件或验收证据。外键在每个连接启用，缺失父记录不采用关闭外键方式导入。
 
 ## 2 实体与索引账本
 
@@ -17,10 +17,11 @@
 | projects / Project | UUID、环境身份、仓库 ID、当前阶段 | 不含主应用创作 Project，当前阶段同项目 | app identity + repository identity 唯一 |
 | project_modules / ProjectModule | project_id、module_id、名称、归档时间 | 模块跨项目引用拒绝 | project_id + module_id 唯一 |
 | development_phases / DevelopmentPhase | project_id、phase_id、排序、权重版本 | 权重未批准为 null | project_id + phase_id 唯一，项目 + 排序 |
-| development_tasks / DevelopmentTask | task_uuid、公开 task_id、父任务、阶段、模块、负责人、审查人、版本、验收条件版本 | 同项目父子，树无环，九态 CHECK，不自我独立审查 | project_id + task_id 唯一，项目 + 状态 + 更新时间，父任务 |
+| development_tasks / DevelopmentTask | task_uuid、公开 task_id、父任务、阶段、模块、负责人、审查人、版本、验收条件版本 | 同项目父子，负责人和审查岗位已绑定本项目，树无环，九态 CHECK，不自我独立审查 | project_id + task_id 唯一，项目 + 状态 + 更新时间，父任务 |
 | task_dependencies / TaskDependency | task_uuid、depends_on_uuid、依赖类型 | 无自依赖、同项目、有向图无环 | 两端联合唯一，depends_on_uuid 反向索引 |
-| agents / Agent | agent_uuid、公开 agent_id、角色、model_id、enabled | 注册不等于已启动，模型缺失保持 null | agent_id 唯一 |
-| agent_sessions / AgentSession | UUID session_id、agent_uuid、development_session_id、当前任务、执行态、心跳能力、连接代次 | 一个会话只属于一个 Agent，终态不因晚心跳复活 | agent_uuid + started_at，development_session_id，执行态 + last_heartbeat_at |
+| agents / Agent | agent_uuid、公开 agent_id、角色、model_id、enabled | 一个环境实例内共用岗位目录，模型缺失保持 null | 同一实例库内 agent_id 唯一 |
+| project_agents / 项目岗位关联 | project_id、agent_uuid | 外键引用项目与环境实例岗位。分配按此关联校验 | project_id + agent_uuid 唯一 |
+| agent_sessions / AgentSession | UUID session_id、project_id、agent_uuid、development_session_id、当前任务、执行态、心跳能力、连接代次 | 项目、已分配岗位、开发会话及当前任务的归属一致，终态不因晚心跳复活 | agent_uuid + started_at，development_session_id，执行态 + last_heartbeat_at |
 | development_sessions / DevelopmentSession | UUID session_id、项目内 session_number、initiator、session_status、report_id | 会话可含多任务，finalize 不验收任务 | project_id + session_number 唯一，项目 + started_at |
 | development_events / DevelopmentEvent | V1.0 字段、principal_id、canonical_hash、source_epoch、source_sequence、原类型 | event_id 与幂等键不可复用为不同内容，sequence 单调递增 | event_id 唯一，项目 + 来源 + 幂等键唯一，项目 + sequence，任务 + sequence，会话 + sequence |
 | file_changes / FileChange | git_snapshot_id、相对路径、两字符 Git status、观察范围 | 路径是元数据，不自动读取内容，rename 可拆分 | git_snapshot_id + 路径 + 状态唯一，任务 + 观察时间 |
@@ -43,32 +44,36 @@
 
 | 字段 | 赋值主体与校验 |
 |---|---|
-| event_id | 上报方持久生成 UUID，重试保持不变 |
+| event_id | 上报方持久生成 UUID，重试保持不变。唯一性在该环境实例数据库内强制 |
 | event_type / schema_version | 校验注册目录和精确 schema，未知版本返回 422，不猜测降级 |
 | source_type / source_id | 由认证身份与登记连接决定，不信任请求冒名 |
-| project_id / task_id / agent_id / development_session_id | 服务核验同项目、已分配任务与会话所有权，允许项目级事件缺 task |
+| project_id / task_id / agent_id / development_session_id | 服务核验同项目、已分配任务与会话所有权，允许项目级事件缺 task。任务执行事件还须绑定所属 `agent_session_id` |
 | occurred_at | 来源声称发生时间，保留原值并提示时钟偏差，不用于覆盖顺序 |
 | received_at / sequence_number | 服务在事务中分配 UTC 时间及全库递增整数，客户端无权设置 |
 | correlation_id | 同一操作链的关联 UUID，不作为授权或幂等依据 |
 | idempotency_key | 来源持久键，唯一作用域为项目 + source_id + key，跨重启不清空 |
-| payload_json / canonical_hash | 对已验证客户端信封规范化编码后计算哈希，排除服务分配字段，算法与测试向量须在 DDP-01 固定 |
+| payload_json / canonical_hash | 按版本规范化受信来源、经验证的客户端信封和 `expected_version`。排除服务分配的接收时间和序号。DDP-01 固定编码、哈希算法与测试向量 |
 | source_epoch / source_sequence | 可选来源顺序，适配器支持时用于发现重复、回退和间隙，不能替代服务 sequence |
 
-同 event_id 或同幂等作用域已存在时，所有规范化内容相同则返回原 sequence 和原结果，任何一项不一致返回 409 `IDEMPOTENCY_KEY_REUSED`，不覆盖历史。两个唯一键分别命中不同既有事件同样拒绝。哈希规范化库和数值处理尚待兼容审计，不得用普通 JSON 字段顺序差异制造冲突。
+在写事务内核验当前主体对项目、来源及事件结果的权限，再分别查 `event_id` 与 `(project_id, source_id, idempotency_key)`。任一键命中时，须核对两键、受信身份范围和按既有版本计算的规范化内容，匹配后复用原 sequence 与结果。两键指向不同事件或有内容差异时返回 409 `IDEMPOTENCY_KEY_REUSED`，响应不暴露不可见记录。只有新事件才按当前投影核验 `expected_version`。DDP-01 的向量至少包含字段重排、重复 JSON 字段、拒绝超出规范范围的数值、双键分叉、权限撤销及响应丢失后重试。
 
-接受 V1.0 的项目、任务、Agent、Git、质量、ADR 和风险事件目录。`agent.task_started` 仅在 DDP-D02 获批后作为输入别名映射为 `agent.started`，存原类型与映射版本。SSE 示例 `task.updated` 定义为已提交任务投影的通知类型，不直接加入领域事实目录。Agent 的 `agent.task_completed` 只记录执行结果，不产生 `task.accepted` 或 `task.completed`。
+### 事件目录 V1.1 增量
+
+2026-11-18 所有者批准 DDP-D02。`agent.task_started` 表示某个 AgentSession 开始执行某项项目任务，可以在同一会话中分别关联多项任务。`agent.started` 记录会话启动，`task.started` 沿用项目任务状态转换。SSE 的 `task.updated` 通知已提交任务投影的变化。
+
+`agent.task_started` 须携带完整的版本化事件信封，并解析出同项目的 Agent、AgentSession、DevelopmentSession 与任务。§5.4 示例中的 `session_id` 在适配器中解析为 `agent_session_id`。缺失归属或未知 schema 按正式错误契约拒绝。验收使用一个会话、两项任务，核对一条会话启动与两条任务执行事实。重投同一事实复用原结果，项目任务的状态由原流程控制。
 
 ## 4 原子摄取与确定性投影
 
 1. 在事务外验证凭据、大小限制、JSON、来源能力和字段格式。未知来源直接拒绝，不自动注册。
-2. 获取单写入队列槽位并开启写事务，重新核验当前授权与任务版本，查询两类幂等键。
-3. 校验任务迁移、同项目外键、验收证据与事件顺序，插入事件并获取 sequence。
+2. 获取单写入队列槽位并开启写事务。重新核验当前授权，查两类幂等键并处理重试或冲突。
+3. 对新事件核验当前任务版本、状态迁移、同项目外键、验收证据与事件顺序，再插入并获取 sequence。
 4. 在同一事务写投影、证据关联、通知和检查点。投影算法只依赖已验证事件、规则版本及显式事实，不能读取当前时钟来重写历史结果。
 5. 提交成功后应答并唤醒 SSE。提交结果不明时按幂等键重查，绝不换键盲重试。提交前崩溃应无事件无投影，提交后崩溃应两者皆有。
 
 任务 PATCH 的旧 `If-Match` 返回 412，缺少该头返回 428。事件摄取携带的业务 `expected_version` 若与当前投影不符，返回独立的 409 `EVENT_VERSION_CONFLICT`，它不是 HTTP 条件请求失败。非法状态转换与幂等键冲突也返回 409，但使用各自错误码。任何一种冲突都不自动 last-write-wins。晚到测试结果可新增历史记录，但不能取代较新 SHA 的结果。Agent 心跳以来源序号和会话终态防止回退，支持心跳缺失的来源只显示最近观察。GitHub 快照按同一来源资源版本、采集窗口和 head 核验，出现无法排序的冲突保留双方并产生 Issue。
 
-重建时读取经校验快照，将水位后的事实重放到影子投影，比较行数、任务版本和确定性哈希后再切换。启动恢复一般只需已提交投影及检查点，不能再次发送执行命令或重复制造外部通知。事件序号允许有间隙，消费者不能假设每个整数都有可见事件。
+长期保留已提交事实、重建输入、报告修订和正式证据。重建从经校验的快照及其水位开始，将之后的事实重放到影子投影，核对各投影行数、任务版本和确定性哈希后切换。重放只更新需要恢复的派生数据，外部通知和执行命令在恢复流程中保持禁用。序号允许有间隙。正常进程重启沿用 `data_generation`，离线恢复发布时与新数据代次对应的投影一并原子生效。DDP-03 可推进热重放下限，历史查询和重建继续使用完整事实。
 
 ## 5 任务转换门禁
 
