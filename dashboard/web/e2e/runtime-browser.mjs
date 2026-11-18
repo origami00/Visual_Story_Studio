@@ -171,5 +171,3 @@ try {
   try { await fixture.close(successful); }
   catch { console.error('FAIL fixture did not exit cleanly with status zero'); process.exitCode = 1; }
 }
-
-
