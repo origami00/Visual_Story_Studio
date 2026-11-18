@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Viewer } from "./client";
 import { HttpError, type Session, type Task } from "./protocol";
-import { entryKinds, UnsupportedReport, type SealedReport, type RevisionRef } from "./reports";
+import { entryKinds, revisionNumber, sameRevision, UnsupportedReport, type SealedReport, type RevisionRef } from "./reports";
 
 type Reader<T> = (signal:AbortSignal) => Promise<T>;
 function useRead<T>(load:Reader<T>, live:boolean, refresh?:string) {
@@ -57,12 +57,20 @@ function ReadMessage({error,retry}:{error?:string;retry:()=>void}) {
     {error && <button type="button" onClick={retry}>重新读取</button>}</p>;
 }
 
-function ReportRevision({viewer,sessionId,reference}:{viewer:Viewer;sessionId:string;reference:RevisionRef}) {
-  const {report_id,revision,content_hash,cutoff_sequence} = reference;
+function ReportRevision({viewer,sessionId,revision,reference,pins}:{
+  viewer:Viewer; sessionId:string; revision:number; reference?:RevisionRef; pins:Map<number,RevisionRef>;
+}) {
+  const {report_id,content_hash,cutoff_sequence} = reference ?? {};
   const [attempt,retry] = useState(0);
-  const load = useCallback((signal:AbortSignal) => viewer.sealedReport(sessionId,
-    {report_id,revision,content_hash,cutoff_sequence},signal),
-    [viewer,sessionId,report_id,revision,content_hash,cutoff_sequence]);
+  const load = useCallback(async (signal:AbortSignal) => {
+    const indexed = report_id && content_hash && cutoff_sequence ? {report_id,revision,content_hash,cutoff_sequence} : undefined;
+    const pinned = pins.get(revision);
+    if (indexed && pinned && !sameRevision(indexed,pinned)) throw new UnsupportedReport();
+    const report = await viewer.sealedReport(sessionId,indexed ?? pinned ?? revision,signal);
+    signal.throwIfAborted();
+    pins.set(revision,{revision,report_id:report.report_id,content_hash:report.content_hash,cutoff_sequence:report.cutoff_sequence});
+    return report;
+  },[viewer,sessionId,report_id,revision,content_hash,cutoff_sequence,pins]);
   const result = useRead(load,true,String(attempt));
   return result?.data ? <ReportContent report={result.data}/> : <ReadMessage error={result?.error} retry={() => retry(n=>n+1)}/>;
 }
@@ -70,10 +78,13 @@ function ReportRevision({viewer,sessionId,reference}:{viewer:Viewer;sessionId:st
 type HistoryProps = {
   viewer:Viewer; live:boolean; watermark:string; tasks:Task[]; selectTask:(id:string)=>void;
 };
+const roundStatus:Record<string,string> = {in_progress:"进行中",review:"评审中",blocked:"受阻",done:"已结束"};
 function SessionReport({viewer,live,watermark,tasks,selectTask,sessionId,pinSession}:HistoryProps & {
   sessionId:string; pinSession:()=>void;
 }) {
   const [revision,setRevision] = useState("latest");
+  const [input,setInput] = useState("");
+  const [pins] = useState(() => new Map<number,RevisionRef>());
   const [attempt,retry] = useState(0);
   const load = useCallback((signal:AbortSignal) => viewer.sessionDetail(sessionId,signal),[viewer,sessionId]);
   const result = useRead(load,live,watermark + "/" + attempt);
@@ -81,10 +92,19 @@ function SessionReport({viewer,live,watermark,tasks,selectTask,sessionId,pinSess
   const detail = result?.data;
   if (!detail) return <ReadMessage error={result?.error} retry={() => retry(n=>n+1)}/>;
   const reference = revision === "latest" ? detail.revisions[0] : detail.revisions.find(r => String(r.revision) === revision);
+  const latest = detail.session.latest_revision;
+  const chosen = revision === "latest" ? latest : revisionNumber(revision,latest);
+  const requested = revisionNumber(input,latest);
+  const choose = (value:string) => {
+    if (value !== "latest") pinSession();
+    setRevision(value);
+  };
   const taskMap = new Map(tasks.map(t => [t.task_uuid,t]));
   return <>
     <dl className="report-meta">
       <div><dt>开发轮次</dt><dd>第 {detail.session.session_number} 轮</dd></div>
+      <div><dt>轮次状态</dt><dd>{roundStatus[detail.session.session_status] ?? "未知"}
+        {detail.session.session_status === "done" && " · 任务验收状态见关联任务详情"}</dd></div>
       <div><dt>会话 ID</dt><dd><code>{sessionId}</code></dd></div>
       <div><dt>关联任务</dt><dd>{detail.task_uuids.length ? <ul>{detail.task_uuids.map(id => {
         const task = taskMap.get(id);
@@ -93,14 +113,21 @@ function SessionReport({viewer,live,watermark,tasks,selectTask,sessionId,pinSess
     </dl>
     {detail.revisions.length ? <>
       <label htmlFor="report-revision">报告修订</label>
-      <select id="report-revision" value={revision} onChange={e => {
-        if (e.target.value !== "latest") pinSession();
-        setRevision(e.target.value);
-      }}>
+      <select id="report-revision" value={revision} onChange={e => choose(e.target.value)}>
         <option value="latest">跟随最新修订</option>
+        {chosen && !reference ? <option value={chosen}>修订 {chosen}</option> : null}
         {detail.revisions.map(r => <option value={r.revision} key={r.revision}>修订 {r.revision}</option>)}
       </select>
-      {reference ? <ReportRevision viewer={viewer} sessionId={sessionId} reference={reference}/> :
+      {latest > detail.revisions.length && <form className="revision-lookup" onSubmit={e => {
+        e.preventDefault();
+        if (requested !== undefined) choose(String(requested));
+      }}>
+        <label htmlFor="report-revision-number">按修订号查看（1–{latest}）</label>
+        <input id="report-revision-number" inputMode="numeric" type="text" maxLength={10}
+          value={input} onChange={e => setInput(e.target.value)}/>
+        <button type="submit" disabled={requested === undefined}>查看修订</button>
+      </form>}
+      {chosen ? <ReportRevision viewer={viewer} sessionId={sessionId} revision={chosen} reference={reference} pins={pins}/> :
         <p role="status">找不到指定修订。</p>}
     </> : <p className="report-message">本轮尚无已封存报告。</p>}
   </>;

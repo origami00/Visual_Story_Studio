@@ -63,10 +63,13 @@ strong,small{display:block}
 .pull-detail ul { margin:0; padding-inline-start:1.2em; }
 
 #round-report label { margin-inline-end:.7rem; }
-#round-report select,.report-message button {
+#round-report select,.report-message button,.revision-lookup input,.revision-lookup button {
   max-width:100%; font:inherit; color:inherit; background:#25322c;
   border:1px solid #647b6e; border-radius:.35rem; padding:.35rem .65rem;
 }
+.revision-lookup { display:flex; gap:.4rem; flex-wrap:wrap; align-items:center; margin:.65rem 0; }
+.revision-lookup input { width:8rem; }
+.revision-lookup button:disabled { cursor:default; opacity:.6; }
 .report-meta { display:flex; flex-wrap:wrap; gap:.6rem 1.8rem; margin:.9rem 0; }
 .report-meta ul,.sealed-report ul { padding-inline-start:1.3rem; }
 .report-message { margin:.8rem 0; color:#c3d0c9; }

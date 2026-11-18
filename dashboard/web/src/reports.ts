@@ -63,11 +63,21 @@ export function sessionDetail(value:unknown, expectedId:string): SessionDetail {
     session_status:text(row.session_status),started_at:text(row.started_at),latest_revision},
     revisions,task_uuids:strings(detail.task_uuids)};
 }
-export function sealedReport(value:unknown, sessionId:string, expected:RevisionRef): SealedReport {
+export function revisionNumber(input:string, latest:number):number|undefined {
+  if (!/^[1-9][0-9]{0,9}$/.test(input)) return;
+  const n = Number(input);
+  return n <= latest ? n : undefined;
+}
+export function sameRevision(a:RevisionRef, b:RevisionRef) {
+  return a.report_id === b.report_id && a.revision === b.revision &&
+    a.content_hash === b.content_hash && a.cutoff_sequence === b.cutoff_sequence;
+}
+export function sealedReport(value:unknown, sessionId:string, expected:RevisionRef|number): SealedReport {
   const row = record(value), actual = ref(row);
-  if (row.session_id !== sessionId || actual.report_id !== expected.report_id ||
-      actual.revision !== expected.revision || actual.content_hash !== expected.content_hash ||
-      actual.cutoff_sequence !== expected.cutoff_sequence) invalid();
+  if (row.session_id !== sessionId) invalid();
+  if (typeof expected === "number") {
+    if (actual.revision !== expected || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(actual.report_id)) invalid();
+  } else if (!sameRevision(actual,expected)) invalid();
   const sources = list(row.sources).map(item => {
     const source = record(item);
     return {id:text(source.id),kind:text(source.kind),label:text(source.label)};

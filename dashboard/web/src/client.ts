@@ -110,8 +110,8 @@ export class Viewer {
     return sessionDetail(data.session,sessionId);
   }
 
-  async sealedReport(sessionId:string, revision:RevisionRef, signal:AbortSignal) {
-    const data = await this.reportRead(sessionId,revision.revision,signal);
+  async sealedReport(sessionId:string, revision:RevisionRef|number, signal:AbortSignal) {
+    const data = await this.reportRead(sessionId,typeof revision === "number" ? revision : revision.revision,signal);
     return sealedReport(data.report,sessionId,revision);
   }
 
