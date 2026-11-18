@@ -42,7 +42,7 @@ GitHub 无可用 webhook 时只做有界 API 补偿同步，不为了实时展�
 
 ## 3 SQLite 迁移、备份和保留
 
-DDP-01 单独提供版本化 Migration、checksum、升级前备份、恢复说明与测试。Dashboard 不直接复制主应用 MigrationRunner 的未取得源码。候选流程为独占维护锁 → 同连接外键/事务设置 → Online Backup 或经验证等价一致性备份 → integrity/foreign_key 检查 → 逐版本事务 → schema_migrations 登记 → 投影校验 → 恢复服务。
+DDP-01 单独提供版本化 Migration、checksum、升级前备份、恢复说明与测试。候选流程为独占维护锁 → 核验数据库类型、环境、实例和版本 → 外键/事务设置 → 一致性备份 → integrity/foreign_key 检查 → 逐版本迁移与登记 → 投影校验 → 恢复服务。现有空文件、无标识或异环境库在身份预检阶段拒绝，必须验证拒绝时不修改数据库或创建 sidecar。受信首次启动通过独占创建及身份登记验证并发竞态。
 
 迁移失败回滚当前事务，已完成版本保留明确记录。数据库未来版本拒绝降级写入。提交结果不明确时重新打开数据库并核对版本/checksum，不猜测成功。恢复不使用盲目 down migration，先保护原库，校验备份并在离线新根恢复，再验证事件水位与投影一致性，最后由受控流程切换。断电、磁盘满、锁超时、备份失败与坏快照均有注入测试。
 
@@ -54,8 +54,8 @@ DDP-01 单独提供版本化 Migration、checksum、升级前备份、恢复说�
 
 | 未知项 | 已有证据及局限 | 必须取得的兼容结果 | 当前结论 |
 |---|---|---|---|
-| T01 Axum/Tokio/Serde 与 Rust/MSVC | V1.0 选定 Rust/Axum/Serde，历史 Tauri 构建不覆盖 Axum 服务 | 精确依赖、MSRV、feature、license、安全公告、Cargo.lock，Windows debug/release 编译及回环关闭/恢复 | proposed，未锁定未执行 |
-| T02 SQLx 与实际 SQLite | 历史审计发现 SQLx/rusqlite 候选 native links 冲突，主应用 backup spike 不覆盖 SQLx | 独立解析图、运行时 SQLite 版本/编译选项、外键/WAL/JSON/备份、事务与迁移故障测试 | proposed，未锁定未执行 |
+| T01 Axum/Tokio/Serde 与 Rust/MSVC | 独立 Cargo.lock，Windows MSVC x64 的本机 Debug 与 Release、SQLx 查询、回环端口关闭与重绑 | 依赖与许可证见探针，远端以同 head 作业复验 | validation，见[首版准入](DDP-00-ROUND-ADMISSION.md) |
+| T02 SQLx 与实际 SQLite | SQLx 0.9.1 与 bundled SQLite 3.54.1 的独立解析图，实测外键、WAL、JSON、`VACUUM INTO` 和回滚 | 同锁 Windows PR 复验，正式备份发布及迁移恢复在 DDP-01 验证 | validation，见[首版准入](DDP-00-ROUND-ADMISSION.md) |
 | T03 notify 与 Windows 文件系统 | 只有推荐方向，未取得 Dashboard watcher 行为 | 精确 notify/MSRV、NTFS/中文路径/多 worktree/重解析点/事件风暴/漏报补扫和排除目录测试 | proposed，未锁定未执行 |
 | T04 Vite/React/TypeScript/Vitest/Playwright | 历史前端 spike 不含当前 Dashboard/SSE/认证测试 | Node/包管理器 engines、peer 约束、锁文件、浏览器版本、生产构建、内存凭据 audience/CSRF、fetch SSE/IndexedDB/可访问性 | proposed，未锁定未执行 |
 
@@ -67,7 +67,7 @@ DDP-01 单独提供版本化 Migration、checksum、升级前备份、恢复说�
 
 | 阶段与主责/审查 | 最小合成场景 | 可判定的验收结果 |
 |---|---|---|
-| DDP-01 B02/G02 | 同 event_id/同 key 重投 100 次，内容冲突，跨项目外键，任务依赖环，迁移每步故障，投影重建 | 重投仅一事件一投影，无重复通知，冲突零写入，外键/环拒绝，完整性检查通过，重建哈希一致 |
+| DDP-01 B02/G02 | 同 event_id/同 key 重投 100 次，双键分叉，响应丢失后的重试，三环境身份核验，跨项目外键，任务依赖环，迁移故障，投影重建 | 合法重试仅一事件一投影且回查原结果，冲突零写入，身份不符零文件副作用，外键/环拒绝，完整性检查通过，重建哈希一致 |
 | DDP-02 C02/G03 | Windows 启动、二次启动、端口占用、关闭浏览器、正常/强制关闭、三环境并存 | 仅指定回环监听，不误杀进程，浏览器关闭服务保留，跨环境读写全部拒绝，重启历史恢复 |
 | DDP-03 C03/G03 | commit 前后崩溃、补历史到实时之间插入事件、快照后立即写入、收到 id 后在 IndexedDB 提交前断开、恢复数据库代次不匹配、标签页独立缓存、过期/未来游标、慢客户端 | 已提交事实不丢，收到但未应用事件从旧游标补回，重连无 after 且只用已提交 Last-Event-ID，代次不匹配为 410，H 后事件完整，cursor=F 成功、cursor<F 为 410，未来游标拒绝，无无限缓冲 |
 | DDP-04 D01/G04 | 十页面真实合成 API、空数据、401/403/409/503、离线、多窗口、键盘和 200% 缩放 | 无假数据替代成功，无未定义百分比，焦点不跳，未知/失败可区分，冲突不静默覆盖 |

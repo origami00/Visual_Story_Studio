@@ -4,7 +4,7 @@
 
 ## 1 通用请求和响应
 
-请求使用 JSON 与明确 schema_version。响应携带 request_id、instance_id、environment、project_id、schema_version、observed_at 和 data。集合返回 next_cursor 与 snapshot_watermark，游标绑定身份范围、查询条件和排序。错误返回 code、可读 message、request_id、retryable、冲突的 current_version，不回传秘密、堆栈或用户路径。API ID 按 DDP-D01 同时返回公开编号与内部 UUID，路径保留 V1.0 示例的公开任务/岗位号。
+请求使用 JSON 与明确 schema_version。响应携带 request_id、instance_id、environment、project_id、schema_version、observed_at 和 data。集合返回 next_cursor 与 snapshot_watermark，游标绑定身份范围、查询条件和排序。错误返回 code、可读 message、request_id、retryable、冲突的 current_version，不回传秘密、堆栈或用户路径。API ID 按 DDP-D01 同时返回公开编号与内部 UUID，路径保留 V1.0 示例的公开任务与岗位号。岗位号在环境实例目录中解析，岗位、会话和证据的查询受已授权项目及对象权限约束。
 
 修改请求须携带 `Idempotency-Key`，PATCH 另带 `If-Match` 对应 row_version。相同主体、方法、规范化路径和键复用时，内容相同返回原结果，内容不同返回 409。幂等收据与对应事实同事务提交，权限撤销后不能凭旧键读取越权结果。新任务返回 201，重复提交返回 200，已接受事件返回 201 或重复时 200，finalize 返回 200 与不可变 report revision。
 
@@ -38,9 +38,9 @@
 | PATCH `/api/v1/tasks/{task_id}` | 字段级授权与任务转换表校验，正文不得夹带角色或项目变更 |
 | GET `/api/v1/tasks/{task_id}/history` | 以 sequence 排序的追加历史，分页固定上界 |
 | GET `/api/v1/tasks/{task_id}/evidence` | 可见证据元数据、可信类别、源码版本、覆盖范围 |
-| GET `/api/v1/agents` | 已注册岗位及最后观察，未接入显式未知 |
-| GET `/api/v1/agents/{agent_id}` | 角色、模型、能力和连接情况，未知资源指标为 null |
-| GET `/api/v1/agents/{agent_id}/sessions` | 所有权过滤后的 AgentSession 历史 |
+| GET `/api/v1/agents` | 已授权项目所分配的岗位及该项目内最近观察，未接入显式未知 |
+| GET `/api/v1/agents/{agent_id}` | 已分配且授权可见的岗位角色、模型、能力和本项目连接情况，未知资源指标为 null |
+| GET `/api/v1/agents/{agent_id}/sessions` | 已授权项目与对象权限过滤后的 AgentSession 历史 |
 | POST `/api/v1/agents/events` | 只能报本人/授权适配器的事件，不能利用 payload 改其他 Agent |
 | POST `/api/v1/agents/heartbeat` | 已登记会话、连接代次、心跳序号与能力检查，不能自动创建会话 |
 | GET `/api/v1/git/status` | 指定已登记 worktree 的快照、采集窗口、HEAD、clean 观察范围 |

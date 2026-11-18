@@ -1,0 +1,41 @@
+name: DDP-00 Windows Compatibility
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'docs/development/audits/ddp00-round-probe/**'
+      - '.github/workflows/ddp00-round-compatibility-windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  round-compatibility:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: docs/development/audits/ddp00-round-probe
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select Rust 1.100.0 for MSVC x64
+        run: rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc --component rustfmt
+      - name: Verify formatting and lockfile
+        run: |
+          cargo +1.100.0 fmt -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash -Algorithm SHA256 -LiteralPath Cargo.lock
+          cargo +1.100.0 tree --locked --target x86_64-pc-windows-msvc -i libsqlite3-sys
+      - name: Run the debug compatibility probes
+        run: cargo +1.100.0 test --locked --target x86_64-pc-windows-msvc -j 2 -- --nocapture --test-threads=1
+      - name: Run the release compatibility probes
+        run: cargo +1.100.0 test --locked --release --target x86_64-pc-windows-msvc -j 2 -- --nocapture --test-threads=1

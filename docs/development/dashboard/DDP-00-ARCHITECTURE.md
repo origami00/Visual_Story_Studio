@@ -1,6 +1,6 @@
 # DDP-00 驾驶舱详细架构
 
-任务 DDP-00，主责 A02，独立审查 G01，正式决策与验收由仓库所有者承担。本文状态 proposed。编制日期为 2026-11-16，仓库依据为 `887bb976ba152c001f4e79b30e5309a562c5fd89`。本文及同组文件中的新增字段、状态转换、限制值、目录、错误码和协议选择全部为 proposed，等待 G01 审查及必要的所有者决策，不自动成为冻结设计。
+任务 DDP-00，主责 A02，独立审查 G01，正式决策与验收由仓库所有者承担。本文状态 review。初稿日期为 2026-11-16，仓库依据为 `887bb976ba152c001f4e79b30e5309a562c5fd89`。DDP-D01 和 DDP-D02 的业务决定已由所有者确认，见[首版准入记录](DDP-00-ROUND-ADMISSION.md)。新增物理字段、状态转换、限制值、目录、错误码和其余协议选择仍为 proposed。
 
 ## 1 来源与阅读范围
 
@@ -19,7 +19,7 @@
 | 采集器 | 受信本地适配器，声明能力与来源 | 外部文本、Agent 自述和 GitHub 内容不成为指令 |
 | 治理 | 文档/PR/CI 事实索引与独立证据 | 事件不能自动批准 ADR 或合并 PR |
 
-SQLx 与 rusqlite 的候选组合存在历史原生链接约束冲突。独立解析图作为规避方向，历史 spike 不能证明 Dashboard 兼容，具体版本仍等待本组审计。[历史依赖审计](../audits/2026-11-15-tauri-dependency-audit.md)
+驾驶舱使用独立 Cargo 解析图。Windows x64 的首版兼容探针使用 SQLx 0.9.1 与 bundled SQLite 3.54.1，锁定版本及证据见[首版准入记录](DDP-00-ROUND-ADMISSION.md)。[历史依赖审计](../audits/2026-11-15-tauri-dependency-audit.md)
 
 ## 3 六层职责与调用方向
 
@@ -44,7 +44,7 @@ SQLx 与 rusqlite 的候选组合存在历史原生链接约束冲突。独立�
 | Staging | `vss.dashboard.staging` | `%LOCALAPPDATA%/VisualStoryStudio/Dashboard/Staging/` | `127.0.0.1:4311`，proposed |
 | Production | `vss.dashboard.production` | `%LOCALAPPDATA%/VisualStoryStudio/Dashboard/Production/` | `127.0.0.1:4312`，proposed |
 
-每个根目录下候选布局为 `config/`、`data/dashboard.sqlite`、`logs/`、`cache/`、`backups/`，运行记录置于 `runtime/`。Production 指驾驶舱发布环境，仍不能采集生产创作项目。合成测试只用专用临时根。端口不是身份凭证，数据库头部元数据必须与环境和 app identity 一致。文件 ACL 限制当前 Windows 用户，拒绝重解析点逃逸和跨环境路径复用。
+每个根目录下候选布局为 `config/`、`data/dashboard.sqlite`、`logs/`、`cache/`、`backups/`，运行记录置于 `runtime/`。Production 指驾驶舱发布环境，采集范围为已登记的研发资源。合成测试使用专用临时根。可信启动上下文给出预期应用标识、环境和库实例 UUID。DDP-01 拟在启用 WAL、迁移或业务写入前核验既有文件身份，首次初始化须由受信流程独占创建。ACL、重解析点、回环端口和实例锁由 DDP-02 验证。
 
 同一 127.0.0.1 主机的不同端口不能隔离 cookie。推荐认证改为每个精确 origin 独立的短期内存凭据，通过 Authorization 头提交，服务校验实例、环境、项目及角色范围 audience。浏览器不自动携带会话 cookie，不能只靠端口或 cookie 名区分三环境。bootstrap 交付机制仍待 F02/G01 审查。[RFC 6265 第 8.5 节](https://www.rfc-editor.org/rfc/rfc6265.html#section-8.5)
 
@@ -53,7 +53,7 @@ SQLx 与 rusqlite 的候选组合存在历史原生链接约束冲突。独立�
 ## 5 启动、关闭和恢复
 
 1. 解析可信配置，核对环境身份、受信仓库根、目录 ACL 和独占实例锁。
-2. 打开本环境数据库并验证版本，逐连接启用外键，执行迁移前备份及校验。版本高于程序支持范围时拒绝写入。
+2. 核验已有库的类型、环境、实例身份和版本，或由受信流程独占创建新库。通过后启用 WAL 与逐连接外键，再进行迁移前备份和校验。未知身份或未来版本拒绝写入。
 3. 校验快照版本、哈希及事件水位，在投影影子区域重放。完整性失败时停止服务写入并保留恢复证据。
 4. 建立 API，注册受信采集器，重新观察 Git 和远端状态。恢复旧 AgentSession 时先显示最后观察与连接未知，不伪造正在运行。
 5. 服务就绪后打开浏览器。启动脚本目标仍为 `scripts/dashboard/start-dashboard.ps1`，本任务不创建该脚本。
@@ -61,20 +61,20 @@ SQLx 与 rusqlite 的候选组合存在历史原生链接约束冲突。独立�
 
 保留已提交事件，重复请求以原幂等键查询结果。恢复损坏数据库时先保存原文件和诊断副本，校验备份后在离线新位置恢复，禁止服务运行时复制单个 WAL 数据库文件覆盖当前库。[迁移与恢复验证](DDP-00-SECURITY-AND-VALIDATION.md)
 
-## 6 待裁决事项
+## 6 设计决策与待裁决事项
 
 | 决策 | 本稿推荐方案 | 另一方案与影响 | 责任 |
 |---|---|---|---|
-| DDP-D01 标识 | 内部 UUID 加现有公开任务/岗位编号，API 保留示例编号 | 全部 API 改 UUID 会改变既有示例和桥接格式 | A02/G01，必要时所有者确认 |
-| DDP-D02 事件示例 | `agent.task_started` 作为受限输入别名映射 `agent.started`，保留原事件类型 | 扩充正式事件目录需要版本更新 | A02/G01 |
+| DDP-D01 标识 | 内部用 UUID。公开任务号在项目内唯一，公开岗位号在环境实例内唯一。任务和会话经项目与岗位的关联校验同项目归属 | API 保留公开编号。岗位详情和历史按凭据授权的项目读取 | 所有者于 2026-11-18 裁决，A02 登记，G01 复核 |
+| DDP-D02 事件目录 | 所有者选择独立 `agent.task_started`，记录 Agent 会话开始执行具体任务。事件目录 V1.1 增量保留独立的 `agent.started` 会话启动和 `task.started` 项目任务状态流程 | 完整信封、归属、鉴权与幂等随实施复核 | 所有者于 2026-11-18 裁决，A02 登记，G01 复核 |
 | DDP-D03 快照 | 在既有 overview 增加 `snapshot=full`，携带一致性水位 | 新增 snapshot 端点改变 V1.0 端点集合 | C03/G01 |
 | DDP-D04 环境身份 | 采用上述 Dashboard 独立命名与 4310/4311/4312 | 同端口互斥运行更简单但阻止三环境并存 | F02/FND-009/G01 |
 | DDP-D05 认证引导 | 受信启动器与一次性本机 bootstrap，精确 origin 短期内存凭据及服务端 audience 绑定 | cookie 需另审不同主机和传输边界，不能依赖不同端口隔离 | F02/G01 |
 | DDP-D06 保留 | 事实事件长期保留，SSE 重放窗口可裁剪 | 删除事实事件需单独归档恢复设计 | B03/G01 |
 | DDP-D07 进度 | 未批准权重前返回 null 和缺失原因 | 任意任务比例会制造未授权完成度 | A03/所有者 |
 
-这些是可审查的下选建议。未解决项不能通过实现者自行推断成为 accepted。源页面含重复空缺段落，本稿没有补造被删去的设计决策。详细请求、UI 状态和桥接映射在另两份文件中定义。[API 与 UI](DDP-00-API-AND-UI.md) [数据和事件](DDP-00-DATA-AND-EVENTS.md)
+DDP-D02 的版本化信封、DDP-D04 库身份和 DDP-D06 事实保留是 DDP-01 的候选输入。DDP-D03、DDP-D05、DDP-D07 由对应责任人在各消费阶段前完成审查。详细请求、UI 状态和桥接映射见两份契约。[API 与 UI](DDP-00-API-AND-UI.md) · [数据和事件](DDP-00-DATA-AND-EVENTS.md)
 
 ## 7 实施准入
 
-DDP-00 可以先做设计和只读审计。正式 Dashboard 与主应用初始化均须具备各自依赖兼容性与锁定证据，以及 G1 所要求的 FND-011 独立 QA 和所有者正式验收。DDP-00 独立审查是 DDP-01 和 Dashboard 初始化的额外前置，不是主应用初始化的额外门禁。DDP-00 文档交付不解除 FND-011，也不解除 P0-02 源码与 manifest 缺口。本次未初始化应用、安装依赖、运行服务或修改数据库。[验收矩阵](DDP-00-SECURITY-AND-VALIDATION.md)
+FND-011 与 G1 已获所有者批准。DDP-01-ROUND 还需 DDP-00 的数据契约独立审查、相同锁文件的 Windows 兼容证据和登记的任务范围。正式服务、DDL 与迁移从各自任务进入验收。[验收矩阵](DDP-00-SECURITY-AND-VALIDATION.md)
