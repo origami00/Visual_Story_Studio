@@ -152,10 +152,7 @@ pub async fn execute(
                 .await
                 {
                     Err(persist::PersistError::Conflict)
-                        if persist::known_snapshot(store, b, &locator, &snapshot_id).await? =>
-                    {
-                        ()
-                    }
+                        if persist::known_snapshot(store, b, &locator, &snapshot_id).await? => {}
                     result => result?,
                 }
             }
