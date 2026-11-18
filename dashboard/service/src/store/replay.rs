@@ -27,6 +27,7 @@ pub(crate) struct RoundSnapshot {
     pub repository_id: String,
     pub tasks: Vec<SnapshotTask>,
     pub sessions: Vec<SnapshotSession>,
+    pub evidence: Vec<SnapshotEvidence>,
 }
 
 #[derive(Debug, Serialize)]
@@ -42,6 +43,15 @@ pub(crate) struct SnapshotTask {
     pub owner_agent_uuid: Option<String>,
     pub reviewer_agent_uuid: Option<String>,
     pub archived_at: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct SnapshotEvidence {
+    pub evidence_id: String,
+    pub kind: String,
+    pub trust_level: String,
+    pub captured_at: String,
+    pub exit_code: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -157,6 +167,16 @@ impl RoundStore {
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()?;
 
+        let evidence = sqlx::query("SELECT evidence_id, kind, trust_level, captured_at, exit_code FROM evidence WHERE project_id = ? ORDER BY captured_at, evidence_id")
+            .bind(project).fetch_all(&mut *transaction).await?.into_iter().map(|row| {
+                Ok(SnapshotEvidence {
+                    evidence_id: row.try_get("evidence_id")?,
+                    kind: row.try_get("kind")?,
+                    trust_level: row.try_get("trust_level")?,
+                    captured_at: row.try_get("captured_at")?,
+                    exit_code: row.try_get("exit_code")?,
+                })
+            }).collect::<Result<Vec<_>, sqlx::Error>>()?;
         transaction.commit().await?;
         Ok(Some(RoundSnapshot {
             bounds: ReplayBounds { head, floor },
@@ -165,6 +185,7 @@ impl RoundStore {
             repository_id,
             tasks,
             sessions,
+            evidence,
         }))
     }
 
@@ -319,6 +340,33 @@ mod tests {
         assert_eq!(session["session_number"], "9007199254740993");
         assert!(session.get("initiator").is_none());
         assert!(store.round_snapshot("absent").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn evidence_snapshot_is_exact_project_and_public_fields_only() {
+        let mut store = fixture().await;
+        for project in ["synthetic-a", "synthetic-b"] {
+            sqlx::query("INSERT INTO evidence(project_id,evidence_id,kind,source_id,principal_id,trust_level,content_hash,controlled_locator,captured_at,command_arguments_json,exit_code) VALUES (?,?,'test','synthetic-source','synthetic-private-principal','observed',zeroblob(32),'private-path','2026-01-01T00:00:00Z','[\"private-argument\"]',7)")
+                .bind(project).bind(format!("evidence-{project}"))
+                .execute(&mut store.connection).await.unwrap();
+        }
+        let snapshot = store.round_snapshot("synthetic-a").await.unwrap().unwrap();
+        assert_eq!(snapshot.evidence.len(), 1);
+        let value = serde_json::to_value(&snapshot.evidence[0]).unwrap();
+        assert_eq!(value.as_object().unwrap().len(), 5);
+        assert_eq!(value["evidence_id"], "evidence-synthetic-a");
+        assert_eq!(value["kind"], "test");
+        assert_eq!(value["trust_level"], "observed");
+        assert_eq!(value["captured_at"], "2026-01-01T00:00:00Z");
+        assert_eq!(value["exit_code"], 7);
+        for forbidden in [
+            "controlled_locator",
+            "principal_id",
+            "command_arguments_json",
+            "source_id",
+        ] {
+            assert!(value.get(forbidden).is_none());
+        }
     }
 
     #[tokio::test]

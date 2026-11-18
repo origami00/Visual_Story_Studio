@@ -5,7 +5,9 @@ param(
 
     [guid]$ProjectId,
 
-    [switch]$VerifyOnly
+    [switch]$VerifyOnly,
+
+    [switch]$NoBrowser
 )
 
 Set-StrictMode -Version Latest
@@ -31,6 +33,32 @@ if ($PSBoundParameters.ContainsKey('ProjectId')) {
     $launch.ArgumentList.Add($ProjectId.ToString('D'))
 }
 
+$expectedProject = if ($PSBoundParameters.ContainsKey('ProjectId')) { $ProjectId.ToString('D') }
+$serveBrowser = -not ($NoBrowser -or $VerifyOnly)
+if ($serveBrowser) {
+    $launch.ArgumentList.Add('--browser-resources')
+    $launch.ArgumentList.Add((Join-Path $repo 'dashboard/web/dist'))
+}
+
+function Read-DashboardCommand {
+    $line = [System.Text.StringBuilder]::new(13)
+    $overflow = $false
+    while ($true) {
+        $key = [Console]::ReadKey($true)
+        if ($key.Key -eq [ConsoleKey]::Enter) {
+            if ($overflow) { return 'invalid' }
+            return $line.ToString()
+        }
+        if ($key.Key -eq [ConsoleKey]::Backspace) {
+            if ($line.Length -gt 0) { $line.Length-- }
+        } elseif ($line.Length -lt 13) {
+            [void]$line.Append($key.KeyChar)
+        } else {
+            $overflow = $true
+        }
+    }
+}
+
 $process = [System.Diagnostics.Process]::new()
 $process.StartInfo = $launch
 $started = $false
@@ -54,9 +82,10 @@ try {
     }
     $status = $readiness | ConvertFrom-Json
     $ports = @{ Development = 4310; Staging = 4311; Production = 4312 }
-    if ($status.origin -ne "http://127.0.0.1:$($ports[$Environment])" -or
-        $status.environment -ne $Environment.ToLowerInvariant()) {
-        throw 'Dashboard readiness does not match the selected environment.'
+    if ($status.origin -cne "http://127.0.0.1:$($ports[$Environment])" -or
+        $status.environment -cne $Environment.ToLowerInvariant() -or
+        $status.project_id -cne $expectedProject) {
+        throw 'Dashboard readiness does not match the selected origin, environment and project.'
     }
     [pscustomobject]@{
         Origin = $status.origin
@@ -64,7 +93,26 @@ try {
         Instance = $status.instance_id
         Project = $status.project_id
     }
-    if (-not $VerifyOnly) {
+    if ($serveBrowser) {
+        Write-Host "Open $($status.origin) in the browser."
+        Write-Host 'Compare the browser code, then type pair CODE and press Enter. Input is hidden. Press Enter on a blank line or type stop to exit.'
+        while (-not $process.HasExited) {
+            $command = Read-DashboardCommand
+            if ($command -ceq 'stop' -or $command -ceq '') { break }
+            if ($command -cnotmatch '\Apair [0-9A-F]{8}\z') {
+                Write-Host 'Invalid command. Enter pair followed by eight uppercase hexadecimal characters.'
+                continue
+            }
+            $process.StandardInput.WriteLine($command)
+            $process.StandardInput.Flush()
+            $reply = $process.StandardOutput.ReadLineAsync().WaitAsync([TimeSpan]::FromSeconds(5)).GetAwaiter().GetResult()
+            switch -CaseSensitive ($reply) {
+                'VSS_PAIR_ACCEPTED' { Write-Host 'Pairing accepted.' }
+                'VSS_PAIR_REJECTED' { Write-Host 'Pairing rejected or expired. Check the code shown in the browser.' }
+                default { throw 'Dashboard returned an unexpected control response.' }
+            }
+        }
+    } elseif (-not $VerifyOnly) {
         Write-Host 'Dashboard is running. Press Enter to stop it.'
         [void][Console]::ReadLine()
     }

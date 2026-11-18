@@ -56,3 +56,12 @@ FND-005 已按验收包所列 Windows x64 Foundation 范围验收。11 月 15 �
 P1-01..08 按原路线图保留 proposed；高级 P2 为 deferred。没有冻结版本、允许路径或验收条件的实现任务不得进入 ready。任务状态不从 Agent 自述自动提升。最新执行结果见本轮 DevelopmentReport。
 
 FND-005 后续证据见 docs/development/reports/2026-11-15-fnd005-development-report.md；子任务 PATH/LINK/DEPS/SQLITE/TAURI 均提交 review，独立 G01 复核与 PR #3 交接。FND-005-R1 保留为前轮历史记录，FND-011 不因此解除。
+
+## 首版每轮开发面板 · 2026-11-18
+
+DDP-03-ROUND 的项目快照和 SSE 由所有者复核后随 PR #41 合入，主干 Foundation 成功。下表跟踪首版 ROUND 子集。 [PR #41](https://github.com/origami00/Visual_Story_Studio/pull/41) · [合并后 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/44232431248)
+
+| ID | 主责 | 技术复核 | 状态 | 依赖与验收 |
+|---|---|---|---|---|
+| DDP-04-ROUND | D01 | G04、F02 | review | DDP-03-ROUND、T04。浏览器首屏、私有终端认证、真实读取与断线恢复通过合成验证。 [A–G](docs/development/reports/2026-11-18-ddp04-round-development-report.md) |
+| DDP-05-ROUND | E03 | G03 | proposed | DDP-04-ROUND 经所有者复核和合入后推进。验证两处合成工作树的 Git 观察与带源码版本的测试、构建证据。 [准入记录](docs/development/dashboard/DDP-00-ROUND-ADMISSION.md) |

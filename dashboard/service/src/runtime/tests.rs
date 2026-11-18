@@ -509,13 +509,18 @@ impl Frames {
     }
 }
 
-async fn register_event_fixture(store: &mut RoundStore, project_id: &str, repository_id: &str) {
+async fn register_event_fixture(
+    store: &mut RoundStore,
+    project_id: &str,
+    repository_id: &str,
+    name: &str,
+) {
     use crate::*;
     store
         .register_project(NewProject {
             project_id,
             repository_id,
-            name: repository_id,
+            name,
         })
         .await
         .unwrap();
@@ -594,8 +599,8 @@ async fn scoped_ingest_and_sse_replay_survive_client_disconnect() {
         })
         .await
         .unwrap();
-    register_event_fixture(&mut seeded.store, ALPHA, "alpha").await;
-    register_event_fixture(&mut seeded.store, BETA, "beta").await;
+    register_event_fixture(&mut seeded.store, ALPHA, "alpha", "alpha").await;
+    register_event_fixture(&mut seeded.store, BETA, "beta", "beta").await;
 
     seeded
         .store
@@ -886,4 +891,216 @@ async fn scoped_ingest_and_sse_replay_survive_client_disconnect() {
     server.stop().await;
     drop(frames);
     drop(reconnected);
+}
+
+/// Run explicitly with VSS_DASHBOARD_FIXTURE_DIST set to a built Vite dist and
+/// standard input redirected by the local acceptance controller.
+#[tokio::test]
+#[ignore = "interactive synthetic browser acceptance fixture"]
+async fn browser_fixture() {
+    use crate::{AgentExecution, EventInput, EventKind, EventScope, NewAgent};
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+
+    const EMPTY: &str = "10000000-0000-4000-8000-000000000003";
+    let empty = std::env::var_os("VSS_DASHBOARD_FIXTURE_EMPTY").is_some_and(|value| value == "1");
+    let dist = PathBuf::from(
+        std::env::var_os("VSS_DASHBOARD_FIXTURE_DIST").expect("set the fixture dist path"),
+    );
+    let fixture = tempfile::tempdir().unwrap();
+    let env = Environment::Development;
+    let mut seed = Runtime::start_in(fixture.path(), options(env), 0)
+        .await
+        .unwrap();
+    seed.store
+        .register_agent(NewAgent {
+            agent_uuid: STREAM_AGENT,
+            agent_id: "A01",
+            role: "fixture",
+        })
+        .await
+        .unwrap();
+    seed.store
+        .register_project(NewProject {
+            project_id: EMPTY,
+            repository_id: "empty",
+            name: "Synthetic Empty",
+        })
+        .await
+        .unwrap();
+    register_event_fixture(&mut seed.store, ALPHA, "alpha", "Synthetic Alpha").await;
+    register_event_fixture(&mut seed.store, BETA, "beta", "Synthetic Beta").await;
+    for (project, event) in [
+        (ALPHA, "60000000-0000-4000-8000-000000000010"),
+        (BETA, FOREIGN_EVENT),
+    ] {
+        seed.store
+            .append_event(
+                EventScope {
+                    project_id: project,
+                    source_id: "fixture-source",
+                    principal_id: "fixture-principal",
+                },
+                EventInput {
+                    schema_version: 1,
+                    event_id: event,
+                    kind: EventKind::AgentStarted,
+                    idempotency_key: "fixture-seed",
+                    development_session_id: STREAM_SESSION,
+                    task_uuid: None,
+                    agent: Some(AgentExecution {
+                        agent_uuid: STREAM_AGENT,
+                        agent_session_id: STREAM_AGENT_SESSION,
+                    }),
+                    occurred_at: "2026-11-18T03:00:00Z",
+                    correlation_id: None,
+                    source_epoch: None,
+                    source_sequence: None,
+                    expected_version: None,
+                    payload_json: "{}",
+                },
+            )
+            .await
+            .unwrap();
+    }
+    let database = StoreFiles::in_root(&seed.lease._root).database;
+    seed.serve(future::ready(())).await.unwrap();
+    // Fixed rows exercise the real evidence read model and its public-field boundary.
+    let mut connection = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(database)
+            .foreign_keys(true),
+    )
+    .await
+    .unwrap();
+    for (project, evidence) in [
+        (ALPHA, "synthetic-alpha-evidence"),
+        (BETA, "synthetic-beta-evidence"),
+    ] {
+        sqlx::query(
+            r#"INSERT INTO evidence (
+                project_id, evidence_id, kind, source_id, principal_id,
+                trust_level, content_hash, controlled_locator, captured_at,
+                command_arguments_json, exit_code
+             ) VALUES (?, ?, 'test', 'fixture-source', 'fixture-principal',
+                'observed', zeroblob(32), 'synthetic-private-locator',
+                '2026-11-18T03:00:00Z', '["synthetic-private-argument"]', 0)"#,
+        )
+        .bind(project)
+        .bind(evidence)
+        .execute(&mut connection)
+        .await
+        .unwrap();
+    }
+    connection.close().await.unwrap();
+
+    let mut scoped = options(env);
+    scoped.project_id = Some(if empty { EMPTY } else { ALPHA }.into());
+    getrandom::fill(&mut scoped.bootstrap).unwrap();
+    let mut bearer = [0; 32];
+    let mut csrf = [0; 32];
+    getrandom::fill(&mut bearer).unwrap();
+    getrandom::fill(&mut csrf).unwrap();
+    let runtime = Runtime::start_in(fixture.path(), scoped, 0)
+        .await
+        .unwrap()
+        .with_browser(&dist)
+        .unwrap();
+    let runtime = if empty {
+        runtime
+    } else {
+        runtime
+            .with_adapter(AdapterOptions {
+                project_id: ALPHA.into(),
+                source_id: "fixture-source".into(),
+                principal_id: "fixture-principal".into(),
+                development_session_id: STREAM_SESSION.into(),
+                agent_uuid: STREAM_AGENT.into(),
+                agent_session_id: STREAM_AGENT_SESSION.into(),
+                task_uuid: STREAM_TASK.into(),
+                bearer,
+                csrf,
+            })
+            .unwrap()
+    };
+    let address = runtime.address;
+    let approve = runtime.browser_approver();
+    let (events, mut incoming) = tokio::sync::mpsc::channel(1);
+    runtime
+        .run_verified(
+            async {
+                while incoming.recv().await.is_some() {
+                    if empty {
+                        println!("VSS_FIXTURE_EVENT_REJECTED");
+                    } else {
+                        tokio::time::timeout(
+                            Duration::from_secs(5),
+                            publish_fixture_event(
+                                address,
+                                &hex::encode(bearer),
+                                &hex::encode(csrf),
+                            ),
+                        )
+                        .await
+                        .expect("synthetic event timed out");
+                        println!("VSS_FIXTURE_EVENT_ACCEPTED");
+                    }
+                }
+            },
+            |ready| {
+                println!("\nVSS_FIXTURE_READY {}", serde_json::to_string(ready)?);
+                io::stdout().flush()?;
+                std::thread::Builder::new()
+                    .name("dashboard-fixture-control".into())
+                    .spawn(move || {
+                        let mut input = io::stdin().lock();
+                        while let Ok(Some(frame)) = control::read_control_frame(&mut input) {
+                            if frame == b"event" {
+                                if events.blocking_send(()).is_err() {
+                                    break;
+                                }
+                                continue;
+                            }
+                            match control::parse_control_command(&frame) {
+                                ControlCommand::Stop => break,
+                                ControlCommand::Pair(code) if approve(&code) => {
+                                    println!("VSS_PAIR_ACCEPTED")
+                                }
+                                _ => println!("VSS_PAIR_REJECTED"),
+                            }
+                        }
+                    })?;
+                Ok(())
+            },
+        )
+        .await
+        .unwrap();
+}
+
+async fn publish_fixture_event(address: SocketAddrV4, bearer: &str, csrf: &str) {
+    let mut client = Client::connect(address).await;
+    let response = client
+        .raw(
+            Method::POST,
+            &format!("/api/v1/sessions/{STREAM_SESSION}/events"),
+            Some(bearer),
+            &[
+                ("Content-Type", "application/json"),
+                ("Idempotency-Key", "fixture-task-start"),
+                ("X-VSS-CSRF-Token", csrf),
+            ],
+            Bytes::from(
+                serde_json::json!({
+                    "event_id": EVENT_ONE, "schema_version": 1, "kind": "task.started",
+                    "occurred_at": "2026-11-18T03:00:01Z", "task_uuid": STREAM_TASK,
+                    "expected_version": 0, "payload": {"name": "Synthetic task start"}
+                })
+                .to_string(),
+            ),
+        )
+        .await;
+    let (status, body) = receipt(response).await;
+    assert!(
+        matches!(status, StatusCode::OK | StatusCode::CREATED),
+        "{status}: {body}"
+    );
 }

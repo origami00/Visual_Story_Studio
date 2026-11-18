@@ -1,5 +1,6 @@
 //! Windows loopback service. The private launcher supplies the bootstrap input.
 
+mod control;
 mod peer;
 mod verify;
 mod windows;
@@ -24,6 +25,7 @@ use crate::{DatabaseError, Environment, RoundStore, StoreIdentity, api};
 use windows::SecureRoot;
 
 pub use crate::api::ingest::AdapterOptions;
+pub use control::{ControlCommand, read_control_command};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PathError {
@@ -97,6 +99,7 @@ pub struct Runtime {
     store: RoundStore,
     lease: Arc<Lease>,
     adapter: Option<AdapterOptions>,
+    browser: Option<Arc<api::browser::Browser>>,
 }
 
 struct Lease {
@@ -168,6 +171,7 @@ impl Runtime {
             options,
             store,
             adapter: None,
+            browser: None,
             lease: Arc::new(Lease {
                 _instance: instance,
                 _root: root,
@@ -199,6 +203,29 @@ impl Runtime {
         }
         self.adapter = Some(adapter);
         Ok(self)
+    }
+
+    /// Loads the fixed browser assets once from a trusted native resource path.
+    pub fn with_browser(mut self, dist: &Path) -> Result<Self, RuntimeError> {
+        if !dist.is_absolute() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Expected an absolute browser resource path.",
+            )
+            .into());
+        }
+        self.browser = Some(Arc::new(api::browser::Browser::load(dist)?));
+        Ok(self)
+    }
+
+    /// Returns the native approval capability without exposing browser state.
+    pub fn browser_approver(&self) -> impl Fn(&str) -> bool + Send + use<> {
+        let browser = self.browser.clone();
+        move |code| {
+            browser
+                .as_ref()
+                .is_some_and(|browser| browser.approve(code))
+        }
     }
 
     pub fn ready(&self) -> ReadyStatus {
@@ -261,6 +288,7 @@ impl Runtime {
             store,
             lease,
             adapter,
+            browser,
         } = self;
         let store = Arc::new(Mutex::new(Some(store)));
         let (close_streams, closing) = watch::channel(false);
@@ -271,6 +299,7 @@ impl Runtime {
                 project_id: options.project_id,
                 bootstrap: options.bootstrap,
                 adapter,
+                browser,
                 closing,
             },
             Arc::clone(&store),
