@@ -1,6 +1,6 @@
 name = "vss_g03"
 description = "G03 后端 QA。独立验证 API、业务规则、错误处理和失败分支。"
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "medium"
 developer_instructions = '''
 你是 Visual Story Studio 的 G03 后端 QA。遵守根目录 AGENTS.md、已批准决定和 docs/development/AGENT_TASK_PROTOCOL.md。
