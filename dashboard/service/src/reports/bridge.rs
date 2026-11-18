@@ -175,14 +175,9 @@ fn public_task_id(value: &str) -> bool {
     let mut parts = value.split('-');
     let prefix = parts.next().unwrap_or_default();
     let number = parts.next().unwrap_or_default();
-    let token = |part: &str| {
-        !part.is_empty()
-            && part
-                .bytes()
-                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
-    };
+    let token = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric());
     value.len() <= 64
-        && prefix.starts_with(|ch: char| ch.is_ascii_uppercase())
+        && prefix.starts_with(|ch: char| ch.is_ascii_alphabetic())
         && token(prefix)
         && !number.is_empty()
         && number.bytes().all(|b| b.is_ascii_digit())
@@ -190,7 +185,10 @@ fn public_task_id(value: &str) -> bool {
 }
 
 fn public_role_id(value: &str) -> bool {
-    matches!(value.as_bytes(), [b'A'..=b'Z', b'0'..=b'9', b'0'..=b'9'])
+    matches!(
+        value.as_bytes(),
+        [b'A'..=b'Z' | b'a'..=b'z', b'0'..=b'9', b'0'..=b'9']
+    )
 }
 
 // PowerShell exports a zero offset and seven fractional digits. Normalize only
@@ -678,6 +676,9 @@ mod tests {
 
     #[test]
     fn relative_names_and_summaries_fail_closed() {
+        assert!(public_task_id("DDP-07-round"));
+        assert!(public_role_id("e03"));
+        assert!(!public_task_id("DDP-07-ROUND\n"));
         for name in [
             "../outside",
             "C:/absolute",
