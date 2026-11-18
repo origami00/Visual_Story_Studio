@@ -390,6 +390,7 @@ async fn actual_test_build_receipts_retries_failures_and_invalid_inputs() {
     let original: Value =
         serde_json::from_slice(&fs::read(f.inbox.join(format!("{}.json", id(21)))).unwrap())
             .unwrap();
+    original["exit_code"] = json!(0);
     let old_sha = original["source_sha"].as_str().unwrap().to_owned();
     fs::write(
         f.trees[0].join("new-revision.txt"),
