@@ -262,6 +262,32 @@ pub(super) async fn collect(
         );
     }
 
+    for (&(task, worktree_id), snapshot) in &heads {
+        let Some(sha) = snapshot.head_sha.as_deref().filter(|sha| valid_sha(sha)) else {
+            continue;
+        };
+        let task = task_label(task);
+        let worktree = worktrees[worktree_id];
+        for (is_test, kind) in [(true, "test"), (false, "build")] {
+            if !runs.iter().any(|run| {
+                run.task_uuid == snapshot.task_uuid
+                    && run.worktree_id == worktree_id
+                    && run.is_test == is_test
+                    && run.source_sha == sha
+                    && run.log_id.is_some()
+                    && run.result().1.is_none()
+            }) {
+                fragment.line(
+                    "D",
+                    EntryKind::Gap,
+                    format!("{task}, worktree {worktree}, observed HEAD {sha}. Local {kind} outcome for this SHA is unavailable."),
+                    vec![format!("event:{}", snapshot.event_id), format!("evidence:{}", snapshot.event_id)],
+                    cutoff,
+                );
+            }
+        }
+    }
+
     for task in tasks {
         let label = task_label(&task);
         if !heads.keys().any(|(id, _)| *id == task) {
@@ -623,6 +649,17 @@ impl Run {
             {
                 ("reported test success for the recorded SHA", None)
             }
+            (_, true, "project.updated")
+                if self.is_test
+                    && self.exit_code == 0
+                    && self.total.is_some()
+                    && self.total == self.skipped =>
+            {
+                (
+                    "receipt reports zero executed tests",
+                    Some("the receipt reports zero executed tests"),
+                )
+            }
             (_, true, "project.updated") if self.is_test && self.exit_code == 0 => (
                 "unknown",
                 Some("the test receipt gives no count of tests executed"),
@@ -810,18 +847,31 @@ mod tests {
             .execute(&mut db)
             .await
             .unwrap();
-        sqlx::raw_sql(&format!("
+        sqlx::raw_sql("
             PRAGMA foreign_keys=ON;
             INSERT INTO projects(project_id,repository_id,name) VALUES ('p','repo','Synthetic');
             INSERT INTO event_sources(project_id,source_id,principal_id,source_kind)
                 VALUES ('p','source','operator','operator');
             INSERT INTO development_sessions(project_id,session_id,session_number,initiator)
                 VALUES ('p','round',1,'operator'), ('p','other',2,'operator');
-            INSERT INTO development_tasks(project_id,task_uuid,task_id,title,initial_status)
-                VALUES ('p','{TASK}','DDP-07','Synthetic','ready');
-            INSERT INTO development_session_tasks VALUES ('p','round','{TASK}'), ('p','other','{TASK}');
             INSERT INTO worktree_registry VALUES ('p','w1','private locator'), ('p','w2','another locator');
-        ")).execute(&mut db).await.unwrap();
+        ").execute(&mut db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO development_tasks(project_id,task_uuid,task_id,title,initial_status)
+            VALUES ('p',?,'DDP-07','Synthetic','ready')",
+        )
+        .bind(TASK)
+        .execute(&mut db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO development_session_tasks VALUES ('p','round',?), ('p','other',?)",
+        )
+        .bind(TASK)
+        .bind(TASK)
+        .execute(&mut db)
+        .await
+        .unwrap();
         db
     }
 
@@ -963,6 +1013,12 @@ mod tests {
         assert!(run_text(&second, 4).contains("cargo test"));
         assert!(run_text(&second, 5).contains("Outcome unknown"));
         assert!(run_text(&second, 5).contains("unknown total, unknown failed and unknown skipped"));
+        assert!(second.entries.iter().any(|(section, entry)| {
+            section == "D"
+                && matches!(entry.kind, EntryKind::Gap)
+                && entry.text.contains(NEW)
+                && entry.text.contains("Local test outcome")
+        }));
         assert!(!first.evidence_ids.contains(&id(6)));
         assert!(!second.evidence_ids.contains(&id(7)));
         assert!(second.evidence_ids.contains(&format!("{}:log", id(3))));
