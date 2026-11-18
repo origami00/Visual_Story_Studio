@@ -59,3 +59,13 @@ cargo +1.100.0 build --locked --manifest-path dashboard/service/Cargo.toml --rel
 | GET `/api/v1/project` | 已认证且与令牌绑定的项目读取 |
 
 请求和响应使用 Authorization 和进程内有效期。浏览器配对界面与持久游标分别随 DDP-04 和 DDP-03 接入。测试在临时目录和回环端口验证启动、认证、关闭及重启，实际安装目录由后续发布验收覆盖。
+
+## DDP-03-ROUND 事件与恢复
+
+`GET /api/v1/project/overview?snapshot=full` 返回 SQLite 同一读事务中的任务、开发会话和持久水位。客户端安装快照后通过 `GET /api/v1/events/stream?after=H` 首连。断线时使用已应用的 `Last-Event-ID`，并提交快照返回的 `X-VSS-Data-Generation` 和 `X-VSS-Scope-Binding`。游标使用十进制字符串。旧数据代次、旧作用域或热窗口之前的游标返回 410，客户端重取快照。
+
+快照和 SSE 使用本实例的项目只读令牌。提交唤醒用于降低通知延迟，持久 SQLite 顺序扫描用于恢复。每次查询读取有限批次，发送阶段释放库锁。服务关闭和认证过期会结束流。热回放窗口使用七天的数据库接收时间边界，历史事实仍存于状态库。
+
+`POST /api/v1/sessions/{session_id}/events` 接收同一开发会话的单个已登记 Agent 事件。原生受信宿主通过 `Runtime::with_adapter` 配置一个绑定项目、来源、主体、会话和任务的独立短期授权，运行时重新核验来源权限与任务归属。写请求需要精确 Host/Origin、专用 Bearer、独立 CSRF 及 `Idempotency-Key`。受信宿主为每个实例与授权独立生成新的密码学随机凭据，并在发送凭据之前核对连接所属进程。默认 PowerShell 启动模式使用只读范围。适配器凭据的实际分发和浏览器缓存分别由后续接入阶段交付。
+
+重复事件使用原序号回执。状态投影与事件在同一事务提交。客户端提交本地投影及游标后可以用该游标续读。浏览器 IndexedDB、标签页缓存和页面集成在 DDP-04 验证。

@@ -18,10 +18,12 @@ use std::time::Duration;
 use axum::Extension;
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
-use tokio::sync::{Mutex, oneshot};
+use tokio::sync::{Mutex, oneshot, watch};
 
 use crate::{DatabaseError, Environment, RoundStore, StoreIdentity, api};
 use windows::SecureRoot;
+
+pub use crate::api::ingest::AdapterOptions;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PathError {
@@ -60,6 +62,8 @@ pub enum RuntimeError {
     RemainingSidecars,
     #[error("the configured project is absent or invalid")]
     InvalidProject,
+    #[error("trusted event adapter does not match the configured project or credential scope")]
+    InvalidAdapter,
     #[error("Windows cryptographic randomness is unavailable")]
     RandomUnavailable,
     #[error("dashboard database lifecycle check failed: {0}")]
@@ -92,6 +96,7 @@ pub struct Runtime {
     options: LaunchOptions,
     store: RoundStore,
     lease: Arc<Lease>,
+    adapter: Option<AdapterOptions>,
 }
 
 struct Lease {
@@ -162,6 +167,7 @@ impl Runtime {
             identity,
             options,
             store,
+            adapter: None,
             lease: Arc::new(Lease {
                 _instance: instance,
                 _root: root,
@@ -169,7 +175,33 @@ impl Runtime {
         })
     }
 
-    fn ready(&self) -> ReadyStatus {
+    /// A trusted native launcher may attach one already registered writer.
+    /// The event store rechecks its source and task assignment for every write.
+    pub fn with_adapter(mut self, adapter: AdapterOptions) -> Result<Self, RuntimeError> {
+        if self.options.project_id.as_deref() != Some(adapter.project_id.as_str())
+            || adapter.source_id.trim().is_empty()
+            || adapter.principal_id.trim().is_empty()
+            || [
+                &adapter.development_session_id,
+                &adapter.agent_uuid,
+                &adapter.agent_session_id,
+                &adapter.task_uuid,
+            ]
+            .into_iter()
+            .any(|id| !crate::store::is_uuid(id))
+            || adapter.bearer == [0; 32]
+            || adapter.csrf == [0; 32]
+            || adapter.bearer == adapter.csrf
+            || adapter.bearer == self.options.bootstrap
+            || adapter.csrf == self.options.bootstrap
+        {
+            return Err(RuntimeError::InvalidAdapter);
+        }
+        self.adapter = Some(adapter);
+        Ok(self)
+    }
+
+    pub fn ready(&self) -> ReadyStatus {
         ReadyStatus {
             origin: format!("http://{}", self.address),
             environment: self.identity.environment.as_str(),
@@ -216,7 +248,8 @@ impl Runtime {
         }
     }
 
-    async fn serve(
+    /// Starts the authenticated adapter for a trusted native host.
+    pub async fn serve(
         self,
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> Result<(), RuntimeError> {
@@ -227,14 +260,18 @@ impl Runtime {
             options,
             store,
             lease,
+            adapter,
         } = self;
         let store = Arc::new(Mutex::new(Some(store)));
+        let (close_streams, closing) = watch::channel(false);
         let app = api::router(
             api::RouterOptions {
                 authority: address.to_string(),
                 identity,
                 project_id: options.project_id,
                 bootstrap: options.bootstrap,
+                adapter,
+                closing,
             },
             Arc::clone(&store),
         )
@@ -250,6 +287,7 @@ impl Runtime {
             tokio::select! {
                 result = &mut service => result.map_err(RuntimeError::Io),
                 () = shutdown => {
+                    close_streams.send_replace(true);
                     let _ = begin_drain.send(());
                     match tokio::time::timeout(DRAIN_LIMIT, &mut service).await {
                         Ok(result) => result.map_err(RuntimeError::Io),
@@ -261,6 +299,7 @@ impl Runtime {
         // Taking the slot prevents further DB access even if an HTTP connection
         // is still draining or the server returned an error. Keep the lease
         // throughout the explicit SQLite close in every branch.
+        close_streams.send_replace(true);
         let database = store.lock().await.take();
         let closed = match database {
             Some(database) => database.close().await.map_err(RuntimeError::Storage),

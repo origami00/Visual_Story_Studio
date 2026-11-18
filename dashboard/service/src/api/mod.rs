@@ -1,7 +1,10 @@
-//! Read-only, exact-origin HTTP boundary for the trusted local ROUND launcher.
+//! Exact-origin HTTP boundary for the trusted local ROUND launcher.
 //!
 //! The launcher owns pipe delivery of `bootstrap` and validates the database
 //! identity before constructing this router. No request can select its audience.
+
+pub(crate) mod ingest;
+mod replay;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -15,6 +18,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use tokio::sync::watch;
 
 const BOOTSTRAP_LIFETIME: Duration = Duration::from_secs(60);
 const TOKEN_LIFETIME: Duration = Duration::from_secs(300);
@@ -25,6 +29,8 @@ pub(crate) struct RouterOptions {
     pub identity: crate::StoreIdentity,
     pub project_id: Option<String>,
     pub bootstrap: [u8; 32],
+    pub adapter: Option<ingest::AdapterOptions>,
+    pub closing: watch::Receiver<bool>,
 }
 
 struct HttpState {
@@ -37,6 +43,9 @@ struct HttpState {
     project_id: Option<String>,
     store: Arc<tokio::sync::Mutex<Option<crate::RoundStore>>>,
     auth: Mutex<AuthState>,
+    adapter: Option<ingest::Credential>,
+    commit_watch: watch::Sender<u64>,
+    closing: watch::Receiver<bool>,
 }
 
 #[derive(Clone)]
@@ -109,16 +118,27 @@ pub(crate) fn router(
         project_id: options.project_id,
         store,
         auth: Mutex::new(auth),
+        adapter: options.adapter.map(ingest::Credential::from_options),
+        commit_watch: watch::channel(0).0,
+        closing: options.closing,
     });
 
     Router::new()
         .route("/api/v1/system/health", get(health))
-        .route("/api/v1/auth/bootstrap", post(bootstrap))
+        .route(
+            "/api/v1/auth/bootstrap",
+            post(bootstrap).layer(DefaultBodyLimit::max(BOOTSTRAP_BODY_LIMIT)),
+        )
+        .route(
+            "/api/v1/sessions/{session_id}/events",
+            post(ingest::append).layer(DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route("/api/v1/project/overview", get(replay::overview))
+        .route("/api/v1/events/stream", get(replay::stream))
         .route("/api/v1/system/status", get(status))
         .route("/api/v1/project", get(project))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
-        .layer(DefaultBodyLimit::max(BOOTSTRAP_BODY_LIMIT))
         .layer(middleware::from_fn_with_state(state.clone(), boundary))
         .with_state(state)
 }

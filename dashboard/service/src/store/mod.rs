@@ -19,10 +19,7 @@ pub use events::{
 };
 pub use projection::{ProjectionError, SnapshotSeal, TaskState};
 pub use registry::*;
-pub(crate) use replay::{
-    REPLAY_LIMIT, ReplayBatch, ReplayBounds, ReplayRow, RoundSnapshot, SnapshotSession,
-    SnapshotTask,
-};
+pub(crate) use replay::{REPLAY_LIMIT, ReplayBatch, ReplayRow};
 
 /// Owns one SQLite connection. Application callers serialize a single owner's operations.
 pub struct RoundStore {
