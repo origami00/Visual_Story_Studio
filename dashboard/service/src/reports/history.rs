@@ -250,6 +250,35 @@ fn decode(
     ))
 }
 
+fn public_report(sections: &[Section], coverage: &CoverageIndex) -> bool {
+    coverage
+        .gaps
+        .iter()
+        .all(|gap| super::public_text(gap, 16_384))
+        && coverage.sources.iter().all(|source| {
+            super::public_text(&source.kind, 256) && super::public_text(&source.label, 4_096)
+        })
+        && sections.iter().all(|section| {
+            super::public_text(&section.title, 512)
+                && section.entries.iter().all(|entry| {
+                    super::public_text(&entry.text, 16_384)
+                        && (!matches!(entry.kind, super::EntryKind::Declaration)
+                            || !entry.source_ids.iter().any(|id| {
+                                coverage.sources.iter().any(|source| {
+                                    &source.id == id
+                                        && (source.kind == "operator_declaration"
+                                            || matches!(
+                                                source.label.as_str(),
+                                                "Authenticated session initiator submission"
+                                                    | "Operator session creation"
+                                            ))
+                                })
+                            })
+                            || super::public_declaration(&entry.text, 16_384))
+                })
+        })
+}
+
 /// Read sealed bytes only, verify the supported public shape and its stored hash.
 /// A missing revision is NotFound; an incompatible shape is Unsupported, while
 /// a known-format hash or sealed evidence-link mismatch is Integrity.
@@ -289,6 +318,11 @@ pub async fn report(
     let hash = super::report_hash(project, session_id, &id, rev, &cutoff, &sections, &coverage)?;
     if hash != hex::encode(row.try_get::<Vec<u8>, _>("content_hash")?) {
         return Err(ReportError::Integrity);
+    }
+    // Matching hashes prove immutability, not suitability for a browser. Earlier
+    // writers may have sealed private prose; refuse it without echoing contents.
+    if !public_report(&sections, &coverage) {
+        return Err(ReportError::Unsupported);
     }
     let source_ids: std::collections::BTreeSet<_> =
         coverage.sources.iter().map(|s| &s.id).collect();
@@ -531,6 +565,70 @@ mod tests {
                 .revision,
             1
         );
+    }
+
+    #[tokio::test]
+    async fn matching_hash_does_not_publish_unsafe_historical_text() {
+        let mut store = fixture().await;
+        sealed(&mut store, 1, r"C:\Users\synthetic\private", false).await;
+        assert!(matches!(
+            report(&mut store, PROJECT, SESSION, Some(1)).await,
+            Err(ReportError::Unsupported)
+        ));
+        assert_eq!(
+            session(&mut store, PROJECT, SESSION)
+                .await
+                .unwrap()
+                .revisions
+                .len(),
+            1
+        );
+        assert_eq!(
+            sessions(&mut store, PROJECT, None, 1).await.unwrap().len(),
+            1
+        );
+    }
+
+    #[test]
+    fn historical_privacy_checks_cover_all_prose_and_attributed_declarations() {
+        let base_sections: Vec<Section> = ["A", "B", "C", "D", "E", "F", "G"]
+            .iter()
+            .map(|code| Section {
+                code: code.to_string(),
+                title: "Safe".to_owned(),
+                entries: vec![],
+            })
+            .collect();
+        let base_coverage = serde_json::json!({"sources":[{
+            "id":format!("session:{SESSION}"), "kind":"operator_declaration", "label":"Summary"
+        }],"gaps":[]});
+        let unsafe_text = "token=synthetic-private-value";
+        for field in ["kind", "label"] {
+            let mut value = base_coverage.clone();
+            value["sources"][0][field] = unsafe_text.into();
+            let coverage: CoverageIndex = serde_json::from_value(value).unwrap();
+            assert!(!public_report(&base_sections, &coverage));
+        }
+        let mut value = base_coverage.clone();
+        value["gaps"] = serde_json::json!([unsafe_text]);
+        assert!(!public_report(
+            &base_sections,
+            &serde_json::from_value(value).unwrap()
+        ));
+        let coverage: CoverageIndex = serde_json::from_value(base_coverage).unwrap();
+        let mut sections = base_sections;
+        sections[0].entries.push(super::super::Entry {
+            kind: super::super::EntryKind::Declaration,
+            text: "a".repeat(64),
+            source_ids: vec![format!("session:{SESSION}")],
+            cutoff_sequence: "0".to_owned(),
+        });
+        assert!(!public_report(&sections, &coverage));
+        // Structured source hashes remain valid as ordinary observed facts.
+        sections[0].entries[0].kind = super::super::EntryKind::Fact;
+        assert!(public_report(&sections, &coverage));
+        sections[0].entries[0].text = unsafe_text.to_owned();
+        assert!(!public_report(&sections, &coverage));
     }
 
     #[tokio::test]
