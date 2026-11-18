@@ -314,13 +314,22 @@ async fn forbidden_rate_limited_and_offline_attempts_persist_deferral_across_res
         } else {
             let mut r = reply(json!({"message":"canned remote unavailable"}));
             r.status = status;
-            r.retry_after = Some("120".into());
+            if status == 429 {
+                r.retry_after = Some("120".into());
+            }
             Ok(r)
         };
         let fake = Fake::new(vec![(PR_PATH.into(), response)]);
         let view = sync_with(&mut store, &b, fake.clone()).await.unwrap();
         assert_eq!(view.ci, CiState::Unknown);
-        assert!(view.issue.is_some());
+        assert_eq!(
+            view.issue,
+            Some(match status {
+                403 => SyncIssue::Forbidden,
+                429 => SyncIssue::RateLimited,
+                _ => SyncIssue::Offline,
+            })
+        );
         assert!(view.last_success_at.is_none());
         assert!(view.next_sync_at > view.last_attempt_at.unwrap());
         fake.exhausted();
