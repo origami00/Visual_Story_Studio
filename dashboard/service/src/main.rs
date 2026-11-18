@@ -272,6 +272,21 @@ mod windows_main {
         use super::*;
 
         #[test]
+        fn github_request_accepts_a_private_token_only_for_sync_or_watch() {
+            let binding = serde_json::json!({"project_id":"p","source_id":"s","principal_id":"owner",
+                "development_session_id":"round","task_uuid":"task","pull_number":43});
+            let mut request = serde_json::json!({"binding":binding, "action":{"operation":"watch","token":"fixture-only"}});
+            let decoded: GitHubRequest = read_frame(request.to_string().as_bytes()).unwrap();
+            assert!(matches!(decoded.action, GitHubAction::Watch { .. }));
+            request["action"]["origin"] = "https://fixture.invalid".into();
+            assert!(read_frame::<GitHubRequest>(request.to_string().as_bytes()).is_err());
+            request["action"] = serde_json::json!({"operation":"register","target":{
+                "repository":"example/test","repository_id":12,"base_branch":"main","interval_seconds":300
+            },"token":"fixture-only"});
+            assert!(read_frame::<GitHubRequest>(request.to_string().as_bytes()).is_err());
+        }
+
+        #[test]
         fn local_request_uses_one_bounded_frame_and_rejects_paths_on_scan() {
             let mut request = serde_json::json!({
                 "binding":{"project_id":"p","source_id":"s","principal_id":"operator",

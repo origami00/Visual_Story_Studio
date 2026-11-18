@@ -136,22 +136,8 @@ pub(super) async fn register(
     b: &Binding,
     t: &Target,
 ) -> Result<(), StoreError> {
-    let parts: Vec<_> = t.repository.split('/').collect();
-    if parts.len() != 2
-        || parts.iter().any(|s| {
-            s.is_empty()
-                || !s
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
-        })
-        || t.repository_id == 0
-        || b.pull_number == 0
-        || b.pull_number > i64::MAX as u64
-        || t.base_branch.is_empty()
-        || !(60..=86400).contains(&t.interval_seconds)
-    {
-        return Err(StoreError::Invalid);
-    }
+    b.validate().map_err(|_| StoreError::Invalid)?;
+    t.validate().map_err(|_| StoreError::Invalid)?;
     let mut tx = store.connection.begin_with("BEGIN IMMEDIATE").await?;
     let repository = operator(&mut tx, b).await?;
     if (repository.bytes().all(|c| c.is_ascii_digit()) && repository != t.repository_id.to_string())
@@ -372,8 +358,8 @@ fn apply_sample(state: &mut State, sample: &Sample, at: i64) {
     state.view.issue = issue;
 }
 
-/// One indexed project query returns at most 256 summaries, independent of history
-/// size. SQLite ranks immutable versions; Rust never walks event history.
+/// Return the latest observation for each registered target (up to 256 per project).
+/// SQLite ranks the project's immutable history within the caller's read transaction.
 pub(crate) async fn project_views(
     db: &mut SqliteConnection,
     project: &str,

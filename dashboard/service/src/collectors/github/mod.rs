@@ -100,6 +100,8 @@ pub struct GitHubView {
     pub last_success_at: Option<i64>,
     pub last_success_head: Option<String>,
     pub issue: Option<SyncIssue>,
+    #[serde(default)]
+    pub fresh_until: Option<i64>,
     pub next_sync_at: i64,
 }
 
@@ -140,43 +142,44 @@ impl Target {
         let Some((owner, repo)) = self.repository.split_once('/') else {
             return Err(invalid());
         };
-        let name = |s: &str| {
-            !s.is_empty()
-                && s != "."
-                && s != ".."
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
-        };
-        let branch = &self.base_branch;
-        if owner.is_empty()
-            || owner.len() > 39
-            || owner.starts_with('-')
-            || owner.ends_with('-')
-            || !owner
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || c == b'-')
-            || repo.len() > 100
-            || !name(repo)
+        if !valid_repository(owner, repo)
             || !(1..=MAX_SAFE_ID).contains(&self.repository_id)
             || !(60..=86400).contains(&self.interval_seconds)
-            || branch.is_empty()
-            || branch.len() > 200
-            || branch.contains("..")
-            || branch.contains("@{")
-            || branch.starts_with('-')
-            || branch == "@"
-            || branch.ends_with('.')
-            || branch
-                .split('/')
-                .any(|seg| seg.is_empty() || seg.starts_with('.') || seg.ends_with(".lock"))
-            || branch
-                .chars()
-                .any(|c| c.is_control() || c.is_whitespace() || "~^:?*[\\#%".contains(c))
+            || !valid_branch_name(&self.base_branch)
         {
             return Err(invalid());
         }
         Ok(())
     }
+}
+
+fn valid_repository(owner: &str, repo: &str) -> bool {
+    (1..=39).contains(&owner.len())
+        && !owner.starts_with('-')
+        && !owner.ends_with('-')
+        && owner
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        && (1..=100).contains(&repo.len())
+        && !matches!(repo, "." | "..")
+        && repo
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+}
+
+fn valid_branch_name(branch: &str) -> bool {
+    (1..=255).contains(&branch.len())
+        && branch != "@"
+        && !branch.starts_with('-')
+        && !branch.ends_with('.')
+        && !branch.contains("..")
+        && !branch.contains("@{")
+        && branch
+            .split('/')
+            .all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock"))
+        && branch
+            .chars()
+            .all(|c| !c.is_control() && !c.is_whitespace() && !"~^:?*[\\%".contains(c))
 }
 
 pub async fn register(store: &mut RoundStore, b: &Binding, target: &Target) -> SyncResult<()> {

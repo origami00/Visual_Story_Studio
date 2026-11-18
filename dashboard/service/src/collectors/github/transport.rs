@@ -25,10 +25,10 @@ impl GitHubHttps {
     pub(crate) fn new(token: Option<String>) -> Result<Self, SyncIssue> {
         if token.as_deref().is_some_and(|value| {
             value.is_empty()
-                || value.len() > 512
+                || value.len() > 4096
                 || !value
                     .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"-._~+/=".contains(&byte))
         }) {
             return Err(SyncIssue::Protocol);
         }
@@ -59,17 +59,7 @@ fn allowed_path(path: &str) -> bool {
     else {
         return false;
     };
-    if owner.is_empty()
-        || owner.len() > 39
-        || !owner
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-        || repo.is_empty()
-        || matches!(repo, "." | "..")
-        || !repo
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
-    {
+    if !super::valid_repository(owner, repo) {
         return false;
     }
     if let Some(number) = endpoint.strip_prefix("pulls/") {
@@ -106,8 +96,8 @@ fn valid_branch(branch: &str) -> bool {
                 return false;
             };
             let value = (high << 4) | low;
-            // Refuse escapes whose decoded byte could alter the path or the request.
-            if value.is_ascii() && value != b'/' {
+            // Unreserved bytes must use their canonical spelling.
+            if value.is_ascii_alphanumeric() || b"-._~".contains(&value) {
                 return false;
             }
             decoded.push(value);
@@ -116,10 +106,7 @@ fn valid_branch(branch: &str) -> bool {
             return false;
         }
     }
-    std::str::from_utf8(&decoded).is_ok()
-        && decoded
-            .split(|byte| *byte == b'/')
-            .all(|part| !part.is_empty() && !matches!(part, b"." | b".."))
+    std::str::from_utf8(&decoded).is_ok_and(super::valid_branch_name)
 }
 
 fn hex_value(byte: u8) -> Option<u8> {
@@ -552,11 +539,12 @@ mod tests {
             "test\r\n",
             "test\0",
             "tést",
-            &"a".repeat(513),
+            &"a".repeat(4097),
         ] {
             assert!(GitHubHttps::new(Some(value.into())).is_err());
         }
         assert!(GitHubHttps::new(Some("test_value123".into())).is_ok());
+        assert!(GitHubHttps::new(Some("test.v2-value~+/=".into())).is_ok());
         assert!(GitHubHttps::new(None).is_ok());
     }
 

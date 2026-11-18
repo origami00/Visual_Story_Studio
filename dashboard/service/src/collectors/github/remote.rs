@@ -45,7 +45,7 @@ pub fn observe(client: &mut impl ReadTransport, target: &Target, number: u64, no
         issue: None,
         retry_not_before: None,
     };
-    if !valid_target(target) || number == 0 || !(0..MAX_RETRY_EPOCH).contains(&now) {
+    if target.validate().is_err() || number == 0 || !(0..MAX_RETRY_EPOCH).contains(&now) {
         sample.issue = Some(SyncIssue::Protocol);
         return sample;
     }
@@ -214,34 +214,6 @@ impl<T: ReadTransport> Reader<'_, T> {
         let body = serde_json::from_slice(&reply.body).map_err(|_| SyncIssue::Protocol)?;
         Ok((body, next))
     }
-}
-
-fn valid_target(target: &Target) -> bool {
-    let Some((owner, repo)) = target.repository.split_once('/') else {
-        return false;
-    };
-    let branch = &target.base_branch;
-    target.repository_id != 0
-        && (1..=39).contains(&owner.len())
-        && owner
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        && (1..=100).contains(&repo.len())
-        && !matches!(repo, "." | "..")
-        && repo
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-        && (1..=255).contains(&branch.len())
-        && branch != "@"
-        && !branch.ends_with('.')
-        && !branch.contains("..")
-        && !branch.contains("@{")
-        && branch
-            .split('/')
-            .all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock"))
-        && branch
-            .bytes()
-            .all(|b| !b.is_ascii_control() && !b" ~^:?*[\\".contains(&b))
 }
 
 fn encode_segment(value: &str) -> String {
