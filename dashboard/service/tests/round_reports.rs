@@ -286,6 +286,16 @@ impl Fixture {
         sqlx::query_scalar::<_,String>("SELECT evidence_id FROM report_sources WHERE project_id=? AND report_id=? AND revision=?")
             .bind(PROJECT).bind(&report.report_id).bind(report.revision).fetch_all(&mut self.db().await).await.unwrap().into_iter().collect()
     }
+    async fn remote_success_source(&self, expected_head: &str) -> String {
+        let (event, payload): (String, String) = sqlx::query_as(
+            "SELECT event_id,payload_json FROM development_events WHERE project_id=? AND development_session_id=? AND task_uuid=? AND json_extract(payload_json,'$.component')='github_collector_round_v1' ORDER BY sequence_number DESC LIMIT 1"
+        ).bind(PROJECT).bind(SESSION).bind(TASK).fetch_one(&mut self.db().await).await.unwrap();
+        let state: Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(state["view"]["ci"], "success");
+        assert_eq!(state["view"]["pr"]["head_sha"], expected_head);
+        assert_eq!(state["view"]["last_success_head"], expected_head);
+        format!("event:{event}")
+    }
     async fn trace_sources(&self, report: &Sealed) {
         let links = self.source_links(report).await;
         let mut evidence = BTreeSet::new();
@@ -453,6 +463,7 @@ async fn native_create_collect_finalize_read_and_explicit_late_revision_are_immu
     f.run(&mut store, &local, 2, None).await;
     f.run(&mut store, &local, 3, Some("passes")).await;
     remote(&mut store, &f.head()).await;
+    let remote_source = f.remote_success_source(&f.head()).await;
     let event_types: Vec<String> = sqlx::query_scalar(
         "SELECT event_type FROM development_events WHERE event_id IN (?,?,?) ORDER BY event_id",
     )
@@ -483,6 +494,21 @@ async fn native_create_collect_finalize_read_and_explicit_late_revision_are_immu
     f.trace_sources(&sealed).await;
     assert_eq!(sealed.revision, 1);
     assert_eq!(Some(sealed.content_hash.clone()), first.content_hash);
+    assert!(
+        sealed
+            .sections
+            .iter()
+            .find(|s| s.code == "D")
+            .unwrap()
+            .entries
+            .iter()
+            .any(|e| {
+                matches!(e.kind, EntryKind::Fact)
+                    && e.source_ids.contains(&remote_source)
+                    && e.text.contains(&f.head())
+            }),
+        "report quality facts must retain actual stored DDP06 observation and exact head"
+    );
     let links = f.source_links(&sealed).await;
     for n in [1, 2, 3] {
         assert!(
@@ -698,6 +724,7 @@ async fn old_sha_tests_builds_and_remote_success_are_not_current_quality_facts()
     f.run(&mut store, &local, 32, Some("passes")).await;
     let old = f.head();
     remote(&mut store, &old).await;
+    let remote_source = f.remote_success_source(&old).await;
     fs::write(f.tree.join("观察.txt"), "new committed head\n").unwrap();
     git(&f.git, &f.tree, &["add", "观察.txt"]);
     git(&f.git, &f.tree, &["commit", "-m", "synthetic new head"]);
@@ -742,7 +769,10 @@ async fn old_sha_tests_builds_and_remote_success_are_not_current_quality_facts()
     }
     assert!(
         report.sections.iter().flat_map(|s| &s.entries).any(|e| {
-            matches!(e.kind, EntryKind::Gap) && e.text.contains(&old) && e.text.contains(&current)
+            matches!(e.kind, EntryKind::Gap)
+                && e.source_ids.contains(&remote_source)
+                && e.text.contains(&old)
+                && e.text.contains(&current)
         }),
         "old remote success must have an explicit gap against the new local head"
     );
