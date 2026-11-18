@@ -29,7 +29,7 @@ impl From<sqlx::Error> for StoreError {
 
 pub(super) enum Begin {
     Due(Claim),
-    Wait(GitHubView),
+    Wait(Box<GitHubView>),
 }
 #[derive(Clone, Debug)]
 pub(super) struct Claim {
@@ -251,7 +251,7 @@ pub(super) async fn begin(store: &mut RoundStore, b: &Binding) -> Result<Begin, 
     if state.lease_until > at || state.view.next_sync_at > at {
         let view = display(state.view, at);
         tx.commit().await?;
-        return Ok(Begin::Wait(view));
+        return Ok(Begin::Wait(Box::new(view)));
     }
     let claim = start(&mut state, at)?;
     append(&mut tx, b, &state).await?;

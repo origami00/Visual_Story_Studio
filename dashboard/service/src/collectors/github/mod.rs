@@ -198,7 +198,7 @@ pub async fn sync_with<T: ReadTransport + Send + 'static>(
 ) -> SyncResult<GitHubView> {
     b.validate()?;
     let claim = match persist::begin(store, b).await? {
-        persist::Begin::Wait(view) => return Ok(view),
+        persist::Begin::Wait(view) => return Ok(*view),
         persist::Begin::Due(claim) => claim,
     };
     let target = claim.target.clone();
