@@ -395,3 +395,78 @@ async fn pagination_requires_all_results_and_enforces_four_page_cap() {
         store.close().await.unwrap();
     }
 }
+
+/// Opt in because this exercises the real persisted 120-second first-failure
+/// delay. It never rewrites stored facts or substitutes a test clock.
+#[tokio::test]
+#[ignore = "waits the real persisted GitHub rate deadline on a synthetic SQLite database"]
+async fn real_rate_deadline_recovery_after_restart_observes_new_head() {
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    let now = || {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+    };
+    let (f, mut store, b) = Fixture::new().await;
+    let mut limited = reply(json!({"message":"synthetic rate limit"}));
+    limited.status = 429;
+    limited.retry_after = Some("1".into());
+    let denied = Fake::new(vec![(PR_PATH.into(), Ok(limited))]);
+    let first = sync_with(&mut store, &b, denied.clone()).await.unwrap();
+    denied.exhausted();
+    assert_eq!(first.ci, CiState::Unknown);
+    assert_eq!(first.issue, Some(SyncIssue::RateLimited));
+    assert_eq!(first.sync_status, "stale");
+    assert!(first.last_success_at.is_none());
+    assert!(first.next_sync_at >= first.last_attempt_at.unwrap() + 120);
+    let before = f.history().await;
+    store.close().await.unwrap();
+    let mut store = RoundStore::open(&f.db, &f.identity).await.unwrap();
+    let no_network = Fake::new(vec![]);
+    let waiting = sync_with(&mut store, &b, no_network.clone()).await.unwrap();
+    assert_eq!(waiting.next_sync_at, first.next_sync_at);
+    assert_eq!(waiting.ci, CiState::Unknown);
+    assert!(no_network.paths().is_empty());
+    assert_eq!(f.history().await, before);
+
+    // Automatically poll the trusted wall clock; these waits cannot perform
+    // transport calls. The next actual sync occurs only at its persisted due time.
+    while now() < first.next_sync_at {
+        let remaining = (first.next_sync_at - now()).max(1) as u64;
+        tokio::time::sleep(Duration::from_secs(remaining.min(15))).await;
+    }
+    let mut updated = pr(OTHER_HEAD);
+    updated["updated_at"] = json!("2026-11-18T04:00:00Z");
+    let new_head_checks = format!(
+        "/repos/example/test/commits/{OTHER_HEAD}/check-runs?filter=all&per_page=100&page=1"
+    );
+    let recovered = Fake::new(vec![
+        (PR_PATH.into(), Ok(reply(updated.clone()))),
+        (RULE_PATH.into(), Ok(reply(rules()))),
+        (
+            new_head_checks,
+            Ok(reply(
+                json!({"total_count":1,"check_runs":[check(1001,OTHER_HEAD,44)]}),
+            )),
+        ),
+        (PR_PATH.into(), Ok(reply(updated))),
+    ]);
+    let view = sync_with(&mut store, &b, recovered.clone()).await.unwrap();
+    recovered.exhausted();
+    assert_eq!(recovered.paths().len(), 4);
+    assert_eq!(view.ci, CiState::Success);
+    assert_eq!(view.sync_status, "fresh");
+    assert!(view.issue.is_none());
+    assert_eq!(view.pr.as_ref().unwrap().head_sha, OTHER_HEAD);
+    assert_eq!(view.pr.as_ref().unwrap().updated_at, "2026-11-18T04:00:00Z");
+    assert_eq!(view.last_success_head.as_deref(), Some(OTHER_HEAD));
+    assert!(view.last_success_at.unwrap() >= first.next_sync_at);
+    let after = f.history().await;
+    assert!(
+        after.starts_with(&before),
+        "compensation must append and retain the original failed attempt"
+    );
+    assert!(after.len() > before.len());
+    store.close().await.unwrap();
+}
