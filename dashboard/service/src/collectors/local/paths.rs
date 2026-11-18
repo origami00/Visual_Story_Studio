@@ -1,5 +1,6 @@
 use super::LocalPaths;
-use crate::runtime::{pin_base, pin_executable};
+use crate::runtime::{file_identity, pin_base, pin_executable};
+use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -93,31 +94,59 @@ pub(super) fn excluded(relative: &Path) -> bool {
 
 pub(super) struct PinnedPaths {
     pub(super) paths: LocalPaths,
+    pub(super) ids: PathIdentities,
     _handles: Vec<File>,
+}
+
+type FileId = (u32, u64);
+
+#[derive(Serialize, Deserialize, PartialEq)]
+pub(super) struct PathIdentities {
+    worktree: FileId,
+    common_dir: FileId,
+    inbox: FileId,
+    git_exe: FileId,
+}
+
+fn directory_id(pins: &[File]) -> io::Result<FileId> {
+    file_identity(pins.last().ok_or_else(unsafe_path)?).map_err(|_| unsafe_path())
+}
+
+impl PathIdentities {
+    pub(super) fn pin_inbox(&self, inbox: &Path) -> io::Result<Vec<File>> {
+        let (path, pins) = pin_base(inbox).map_err(|_| unsafe_path())?;
+        if path != inbox || directory_id(&pins)? != self.inbox {
+            return Err(unsafe_path());
+        }
+        Ok(pins)
+    }
 }
 
 impl LocalPaths {
     /// Paths in registration come from the native operator. Pin every ancestor for this use.
     pub(super) fn pin(&self) -> io::Result<PinnedPaths> {
         let mut handles = Vec::new();
-        let mut pin_dir = |dir: &Path| -> io::Result<PathBuf> {
+        let mut pin_dir = |dir: &Path| -> io::Result<(PathBuf, FileId)> {
             let (canonical, pins) = pin_base(dir).map_err(|_| unsafe_path())?;
             if canonical.parent().is_none() {
                 return Err(unsafe_path());
             }
+            let id = directory_id(&pins)?;
             handles.extend(pins);
-            Ok(canonical)
+            Ok((canonical, id))
         };
-        let worktree = pin_dir(&self.worktree)?;
-        let common_dir = pin_dir(&self.common_dir)?;
-        let inbox = pin_dir(&self.inbox)?;
-        let exe_parent = pin_dir(self.git_exe.parent().ok_or_else(unsafe_path)?)?;
+        let (worktree, worktree_id) = pin_dir(&self.worktree)?;
+        let (common_dir, common_dir_id) = pin_dir(&self.common_dir)?;
+        let (inbox, inbox_id) = pin_dir(&self.inbox)?;
+        let (exe_parent, _) = pin_dir(self.git_exe.parent().ok_or_else(unsafe_path)?)?;
         let exe_name = self.git_exe.file_name().ok_or_else(unsafe_path)?;
         if !exe_name.eq_ignore_ascii_case("git.exe") {
             return Err(unsafe_path());
         }
         let git_exe = exe_parent.join(exe_name);
-        handles.push(pin_executable(&git_exe).map_err(|_| unsafe_path())?);
+        let exe_handle = pin_executable(&git_exe).map_err(|_| unsafe_path())?;
+        let exe_id = file_identity(&exe_handle).map_err(|_| unsafe_path())?;
+        handles.push(exe_handle);
         if [&worktree, &common_dir]
             .into_iter()
             .any(|root| inbox.starts_with(root) || root.starts_with(&inbox))
@@ -136,6 +165,12 @@ impl LocalPaths {
             }
         }
         Ok(PinnedPaths {
+            ids: PathIdentities {
+                worktree: worktree_id,
+                common_dir: common_dir_id,
+                inbox: inbox_id,
+                git_exe: exe_id,
+            },
             paths: LocalPaths {
                 worktree,
                 common_dir,

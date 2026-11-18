@@ -213,6 +213,7 @@ async fn evidence(
     .bind(record.kind)
     .bind(&b.source_id)
     .bind(&b.principal_id)
+    .bind(record.trust_level)
     .bind(record.hash)
     .bind(record.at)
     .bind(record.command)

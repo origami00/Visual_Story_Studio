@@ -238,7 +238,17 @@ pub(crate) fn pin_executable(path: &Path) -> Result<File, PathError> {
         .access_mode(FILE_READ_ATTRIBUTES)
         .share_mode(FILE_SHARE_READ)
         .open(path)?;
-    verify_object(&file, false)?;
+    // The installed Git for Windows cmd/git.exe can have multiple NTFS names.
+    // This open denies write and delete sharing on the underlying file.
+    let info = disk_file_info(&file)?;
+    if info.dwFileAttributes
+        & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_DIRECTORY)
+        != 0
+    {
+        return Err(PathError::UnsafePath(
+            "expected an installed Git executable",
+        ));
+    }
     require_final_name(&file, path)?;
     Ok(file)
 }
@@ -317,6 +327,28 @@ fn verify_regular(file: &File, path: &Path, owner: &str) -> Result<(), PathError
 }
 
 fn verify_object(file: &File, directory: bool) -> Result<(), PathError> {
+    let info = disk_file_info(file)?;
+    let attributes = info.dwFileAttributes;
+    if attributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE) != 0
+        || (attributes & FILE_ATTRIBUTE_DIRECTORY != 0) != directory
+        || (!directory && info.nNumberOfLinks != 1)
+    {
+        return Err(PathError::UnsafePath(
+            "unexpected Windows object attributes or link count",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn file_identity(file: &File) -> Result<(u32, u64), PathError> {
+    let info = disk_file_info(file)?;
+    Ok((
+        info.dwVolumeSerialNumber,
+        (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+    ))
+}
+
+fn disk_file_info(file: &File) -> Result<BY_HANDLE_FILE_INFORMATION, PathError> {
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     let handle = file.as_raw_handle();
     // SAFETY: file owns a live handle and info is a writable output buffer.
@@ -329,16 +361,7 @@ fn verify_object(file: &File, directory: bool) -> Result<(), PathError> {
     if unsafe { GetFileInformationByHandle(handle, &mut info) } == 0 {
         return Err(io::Error::last_os_error().into());
     }
-    let attributes = info.dwFileAttributes;
-    if attributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE) != 0
-        || (attributes & FILE_ATTRIBUTE_DIRECTORY != 0) != directory
-        || (!directory && info.nNumberOfLinks != 1)
-    {
-        return Err(PathError::UnsafePath(
-            "unexpected Windows object attributes or link count",
-        ));
-    }
-    Ok(())
+    Ok(info)
 }
 
 fn final_name(file: &File) -> Result<PathBuf, PathError> {

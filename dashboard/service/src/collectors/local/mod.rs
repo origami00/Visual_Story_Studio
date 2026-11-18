@@ -34,6 +34,34 @@ pub struct LocalPaths {
     pub inbox: PathBuf,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Registration {
+    version: u32,
+    source_id: String,
+    principal_id: String,
+    paths: LocalPaths,
+    ids: paths::PathIdentities,
+}
+
+impl Registration {
+    fn from_locator(locator: &str, binding: &LocalBinding) -> CollectionResult<Self> {
+        let record: Self = serde_json::from_str(locator)
+            .map_err(|_| io::Error::other("worktree lacks a local collector registration"))?;
+        if record.version != 1
+            || record.source_id != binding.source_id
+            || record.principal_id != binding.principal_id
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "local collection source is outside its registration",
+            )
+            .into());
+        }
+        Ok(record)
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LocalAction {
@@ -81,7 +109,13 @@ pub async fn execute(
         LocalAction::Register { paths } => {
             persist::check_operator(store, b).await?;
             let pinned = paths.pin()?;
-            let locator = serde_json::to_string(&pinned.paths)?;
+            let locator = serde_json::to_string(&Registration {
+                version: 1,
+                source_id: b.source_id.clone(),
+                principal_id: b.principal_id.clone(),
+                paths: pinned.paths,
+                ids: pinned.ids,
+            })?;
             persist::register_worktree(store, b, &locator).await?;
             Ok(json!({"worktree_id":b.worktree_id}))
         }
@@ -90,12 +124,16 @@ pub async fn execute(
                 return Err(invalid().into());
             }
             let locator = persist::registered_locator(store, b).await?;
+            let registered = Registration::from_locator(&locator, b)?;
             if !persist::known_snapshot(store, b, &locator, &snapshot_id).await? {
-                let registered: LocalPaths =
-                    serde_json::from_str(&locator).map_err(|_| invalid())?;
                 let started = store.observation_time().await.map_err(clock_error)?;
                 let observation = tokio::task::spawn_blocking(move || -> CollectionResult<_> {
-                    let pins = registered.pin()?;
+                    let pins = registered.paths.pin()?;
+                    if pins.ids != registered.ids {
+                        return Err(
+                            io::Error::other("registered collector path identity changed").into(),
+                        );
+                    }
                     let p = &pins.paths;
                     Ok(git::observe(&p.git_exe, &p.common_dir, &p.worktree)?)
                 })
@@ -128,11 +166,15 @@ pub async fn execute(
                 return Err(invalid().into());
             }
             let locator = persist::registered_locator(store, b).await?;
-            let registered: LocalPaths = serde_json::from_str(&locator).map_err(|_| invalid())?;
+            let registered = Registration::from_locator(&locator, b)?;
             let requested_id = run_id.clone();
             let receipt = tokio::task::spawn_blocking(move || -> CollectionResult<_> {
-                let pins = registered.pin()?;
-                Ok(receipt::read_receipt(&pins.paths.inbox, &requested_id)?)
+                // A late receipt can still be verified after the original checkout is gone.
+                let _inbox = registered.ids.pin_inbox(&registered.paths.inbox)?;
+                Ok(receipt::read_receipt(
+                    &registered.paths.inbox,
+                    &requested_id,
+                )?)
             })
             .await
             .map_err(worker_error)??;
