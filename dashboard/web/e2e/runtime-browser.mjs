@@ -20,7 +20,7 @@ try {
   context.on('request', request => {
     const url = new URL(request.url());
     if (url.origin !== fixture.ready.origin) foreign.push('foreign request');
-    if (url.pathname === '/api/v1/events/stream') streams.push({ after: url.searchParams.has('after'), cursor: request.headers()['last-event-id'] || null });
+    if (url.pathname === '/api/v1/events/stream') streams.push({ after: url.searchParams.has('after'), cursor: request.headers()['last-event-id'] || null, generation: request.headers()['x-vss-data-generation'], scope: request.headers()['x-vss-scope-binding'] });
   });
   const page = await context.newPage();
   let snapshots = 0;
@@ -73,7 +73,8 @@ try {
     await page.getByTestId('connection').filter({ hasText: '连接中断' }).waitFor();
     await context.setOffline(false);
     await page.getByTestId('connection').filter({ hasText: '实时连接' }).waitFor();
-    assert.ok(streams.length >= 2); assert.ok(streams.every(item => !item.after));
+    assert.ok(streams.length >= 2); assert.ok(!streams.at(-1).after);
+    assert.ok(streams.every(item => item.generation && item.scope));
     assert.ok(streams.at(-1).cursor);
     pass('offline reconnect uses Last-Event-ID without after');
     const beforeResync = snapshots;
@@ -82,7 +83,9 @@ try {
       if (!injected) { injected = true; await route.fulfill({ status: 410, contentType: 'application/json', body: '{"code":"SYNTHETIC_EXPIRED_CURSOR"}' }); }
       else await route.continue();
     });
-    await context.setOffline(true); await context.setOffline(false);
+    await context.setOffline(true);
+    await page.getByTestId('connection').filter({ hasText: '连接中断' }).waitFor();
+    await context.setOffline(false);
     await page.getByTestId('connection').filter({ hasText: '实时连接' }).waitFor();
     assert.ok(injected && snapshots > beforeResync);
     await context.unroute('**/api/v1/events/stream*');
@@ -94,7 +97,9 @@ try {
   for (const status of [401, 403]) {
     if (status === 403) await pair(page);
     await context.route('**/api/v1/events/stream*', route => route.fulfill({ status, contentType: 'application/json', body: '{}' }));
-    await context.setOffline(true); await context.setOffline(false);
+    await context.setOffline(true);
+    await page.getByTestId('connection').filter({ hasText: '连接中断' }).waitFor();
+    await context.setOffline(false);
     await page.getByTestId('connection').filter({ hasText: status === 401 ? '授权已失效' : '无权访问' }).waitFor();
     assert.equal(await page.locator('#tasks').count(), 0);
     const stopped = streams.length; await page.waitForTimeout(1500); assert.equal(streams.length, stopped);
