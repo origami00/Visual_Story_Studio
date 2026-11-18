@@ -568,3 +568,48 @@ async fn actual_test_build_receipts_retries_failures_and_invalid_inputs() {
         assert_eq!(notification, "project.updated");
     }
 }
+
+#[tokio::test]
+async fn hardlinked_tracked_file_is_rejected_without_persisting_facts() {
+    let (f, mut store) = Fixture::new().await;
+    let binding = f.binding(0);
+    execute(
+        &mut store,
+        &binding,
+        LocalAction::Register { paths: f.paths(0) },
+    )
+    .await
+    .unwrap();
+    // Both paths are harmless fresh synthetic data. The source sits outside all Git roots.
+    let outside = f._root.path().join("outside-ordinary-file.txt");
+    fs::write(&outside, "synthetic outside content\n").unwrap();
+    let tracked = f.trees[0].join("未暂存.txt");
+    fs::remove_file(&tracked).unwrap();
+    fs::hard_link(&outside, &tracked).unwrap();
+    let original = fs::read(&outside).unwrap();
+    assert!(
+        execute(
+            &mut store,
+            &binding,
+            LocalAction::Scan {
+                snapshot_id: id(80)
+            }
+        )
+        .await
+        .is_err(),
+        "a tracked hardlink must be rejected before Git inspects it"
+    );
+    assert_eq!(fs::read(&outside).unwrap(), original);
+    assert_eq!(f.count("git_snapshots").await, 0);
+    assert_eq!(f.count("development_events").await, 0);
+    let facts: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM file_changes) + (SELECT count(*) FROM evidence)",
+    )
+    .fetch_one(&mut f.db().await)
+    .await
+    .unwrap();
+    assert_eq!(
+        facts, 0,
+        "failed collection must leave neither change nor evidence rows"
+    );
+}
