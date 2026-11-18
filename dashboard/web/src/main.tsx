@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Viewer, type View } from "./client";
+import { RoundReports } from "./round-report";
 import { currentChecks, effectiveSyncStatus, type PullRequest, type Session, type Task } from "./protocol";
 import "./style.css";
 
@@ -77,15 +78,16 @@ export function latestOpen(sessions:Session[]) {
 function App() {
   const [view,setView] = useState<View>({status:"尚未配对"});
   const [selected,select] = useState<string>();
+  const [reportSession,selectReportSession] = useState("");
   const viewer = useRef<Viewer | null>(null);
   useEffect(() => {
-    const close = () => { viewer.current?.dispose(); viewer.current = null; select(undefined); setView({status:"尚未配对"}); };
+    const close = () => { viewer.current?.dispose(); viewer.current = null; select(undefined); selectReportSession(""); setView({status:"尚未配对"}); };
     const restored = (e:PageTransitionEvent) => { if (e.persisted) close(); };
     window.addEventListener("pagehide",close); window.addEventListener("pageshow",restored);
     return () => { window.removeEventListener("pagehide",close); window.removeEventListener("pageshow",restored); viewer.current?.dispose(); };
   },[]);
   const pair = () => {
-    viewer.current?.dispose(); select(undefined);
+    viewer.current?.dispose(); select(undefined); selectReportSession("");
     viewer.current = new Viewer(setView); void viewer.current.pair();
   };
   const state = view.record?.snapshot, data = state?.data;
@@ -94,7 +96,7 @@ function App() {
   return <><a className="skip" href="#main">跳至主要内容</a>
     <aside className="rail"><div className="brand"><i aria-hidden="true"/>Visual Story Studio</div>
       <nav aria-label="项目导航"><a href="#main">工作台</a>{data && <><a href="#tasks">项目任务</a>
-      <a href="#sessions">会话历史</a><a href="#evidence">执行证据</a></>}</nav></aside>
+      <a href="#sessions">会话历史</a><a href="#round-report">轮次报告</a><a href="#evidence">执行证据</a></>}</nav></aside>
     <main id="main" tabIndex={-1}><header className="top"><span>开发工作台</span>
       <span role="status" className="connection" data-testid="connection" data-live={view.status === "实时连接"}>{view.status}</span></header>
     {view.retry && <button className="primary" onClick={() => void viewer.current?.follow()}>重新连接</button>}
@@ -118,7 +120,11 @@ function App() {
       <section id="sessions"><div className="section-head"><h2>会话历史</h2><span>{data.sessions.length} 次</span></div>
       {data.sessions.length ? <ol className="records">{[...data.sessions].reverse().map(s => <li key={s.session_id}>
         <div><strong>第 {s.session_number} 轮</strong><small>{s.session_id}</small></div>
-        <Time value={s.started_at}/><Status value={s.session_status}/></li>)}</ol> : <p className="empty">项目尚无会话记录。</p>}</section>
+        <Time value={s.started_at}/><Status value={s.session_status}/>
+        <a href="#round-report" onClick={() => selectReportSession(s.session_id)} aria-label={`查看第 ${s.session_number} 轮报告`}>查看报告</a></li>)}</ol> : <p className="empty">项目尚无会话记录。</p>}</section>
+      {viewer.current && <RoundReports viewer={viewer.current} live={view.status === "实时连接"}
+        watermark={data.watermark} tasks={data.tasks} selectTask={select} sessions={data.sessions}
+        current={current} selected={reportSession} select={selectReportSession}/>}
       <section id="evidence"><div className="section-head"><h2>执行证据</h2><span>{data.evidence.length} 条</span></div>
       {data.evidence.length ? <ul className="evidence">{data.evidence.map(e => <li key={e.evidence_id}>
         <h3>{e.kind}</h3><small>{e.evidence_id}</small><dl><Field label="信任级别">{e.trust_level}</Field>
