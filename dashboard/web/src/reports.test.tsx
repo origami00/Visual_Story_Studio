@@ -51,14 +51,17 @@ describe("immutable report history",() => {
     for (const input of ["1","50","51","150"]) expect(revisionNumber(input,150)).toBe(Number(input));
     for (const input of ["","0","01","1e2","-1"," 3","1.2","151","42949672960"])
       expect(revisionNumber(input,150)).toBeUndefined();
-    const old = {...report,report_id:"bc0c35c6-993c-4441-b27d-a93b08aa1947"};
-    const first = sealedReport(old,session.session_id,1);
+    const old = {...report,report_id:"legacy:sealed.round_1"};
+    const identity = {revision:1,report_id:old.report_id};
+    const first = sealedReport(old,session.session_id,identity);
+    expect(sealedReport(old,session.session_id,{revision:1})).toEqual(first);
+    expect(() => sealedReport({...old,report_id:"different-safe-id"},session.session_id,identity)).toThrow(UnsupportedReport);
     expect(sealedReport(old,session.session_id,first)).toEqual(first);
     for (const mismatch of [{report_id:"bc0c35c6-993c-4441-b27d-a93b08aa1946"},
       {cutoff_sequence:"9007199254740994"},{content_hash:"b".repeat(64)}])
       expect(() => sealedReport({...old,...mismatch},session.session_id,first)).toThrow(UnsupportedReport);
-    for (const mismatch of [{report_id:""}, {report_id:"unrecognized/path"}, {session_id:"other"}, {revision:2}])
-      expect(() => sealedReport({...old,...mismatch},session.session_id,1)).toThrow(UnsupportedReport);
+    for (const mismatch of [{report_id:""}, {report_id:"unrecognized/path"}, {report_id:"x".repeat(257)}, {session_id:"other"}, {revision:2}])
+      expect(() => sealedReport({...old,...mismatch},session.session_id,{revision:1})).toThrow(UnsupportedReport);
   });
 
   it("renders all seven sections, attribution, gaps and local evidence anchors as escaped text",() => {

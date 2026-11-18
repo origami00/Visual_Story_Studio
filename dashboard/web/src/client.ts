@@ -1,6 +1,6 @@
 import { DocumentCache, type Committed } from "./cache";
 import { HttpError, action, frames, reconcile, snapshot } from "./protocol";
-import { reportData, sealedReport, sessionDetail, type RevisionRef } from "./reports";
+import { reportData, sealedReport, sessionDetail, type RevisionSelection } from "./reports";
 
 export type View = { status: string; record?: Committed; code?: string; pairing?: boolean; retry?: boolean };
 const base = "/api/v1/";
@@ -110,8 +110,8 @@ export class Viewer {
     return sessionDetail(data.session,sessionId);
   }
 
-  async sealedReport(sessionId:string, revision:RevisionRef|number, signal:AbortSignal) {
-    const data = await this.reportRead(sessionId,typeof revision === "number" ? revision : revision.revision,signal);
+  async sealedReport(sessionId:string, revision:RevisionSelection, signal:AbortSignal) {
+    const data = await this.reportRead(sessionId,revision.revision,signal);
     return sealedReport(data.report,sessionId,revision);
   }
 

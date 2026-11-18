@@ -6,6 +6,7 @@ export interface RevisionRef {
   cutoff_sequence: string;
   content_hash: string;
 }
+export type RevisionSelection = RevisionRef | { revision:number; report_id?:string };
 export interface SessionDetail {
   session: Session & { latest_revision: number };
   task_uuids: string[];
@@ -42,9 +43,9 @@ function version(value:unknown) {
   return value;
 }
 function ref(row:Record<string,unknown>):RevisionRef {
-  const revision = version(row.revision), content_hash = text(row.content_hash);
-  if (!revision || !/^[0-9a-f]{64}$/.test(content_hash)) invalid();
-  return {revision,content_hash,report_id:text(row.report_id),cutoff_sequence:serial(row.cutoff_sequence)};
+  const revision = version(row.revision), content_hash = text(row.content_hash), report_id = text(row.report_id);
+  if (!revision || !/^[0-9a-f]{64}$/.test(content_hash) || !/^[A-Za-z0-9_.:-]{1,256}$/.test(report_id)) invalid();
+  return {revision,content_hash,report_id,cutoff_sequence:serial(row.cutoff_sequence)};
 }
 export function reportData(value:unknown, scope:Snapshot) {
   const envelope = record(value);
@@ -72,12 +73,11 @@ export function sameRevision(a:RevisionRef, b:RevisionRef) {
   return a.report_id === b.report_id && a.revision === b.revision &&
     a.content_hash === b.content_hash && a.cutoff_sequence === b.cutoff_sequence;
 }
-export function sealedReport(value:unknown, sessionId:string, expected:RevisionRef|number): SealedReport {
+export function sealedReport(value:unknown, sessionId:string, expected:RevisionSelection): SealedReport {
   const row = record(value), actual = ref(row);
-  if (row.session_id !== sessionId) invalid();
-  if (typeof expected === "number") {
-    if (actual.revision !== expected || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(actual.report_id)) invalid();
-  } else if (!sameRevision(actual,expected)) invalid();
+  if (row.session_id !== sessionId || actual.revision !== expected.revision ||
+      (expected.report_id !== undefined && actual.report_id !== expected.report_id) ||
+      ("content_hash" in expected && !sameRevision(actual,expected))) invalid();
   const sources = list(row.sources).map(item => {
     const source = record(item);
     return {id:text(source.id),kind:text(source.kind),label:text(source.label)};
