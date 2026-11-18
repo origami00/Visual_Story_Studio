@@ -28,8 +28,36 @@ impl From<sqlx::Error> for PersistError {
 }
 
 async fn operator(db: &mut SqliteConnection, b: &LocalBinding) -> Result<(), PersistError> {
-    let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM projects p JOIN event_sources s ON s.project_id=p.project_id JOIN development_tasks t ON t.project_id=p.project_id JOIN development_session_tasks st ON st.project_id=t.project_id AND st.task_uuid=t.task_uuid JOIN development_sessions ds ON ds.project_id=st.project_id AND ds.session_id=st.development_session_id WHERE p.project_id=? AND p.archived_at IS NULL AND s.source_id=? AND s.principal_id=? AND s.source_kind='operator' AND s.enabled=1 AND t.task_uuid=? AND t.archived_at IS NULL AND st.development_session_id=?)")
-        .bind(&b.project_id).bind(&b.source_id).bind(&b.principal_id).bind(&b.task_uuid).bind(&b.development_session_id).fetch_one(db).await?;
+    let allowed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1
+            FROM projects p
+            JOIN event_sources s
+            ON s.project_id=p.project_id
+            JOIN development_tasks t
+            ON t.project_id=p.project_id
+            JOIN development_session_tasks st
+            ON st.project_id=t.project_id
+            AND st.task_uuid=t.task_uuid
+            JOIN development_sessions ds
+            ON ds.project_id=st.project_id
+            AND ds.session_id=st.development_session_id
+            WHERE p.project_id=?
+            AND p.archived_at IS NULL
+            AND s.source_id=?
+            AND s.principal_id=?
+            AND s.source_kind='operator'
+            AND s.enabled=1
+            AND t.task_uuid=?
+            AND t.archived_at IS NULL
+            AND st.development_session_id=?)",
+    )
+    .bind(&b.project_id)
+    .bind(&b.source_id)
+    .bind(&b.principal_id)
+    .bind(&b.task_uuid)
+    .bind(&b.development_session_id)
+    .fetch_one(db)
+    .await?;
     if !allowed {
         return Err(PersistError::Forbidden);
     }
@@ -65,7 +93,12 @@ pub(crate) async fn register_worktree(
         Some(value) if value != locator => return Err(PersistError::Conflict),
         Some(_) => {}
         None => {
-            sqlx::query("INSERT INTO worktree_registry(project_id,worktree_id,controlled_locator) VALUES(?,?,?)").bind(&b.project_id).bind(&b.worktree_id).bind(locator).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO worktree_registry(project_id,worktree_id,controlled_locator) VALUES(?,?,?)")
+        .bind(&b.project_id)
+        .bind(&b.worktree_id)
+        .bind(locator)
+        .execute(&mut *tx)
+        .await?;
         }
     }
     tx.commit().await?;
@@ -73,8 +106,40 @@ pub(crate) async fn register_worktree(
 }
 
 async fn scope(db: &mut SqliteConnection, b: &LocalBinding) -> Result<String, PersistError> {
-    let locator: Option<String> = sqlx::query_scalar("SELECT w.controlled_locator FROM worktree_registry w JOIN projects p ON p.project_id=w.project_id JOIN event_sources s ON s.project_id=p.project_id JOIN development_tasks t ON t.project_id=p.project_id JOIN development_session_tasks st ON st.project_id=t.project_id AND st.task_uuid=t.task_uuid JOIN development_sessions ds ON ds.project_id=st.project_id AND ds.session_id=st.development_session_id WHERE w.project_id=? AND w.worktree_id=? AND s.source_id=? AND s.principal_id=? AND s.enabled=1 AND s.source_kind='operator' AND p.archived_at IS NULL AND t.task_uuid=? AND t.archived_at IS NULL AND st.development_session_id=?")
-        .bind(&b.project_id).bind(&b.worktree_id).bind(&b.source_id).bind(&b.principal_id).bind(&b.task_uuid).bind(&b.development_session_id).fetch_optional(db).await?;
+    let locator: Option<String> = sqlx::query_scalar(
+        "SELECT w.controlled_locator
+            FROM worktree_registry w
+            JOIN projects p
+            ON p.project_id=w.project_id
+            JOIN event_sources s
+            ON s.project_id=p.project_id
+            JOIN development_tasks t
+            ON t.project_id=p.project_id
+            JOIN development_session_tasks st
+            ON st.project_id=t.project_id
+            AND st.task_uuid=t.task_uuid
+            JOIN development_sessions ds
+            ON ds.project_id=st.project_id
+            AND ds.session_id=st.development_session_id
+            WHERE w.project_id=?
+            AND w.worktree_id=?
+            AND s.source_id=?
+            AND s.principal_id=?
+            AND s.enabled=1
+            AND s.source_kind='operator'
+            AND p.archived_at IS NULL
+            AND t.task_uuid=?
+            AND t.archived_at IS NULL
+            AND st.development_session_id=?",
+    )
+    .bind(&b.project_id)
+    .bind(&b.worktree_id)
+    .bind(&b.source_id)
+    .bind(&b.principal_id)
+    .bind(&b.task_uuid)
+    .bind(&b.development_session_id)
+    .fetch_optional(db)
+    .await?;
     locator.ok_or(PersistError::Forbidden)
 }
 pub(crate) async fn registered_locator(
@@ -85,17 +150,6 @@ pub(crate) async fn registered_locator(
     let locator = scope(&mut tx, b).await?;
     tx.commit().await?;
     Ok(locator)
-}
-pub(crate) async fn check_scope(
-    store: &mut RoundStore,
-    b: &LocalBinding,
-    locator: &str,
-) -> Result<(), PersistError> {
-    let registered = registered_locator(store, b).await?;
-    if registered != locator {
-        return Err(PersistError::Forbidden);
-    }
-    Ok(())
 }
 fn hash(
     b: &LocalBinding,
@@ -122,25 +176,49 @@ async fn prior(
     id: &str,
     hash: &[u8],
 ) -> Result<bool, PersistError> {
-    let stored: Option<(String, String, Vec<u8>)>=sqlx::query_as("SELECT source_id,principal_id,content_hash FROM evidence WHERE project_id=? AND evidence_id=?").bind(&b.project_id).bind(id).fetch_optional(db).await?;
+    let stored: Option<(String, String, Vec<u8>)>=sqlx::query_as("SELECT source_id,principal_id,content_hash FROM evidence WHERE project_id=? AND evidence_id=?")
+        .bind(&b.project_id)
+        .bind(id)
+        .fetch_optional(db)
+        .await?;
     match stored {
         None => Ok(false),
         Some((s, p, h)) if s == b.source_id && p == b.principal_id && h == hash => Ok(true),
         Some(_) => Err(PersistError::Conflict),
     }
 }
+struct EvidenceRecord<'a> {
+    id: &'a str,
+    kind: &'a str,
+    hash: &'a [u8],
+    at: &'a str,
+    command: Option<String>,
+    exit: Option<i32>,
+    locator: &'a str,
+}
 async fn evidence(
     db: &mut SqliteConnection,
     b: &LocalBinding,
-    id: &str,
-    kind: &str,
-    hash: &[u8],
-    at: &str,
-    command: Option<String>,
-    exit: Option<i32>,
-    locator: &str,
+    record: EvidenceRecord<'_>,
 ) -> Result<(), PersistError> {
-    sqlx::query("INSERT INTO evidence(project_id,evidence_id,kind,source_id,principal_id,trust_level,content_hash,captured_at,command_arguments_json,exit_code,controlled_locator) VALUES(?,?,?,?,?,'local_observation',?,?,?,?,?)").bind(&b.project_id).bind(id).bind(kind).bind(&b.source_id).bind(&b.principal_id).bind(hash).bind(at).bind(command).bind(exit).bind(scope_seal(b,locator)).execute(db).await?;
+    sqlx::query(
+        "INSERT INTO evidence(
+        project_id,evidence_id,kind,source_id,principal_id,trust_level,
+        content_hash,captured_at,command_arguments_json,exit_code,controlled_locator)
+        VALUES(?,?,?,?,?,'local_observation',?,?,?,?,?)",
+    )
+    .bind(&b.project_id)
+    .bind(record.id)
+    .bind(record.kind)
+    .bind(&b.source_id)
+    .bind(&b.principal_id)
+    .bind(record.hash)
+    .bind(record.at)
+    .bind(record.command)
+    .bind(record.exit)
+    .bind(scope_seal(b, record.locator))
+    .execute(db)
+    .await?;
     Ok(())
 }
 async fn event(
@@ -155,7 +233,19 @@ async fn event(
     // UUID fact IDs are globally stable; the namespaced key also prevents a
     // receipt from silently colliding with a capture from the same source.
     sqlx::query("INSERT INTO development_events(event_id,project_id,source_id,principal_id,event_type,schema_version,idempotency_key,canonical_hash,task_uuid,development_session_id,occurred_at,payload_json) VALUES(?,?,?,?,?,1,?,?,?,?,?,?)")
-        .bind(id).bind(&b.project_id).bind(&b.source_id).bind(&b.principal_id).bind(kind).bind(format!("local:{kind}:{id}")).bind(hash).bind(&b.task_uuid).bind(&b.development_session_id).bind(at).bind(payload.to_string()).execute(db).await?;
+        .bind(id)
+        .bind(&b.project_id)
+        .bind(&b.source_id)
+        .bind(&b.principal_id)
+        .bind(kind)
+        .bind(format!("local:{kind}:{id}"))
+        .bind(hash)
+        .bind(&b.task_uuid)
+        .bind(&b.development_session_id)
+        .bind(at)
+        .bind(payload.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 
@@ -184,11 +274,18 @@ pub(crate) async fn save_observation(
         tx.commit().await?;
         return Ok(());
     }
-    let previous: Option<(String, Option<String>, Option<String>)> = sqlx::query_as("SELECT git_snapshot_id,head_sha,branch FROM git_snapshots WHERE project_id=? AND worktree_id=? ORDER BY rowid DESC LIMIT 1")
-        .bind(&b.project_id).bind(&b.worktree_id).fetch_optional(&mut *tx).await?;
+    type PreviousSnapshot = (String, Option<String>, Option<String>);
+    let previous: Option<PreviousSnapshot> = sqlx::query_as("SELECT git_snapshot_id,head_sha,branch FROM git_snapshots WHERE project_id=? AND worktree_id=? ORDER BY rowid DESC LIMIT 1")
+        .bind(&b.project_id)
+        .bind(&b.worktree_id)
+        .fetch_optional(&mut *tx)
+        .await?;
     let changed = if let Some((id, head, branch)) = previous {
         let old: Vec<(String,String)> = sqlx::query_as("SELECT relative_path,git_status FROM file_changes WHERE project_id=? AND git_snapshot_id=? ORDER BY relative_path,git_status")
-            .bind(&b.project_id).bind(id).fetch_all(&mut *tx).await?;
+            .bind(&b.project_id)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
         let mut current: Vec<(String, String)> = obs
             .changes
             .iter()
@@ -202,23 +299,56 @@ pub(crate) async fn save_observation(
     evidence(
         &mut tx,
         b,
-        snapshot_id,
-        "git_snapshot",
-        &content,
-        finished,
-        None,
-        None,
-        locator,
+        EvidenceRecord {
+            id: snapshot_id,
+            kind: "git_snapshot",
+            hash: &content,
+            at: finished,
+            command: None,
+            exit: None,
+            locator,
+        },
     )
     .await?;
     sqlx::query("INSERT INTO git_snapshots(project_id,git_snapshot_id,worktree_id,head_sha,branch,detached,clean,capture_started_at,capture_finished_at,snapshot_atomic) VALUES(?,?,?,?,?,?,?,?,?,0)")
-        .bind(&b.project_id).bind(snapshot_id).bind(&b.worktree_id).bind(&obs.head_sha).bind(&obs.branch).bind(obs.branch.is_none()).bind(obs.changes.is_empty()).bind(started).bind(finished).execute(&mut *tx).await?;
+        .bind(&b.project_id)
+        .bind(snapshot_id)
+        .bind(&b.worktree_id)
+        .bind(&obs.head_sha)
+        .bind(&obs.branch)
+        .bind(obs.branch.is_none())
+        .bind(obs.changes.is_empty())
+        .bind(started)
+        .bind(finished)
+        .execute(&mut *tx)
+        .await?;
     for (index, change) in obs.changes.iter().enumerate() {
         sqlx::query("INSERT INTO file_changes(project_id,file_change_id,git_snapshot_id,task_uuid,relative_path,git_status,observation_scope) VALUES(?,?,?,?,?,?,'git_status_porcelain_v1_untracked_all_no_submodule_interiors')")
-            .bind(&b.project_id).bind(format!("{snapshot_id}:{index}")).bind(snapshot_id).bind(&b.task_uuid).bind(&change.relative_path).bind(&change.git_status).execute(&mut *tx).await?;
+            .bind(&b.project_id)
+        .bind(format!("{snapshot_id}:{index}"))
+        .bind(snapshot_id)
+        .bind(&b.task_uuid)
+        .bind(&change.relative_path)
+        .bind(&change.git_status)
+        .execute(&mut *tx)
+        .await?;
     }
     if changed {
-        event(&mut tx,b,snapshot_id,"git.working_tree_changed",&content,finished,serde_json::json!({"git_snapshot_id":snapshot_id,"worktree_id":b.worktree_id,"snapshot_atomic":false,"file_change_count":obs.changes.len()})).await?;
+        event(
+            &mut tx,
+            b,
+            snapshot_id,
+            "git.working_tree_changed",
+            &content,
+            finished,
+            serde_json::json!({
+                "git_snapshot_id": snapshot_id,
+                "worktree_id": b.worktree_id,
+                "snapshot_atomic": false,
+                "file_change_count": obs.changes.len()
+            }),
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(())
@@ -268,13 +398,15 @@ pub(crate) async fn save_receipt(
     evidence(
         &mut tx,
         b,
-        &r.run_id,
-        "run_receipt",
-        &content,
-        &r.finished_at,
-        Some(command),
-        Some(r.exit_code),
-        locator,
+        EvidenceRecord {
+            id: &r.run_id,
+            kind: "run_receipt",
+            hash: &content,
+            at: &r.finished_at,
+            command: Some(command),
+            exit: Some(r.exit_code),
+            locator,
+        },
     )
     .await?;
     let log_id = format!("{}:log", r.run_id);
@@ -285,55 +417,81 @@ pub(crate) async fn save_receipt(
     evidence(
         &mut tx,
         b,
-        &log_id,
-        "run_log",
-        &log_hash,
-        &r.finished_at,
-        None,
-        None,
-        locator,
+        EvidenceRecord {
+            id: &log_id,
+            kind: "run_log",
+            hash: &log_hash,
+            at: &r.finished_at,
+            command: None,
+            exit: None,
+            locator,
+        },
     )
     .await?;
-    let (table, column, kind) = match r.kind {
-        RunKind::Test => (
-            "test_runs",
-            "test_run_id",
+    let kind = match r.kind {
+        RunKind::Test => {
             if r.exit_code != 0 || r.failed_count.is_some_and(|n| n > 0) {
                 "test.failed"
             } else {
                 "test.succeeded"
-            },
-        ),
-        RunKind::Build => (
-            "build_runs",
-            "build_run_id",
+            }
+        }
+        RunKind::Build => {
             if r.exit_code != 0 {
                 "build.failed"
             } else {
                 "build.succeeded"
-            },
-        ),
+            }
+        }
     };
-    let sql = format!(
-        "INSERT INTO {table}(project_id,{column},task_uuid,development_session_id,source_sha,environment,started_at,finished_at,command_evidence_id,exit_code,log_evidence_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)"
-    );
-    sqlx::query(&sql)
-        .bind(&b.project_id)
-        .bind(&r.run_id)
-        .bind(&b.task_uuid)
-        .bind(&b.development_session_id)
-        .bind(&r.source_sha)
-        .bind(&environment)
-        .bind(&r.started_at)
-        .bind(&r.finished_at)
-        .bind(&r.run_id)
-        .bind(r.exit_code)
-        .bind(&log_id)
-        .execute(&mut *tx)
-        .await?;
-    if matches!(r.kind, RunKind::Test) {
-        sqlx::query("UPDATE test_runs SET total_count=?,failed_count=?,skipped_count=?,report_format_version=? WHERE project_id=? AND test_run_id=?")
-            .bind(r.total_count).bind(r.failed_count).bind(r.skipped_count).bind(r.schema_version.to_string()).bind(&b.project_id).bind(&r.run_id).execute(&mut *tx).await?;
+    match r.kind {
+        RunKind::Test => {
+            sqlx::query(
+                "INSERT INTO test_runs(
+                project_id,test_run_id,task_uuid,development_session_id,source_sha,
+                environment,started_at,finished_at,command_evidence_id,exit_code,
+                log_evidence_id,total_count,failed_count,skipped_count,report_format_version)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            )
+            .bind(&b.project_id)
+            .bind(&r.run_id)
+            .bind(&b.task_uuid)
+            .bind(&b.development_session_id)
+            .bind(&r.source_sha)
+            .bind(&environment)
+            .bind(&r.started_at)
+            .bind(&r.finished_at)
+            .bind(&r.run_id)
+            .bind(r.exit_code)
+            .bind(&log_id)
+            .bind(r.total_count)
+            .bind(r.failed_count)
+            .bind(r.skipped_count)
+            .bind(r.schema_version.to_string())
+            .execute(&mut *tx)
+            .await?;
+        }
+        RunKind::Build => {
+            sqlx::query(
+                "INSERT INTO build_runs(
+                project_id,build_run_id,task_uuid,development_session_id,source_sha,
+                environment,started_at,finished_at,command_evidence_id,exit_code,log_evidence_id)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            )
+            .bind(&b.project_id)
+            .bind(&r.run_id)
+            .bind(&b.task_uuid)
+            .bind(&b.development_session_id)
+            .bind(&r.source_sha)
+            .bind(&environment)
+            .bind(&r.started_at)
+            .bind(&r.finished_at)
+            .bind(&r.run_id)
+            .bind(r.exit_code)
+            .bind(&log_id)
+            .execute(&mut *tx)
+            .await?;
+        }
     }
     let has_result = !matches!(r.kind, RunKind::Test)
         || r.exit_code != 0
@@ -344,7 +502,22 @@ pub(crate) async fn save_receipt(
             .is_some_and(|(total, skipped)| total > skipped)
             && r.failed_count.is_some());
     if has_result {
-        event(&mut tx,b,&r.run_id,kind,&content,&r.finished_at,serde_json::json!({"run_id":r.run_id,"worktree_id":b.worktree_id,"source_sha":r.source_sha,"environment":r.environment,"exit_code":r.exit_code})).await?;
+        event(
+            &mut tx,
+            b,
+            &r.run_id,
+            kind,
+            &content,
+            &r.finished_at,
+            serde_json::json!({
+                "run_id": r.run_id,
+                "worktree_id": b.worktree_id,
+                "source_sha": r.source_sha,
+                "environment": r.environment,
+                "exit_code": r.exit_code
+            }),
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(())
@@ -362,8 +535,20 @@ pub(crate) async fn known_snapshot(
     if scope(&mut tx, b).await? != locator {
         return Err(PersistError::Forbidden);
     }
-    let row: Option<(String,String,String,Option<String>)> = sqlx::query_as("SELECT e.kind,e.source_id,e.principal_id,g.worktree_id FROM evidence e LEFT JOIN git_snapshots g ON g.project_id=e.project_id AND g.git_snapshot_id=e.evidence_id WHERE e.project_id=? AND e.evidence_id=?")
-        .bind(&b.project_id).bind(snapshot_id).fetch_optional(&mut *tx).await?;
+    type SnapshotScope = (String, String, String, Option<String>);
+    let row: Option<SnapshotScope> = sqlx::query_as(
+        "SELECT e.kind,e.source_id,e.principal_id,g.worktree_id
+            FROM evidence e
+            LEFT JOIN git_snapshots g
+            ON g.project_id=e.project_id
+            AND g.git_snapshot_id=e.evidence_id
+            WHERE e.project_id=?
+            AND e.evidence_id=?",
+    )
+    .bind(&b.project_id)
+    .bind(snapshot_id)
+    .fetch_optional(&mut *tx)
+    .await?;
     let found = match row {
         None => false,
         Some((kind, source, principal, worktree))
@@ -402,9 +587,10 @@ fn scope_seal(b: &LocalBinding, locator: &str) -> String {
         b.development_session_id,
         locator
     ]);
+    // A JSON array preserves field boundaries, escaping quotes and separators.
     format!(
-        "scope-sha256:{:x}",
-        Sha256::digest(value.to_string().as_bytes())
+        "scope-sha256:{}",
+        hex::encode(Sha256::digest(value.to_string().as_bytes()))
     )
 }
 
@@ -436,6 +622,19 @@ mod tests {
                 worktree_id: "w".into(),
             },
         )
+    }
+    #[tokio::test]
+    async fn scope_seal_preserves_field_boundaries() {
+        let (_, mut b) = fixture().await;
+        b.task_uuid = "task|session".into();
+        b.development_session_id = "suffix".into();
+        let original = scope_seal(&b, "locator");
+        assert_eq!(original, scope_seal(&b, "locator"));
+        b.task_uuid = "task".into();
+        b.development_session_id = "session|suffix".into();
+        assert_ne!(original, scope_seal(&b, "locator"));
+        assert_ne!(scope_seal(&b, "locator"), scope_seal(&b, "locator\"|\\"));
+        assert_eq!(original.len(), "scope-sha256:".len() + 64);
     }
     #[tokio::test]
     async fn registration_is_immutable_and_revocation_precedes_private_access() {
@@ -510,7 +709,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(kind, "git.working_tree_changed");
-        sqlx::raw_sql("INSERT INTO development_sessions(project_id,session_id,session_number,initiator) VALUES('p','d2',2,'operator'); INSERT INTO development_session_tasks VALUES('p','d2','t');").execute(&mut store.connection).await.unwrap();
+        sqlx::raw_sql("INSERT INTO development_sessions(project_id,session_id,session_number,initiator) VALUES('p','d2',2,'operator'); INSERT INTO development_session_tasks VALUES('p','d2','t');")
+        .execute(&mut store.connection).await.unwrap();
         b.development_session_id = "d2".into();
         assert!(matches!(
             known_snapshot(&mut store, &b, "private", id).await,
