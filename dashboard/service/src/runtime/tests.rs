@@ -1201,7 +1201,7 @@ async fn browser_fixture() {
                                 b"import" => Some(FixtureCommand::Import { known_coverage: true }),
                                 b"import-unknown" => Some(FixtureCommand::Import { known_coverage: false }),
                                 b"github-success" => Some(FixtureCommand::SyncGitHub { pull_number: GITHUB_SUCCESS }),
-                                b"github-rate-limited" => Some(FixtureCommand::SyncGitHub { pull_number: GITHUB_LIMITED }),
+                                b"github-limit" => Some(FixtureCommand::SyncGitHub { pull_number: GITHUB_LIMITED }),
                                 _ => None,
                             };
                             if let Some(command) = command {

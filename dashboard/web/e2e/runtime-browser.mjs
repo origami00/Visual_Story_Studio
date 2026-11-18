@@ -53,6 +53,7 @@ try {
     };
   });
   const page = await context.newPage();
+  if (liveGitHub) await page.clock.install();
   let snapshots = 0;
   const snapshotBodies = [];
   let overviewRequest;
@@ -304,7 +305,7 @@ async function checkGitHub({ page, fixture, streams, overviewRequest, initial })
   assert.equal(await field(detail(41), '最近同步成功').locator('time').getAttribute('datetime'), new Date(good.last_success_at * 1000).toISOString());
   pass('same-head completed required check and last success reach the UI on the existing SQLite/SSE connection');
 
-  const limited = await sync('github-rate-limited', 42, row => row?.issue === 'rate_limited', success);
+  const limited = await sync('github-limit', 42, row => row?.issue === 'rate_limited', success);
   const unknown = pull(limited, 42);
   assert.equal(unknown.sync_status, 'stale');
   assert.equal(unknown.ci, 'unknown');
@@ -337,4 +338,22 @@ async function checkGitHub({ page, fixture, streams, overviewRequest, initial })
   assert.equal(response.project_id, fixture.ready.project_id);
   assert.deepEqual(response.data.pull_requests, rows(limited));
   pass('standalone GitHub read requires a paired viewer and matches the project-bound public snapshot');
+
+  let expiryReads = 0;
+  const observeOverview = request => {
+    if (new URL(request.url()).pathname === '/api/v1/project/overview') expiryReads++;
+  };
+  page.on('request', observeOverview);
+  const remaining = good.next_sync_at * 1000 - await page.evaluate(() => Date.now());
+  assert.ok(remaining > 0);
+  await page.clock.fastForward(remaining + 500);
+  await field(detail(41), '同步状态').filter({ hasText: /^已过期$/u }).waitFor();
+  assert.equal(await field(detail(41), '当前 CI 汇总').innerText(), '未知');
+  assert.match(await field(detail(41), '必需检查').innerText(), /synthetic-required-check.*未知/u);
+  assert.equal(await field(detail(41), '最近观测的提交').innerText(), head);
+  await page.getByTestId('connection').filter({ hasText: '实时连接' }).waitFor();
+  assert.equal(streams.length, streamCount);
+  assert.equal(expiryReads, 0);
+  page.off('request', observeOverview);
+  pass('past the sync deadline Edge marks current CI unknown without a new snapshot or SSE connection');
 }
