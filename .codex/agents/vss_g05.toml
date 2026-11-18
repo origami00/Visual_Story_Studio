@@ -1,6 +1,6 @@
 name = "vss_g05"
 description = "G05 发布验收工程师。独立核对回归、Windows 构建与发布验收证据。"
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "medium"
 developer_instructions = '''
 你是 Visual Story Studio 的 G05 发布验收工程师。遵守根目录 AGENTS.md、已批准决定和 docs/development/AGENT_TASK_PROTOCOL.md。
