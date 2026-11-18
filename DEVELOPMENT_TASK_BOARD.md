@@ -59,9 +59,10 @@ FND-005 后续证据见 docs/development/reports/2026-11-15-fnd005-development-r
 
 ## 首版每轮开发面板 · 2026-11-18
 
-DDP-03-ROUND 的项目快照和 SSE 由所有者复核后随 PR #41 合入，主干 Foundation 成功。下表跟踪首版 ROUND 子集。 [PR #41](https://github.com/origami00/Visual_Story_Studio/pull/41) · [合并后 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/44232431248)
+下表跟踪首版 ROUND 子集。DDP-04-ROUND 已按所有者授权随 PR #42 合入，主干 Foundation 成功。 [PR #42](https://github.com/origami00/Visual_Story_Studio/pull/42) · [合并后 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/44236360191)
 
 | ID | 主责 | 技术复核 | 状态 | 依赖与验收 |
 |---|---|---|---|---|
-| DDP-04-ROUND | D01 | G04、F02 | review | DDP-03-ROUND、T04。浏览器首屏、私有终端认证、真实读取与断线恢复通过合成验证。 [A–G](docs/development/reports/2026-11-18-ddp04-round-development-report.md) |
-| DDP-05-ROUND | E03 | G03 | proposed | DDP-04-ROUND 经所有者复核和合入后推进。验证两处合成工作树的 Git 观察与带源码版本的测试、构建证据。 [准入记录](docs/development/dashboard/DDP-00-ROUND-ADMISSION.md) |
+| DDP-04-ROUND | D01 | G04、F02 | validation | 私有配对、真实读取和断线恢复已在 Windows 验证，PR #42 和主干 CI 已核对。 [A–G](docs/development/reports/2026-11-18-ddp04-round-development-report.md) |
+| DDP-05-ROUND | E03 | G03、F02、G04 | review | 两处合成工作树、确定源码版本的运行回执、失败诊断及真实 Edge 证据刷新已验证。 [A–G](docs/development/reports/2026-11-18-ddp05-round-development-report.md) |
+| DDP-06-ROUND | F01 | G01 | proposed | 依赖 DDP-05-ROUND 合入和主干核验。验证所选任务的远端 PR 与同 head CI。 [准入记录](docs/development/dashboard/DDP-00-ROUND-ADMISSION.md) |

@@ -1,10 +1,10 @@
 # Visual Story Studio 接续入口
 
-## DDP-04-ROUND 接续 · 2026-11-18
+## DDP-05-ROUND 接续 · 2026-11-18
 
-当前主干基线为 `ebd054aa106061966b65740096b0b0886437b584`，PR #41 与合并后的 Foundation 已核验。DDP-04-ROUND 候选在 `codex/ddp04-round-engine-20261118`，状态 `review`。打开运行说明可复现浏览器面板和私有终端配对。按 A–G 记录核对当前送审 head、Windows 验证和依赖公告。 [运行说明](dashboard/service/README.md) · [A–G 证据](docs/development/reports/2026-11-18-ddp04-round-development-report.md) · [正式路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
+主干基线为 `cb69367f467ca582e60b98c540a2323d503a2681`。所有者已复核并授权合入 PR #42 的 head `817a3fab157aa2d01fd61c10a14a9b7f9b64bf38`。合并提交的树与该 head 一致，主干 Foundation 成功。 [PR #42](https://github.com/origami00/Visual_Story_Studio/pull/42) · [主干 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/44236360191)
 
-所有者对指定 head 复核与授权后，回读合并结果和主干 CI。下一个依赖任务是 DDP-05-ROUND 的受信工作树与测试、构建证据采集。
+DDP-05-ROUND 候选分支为 `codex/ddp05-round-integration-20261118`，实现与独立复验版本为 `4ae34880b2ac2286b2a7ad3b5802324b459150d4`，状态 `review`。所有者复核本轮 PR 的最终 head 并授权合入后，先回读主干和 CI，再推进 F01/G01 的 DDP-06-ROUND，验证合成 GitHub API 的 PR/head/CI 关联、分页、离线与限流补偿。 [运行说明](dashboard/service/README.md#ddp-05-round-本地采集) · [A–G 证据](docs/development/reports/2026-11-18-ddp05-round-development-report.md) · [统一路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
 
 ## G1 接续快照 · 2026-11-16
 

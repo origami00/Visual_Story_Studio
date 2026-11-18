@@ -96,3 +96,53 @@ cargo +1.100.0 build --locked --manifest-path dashboard/service/Cargo.toml --rel
 - 面板在 IndexedDB 同一事务提交快照与已应用游标。网络中断时保留并标记最后一次已观察的数据。恢复使用已提交游标，410 触发重新取快照，认证失败停止续流。各标签页及刷新后的新页面使用独立缓存键。
 
 开发、构建和合成测试使用可信工作树与固定构建配置。发布前复核 Vite/Vitest 的开发依赖公告与生产资产边界。 [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)
+
+## DDP-05-ROUND 本地采集
+
+Windows 原生入口为 `vss-dashboard.exe collect-local development`。参数选择已初始化的环境，标准输入管道接收一个最多 32 KiB 的 UTF-8 JSON 请求。项目、操作员来源、任务和开发会话须在该环境的 registry 中登记，且任务已分配给该会话。浏览器通过已有的项目快照和 SSE 查看采集结果。
+
+在 PowerShell 7 中，下表三种操作共用同一组绑定。将示例变量取为本机已核对的登记值。`$dashboardExe` 指向本次构建的 `vss-dashboard.exe`。
+
+~~~powershell
+$binding = @{
+    project_id = $projectId
+    source_id = $sourceId
+    principal_id = $principalId
+    development_session_id = $sessionId
+    task_uuid = $taskUuid
+    worktree_id = $worktreeId
+}
+function Invoke-LocalCollection([hashtable]$action) {
+    @{ binding = $binding; action = $action } |
+        ConvertTo-Json -Depth 5 -Compress | & $dashboardExe collect-local development
+    if ($LASTEXITCODE -ne 0) { throw "Local collection failed ($LASTEXITCODE)" }
+}
+Invoke-LocalCollection @{
+    operation = 'register'
+    paths = @{
+        git_exe = (Get-Command git.exe).Source
+        common_dir = $registeredGitCommonDirectory
+        worktree = $registeredCheckout
+        inbox = $privateEvidenceDirectory
+    }
+}
+$captureId = [guid]::NewGuid().ToString()
+Invoke-LocalCollection @{ operation = 'scan'; snapshot_id = $captureId }
+Invoke-LocalCollection @{ operation = 'import'; run_id = $runId }
+~~~
+
+`register` 固定该项目/工作树下的来源、实际操作员、四个规范路径和 Windows 文件身份。证据收件目录由来源维护，位于 Git 工作树、Git 公共目录之外。每次主动补扫使用新的 `snapshot_id`，重试同一次采集沿用原 ID。命令从数据库时钟记录采集窗口。Git 查询或边界校验失败时返回非零退出码和诊断，事务保留上次成功观测。
+
+`import` 从登记收件目录读取 `<run_id>.json` 和 `<run_id>.log`。两个文件使用同一个小写规范 UUID。生产回执的本地工具记录实际命令和结果，预先移除参数中的凭据。
+
+| JSON 字段 | 取值和来源 |
+|---|---|
+| `schema_version`、`kind`、`run_id` | 版本 `1`，类型 `test` 或 `build`，本次运行 UUID |
+| `project_id`、`source_id`、`worktree_id`、`development_session_id`、`task_uuid`、`environment` | 与受信绑定及目标数据库环境一致 |
+| `source_sha`、`command` | 执行时的完整小写 Git 对象 ID，支持 SHA-1 和 SHA-256。命令用字符串数组表示，第一项是程序名 |
+| `started_at`、`finished_at`、`exit_code`、`log_sha256` | UTC 时间（以 `Z` 结尾）、进程退出码、同名日志原始字节的 SHA-256 |
+| `total_count`、`failed_count`、`skipped_count` | 测试运行可同时提供三项或全部省略。构建省略三项 |
+
+JSON 上限为 64 KiB，日志上限为 16 MiB。已有运行 ID 和相同内容可重投。同 ID 的内容冲突会拒绝。SQLite 记录回执声明的源码 SHA，因此迟到的测试仍归属当时的版本。信任级别 `observed` 对应直接读取的 Git 事实，`reported` 对应运行工具提交的命令结果，`hash_verified` 对应已核对字节的日志。测试计数未知、零用例或全跳过时，成功退出仅更新项目证据，不产生 `test.succeeded`。
+
+补扫适用于采集期间保持稳定的本地工程工作树。采集器过滤资产、凭据、数据库、备份和缓存，保留范围内的相对路径与两字符 Git 状态。Git 对象、配置、命令输出和读取时间均有上限。遇到配置 include、自定义规则重定向、作用于目标文件的外部转换过滤器、不支持的安装布局或文件身份变化时，会给出诊断。两次补扫之间出现又消失的修改属于观测空档。文件监听器及其 T03 验证列在完整 DDP-05 范围。 [采集与验收边界](../../docs/development/dashboard/DDP-00-ROUND-ADMISSION.md)

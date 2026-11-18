@@ -2,7 +2,7 @@
 
 ## 开发驾驶舱 · 2026-11-18
 
-DDP-03-ROUND 的 PR #41 由所有者复核并授权，合入主干 `ebd054aa106061966b65740096b0b0886437b584`，Foundation 通过。DDP-04-ROUND 是可运行的本机只读工作台，使用已登记项目的 SQLite 快照和 SSE，已通过 Windows Rust 及 Edge 合成验证。候选状态为 `review`。 [PR #41](https://github.com/origami00/Visual_Story_Studio/pull/41) · [A–G 证据](docs/development/reports/2026-11-18-ddp04-round-development-report.md) · [统一路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
+DDP-04-ROUND 的浏览器工作台已随 PR #42 合入主干 `cb69367f467ca582e60b98c540a2323d503a2681`，主干 Foundation 通过。DDP-05-ROUND 状态为 `review`。Windows 原生采集器可读取已登记工作树的 Git 状态，导入带源码版本的测试与构建回执，并通过已有 SSE 连接刷新证据。完整 DDP-05 的文件监听仍待 T03。 [PR #42](https://github.com/origami00/Visual_Story_Studio/pull/42) · [主干 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/44236360191) · [本轮 A–G](docs/development/reports/2026-11-18-ddp05-round-development-report.md) · [统一路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
 
 ## Foundation 放行 · 2026-11-16
 
