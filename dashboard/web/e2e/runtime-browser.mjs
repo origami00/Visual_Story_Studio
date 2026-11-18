@@ -245,7 +245,7 @@ async function checkGitHub({ page, fixture, streams, overviewRequest, initial })
   ];
   const publicKeys = [
     'task_uuid', 'development_session_id', 'repository', 'pull_number', 'pr', 'ci', 'checks',
-    'sync_status', 'last_attempt_at', 'last_success_at', 'last_success_head', 'issue', 'next_sync_at',
+    'sync_status', 'last_attempt_at', 'last_success_at', 'last_success_head', 'issue', 'fresh_until', 'next_sync_at',
   ].sort();
   function assertProjection(body) {
     assert.equal(body.project_id, fixture.ready.project_id);
@@ -297,6 +297,8 @@ async function checkGitHub({ page, fixture, streams, overviewRequest, initial })
   assert.deepEqual(good.pr, { head_sha: head, base_branch: 'main', state: 'open', updated_at: '2026-11-18T03:01:00Z' });
   assert.equal(good.last_success_head, head);
   assert.ok(good.last_success_at > 0 && good.last_attempt_at > 0);
+  assert.ok(good.fresh_until > good.last_success_at);
+  assert.ok(good.next_sync_at >= good.last_attempt_at + 240 && good.fresh_until < good.next_sync_at);
   assert.deepEqual(good.checks, [{ name: 'synthetic-required-check', app_id: 15368, state: 'success' }]);
   await field(detail(41), '当前 CI 汇总').filter({ hasText: /^通过$/u }).waitFor();
   assert.equal(await field(detail(41), '最近观测的提交').innerText(), head);
@@ -344,16 +346,17 @@ async function checkGitHub({ page, fixture, streams, overviewRequest, initial })
     if (new URL(request.url()).pathname === '/api/v1/project/overview') expiryReads++;
   };
   page.on('request', observeOverview);
-  const remaining = good.next_sync_at * 1000 - await page.evaluate(() => Date.now());
+  const remaining = good.fresh_until * 1000 - await page.evaluate(() => Date.now());
   assert.ok(remaining > 0);
   await page.clock.fastForward(remaining + 500);
   await field(detail(41), '同步状态').filter({ hasText: /^已过期$/u }).waitFor();
   assert.equal(await field(detail(41), '当前 CI 汇总').innerText(), '未知');
   assert.match(await field(detail(41), '必需检查').innerText(), /synthetic-required-check.*未知/u);
   assert.equal(await field(detail(41), '最近观测的提交').innerText(), head);
+  assert.ok(await page.evaluate(() => Date.now()) < good.next_sync_at * 1000);
   await page.getByTestId('connection').filter({ hasText: '实时连接' }).waitFor();
   assert.equal(streams.length, streamCount);
   assert.equal(expiryReads, 0);
   page.off('request', observeOverview);
-  pass('past the sync deadline Edge marks current CI unknown without a new snapshot or SSE connection');
+  pass('freshness expires before the deferred retry and Edge shows unknown on the existing snapshot and SSE connection');
 }

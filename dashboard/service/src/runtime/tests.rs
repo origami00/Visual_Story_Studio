@@ -1306,6 +1306,14 @@ impl crate::collectors::github::ReadTransport for GitHubFixtureTransport {
         let expected = self.expected.pop_front();
         assert_eq!(expected.as_deref(), Some(path), "unexpected synthetic GET");
         let limited = self.pull_number == GITHUB_LIMITED;
+        let retry_after = if limited {
+            Some("120".into())
+        } else if self.expected.is_empty() {
+            // GitHub can return a complete final response and defer future calls.
+            Some("240".into())
+        } else {
+            None
+        };
         let body = if limited {
             json!({"message": "synthetic-github-raw-error"})
         } else if path.ends_with("/pulls/41") {
@@ -1331,8 +1339,8 @@ impl crate::collectors::github::ReadTransport for GitHubFixtureTransport {
             status: if limited { 429 } else { 200 },
             body: serde_json::to_vec(&body).unwrap(),
             link: None,
-            retry_after: limited.then(|| "120".into()),
-            rate_remaining: limited.then(|| "0".into()),
+            rate_remaining: retry_after.as_ref().map(|_| "0".into()),
+            retry_after,
             rate_reset: None,
         })
     }
