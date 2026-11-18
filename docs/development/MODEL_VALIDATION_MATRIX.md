@@ -264,16 +264,16 @@ The active agent model pool contains exactly six model IDs:
 
 | Tier | Model | Model ID | Intended use |
 |---|---|---|---|
-| Primary | GPT-6.2 Astra | `gpt-6.2-astra` | High-complexity architecture, cross-module decisions, core Rust, transaction invariants and high-risk review |
-| Lower | GPT-6 Astra | `gpt-6-astra` | Bounded low-risk architecture support, routine analysis and preliminary review; escalate complexity to GPT-6.2 Astra |
-| Primary | GPT-6.2 Sol | `gpt-6.2-sol` | Main engineering implementation, complex debugging and multi-step fixes |
-| Lower | GPT-6.1 Sol | `gpt-6.1-sol` | Low-risk, tightly scoped, independently testable implementation and small fixes; escalate complexity or repeated failures to GPT-6.2 Sol |
+| Architecture | GPT-6.2 Astra | `gpt-6.2-astra` | High-complexity architecture, cross-module decisions, transaction invariants and high-risk review |
+| Specialist coding | GPT-6 Astra | `gpt-6-astra` | Strong coding capability; higher overall price, so reserve for high-difficulty/high-value implementation and justified escalation |
+| Selective alternative | GPT-6.2 Sol | `gpt-6.2-sol` | Task-level alternative; do not assume it is a stronger coding model or default implementation choice |
+| Default coding | GPT-6.1 Sol | `gpt-6.1-sol` | Ordinary Rust/React, services, APIs, DDL, tests and routine debugging; user reports stronger coding results than GPT-6.2 Sol |
 | Specialist | GPT-6.1 Terra | `gpt-6.1-terra` | UI, visual reasoning, interaction and accessibility |
 | Specialist | GPT-6 Luna | `gpt-6-luna` | Documentation, task organization and bounded DevOps support |
 
-Each Codex custom Agent TOML retains one active `model` value; do not invent an array or multi-model field unsupported by the Codex schema. The scheduler/owner may select one of the six model IDs for a given agent invocation or update its active configuration. Current role TOMLs default to the two GPT-6.2 primary models for Astra/Sol roles, with Terra/Luna unchanged. The lower-tier IDs remain approved selectable alternatives for matching task classes, not replacements for the primary defaults.
+Each Codex custom Agent TOML retains one active `model` value; do not invent an array or multi-model field unsupported by the Codex schema. The scheduler/owner may select one of the six model IDs for a given agent invocation or update its active configuration. Current role TOMLs default to GPT-6.2 Astra for Astra-family architecture roles and GPT-6.1 Sol for Sol-family engineering roles, with Terra/Luna unchanged. GPT-6 Astra and GPT-6.2 Sol remain task-level selectable alternatives; GPT-6 Astra is reserved due to its higher overall price.
 
-Model tier selection never relaxes task scope, sandbox, permissions, independent QA, CI, PR review or repository-owner merge requirements. Escalate by risk, dependency breadth, invariant sensitivity, debugging complexity or repeated failure. Do not treat model self-confidence as sufficient evidence.
+Model tier selection never relaxes task scope, sandbox, permissions, independent QA, CI, PR review or repository-owner merge requirements. Route by task type, observed coding performance, risk and total delivery cost. Escalate complex code to GPT-6 Astra only when expected quality/time gains justify its higher price; use GPT-6.2 Astra for architecture analysis when the blocker is design-level. Do not treat model self-confidence as sufficient evidence.
 
 The historical T01/T02 tables and scores above describe the versions actually tested at the time. They are not benchmark results for GPT-6.2 and must not be relabelled as such. No new comparative benchmark is authorized by this decision.
 
