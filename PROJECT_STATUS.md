@@ -1,6 +1,10 @@
 # Visual Story Studio 项目状态
 
-## 当前状态 · 2026-11-16
+## 开发驾驶舱 · 2026-11-18
+
+DDP-03-ROUND 的 PR #41 由所有者复核并授权，合入主干 `ebd054aa106061966b65740096b0b0886437b584`，Foundation 通过。DDP-04-ROUND 是可运行的本机只读工作台，使用已登记项目的 SQLite 快照和 SSE，已通过 Windows Rust 及 Edge 合成验证。候选状态为 `review`。 [PR #41](https://github.com/origami00/Visual_Story_Studio/pull/41) · [A–G 证据](docs/development/reports/2026-11-18-ddp04-round-development-report.md) · [统一路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
+
+## Foundation 放行 · 2026-11-16
 
 FND-002、FND-003、FND-003-DEPLOY、FND-005、FND-009 与 FND-011 已按[验收包](docs/development/FND011_ACCEPTANCE_PACKAGE.md)由所有者验收。G1 的批准基线是 `189c869a3ce8742a634c3d3571935a99da61acf2`。FND-006、FND-010 沿用原验收记录。
 
@@ -24,7 +28,7 @@ FND-002、FND-003、FND-003-DEPLOY、FND-005、FND-009 与 FND-011 已按[验收
 
 本轮交付已提交 [Draft PR #2](https://github.com/origami00/Visual_Story_Studio/pull/2)。[DevelopmentReport](docs/development/reports/2026-11-15-development-report.md) 与 JSON 记录 A–G、内部独立审查及证据；实现 SHA b1113e4 的 Windows CI 已成功，最新报告提交检查以 PR 当前 HEAD 为准。
 
-## 三条主线
+## 三条主线 · 2026-11-15 快照
 
 | 主线 | 状态 | 当前事实 | 下一门槛 |
 |---|---|---|---|

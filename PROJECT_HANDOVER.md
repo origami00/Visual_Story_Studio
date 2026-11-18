@@ -1,6 +1,12 @@
 # Visual Story Studio 接续入口
 
-## 当前接续 · 2026-11-16
+## DDP-04-ROUND 接续 · 2026-11-18
+
+当前主干基线为 `ebd054aa106061966b65740096b0b0886437b584`，PR #41 与合并后的 Foundation 已核验。DDP-04-ROUND 候选在 `codex/ddp04-round-engine-20261118`，状态 `review`。打开运行说明可复现浏览器面板和私有终端配对。按 A–G 记录核对当前送审 head、Windows 验证和依赖公告。 [运行说明](dashboard/service/README.md) · [A–G 证据](docs/development/reports/2026-11-18-ddp04-round-development-report.md) · [正式路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
+
+所有者对指定 head 复核与授权后，回读合并结果和主干 CI。下一个依赖任务是 DDP-05-ROUND 的受信工作树与测试、构建证据采集。
+
+## G1 接续快照 · 2026-11-16
 
 从远端 `main` `7d9bdfa93b1bd201303694470e574cadceda3c26` 接续。[PR #22](https://github.com/origami00/Visual_Story_Studio/pull/22) 已合入，两个父提交、文件树和主干验证见[本轮 A–G](docs/development/reports/2026-11-16-g1-acceptance-development-report.md)。所有者批准了[验收包](docs/development/FND011_ACCEPTANCE_PACKAGE.md)所列任务和 G1，FND-006 与 FND-010 沿用原验收。
 
