@@ -282,16 +282,18 @@ The historical T01/T02 tables and scores above describe the versions actually te
 
 | Model | Default task role | Cost/performance handling |
 |---|---|---|
-| GPT-6.1 Sol | Default code implementation model | Prefer for ordinary Rust/React, services, APIs, DDL, tests and routine debugging based on user's observed coding results |
-| GPT-6 Astra | Specialist high-capability coding model | User reports stronger coding ability than GPT-6.2 Astra but higher overall price; reserve for high-difficulty/high-impact implementation, critical refactors, difficult defects, or escalation where expected quality/time gain justifies cost |
-| GPT-6.2 Astra | Architecture and complex reasoning | Prefer for system design, cross-module reasoning, requirements decomposition, invariants and high-risk design review; do not assume it is the default code generator |
-| GPT-6.2 Sol | Selective alternative | Keep available; do not make it default for code absent task-specific evidence. Select when its task fit or observed result justifies it |
-| GPT-6.1 Terra | Visual/UI/interaction specialist | Continue specialist routing |
+| GPT-6.1 Sol | Co-primary coding model A | Carries substantial implementation, testing and debugging work; prefer for task types where the user has observed stronger coding performance |
+| GPT-6.2 Sol | Co-primary coding model B | Carries substantial implementation, migration, integration, API, testing and debugging work in parallel; never fallback-only |
+| GPT-6 Astra | Specialist high-capability coding model | User reports stronger coding ability than GPT-6.2 Astra but higher overall price; reserve for high-difficulty/high-impact implementation, critical refactors and difficult defects when expected quality/time gain justifies cost |
+| GPT-6.2 Astra | Architecture and frontend design owner | System design, cross-module reasoning, requirements decomposition, invariants, high-risk design review and all VSS frontend design |
+| GPT-6.1 Terra | Specialist visual model | Remains available for visual reasoning and specialist visual tasks; does not own VSS frontend design |
 | GPT-6 Luna | Documentation/DevOps/triage assistant | Continue bounded support routing |
 
-The role configuration defaults are now GPT-6.2 Astra for Astra-family architecture roles and GPT-6.1 Sol for Sol-family engineering roles. A task-level router may override the active model for a particular invocation. The GPT-6 Astra override is cost-sensitive and should be exceptional. GPT-6.2 Sol remains an option, not an automatic coding upgrade.
+The role configuration defaults are GPT-6.2 Astra for architecture and all frontend design roles (D01, D04, I01, I02, I03). Sol engineering roles are split across both co-primary coding models: GPT-6.1 Sol owns B02, C02, D02, E01, F03, G03, G04, G05; GPT-6.2 Sol owns B03, B04, C04, D03, E02, E03, G02. The GPT-6 Astra override is cost-sensitive and should be exceptional.
 
-Routing is based on task type, observed quality, risk and total delivery cost—not model version labels. Track per-task model ID, input/output usage when available, retries, test results, review findings, elapsed time, human correction effort and acceptance outcome. Evaluate total cost per accepted delivery rather than token price alone. No new comparative benchmark is required by this policy; normal product QA remains mandatory.
+Frontend design authority and implementation authority are deliberately separate: GPT-6.2 Astra owns frontend architecture, information architecture, UI/UX, design systems, visual specifications, interaction/accessibility specifications and UX acceptance. GPT-6.1 Sol and GPT-6.2 Sol implement frontend features according to their assigned engineering roles and the approved design specifications. This does not transfer all frontend coding to Astra.
+
+Routing is based on task type, observed quality, risk and total delivery cost—not model version labels. Track per-task model ID, selection reason, risk, input/output usage when available, retries, test results, review findings, elapsed time, human correction effort and acceptance outcome. Evaluate total cost per accepted delivery rather than token price alone. No new comparative benchmark is required by this policy; normal product QA remains mandatory.
 
 
 ## 14. Dual-Sol production allocation — 2026-11-18
@@ -317,3 +319,10 @@ The user directs that all Visual Story Studio frontend design work be assigned t
 - I03 UX: creative workflow experience design, usability criteria and UX acceptance.
 
 These five roles now default to `gpt-6.2-astra`. GPT-6.1 Terra remains in the six-model pool for other specialist visual tasks but is no longer the owner/default model for VSS frontend design. Frontend feature implementation remains distributed between GPT-6.1 Sol and GPT-6.2 Sol (e.g. D02/D03), according to the dual-Sol coding allocation. The design authority belongs to GPT-6.2 Astra; implementation authority remains with the assigned coding role. All work remains subject to independent QA and the existing PR/CI/owner review rules.
+
+
+## 15. Frontend design ownership — 2026-11-18
+
+The user directs that all Visual Story Studio frontend design work be assigned to GPT-6.2 Astra. This includes D01 frontend architecture/information architecture, D04 visualization UI design, I01 design systems, I02 interaction/accessibility design, and I03 UX design and acceptance. Their Agent TOMLs now default to `gpt-6.2-astra`.
+
+GPT-6.1 Terra remains in the six-model pool for specialist visual reasoning but no longer owns VSS frontend design. Frontend feature implementation remains with the dual-Sol engineering roles (D02 and D03 among them). GPT-6.2 Astra defines the design/architecture and acceptance specifications; the Sol implementation agents build to those specifications. Keep design decisions, implementation tasks and QA evidence linked, and preserve independent QA, PR/CI and repository-owner review gates.
