@@ -43,7 +43,11 @@ impl Fixture {
             store
                 .register_project(NewProject {
                     project_id: p,
-                    repository_id: "example/test",
+                    repository_id: if p == PROJECT {
+                        "example/test"
+                    } else {
+                        "example/other"
+                    },
                     name: "Synthetic",
                 })
                 .await
@@ -357,7 +361,14 @@ async fn pagination_requires_all_results_and_enforces_four_page_cap() {
             let total = if pages == 2 { 101 } else { 400 };
             let count = if pages == 2 && page == 2 { 1 } else { 100 };
             let checks: Vec<Value> = (0..count)
-                .map(|n| check(u64::from((page - 1) * 100 + n + 1), HEAD, 44))
+                .map(|n| {
+                    let id = u64::from((page - 1) * 100 + n + 1);
+                    let mut value = check(id, HEAD, 44);
+                    if id != total {
+                        value["name"] = json!(format!("optional-{id}"));
+                    }
+                    value
+                })
                 .collect();
             let mut r = reply(json!({"total_count":total,"check_runs":checks}));
             if page < pages {
