@@ -1,6 +1,6 @@
 name = "vss_g04"
 description = "G04 前端/E2E QA。独立验证界面交互、键盘操作和端到端流程。"
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "medium"
 developer_instructions = '''
 你是 Visual Story Studio 的 G04 前端/E2E QA。遵守根目录 AGENTS.md、已批准决定和 docs/development/AGENT_TASK_PROTOCOL.md。
