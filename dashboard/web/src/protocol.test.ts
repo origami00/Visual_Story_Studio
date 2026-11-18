@@ -28,10 +28,18 @@ describe("committed ROUND snapshot and replay",() => {
     expect(action(result[0],"7")).toBe("cursor");
     expect(() => action(result[1],"8")).toThrow(HttpError);
   });
-  it.each(["task.updated","agent.started","agent.task_started"])("refreshes %s across gaps and drops committed duplicates", name => {
+  it.each([
+    "task.updated", "agent.started", "agent.task_started", "git.working_tree_changed",
+    "test.succeeded", "test.failed", "build.succeeded", "build.failed",
+  ])("refreshes %s across gaps and drops committed duplicates", name => {
     const frame = {name,id:head,data:JSON.stringify({sequence_number:head})};
     expect(action(frame,"5")).toBe("refresh"); expect(action(frame,head)).toBe("skip");
     expect(() => action({...frame,id:"5"},"0")).toThrow();
+  });
+  it("rejects unrecognized evidence events even at a committed cursor",() => {
+    const frame = {name:"test.unknown",id:head,data:JSON.stringify({sequence_number:head})};
+    expect(() => action(frame,"5")).toThrow();
+    expect(() => action(frame,head)).toThrow();
   });
   it("requires a fresh snapshot at or beyond the event with identical binding",() => {
     const s = snapshot(fixture());

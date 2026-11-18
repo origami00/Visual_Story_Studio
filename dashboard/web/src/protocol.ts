@@ -91,11 +91,16 @@ export async function* frames(body: ReadableStream<Uint8Array>) {
     }
   } finally { try { await reader.cancel(); } finally { reader.releaseLock(); } }
 }
+const refreshEvents = new Set([
+  "task.updated", "agent.started", "agent.task_started", "git.working_tree_changed",
+  "test.succeeded", "test.failed", "build.succeeded", "build.failed",
+]);
+
 export function action(frame: Frame, cursor: string) {
   if (frame.name === "resync_required") throw new HttpError(410);
   const n = sequence(frame.id), data = object(JSON.parse(frame.data));
   if (frame.name === "cursor" ? data.watermark !== frame.id :
-      !["task.updated","agent.started","agent.task_started"].includes(frame.name) || data.sequence_number !== frame.id)
+      !refreshEvents.has(frame.name) || data.sequence_number !== frame.id)
     throw new Error("实时事件无效");
   if (n <= sequence(cursor)) return "skip";
   return frame.name === "cursor" ? "cursor" : "refresh";

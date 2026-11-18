@@ -336,7 +336,13 @@ fn visible_frame(row: ReplayRow) -> Frame {
                 ),
             );
         }
-        "agent.started" | "agent.task_started" => json!({
+        "agent.started"
+        | "agent.task_started"
+        | "git.working_tree_changed"
+        | "test.succeeded"
+        | "test.failed"
+        | "build.succeeded"
+        | "build.failed" => json!({
             "event_id": row.event_id,
             "sequence_number": sequence,
             "task_uuid": row.task_uuid,
@@ -350,6 +356,43 @@ fn visible_frame(row: ReplayRow) -> Frame {
 mod tests {
     use super::*;
     use axum::http::HeaderValue;
+
+    #[tokio::test]
+    async fn evidence_notifications_expose_only_replay_identifiers() {
+        let row = |name: &str| ReplayRow {
+            sequence: 42,
+            event_id: "event-42".into(),
+            event_type: name.into(),
+            task_uuid: Some("task-1".into()),
+            row_version: None,
+        };
+        for name in [
+            "git.working_tree_changed",
+            "test.succeeded",
+            "test.failed",
+            "build.succeeded",
+            "build.failed",
+        ] {
+            let Frame::Normal(event) = visible_frame(row(name)) else {
+                panic!("expected replay notification for {name}");
+            };
+            let stream = futures_util::stream::iter([Ok::<_, Infallible>(event)]);
+            let body = Sse::new(stream).into_response().into_body();
+            let bytes = axum::body::to_bytes(body, 1024).await.unwrap();
+            let wire = std::str::from_utf8(&bytes).unwrap();
+            assert!(wire.lines().any(|line| line == format!("event: {name}")));
+            assert!(wire.lines().any(|line| line == "id: 42"));
+            let data = wire
+                .lines()
+                .find_map(|line| line.strip_prefix("data: "))
+                .unwrap();
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(data).unwrap(),
+                json!({"event_id":"event-42","sequence_number":"42","task_uuid":"task-1"}),
+            );
+        }
+        assert!(matches!(visible_frame(row("test.unknown")), Frame::Resync));
+    }
 
     #[test]
     fn cursor_accepts_exactly_one_canonical_sqlite_integer() {
