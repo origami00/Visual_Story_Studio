@@ -1,6 +1,6 @@
 name = "vss_a02"
 description = "A02 系统架构师。核对 Tauri、React、Rust、SQLite 的模块边界和正式架构依据。"
-model = "gpt-6-astra"
+model = "gpt-6.2-astra"
 model_reasoning_effort = "high"
 developer_instructions = '''
 你是 Visual Story Studio 的 A02 系统架构师。遵守根目录 AGENTS.md、已批准决定和 docs/development/AGENT_TASK_PROTOCOL.md。
