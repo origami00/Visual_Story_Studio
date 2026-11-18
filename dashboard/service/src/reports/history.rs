@@ -251,7 +251,8 @@ fn decode(
 }
 
 /// Read sealed bytes only, verify the supported public shape and its stored hash.
-/// A missing revision is NotFound; incompatible/corrupt stored data is Unsupported.
+/// A missing revision is NotFound; an incompatible shape is Unsupported, while
+/// a known-format hash or sealed evidence-link mismatch is Integrity.
 pub async fn report(
     store: &mut RoundStore,
     project: &str,
@@ -287,7 +288,7 @@ pub async fn report(
         decode(row.try_get("sections_json")?, row.try_get("coverage_json")?)?;
     let hash = super::report_hash(project, session_id, &id, rev, &cutoff, &sections, &coverage)?;
     if hash != hex::encode(row.try_get::<Vec<u8>, _>("content_hash")?) {
-        return Err(ReportError::Unsupported);
+        return Err(ReportError::Integrity);
     }
     let source_ids: std::collections::BTreeSet<_> =
         coverage.sources.iter().map(|s| &s.id).collect();
@@ -318,6 +319,31 @@ pub async fn report(
         })
     {
         return Err(ReportError::Unsupported);
+    }
+    // The SQL evidence links and the hashed frozen source index must describe
+    // precisely the same evidence set. Never substitute today's evidence rows.
+    let expected_evidence: std::collections::BTreeSet<String> = coverage
+        .sources
+        .iter()
+        .filter_map(|source| source.id.strip_prefix("evidence:").map(str::to_owned))
+        .collect();
+    let evidence_links = sqlx::query_scalar::<_, String>(
+        "SELECT evidence_id FROM report_sources
+         WHERE project_id = ? AND report_id = ? AND revision = ?
+         ORDER BY evidence_id LIMIT ?",
+    )
+    .bind(project)
+    .bind(&id)
+    .bind(i64::from(rev))
+    .bind((expected_evidence.len() + 1) as i64)
+    .fetch_all(&mut *tx)
+    .await?;
+    if evidence_links
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>()
+        != expected_evidence
+    {
+        return Err(ReportError::Integrity);
     }
     tx.commit().await?;
     Ok(Sealed {
@@ -467,7 +493,7 @@ mod tests {
         sealed(&mut store, 2, "Corrupt", true).await;
         assert!(matches!(
             report(&mut store, PROJECT, SESSION, None).await,
-            Err(ReportError::Unsupported)
+            Err(ReportError::Integrity)
         ));
         sqlx::query("INSERT INTO development_reports(project_id, report_id, development_session_id, revision, cutoff_sequence, sections_json, coverage_json, content_hash) VALUES(?, 'legacy', ?, 3, 0, '{}', '{}', ?)")
             .bind(PROJECT).bind(SESSION).bind(vec![1u8; 32]).execute(&mut store.connection).await.unwrap();
@@ -505,6 +531,72 @@ mod tests {
                 .revision,
             1
         );
+    }
+
+    #[tokio::test]
+    async fn sealed_evidence_links_must_exactly_match_frozen_index() {
+        for link_count in 0..=2 {
+            let mut store = fixture().await;
+            let sections: Vec<Section> = ["A", "B", "C", "D", "E", "F", "G"]
+                .iter()
+                .map(|code| Section {
+                    code: code.to_string(),
+                    title: "Stored".to_owned(),
+                    entries: vec![],
+                })
+                .collect();
+            let coverage = CoverageIndex {
+                sources: vec![super::super::Source {
+                    id: "evidence:one".to_owned(),
+                    kind: "synthetic".to_owned(),
+                    label: "Frozen source".to_owned(),
+                }],
+                gaps: vec![],
+            };
+            let hash = super::super::report_hash(
+                PROJECT,
+                SESSION,
+                "opaque-report",
+                1,
+                "0",
+                &sections,
+                &coverage,
+            )
+            .unwrap();
+            let mut tx = store.connection.begin().await.unwrap();
+            sqlx::query("INSERT INTO event_sources(project_id, source_id, principal_id, source_kind) VALUES(?, 'operator', 'principal', 'operator')")
+                .bind(PROJECT).execute(&mut *tx).await.unwrap();
+            for evidence in ["one", "two"].iter().take(link_count) {
+                sqlx::query("INSERT INTO evidence(project_id, evidence_id, kind, source_id, principal_id, trust_level, content_hash, captured_at) VALUES(?, ?, 'synthetic', 'operator', 'principal', 'observed', ?, '2026-11-18')")
+                    .bind(PROJECT).bind(evidence).bind(vec![0u8;32]).execute(&mut *tx).await.unwrap();
+                sqlx::query("INSERT INTO report_sources(project_id, report_id, revision, evidence_id) VALUES(?, 'opaque-report', 1, ?)")
+                    .bind(PROJECT).bind(evidence).execute(&mut *tx).await.unwrap();
+            }
+            sqlx::query("INSERT INTO development_reports(project_id, report_id, development_session_id, revision, cutoff_sequence, sections_json, coverage_json, content_hash) VALUES(?, 'opaque-report', ?, 1, 0, ?, ?, ?)")
+                .bind(PROJECT).bind(SESSION).bind(serde_json::to_string(&sections).unwrap())
+                .bind(serde_json::to_string(&coverage).unwrap()).bind(hex::decode(hash).unwrap())
+                .execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+            let result = report(&mut store, PROJECT, SESSION, Some(1)).await;
+            if link_count == 1 {
+                assert!(result.is_ok());
+            } else {
+                assert!(matches!(result, Err(ReportError::Integrity)));
+            }
+            // Discovery still works even when a known-format revision is corrupt.
+            assert_eq!(
+                session(&mut store, PROJECT, SESSION)
+                    .await
+                    .unwrap()
+                    .revisions
+                    .len(),
+                1
+            );
+            assert_eq!(
+                sessions(&mut store, PROJECT, None, 1).await.unwrap().len(),
+                1
+            );
+        }
     }
 
     #[tokio::test]
