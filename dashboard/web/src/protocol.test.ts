@@ -63,12 +63,14 @@ describe("GitHub round projection", () => {
     expect(() => read(value)).toThrow();
   });
   it("requires live same-head completed collection for current checks", () => {
-    expect(currentChecks(read([row])[0],true)).toBe(true);
-    expect(currentChecks(read([row])[0],false)).toBe(false);
+    expect(currentChecks(read([row])[0],true,59)).toBe(true);
+    expect(currentChecks(read([row])[0],false,59)).toBe(false);
+    expect(currentChecks(read([row])[0],true,60)).toBe(false);
+    expect(currentChecks(read([row])[0],true,61)).toBe(false);
     for (const patch of [{sync_status:"never"},{sync_status:"stale"},{sync_status:"syncing"},{ci:"unknown"},
       {issue:"offline"},{last_success_head:"b".repeat(40)},{last_success_at:null},{pr:null}]) {
-      expect(currentChecks(read([{...row,...patch}])[0],true)).toBe(false);
+      expect(currentChecks(read([{...row,...patch}])[0],true,59)).toBe(false);
     }
-    expect(currentChecks(read([{...row,ci:"failure"}])[0],true)).toBe(true);
+    expect(currentChecks(read([{...row,ci:"failure"}])[0],true,59)).toBe(true);
   });
 });

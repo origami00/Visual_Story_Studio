@@ -26,11 +26,25 @@ function SyncTime({seconds}:{seconds:number|null}) {
   return seconds === null ? <>尚无记录</> : <Time value={new Date(seconds * 1000).toISOString()}/>;
 }
 function PullDetail({row,live}:{row:PullRequest;live:boolean}) {
-  const current = currentChecks(row,live);
+  const [,refresh] = useState(0);
+  useEffect(() => {
+    if (row.sync_status !== "fresh") return;
+    let timer:number;
+    const schedule = () => {
+      const delay = row.next_sync_at * 1000 - Date.now();
+      if (delay <= 0) refresh(n => n + 1);
+      else timer = window.setTimeout(schedule, Math.min(delay, 2147483647));
+    };
+    schedule();
+    return () => window.clearTimeout(timer);
+  }, [row.sync_status,row.next_sync_at]);
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const syncStatus = row.sync_status === "fresh" && nowSeconds >= row.next_sync_at ? "stale" : row.sync_status;
+  const current = currentChecks(row,live,nowSeconds);
   const pr = row.pr;
   return <section className="pull-detail">
     <h4><a href={`https://github.com/${row.repository}/pull/${row.pull_number}`} rel="noreferrer">{row.repository} #{row.pull_number}</a></h4>
-    <dl><Field label="同步状态">{{never:"尚未采集",syncing:"同步中",fresh:"已同步",stale:"已过期"}[row.sync_status]}{row.issue && " · " + issueLabels[row.issue]}</Field>
+    <dl><Field label="同步状态">{{never:"尚未采集",syncing:"同步中",fresh:"已同步",stale:"已过期"}[syncStatus]}{row.issue && " · " + issueLabels[row.issue]}</Field>
     <Field label="最近观测的 PR 状态">{pr ? {open:"开放",closed:"已关闭",merged:"已合并",draft:"草稿"}[pr.state] : "尚无记录"}</Field>
     <Field label="最近观测的提交"><code>{pr?.head_sha ?? "尚无记录"}</code></Field>
     <Field label="当前 CI 汇总">{current ? ciLabels[row.ci] : "未知"}</Field>

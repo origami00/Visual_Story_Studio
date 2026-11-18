@@ -16,8 +16,8 @@ export type PullRequest = {
   issue:null|"offline"|"forbidden"|"rate_limited"|"not_found"|"incomplete"|"head_changed"|"protocol";
   next_sync_at:number;
 };
-export function currentChecks(row:PullRequest, live:boolean) {
-  return live && row.sync_status === "fresh" && row.issue === null && row.pr !== null &&
+export function currentChecks(row:PullRequest, live:boolean, nowSeconds:number) {
+  return live && nowSeconds < row.next_sync_at && row.sync_status === "fresh" && row.issue === null && row.pr !== null &&
     row.last_success_at !== null && row.last_success_head === row.pr.head_sha && row.ci !== "unknown";
 }
 export type Snapshot = {
