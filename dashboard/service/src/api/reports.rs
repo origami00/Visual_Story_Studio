@@ -112,7 +112,7 @@ fn report_error(cause: ReportError, context: &RequestContext) -> Response {
         ReportError::Conflict => (StatusCode::CONFLICT, "REPORT_CONFLICT"),
         ReportError::Limit => (StatusCode::PAYLOAD_TOO_LARGE, "REQUEST_TOO_LARGE"),
         ReportError::Unsupported => (StatusCode::UNPROCESSABLE_ENTITY, "UNSUPPORTED_REPORT"),
-        ReportError::Database => return unavailable(context),
+        ReportError::Database | ReportError::Integrity => return unavailable(context),
     };
     error(status, code, &context.request_id)
 }
