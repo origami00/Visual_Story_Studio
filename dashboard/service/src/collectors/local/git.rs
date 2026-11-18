@@ -804,7 +804,7 @@ fn parse_status(output: &[u8]) -> Result<BTreeSet<(String, String)>, GitError> {
     Ok(changes)
 }
 
-fn relative_windows_path(value: &str) -> Result<&str, GitError> {
+pub(super) fn relative_windows_path(value: &str) -> Result<&str, GitError> {
     if value.len() > MAX_PATH_BYTES {
         return Err(GitError::Limit);
     }

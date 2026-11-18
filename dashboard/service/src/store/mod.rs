@@ -3,6 +3,8 @@
 //! Consumers supply a trusted local database directory and authenticated source binding.
 
 mod canonical;
+#[cfg(windows)]
+pub(crate) use canonical::parse_payload;
 mod database;
 mod events;
 #[cfg(windows)]

@@ -441,6 +441,7 @@ mod tests {
         let mut auth = super::super::AuthState::new(&[7; 32], now);
         assert!(auth.exchange(&[7; 32], super::super::secret_digest(&[8; 32]), now));
         Arc::new(HttpState {
+            report_writer: None,
             authority: "127.0.0.1:4310".into(),
             origin: "http://127.0.0.1:4310".into(),
             identity: crate::StoreIdentity {
