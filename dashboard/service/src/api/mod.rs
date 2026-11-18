@@ -134,6 +134,10 @@ pub(crate) fn router(
         closing: options.closing,
     });
 
+    routes(state)
+}
+
+fn routes(state: Arc<HttpState>) -> Router {
     Router::new()
         .route("/", get(browser::index))
         .route("/assets/app.js", get(browser::javascript))

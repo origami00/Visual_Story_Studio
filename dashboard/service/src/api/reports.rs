@@ -138,7 +138,11 @@ fn list_query(query: Option<&str>) -> Option<(Option<i64>, u32)> {
             let (name, value) = item.split_once('=')?;
             match name {
                 "before" if before.is_none() => {
-                    before = Some(i64::try_from(decimal(value)?).ok()?);
+                    let value = i64::try_from(decimal(value)?).ok()?;
+                    if value == 0 {
+                        return None;
+                    }
+                    before = Some(value);
                 }
                 "limit" if limit.is_none() => {
                     let value = u32::try_from(decimal(value)?).ok()?;
@@ -591,10 +595,11 @@ mod tests {
             list_query(Some("before=9223372036854775807&limit=100")),
             Some((Some(i64::MAX), 100))
         );
-        assert_eq!(list_query(Some("limit=1&before=0")), Some((Some(0), 1)));
+        assert_eq!(list_query(Some("limit=1&before=1")), Some((Some(1), 1)));
         for query in [
             "",
             "before=",
+            "before=0",
             "before=00",
             "before=+1",
             "before=-1",
@@ -809,5 +814,256 @@ mod tests {
         drop(guard);
         assert_eq!(pending.await.status(), StatusCode::UNAUTHORIZED);
         assert!(state.store.lock().await.is_none());
+    }
+
+    struct Mounted {
+        send: hyper::client::conn::http1::SendRequest<http_body_util::Full<hyper::body::Bytes>>,
+        server: tokio::task::JoinHandle<()>,
+        connection: tokio::task::JoinHandle<()>,
+        authority: String,
+    }
+
+    impl Drop for Mounted {
+        fn drop(&mut self) {
+            self.server.abort();
+            self.connection.abort();
+        }
+    }
+
+    impl Mounted {
+        async fn start(state: Arc<HttpState>) -> Self {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let state = Arc::try_unwrap(state).ok().unwrap();
+            let state = Arc::new(HttpState {
+                authority: address.to_string(),
+                origin: format!("http://{address}"),
+                ..state
+            });
+            // Exercise precisely the production route table and boundary middleware.
+            let router = super::super::routes(state);
+            let server = tokio::spawn(async move {
+                axum::serve(listener, router).await.unwrap();
+            });
+            let stream = tokio::net::TcpStream::connect(address).await.unwrap();
+            let (send, connection) =
+                hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
+                    .await
+                    .unwrap();
+            let connection = tokio::spawn(async move {
+                connection.await.unwrap();
+            });
+            Self {
+                send,
+                server,
+                connection,
+                authority: address.to_string(),
+            }
+        }
+
+        async fn request(
+            &mut self,
+            method: &str,
+            path: &str,
+            token: Option<u8>,
+            origin: Option<&str>,
+            body: &str,
+        ) -> (StatusCode, serde_json::Value) {
+            use http_body_util::BodyExt;
+            let mut request = hyper::Request::builder()
+                .method(method)
+                .uri(path)
+                .header(header::HOST, &self.authority)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("x-csrf-token", hex::encode([10; 32]))
+                .header("idempotency-key", "mounted-report-create");
+            if let Some(secret) = token {
+                request = request.header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", hex::encode([secret; 32])),
+                );
+            }
+            if let Some(origin) = origin {
+                request = request.header(header::ORIGIN, origin);
+            }
+            let response = self
+                .send
+                .send_request(
+                    request
+                        .body(http_body_util::Full::new(hyper::body::Bytes::from(
+                            body.to_owned(),
+                        )))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let status = response.status();
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+            assert!(!response.headers().contains_key(header::SET_COOKIE));
+            assert!(
+                !response
+                    .headers()
+                    .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            );
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            (status, serde_json::from_slice(&bytes).unwrap())
+        }
+    }
+
+    #[tokio::test]
+    async fn mounted_history_and_write_routes_preserve_query_and_origin_boundaries() {
+        use sqlx::Connection;
+        const PROJECT: &str = "10000000-0000-4000-8000-000000000001";
+        let mut state = state(Some(PROJECT));
+        Arc::get_mut(&mut state)
+            .unwrap()
+            .report_writer
+            .as_mut()
+            .unwrap()
+            .binding
+            .project_id = PROJECT.into();
+        let mut connection = sqlx::SqliteConnection::connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0001_round.sql"))
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO projects(project_id,repository_id,name) VALUES (?, 'opaque', 'fixture')",
+        )
+        .bind(PROJECT)
+        .execute(&mut connection)
+        .await
+        .unwrap();
+        *state.store.lock().await = Some(crate::RoundStore { connection });
+        let mut mounted = Mounted::start(state).await;
+        let (status, body) = mounted
+            .request("GET", "/api/v1/sessions", Some(8), None, "")
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["project_id"], PROJECT);
+        assert_eq!(
+            body["data"],
+            json!({"sessions":[], "next_before":null, "limit":50})
+        );
+        assert!(body["snapshot_watermark"].is_string());
+        for path in [
+            "/api/v1/sessions?before=0",
+            "/api/v1/sessions?before=%31",
+            "/api/v1/sessions?before=1&before=2",
+            "/api/v1/sessions?limit=101",
+            "/api/v1/sessions?project=other",
+        ] {
+            assert_eq!(
+                mounted.request("GET", path, Some(8), None, "").await.0,
+                StatusCode::BAD_REQUEST,
+                "{path}"
+            );
+        }
+        assert_eq!(
+            mounted
+                .request(
+                    "GET",
+                    "/api/v1/sessions?before=1&limit=100",
+                    Some(8),
+                    None,
+                    ""
+                )
+                .await
+                .0,
+            StatusCode::OK
+        );
+        assert_eq!(
+            mounted
+                .request("GET", "/api/v1/sessions", None, None, "")
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        for path in [
+            format!("/api/v1/sessions/{SESSION}"),
+            format!("/api/v1/sessions/{SESSION}/report"),
+        ] {
+            assert_eq!(
+                mounted.request("GET", &path, Some(8), None, "").await.0,
+                StatusCode::NOT_FOUND
+            );
+        }
+        assert_eq!(
+            mounted
+                .request(
+                    "GET",
+                    &format!("/api/v1/sessions/{SESSION}/report?revision=1&revision=2"),
+                    Some(8),
+                    None,
+                    ""
+                )
+                .await
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+        let origin = format!("http://{}", mounted.authority);
+        assert_eq!(
+            mounted
+                .request("POST", "/api/v1/sessions", Some(9), None, &create_json())
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            mounted
+                .request(
+                    "POST",
+                    "/api/v1/sessions",
+                    Some(9),
+                    Some("http://127.0.0.1:1"),
+                    &create_json()
+                )
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            mounted
+                .request(
+                    "POST",
+                    "/api/v1/sessions",
+                    Some(8),
+                    Some(&origin),
+                    &create_json()
+                )
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            mounted
+                .request(
+                    "POST",
+                    "/api/v1/sessions?project=other",
+                    Some(9),
+                    Some(&origin),
+                    &create_json()
+                )
+                .await
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+        // Correct transport authentication reaches the native operator check;
+        // this empty fixture has no operator source, so it remains forbidden.
+        assert_eq!(
+            mounted
+                .request(
+                    "POST",
+                    "/api/v1/sessions",
+                    Some(9),
+                    Some(&origin),
+                    &create_json()
+                )
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
     }
 }
