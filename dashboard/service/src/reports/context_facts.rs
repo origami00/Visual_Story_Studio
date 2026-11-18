@@ -136,12 +136,24 @@ pub(super) async fn collect(
         "session",
         "Development session",
     );
-    f.line("A", EntryKind::Fact, format!(
-        "项目 {}；会话编号 {}；会话状态 {}；开始时间 {}；发起者：{}（内部身份不公开）。会话状态与任务验收分别记录。",
-        public_text(row.try_get::<&str,_>("name")?), row.try_get::<i64,_>("session_number")?,
-        row.try_get::<&str,_>("session_status")?, public_text(row.try_get::<&str,_>("started_at")?),
-        if row.try_get::<bool,_>("operator_initiator")? {"已登记的操作者"} else {"登记身份尚未核验"}
-    ), vec![sr.clone()], cutoff);
+    f.line(
+        "A",
+        EntryKind::Fact,
+        format!(
+            "项目 {}，第 {} 轮。取证时的会话状态为 {}，开始时间为 {}，发起者为{}。",
+            public_text(row.try_get::<&str, _>("name")?),
+            row.try_get::<i64, _>("session_number")?,
+            row.try_get::<&str, _>("session_status")?,
+            public_text(row.try_get::<&str, _>("started_at")?),
+            if row.try_get::<bool, _>("operator_initiator")? {
+                "已登记的操作者"
+            } else {
+                "登记身份尚未核验"
+            }
+        ),
+        vec![sr.clone()],
+        cutoff,
+    );
 
     let goals: Vec<(String,Option<String>)> = sqlx::query_as(
         "SELECT e.event_id,CASE WHEN length(e.payload_json)<=? THEN json_extract(e.payload_json,'$.goal') END FROM development_events e

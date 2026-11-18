@@ -163,7 +163,7 @@ pub async fn finalize(
         }),
     )
     .await?;
-    let declaration_event: String = sqlx::query_scalar("SELECT event_id FROM development_events WHERE project_id=? AND source_id=? AND principal_id=? AND idempotency_key=?")
+    let (declaration_event, sealed_at): (String,String) = sqlx::query_as("SELECT event_id,occurred_at FROM development_events WHERE project_id=? AND source_id=? AND principal_id=? AND idempotency_key=?")
         .bind(&b.project_id).bind(&b.source_id).bind(&b.principal_id).bind(&declaration_key).fetch_one(&mut *tx).await?;
     let cutoff: i64 = sqlx::query_scalar(
         "SELECT COALESCE(MAX(sequence_number),0) FROM development_events WHERE project_id=?",
@@ -172,14 +172,60 @@ pub async fn finalize(
     .fetch_one(&mut *tx)
     .await?;
     let local = super::local_facts::collect(&mut tx, &b.project_id, session_id, cutoff).await?;
-    let context = super::context_facts::collect(&mut tx, &b.project_id, session_id, cutoff).await?;
-    let (sections, coverage, evidence) = assemble(
-        &format!("event:{declaration_event}"),
+    let mut context =
+        super::context_facts::collect(&mut tx, &b.project_id, session_id, cutoff).await?;
+    let declaration_ref = format!("event:{declaration_event}");
+    context.line(
+        "A",
+        EntryKind::Fact,
+        format!("第 {revision} 版报告的封存取证时间为 {sealed_at}。"),
+        vec![declaration_ref.clone()],
         cutoff,
-        &summary,
-        local,
-        context,
-    )?;
+    );
+    if revision == 1 {
+        context.line(
+            "A",
+            EntryKind::Fact,
+            format!("本轮首次收尾时间为 {sealed_at}。"),
+            vec![declaration_ref.clone()],
+            cutoff,
+        );
+    } else {
+        // The first seal and its declaration committed together. A later revision
+        // has its own capture time and retains the original session closure time.
+        let first: Option<(String,String)> = sqlx::query_as(
+            "SELECT event_id,occurred_at FROM development_events WHERE project_id=? AND development_session_id=?
+            AND sequence_number<=? AND event_type='project.updated'
+            AND json_extract(payload_json,'$.component')='round_report_v1'
+            AND json_extract(payload_json,'$.action')='declaration'
+            AND json_extract(payload_json,'$.revision')=1 ORDER BY sequence_number LIMIT 1")
+            .bind(&b.project_id).bind(session_id).bind(cutoff).fetch_optional(&mut *tx).await?;
+        if let Some((id, closed_at)) = first {
+            let id = format!("event:{id}");
+            context.sources.push(Source {
+                id: id.clone(),
+                kind: "operator_declaration".into(),
+                label: "操作员提交的本轮交付声明".into(),
+            });
+            context.line(
+                "A",
+                EntryKind::Fact,
+                format!("本轮首次收尾时间为 {closed_at}。"),
+                vec![id],
+                cutoff,
+            );
+        } else {
+            context.line(
+                "A",
+                EntryKind::Gap,
+                "旧版会话未记录可追溯的首次收尾时间。",
+                vec![],
+                cutoff,
+            );
+        }
+    }
+    let (sections, coverage, evidence) =
+        assemble(&declaration_ref, cutoff, &summary, local, context)?;
     if !requested_evidence.is_subset(&evidence) {
         return Err(ReportError::Forbidden);
     }

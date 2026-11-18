@@ -594,6 +594,21 @@ async fn native_create_collect_finalize_read_and_explicit_late_revision_are_immu
     report_shape(&latest);
     f.trace_sources(&latest).await;
     assert_eq!(latest.revision, 2);
+    let first_close = |doc: &reports::Sealed| {
+        doc.sections[0]
+            .entries
+            .iter()
+            .find(|entry| entry.text.starts_with("本轮首次收尾时间为 "))
+            .map(|entry| (entry.text.clone(), entry.source_ids.clone()))
+            .unwrap()
+    };
+    assert_eq!(first_close(&sealed), first_close(&latest));
+    assert!(
+        latest.sections[0]
+            .entries
+            .iter()
+            .any(|entry| entry.text.starts_with("第 2 版报告的封存取证时间"))
+    );
     assert_ne!(latest.content_hash, sealed.content_hash);
     assert!(
         latest.cutoff_sequence.parse::<i64>().unwrap()
