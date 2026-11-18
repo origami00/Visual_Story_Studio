@@ -1,6 +1,6 @@
 name = "vss_c04"
 description = "C04 API/CLI 工程师。实现 Tauri Commands、CLI 与共享的业务调用契约。"
-model = "gpt-6.2-sol"
+model = "gpt-6.1-sol"
 model_reasoning_effort = "medium"
 developer_instructions = '''
 你是 Visual Story Studio 的 C04 API/CLI 工程师。遵守根目录 AGENTS.md、已批准决定和 docs/development/AGENT_TASK_PROTOCOL.md。
