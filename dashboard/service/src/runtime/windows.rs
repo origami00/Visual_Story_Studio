@@ -73,6 +73,21 @@ pub(crate) fn local_app_data() -> Result<PathBuf, PathError> {
 }
 
 pub(crate) fn prepare_root(base: &Path, environment: Environment) -> Result<SecureRoot, PathError> {
+    environment_root(base, environment, true)
+}
+
+pub(crate) fn existing_root(
+    base: &Path,
+    environment: Environment,
+) -> Result<SecureRoot, PathError> {
+    environment_root(base, environment, false)
+}
+
+fn environment_root(
+    base: &Path,
+    environment: Environment,
+    initialize: bool,
+) -> Result<SecureRoot, PathError> {
     let (base, mut directories) = pin_base(base)?;
     let owner = user_sid()?;
     let descriptor = security_descriptor(&format!(
@@ -81,17 +96,17 @@ pub(crate) fn prepare_root(base: &Path, environment: Environment) -> Result<Secu
 
     // This ancestor is shared with the main application. Preserve its existing ACL.
     let shared = base.join("VisualStoryStudio");
-    directories.push(prepare_directory(&shared, None)?);
+    directories.push(prepare_directory(&shared, None, initialize)?);
 
     let dashboard = shared.join("Dashboard");
     let private = Some((owner.as_str(), &descriptor));
-    directories.push(prepare_directory(&dashboard, private)?);
+    directories.push(prepare_directory(&dashboard, private, initialize)?);
     let environment = dashboard.join(match environment {
         Environment::Development => "Development",
         Environment::Staging => "Staging",
         Environment::Production => "Production",
     });
-    directories.push(prepare_directory(&environment, private)?);
+    directories.push(prepare_directory(&environment, private, initialize)?);
 
     let [config, data, runtime] = ["config", "data", "runtime"].map(|name| environment.join(name));
     let children = [&config, &data, &runtime];
@@ -104,7 +119,8 @@ pub(crate) fn prepare_root(base: &Path, environment: Environment) -> Result<Secu
     for (path, file) in children.into_iter().zip(existing) {
         let file = match file {
             Some(file) => file,
-            None => create_directory(path, private)?,
+            None if initialize => create_directory(path, private)?,
+            None => return Err(io::Error::from(io::ErrorKind::NotFound).into()),
         };
         directories.push(file);
     }
@@ -261,10 +277,12 @@ pub(crate) fn check_collection_file(path: &Path) -> Result<(), PathError> {
 fn prepare_directory(
     path: &Path,
     private: Option<(&str, &LocalAllocation)>,
+    initialize: bool,
 ) -> Result<File, PathError> {
     match open_directory(path, private.map(|(owner, _)| owner))? {
         Some(file) => Ok(file),
-        None => create_directory(path, private),
+        None if initialize => create_directory(path, private),
+        None => Err(io::Error::from(io::ErrorKind::NotFound).into()),
     }
 }
 

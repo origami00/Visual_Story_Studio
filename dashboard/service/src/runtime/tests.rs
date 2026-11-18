@@ -18,6 +18,40 @@ const ALPHA: &str = "10000000-0000-4000-8000-000000000001";
 const BETA: &str = "10000000-0000-4000-8000-000000000002";
 const NONCE: [u8; 32] = [7; 32];
 
+#[tokio::test]
+async fn collection_opens_only_initialized_environment_directories() {
+    let temp = tempfile::tempdir().unwrap();
+    let b = LocalBinding {
+        project_id: ALPHA.into(),
+        worktree_id: "test-tree".into(),
+        source_id: "source".into(),
+        principal_id: "operator".into(),
+        task_uuid: BETA.into(),
+        development_session_id: ALPHA.into(),
+    };
+    let scan = || LocalAction::Scan {
+        snapshot_id: BETA.into(),
+    };
+    assert!(
+        collect_local_in(temp.path(), Environment::Development, &b, scan())
+            .await
+            .is_err()
+    );
+    assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
+    let _dev = windows::prepare_root(temp.path(), Environment::Development).unwrap();
+    assert!(
+        collect_local_in(temp.path(), Environment::Staging, &b, scan())
+            .await
+            .is_err()
+    );
+    assert!(
+        !temp
+            .path()
+            .join("VisualStoryStudio/Dashboard/Staging")
+            .exists()
+    );
+}
+
 fn options(environment: Environment) -> LaunchOptions {
     LaunchOptions {
         environment,

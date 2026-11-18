@@ -477,7 +477,7 @@ async fn collect_local_in(
     binding: &LocalBinding,
     action: LocalAction,
 ) -> CollectionResult<serde_json::Value> {
-    let root = windows::prepare_root(base, environment)?;
+    let root = windows::existing_root(base, environment)?;
     let files = StoreFiles::in_root(&root);
     let state = files.inspect(&root)?;
     if !state.config || !state.database {
