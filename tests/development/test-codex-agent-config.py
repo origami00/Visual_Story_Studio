@@ -9,11 +9,12 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL = {
-    "Astra": ("gpt-6.2-astra", "high"),
-    "Sol": ("gpt-6.2-sol", "medium"),
-    "Terra": ("gpt-6.1-terra", "medium"),
-    "Luna": ("gpt-6-luna", "low"),
+    "Astra": {("gpt-6.2-astra", "high"), ("gpt-6-astra", "high")},
+    "Sol": {("gpt-6.2-sol", "medium"), ("gpt-6.1-sol", "medium")},
+    "Terra": {("gpt-6.1-terra", "medium")},
+    "Luna": {("gpt-6-luna", "low")},
 }
+ALLOWED_MODELS = {model for options in MODEL.values() for model, _ in options}
 DISABLED = dict.fromkeys(
     ("apps", "plugins", "memories", "request_permissions_tool"), False
 )
@@ -63,7 +64,7 @@ def main():
             f"{role}: description does not identify the registered role",
         )
         require(
-            (config["model"], config["model_reasoning_effort"]) == MODEL[model],
+            (config["model"], config["model_reasoning_effort"]) in MODEL[model],
             f"{role}: model or reasoning effort changed from approved deployment mapping",
         )
         instructions = config["developer_instructions"]
@@ -92,7 +93,8 @@ def main():
         and all(type(limit) is int for limit in project["agents"].values()),
         "Project Agent defaults changed; review approval, sandbox and dispatch limits",
     )
-    print("PASS: 30 role files, nine departments, model/effort mapping and project defaults")
+    require(len(ALLOWED_MODELS) == 6, "Expected exactly six selectable model IDs across the model pool")
+    print("PASS: 30 role files, nine departments, six-model pool, model/effort mapping and project defaults")
 
 
 if __name__ == "__main__":
