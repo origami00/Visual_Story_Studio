@@ -171,7 +171,7 @@ impl SecureRoot {
     }
 }
 
-fn pin_base(base: &Path) -> Result<(PathBuf, Vec<File>), PathError> {
+pub(crate) fn pin_base(base: &Path) -> Result<(PathBuf, Vec<File>), PathError> {
     let mut components = base.components();
     let drive = match (components.next(), components.next()) {
         (Some(Component::Prefix(prefix)), Some(Component::RootDir)) => match prefix.kind() {
@@ -230,6 +230,17 @@ fn pin_base(base: &Path) -> Result<(PathBuf, Vec<File>), PathError> {
         directories.push(file);
     }
     Ok((path, directories))
+}
+
+/// Keep the selected native executable in place and read-only while Git runs.
+pub(crate) fn pin_executable(path: &Path) -> Result<File, PathError> {
+    let file = no_follow()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)?;
+    verify_object(&file, false)?;
+    require_final_name(&file, path)?;
+    Ok(file)
 }
 
 fn prepare_directory(

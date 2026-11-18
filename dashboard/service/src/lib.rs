@@ -3,6 +3,8 @@
 #[cfg(windows)]
 mod api;
 #[cfg(windows)]
+pub mod collectors;
+#[cfg(windows)]
 pub mod runtime;
 mod store;
 

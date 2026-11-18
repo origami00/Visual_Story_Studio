@@ -1,0 +1,143 @@
+//! On-demand collection from an explicitly registered, native operator source.
+mod git;
+mod paths;
+mod persist;
+mod receipt;
+
+use crate::{RoundStore, store::is_uuid};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::error::Error;
+use std::io;
+use std::path::PathBuf;
+
+pub type CollectionResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
+
+/// The trusted caller supplies this scope independently of the files it imports.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalBinding {
+    pub project_id: String,
+    pub source_id: String,
+    pub principal_id: String,
+    pub development_session_id: String,
+    pub task_uuid: String,
+    pub worktree_id: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalPaths {
+    pub worktree: PathBuf,
+    pub common_dir: PathBuf,
+    pub git_exe: PathBuf,
+    pub inbox: PathBuf,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LocalAction {
+    Register { paths: LocalPaths },
+    Scan { snapshot_id: String },
+    Import { run_id: String },
+}
+
+fn invalid() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "invalid local collector request",
+    )
+}
+
+fn clock_error(_: sqlx::Error) -> io::Error {
+    io::Error::other("local collector database clock unavailable")
+}
+
+fn worker_error(_: tokio::task::JoinError) -> io::Error {
+    io::Error::other("local collector worker failed")
+}
+
+/// Register one binding, observe its Git metadata, or import one finished command receipt.
+/// Callers provision the project, operator and task/session assignments through the registry.
+pub async fn execute(
+    store: &mut RoundStore,
+    b: &LocalBinding,
+    action: LocalAction,
+) -> CollectionResult<Value> {
+    if [
+        &b.project_id,
+        &b.source_id,
+        &b.principal_id,
+        &b.development_session_id,
+        &b.task_uuid,
+        &b.worktree_id,
+    ]
+    .into_iter()
+    .any(|s| s.is_empty() || s.len() > 256 || s.trim() != s || s.chars().any(char::is_control))
+    {
+        return Err(invalid().into());
+    }
+    match action {
+        LocalAction::Register { paths } => {
+            persist::check_operator(store, b).await?;
+            let pinned = paths.pin()?;
+            let locator = serde_json::to_string(&pinned.paths)?;
+            persist::register_worktree(store, b, &locator).await?;
+            Ok(json!({"worktree_id":b.worktree_id}))
+        }
+        LocalAction::Scan { snapshot_id } => {
+            if !is_uuid(&snapshot_id) {
+                return Err(invalid().into());
+            }
+            let locator = persist::registered_locator(store, b).await?;
+            if !persist::known_snapshot(store, b, &locator, &snapshot_id).await? {
+                let registered: LocalPaths =
+                    serde_json::from_str(&locator).map_err(|_| invalid())?;
+                let started = store.observation_time().await.map_err(clock_error)?;
+                let observation = tokio::task::spawn_blocking(move || -> CollectionResult<_> {
+                    let pins = registered.pin()?;
+                    let p = &pins.paths;
+                    Ok(git::observe(&p.git_exe, &p.common_dir, &p.worktree)?)
+                })
+                .await
+                .map_err(worker_error)??;
+                let finished = store.observation_time().await.map_err(clock_error)?;
+                match persist::save_observation(
+                    store,
+                    b,
+                    &locator,
+                    &snapshot_id,
+                    &started,
+                    &finished,
+                    &observation,
+                )
+                .await
+                {
+                    Err(persist::PersistError::Conflict)
+                        if persist::known_snapshot(store, b, &locator, &snapshot_id).await? =>
+                    {
+                        ()
+                    }
+                    result => result?,
+                }
+            }
+            Ok(json!({"snapshot_id":snapshot_id}))
+        }
+        LocalAction::Import { run_id } => {
+            if !is_uuid(&run_id) {
+                return Err(invalid().into());
+            }
+            let locator = persist::registered_locator(store, b).await?;
+            let registered: LocalPaths = serde_json::from_str(&locator).map_err(|_| invalid())?;
+            let requested_id = run_id.clone();
+            let receipt = tokio::task::spawn_blocking(move || -> CollectionResult<_> {
+                let pins = registered.pin()?;
+                Ok(receipt::read_receipt(&pins.paths.inbox, &requested_id)?)
+            })
+            .await
+            .map_err(worker_error)??;
+            persist::save_receipt(store, b, &locator, &receipt).await?;
+            Ok(json!({"run_id":run_id}))
+        }
+    }
+}
