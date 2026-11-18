@@ -37,7 +37,10 @@ export class Viewer {
   private committed?: Committed;
   private initial = true;
   private busy = false;
-  constructor(private readonly update: (view: View) => void) {}
+  private attempt?: AbortController;
+  constructor(private readonly update: (view: View) => void) {
+    window.addEventListener("offline", () => this.attempt?.abort(), {signal:this.controller.signal});
+  }
   private get signal() { return this.controller.signal; }
   private show(view: View) { if (!this.signal.aborted) this.update(view); }
 
@@ -74,8 +77,8 @@ export class Viewer {
     await this.follow();
   }
 
-  private async read() {
-    const r = await request(overview,this.signal,{headers:{Authorization:"Bearer " + this.token}});
+  private async read(signal = this.signal) {
+    const r = await request(overview,signal,{headers:{Authorization:"Bearer " + this.token}});
     return snapshot(await r.json());
   }
 
@@ -103,11 +106,14 @@ export class Viewer {
             "X-VSS-Data-Generation":entry.snapshot.data_generation,
             "X-VSS-Scope-Binding":entry.snapshot.data.scope_binding,
           };
+          if (!navigator.onLine) throw new Error("浏览器已离线");
+          this.attempt = new AbortController();
+          const signal = AbortSignal.any([this.signal,this.attempt.signal]);
           const path = this.initial ? stream + "?after=" + entry.cursor : stream;
           if (!this.initial) headers["Last-Event-ID"] = entry.cursor;
           this.initial = false;
           this.show({status:"正在连接",record:entry});
-          const r = await request(path,this.signal,{headers});
+          const r = await request(path,signal,{headers});
           if (!r.body || !r.headers.get("content-type")?.startsWith("text/event-stream")) throw new Error();
           this.show({status:"实时连接",record:entry});
           const connected = Date.now();
@@ -117,15 +123,17 @@ export class Viewer {
             if (next === "skip") continue;
             if (next === "cursor") await this.install(old.snapshot,frame.id);
             else {
-              const fresh = reconcile(old.snapshot,await this.read(),frame.id);
+              const fresh = reconcile(old.snapshot,await this.read(signal),frame.id);
               await this.install(fresh,fresh.data.watermark);
             }
+            signal.throwIfAborted();
             failures = 0;
             this.show({status:"实时连接",record:this.committed});
           }
           if (Date.now()-connected > 30000) failures = 0;
           throw new Error("实时流已关闭");
         } catch (e) {
+          this.attempt = undefined;
           if (this.signal.aborted) return;
           if (e instanceof HttpError && [401,403,410].includes(e.status)) {
             const revoked = e.status !== 410;
