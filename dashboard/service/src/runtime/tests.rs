@@ -939,6 +939,8 @@ async fn browser_fixture() {
 
     const EMPTY: &str = "10000000-0000-4000-8000-000000000003";
     let empty = std::env::var_os("VSS_DASHBOARD_FIXTURE_EMPTY").is_some_and(|value| value == "1");
+    let live_github = !empty
+        && std::env::var_os("VSS_DASHBOARD_FIXTURE_GITHUB").is_some_and(|value| value == "1");
     let live_git = std::env::var_os("VSS_DASHBOARD_FIXTURE_GIT")
         .filter(|_| !empty)
         .map(PathBuf::from);
@@ -987,6 +989,9 @@ async fn browser_fixture() {
             .await
             .unwrap();
     }
+    if live_github {
+        register_github_fixture(&mut seed.store).await;
+    }
     for (project, event) in [
         (ALPHA, "60000000-0000-4000-8000-000000000010"),
         (BETA, FOREIGN_EVENT),
@@ -1021,6 +1026,7 @@ async fn browser_fixture() {
             .unwrap();
     }
     let database = StoreFiles::in_root(&seed.lease._root).database;
+    let identity = seed.identity.clone();
     seed.serve(future::ready(())).await.unwrap();
     // Fixed rows exercise the real evidence read model and its public-field boundary.
     let mut connection = SqliteConnection::connect_with(
@@ -1127,12 +1133,22 @@ async fn browser_fixture() {
     enum FixtureCommand {
         Event,
         Import { known_coverage: bool },
+        SyncGitHub { pull_number: u64 },
     }
     let (events, mut incoming) = tokio::sync::mpsc::channel(1);
     runtime
         .run_verified(
             async {
                 while let Some(command) = incoming.recv().await {
+                    if let FixtureCommand::SyncGitHub { pull_number } = command {
+                        if live_github {
+                            sync_github_fixture(&database, &identity, pull_number).await;
+                            println!("VSS_FIXTURE_GITHUB_ACCEPTED");
+                        } else {
+                            println!("VSS_FIXTURE_GITHUB_REJECTED");
+                        }
+                        continue;
+                    }
                     if let FixtureCommand::Import { known_coverage } = command {
                         if let Some(paths) = &live_paths {
                             let (run_id, event_kind) = if known_coverage {
@@ -1184,6 +1200,8 @@ async fn browser_fixture() {
                                 b"event" => Some(FixtureCommand::Event),
                                 b"import" => Some(FixtureCommand::Import { known_coverage: true }),
                                 b"import-unknown" => Some(FixtureCommand::Import { known_coverage: false }),
+                                b"github-success" => Some(FixtureCommand::SyncGitHub { pull_number: GITHUB_SUCCESS }),
+                                b"github-rate-limited" => Some(FixtureCommand::SyncGitHub { pull_number: GITHUB_LIMITED }),
                                 _ => None,
                             };
                             if let Some(command) = command {
@@ -1206,6 +1224,162 @@ async fn browser_fixture() {
         )
         .await
         .unwrap();
+}
+
+const GITHUB_SUCCESS: u64 = 41;
+const GITHUB_LIMITED: u64 = 42;
+const GITHUB_FOREIGN: u64 = 99;
+const GITHUB_REPO: &str = "fixture-owner/synthetic-alpha";
+const GITHUB_REPO_ID: u64 = 4101;
+const GITHUB_HEAD: &str = "abcdef0123456789abcdef0123456789abcdef01";
+const GITHUB_CHECK: &str = "synthetic-required-check";
+
+fn github_fixture_binding(
+    project_id: &str,
+    pull_number: u64,
+) -> crate::collectors::github::Binding {
+    crate::collectors::github::Binding {
+        project_id: project_id.into(),
+        source_id: "synthetic-github-private-source".into(),
+        principal_id: "synthetic-github-private-principal".into(),
+        development_session_id: STREAM_SESSION.into(),
+        task_uuid: STREAM_TASK.into(),
+        pull_number,
+    }
+}
+
+async fn register_github_fixture(store: &mut RoundStore) {
+    use crate::collectors::github::{self, Target};
+
+    for project_id in [ALPHA, BETA] {
+        let binding = github_fixture_binding(project_id, GITHUB_SUCCESS);
+        store
+            .register_event_source(crate::NewEventSource {
+                project_id,
+                source_id: &binding.source_id,
+                principal_id: &binding.principal_id,
+                source_kind: crate::EventSourceKind::Operator,
+            })
+            .await
+            .unwrap();
+    }
+    for (project_id, repository, repository_id, pull_number) in [
+        (ALPHA, GITHUB_REPO, GITHUB_REPO_ID, GITHUB_SUCCESS),
+        (ALPHA, GITHUB_REPO, GITHUB_REPO_ID, GITHUB_LIMITED),
+        (
+            BETA,
+            "fixture-owner/synthetic-beta-github",
+            9901,
+            GITHUB_FOREIGN,
+        ),
+    ] {
+        github::register(
+            store,
+            &github_fixture_binding(project_id, pull_number),
+            &Target {
+                repository: repository.into(),
+                repository_id,
+                base_branch: "main".into(),
+                interval_seconds: 60,
+            },
+        )
+        .await
+        .unwrap();
+    }
+}
+
+struct GitHubFixtureTransport {
+    pull_number: u64,
+    expected: std::collections::VecDeque<String>,
+}
+
+impl crate::collectors::github::ReadTransport for GitHubFixtureTransport {
+    fn get(
+        &mut self,
+        path: &str,
+    ) -> Result<crate::collectors::github::HttpReply, crate::collectors::github::SyncIssue> {
+        use crate::collectors::github::HttpReply;
+        use serde_json::json;
+
+        // Every request must match the exact next synthetic path. This transport has no
+        // network client and cannot read credentials.
+        let expected = self.expected.pop_front();
+        assert_eq!(expected.as_deref(), Some(path), "unexpected synthetic GET");
+        let limited = self.pull_number == GITHUB_LIMITED;
+        let body = if limited {
+            json!({"message": "synthetic-github-raw-error"})
+        } else if path.ends_with("/pulls/41") {
+            json!({
+                "number": GITHUB_SUCCESS, "state": "open", "draft": false, "merged": false,
+                "updated_at": "2026-11-18T03:01:00Z", "head": {"sha": GITHUB_HEAD},
+                "base": {"ref": "main", "sha": "0".repeat(40),
+                    "repo": {"id": GITHUB_REPO_ID, "full_name": GITHUB_REPO}},
+                "body": "synthetic-github-raw-pr"
+            })
+        } else if path.ends_with("/rules/branches/main") {
+            json!([{"type": "required_status_checks", "parameters": {"required_status_checks": [
+                {"context": GITHUB_CHECK, "integration_id": 15368}
+            ]}}])
+        } else {
+            json!({"total_count": 1, "check_runs": [{
+                "id": 41001, "name": GITHUB_CHECK, "head_sha": GITHUB_HEAD,
+                "status": "completed", "conclusion": "success", "app": {"id": 15368},
+                "details_url": "https://example.invalid/synthetic-github-raw-check"
+            }]})
+        };
+        Ok(HttpReply {
+            status: if limited { 429 } else { 200 },
+            body: serde_json::to_vec(&body).unwrap(),
+            link: None,
+            retry_after: limited.then(|| "120".into()),
+            rate_remaining: limited.then(|| "0".into()),
+            rate_reset: None,
+        })
+    }
+}
+
+async fn sync_github_fixture(database: &Path, identity: &StoreIdentity, pull_number: u64) {
+    use crate::collectors::github::{self, CiState, SyncIssue};
+
+    let repo = format!("/repos/{GITHUB_REPO}");
+    let pr_path = format!("{repo}/pulls/{pull_number}");
+    let expected = if pull_number == GITHUB_SUCCESS {
+        [
+            pr_path.clone(),
+            format!("{repo}/rules/branches/main"),
+            format!("{repo}/commits/{GITHUB_HEAD}/check-runs?filter=all&per_page=100&page=1"),
+            pr_path,
+        ]
+        .into_iter()
+        .collect()
+    } else {
+        assert_eq!(pull_number, GITHUB_LIMITED);
+        [pr_path].into_iter().collect()
+    };
+    let mut writer = RoundStore::open(database, identity).await.unwrap();
+    let view = github::sync_with(
+        &mut writer,
+        &github_fixture_binding(ALPHA, pull_number),
+        GitHubFixtureTransport {
+            pull_number,
+            expected,
+        },
+    )
+    .await
+    .unwrap();
+    writer.close().await.unwrap();
+    assert_eq!(view.pull_number, pull_number);
+    if pull_number == GITHUB_SUCCESS {
+        assert_eq!(view.ci, CiState::Success);
+        assert_eq!(view.pr.unwrap().head_sha, GITHUB_HEAD);
+        assert_eq!(view.last_success_head.as_deref(), Some(GITHUB_HEAD));
+    } else {
+        assert_eq!(view.ci, CiState::Unknown);
+        assert_eq!(view.issue, Some(SyncIssue::RateLimited));
+        assert!(view.pr.is_none());
+        assert!(view.last_success_at.is_none());
+        assert!(view.next_sync_at >= view.last_attempt_at.unwrap() + 120);
+    }
 }
 
 fn fixture_git(paths: &crate::collectors::local::LocalPaths, args: &[&str]) -> Vec<u8> {
