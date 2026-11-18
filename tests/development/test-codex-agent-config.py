@@ -9,8 +9,8 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL = {
-    "Astra": ("gpt-6-astra", "high"),
-    "Sol": ("gpt-6.1-sol", "medium"),
+    "Astra": ("gpt-6.2-astra", "high"),
+    "Sol": ("gpt-6.2-sol", "medium"),
     "Terra": ("gpt-6.1-terra", "medium"),
     "Luna": ("gpt-6-luna", "low"),
 }
