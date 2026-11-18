@@ -228,7 +228,7 @@ fn encode_segment(value: &str) -> String {
     encoded
 }
 
-fn valid_sha(value: &str) -> bool {
+pub(super) fn valid_sha(value: &str) -> bool {
     value.len() == 40
         && value.bytes().any(|b| b != b'0')
         && value
@@ -236,7 +236,7 @@ fn valid_sha(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn valid_utc(value: &str) -> bool {
+pub(super) fn valid_utc(value: &str) -> bool {
     if value.len() != 20
         || !value.bytes().enumerate().all(|(index, byte)| match index {
             4 | 7 => byte == b'-',

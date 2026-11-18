@@ -314,36 +314,11 @@ pub(super) async fn finish(
 // GitHub's normalized UTC representation has second precision and lexical
 // chronological ordering. Bound and validate before retaining remote metadata.
 fn safe_pr(pr: &PrFact, target: &Target) -> bool {
-    let shape = pr.head_sha.len() == 40
-        && pr.head_sha.bytes().all(|c| c.is_ascii_hexdigit())
+    super::remote::valid_sha(&pr.head_sha)
         && pr.base_branch == target.base_branch
-        && pr.base_branch.len() <= 200
+        && super::valid_branch_name(&pr.base_branch)
         && matches!(pr.state.as_str(), "draft" | "open" | "closed" | "merged")
-        && pr.updated_at.len() == 20
-        && pr.updated_at.bytes().enumerate().all(|(i, c)| match i {
-            4 | 7 => c == b'-',
-            10 => c == b'T',
-            13 | 16 => c == b':',
-            19 => c == b'Z',
-            _ => c.is_ascii_digit(),
-        });
-    if !shape {
-        return false;
-    }
-    let part = |from: usize, to: usize| pr.updated_at[from..to].parse::<u32>().unwrap_or_default();
-    let year = part(0, 4);
-    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-    let days = match part(5, 7) {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => 28 + u32::from(leap),
-        _ => 0,
-    };
-    year > 0
-        && (1..=days).contains(&part(8, 10))
-        && part(11, 13) <= 23
-        && part(14, 16) <= 59
-        && part(17, 19) <= 59
+        && super::remote::valid_utc(&pr.updated_at)
 }
 
 fn apply_sample(state: &mut State, sample: &Sample, at: i64) {
@@ -464,6 +439,24 @@ pub(crate) async fn project_views(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn observation_and_registration_accept_the_same_base_branch() {
+        let target = Target {
+            repository: "example/repo".into(),
+            repository_id: 1,
+            base_branch: "a".repeat(255),
+            interval_seconds: 60,
+        };
+        let pr = PrFact {
+            head_sha: "a".repeat(40),
+            base_branch: target.base_branch.clone(),
+            state: "open".into(),
+            updated_at: "2026-11-18T04:00:00Z".into(),
+        };
+        assert!(target.validate().is_ok());
+        assert!(safe_pr(&pr, &target));
+    }
     async fn fixture() -> (RoundStore, Binding, Target) {
         let mut connection = SqliteConnection::connect("sqlite::memory:").await.unwrap();
         sqlx::raw_sql(include_str!("../../../migrations/0001_round.sql"))
