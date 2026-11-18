@@ -318,7 +318,7 @@ async function checkReports({ page, context, pair, streams, overviewRequest }) {
   await section('B').locator('[data-kind="declaration"]').filter({ hasText: firstSummary }).waitFor();
   await section('C').locator('[data-kind="fact"]').filter({ hasText: 'round-report-notes.txt' }).waitFor();
   const remote = original.sections.find(item => item.code === 'D').entries
-    .find(entry => entry.kind === 'fact' && /PR #41.*: success\./.test(entry.text));
+    .find(entry => entry.kind === 'fact' && /PR #41.*[:：]\s*success[.。]/.test(entry.text));
   assert.ok(remote?.source_ids.some(id => sourceIndex.get(id)?.kind === 'github_observation'));
   assert.ok(sourceIndex.has(firstSource) && sourceIndex.has(localGitSource) && !sourceIndex.has(lateSource));
   assert.ok(original.gaps.length > 0);
@@ -341,7 +341,7 @@ async function checkReports({ page, context, pair, streams, overviewRequest }) {
   await section('B').locator('[data-kind="declaration"]').filter({ hasText: revisedSummary }).waitFor();
   assert.ok(latest.sources.some(source => source.id === lateSource));
   assert.ok(latest.sections.find(item => item.code === 'D').entries.some(entry =>
-    entry.source_ids.includes(lateSource) && /unknown|unavailable|missing|not recorded/i.test(entry.text)));
+    entry.source_ids.includes(lateSource) && /unknown|unavailable|missing|not recorded|未知|未记录|缺少/i.test(entry.text)));
   await report.locator('#report-sources [data-source-id="' + lateSource + '"]').waitFor();
   const detail = (await read('/' + firstSession)).session;
   assert.equal(detail.session.session_status, 'done');
