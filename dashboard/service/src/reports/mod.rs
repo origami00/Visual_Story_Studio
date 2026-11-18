@@ -3,6 +3,8 @@ mod bridge;
 mod context_facts;
 mod history;
 mod local_facts;
+mod privacy;
+pub(crate) use privacy::{public_declaration, public_text};
 mod write;
 
 use serde::{Deserialize, Serialize};
@@ -203,53 +205,6 @@ impl Binding {
                 .len()
                 == self.task_uuids.len()
     }
-}
-
-/// Public labels can contain normal prose and repo-relative names. Operator
-/// declarations must be suitable for the whole project to read.
-pub(crate) fn public_text(text: &str, max_bytes: usize) -> bool {
-    if text.len() > max_bytes
-        || text
-            .chars()
-            .any(|c| c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
-    {
-        return false;
-    }
-    let folded = text.to_ascii_lowercase();
-    if folded.contains('\\')
-        || [
-            "file://",
-            "ssh://",
-            "-----begin ",
-            "authorization:",
-            "bearer ",
-            "github_pat_",
-            "ghp_",
-            "ghs_",
-            "sk-proj-",
-            "sk-ant-",
-            "xoxb-",
-            "password=",
-            "token=",
-            "api_key=",
-            "secret=",
-        ]
-        .iter()
-        .any(|v| folded.contains(v))
-    {
-        return false;
-    }
-    if folded
-        .as_bytes()
-        .windows(3)
-        .any(|w| w[0].is_ascii_alphabetic() && w[1] == b':' && w[2] == b'/')
-    {
-        return false;
-    }
-    !text.split_whitespace().any(|word| {
-        word.trim_start_matches(['\'', '"', '(', '['])
-            .starts_with('/')
-    })
 }
 
 pub(crate) async fn operator(db: &mut SqliteConnection, b: &Binding) -> Result<(), ReportError> {

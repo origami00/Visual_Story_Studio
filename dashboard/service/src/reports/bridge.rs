@@ -290,7 +290,7 @@ fn safe_relative_name(value: &str) -> Result<bool, ReportError> {
 fn public_declaration(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
     !value.trim().is_empty()
-        && public_text(value, 2000)
+        && super::public_declaration(value, 2000)
         && !value.chars().any(hidden_character)
         && !value.contains(['/', '=', '@', '%'])
         && !credential_marker(&lower)

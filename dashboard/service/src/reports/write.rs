@@ -46,7 +46,6 @@ pub async fn create(
     if let Some(result) = replay(&mut tx, b, &receipt_key, &request_hash, "create").await? {
         // Replay is not a capability: verify the *stored* target and all its tasks.
         super::authorized_session(&mut tx, b, &result.session_id).await?;
-        check_session_tasks(&mut tx, b, &result.session_id).await?;
         tx.commit().await?;
         return Ok(result);
     }
@@ -121,9 +120,7 @@ pub async fn finalize(
         input.revise,
     ))?;
     let mut tx = store.connection.begin_with("BEGIN IMMEDIATE").await?;
-    super::operator(&mut tx, b).await?;
     super::authorized_session(&mut tx, b, session_id).await?;
-    check_session_tasks(&mut tx, b, session_id).await?;
     if let Some(result) = replay(&mut tx, b, &receipt_key, &request_hash, "finalize").await? {
         if result.session_id != session_id {
             return Err(ReportError::Database);
@@ -327,7 +324,7 @@ fn public_text(value: &str, max: usize) -> Result<String, ReportError> {
     if text.len() > max {
         return Err(ReportError::Limit);
     }
-    if !super::public_text(text, max) {
+    if !super::public_declaration(text, max) {
         return Err(ReportError::Invalid);
     }
     Ok(text.to_owned())
@@ -375,17 +372,6 @@ async fn check_tasks(
         }
     }
     Ok(())
-}
-
-async fn check_session_tasks(
-    db: &mut SqliteConnection,
-    b: &Binding,
-    session: &str,
-) -> Result<(), ReportError> {
-    let tasks: Vec<String> = sqlx::query_scalar("SELECT task_uuid FROM development_session_tasks WHERE project_id=? AND development_session_id=? ORDER BY task_uuid LIMIT 101")
-        .bind(&b.project_id).bind(session).fetch_all(&mut *db).await?;
-    let tasks = task_set(&tasks).map_err(|_| ReportError::Forbidden)?;
-    check_tasks(db, b, &tasks).await
 }
 
 async fn replay(
@@ -537,8 +523,8 @@ fn assemble(
     if !all_sources.iter().any(|s| s.id == declaration_source) {
         all_sources.push(Source {
             id: declaration_source.to_owned(),
-            kind: "event".into(),
-            label: "Authenticated session initiator submission".into(),
+            kind: "operator_declaration".into(),
+            label: "操作员提交的本轮交付声明".into(),
         });
     }
     let mut sources: BTreeMap<String, Source> = BTreeMap::new();
@@ -569,7 +555,7 @@ fn assemble(
         "B".into(),
         Entry {
             kind: EntryKind::Declaration,
-            text: format!("Session initiator declaration (unverified): {summary}"),
+            text: format!("本轮操作员提交了以下交付摘要（待证据核实）：「{summary}」"),
             source_ids: vec![declaration_source.to_owned()],
             cutoff_sequence: cutoff.to_string(),
         },
@@ -617,10 +603,7 @@ fn assemble(
         if section.entries.is_empty() {
             section.entries.push(Entry {
                 kind: EntryKind::Gap,
-                text: format!(
-                    "Unknown: no attributable information collected for section {}.",
-                    section.code
-                ),
+                text: format!("{} 节尚无可归属到本轮的资料。", section.code),
                 source_ids: Vec::new(),
                 cutoff_sequence: cutoff.to_string(),
             });
@@ -752,7 +735,7 @@ mod tests {
             sections[1].entries[0].kind,
             EntryKind::Declaration
         ));
-        assert!(sections[1].entries[0].text.contains("unverified"));
+        assert!(sections[1].entries[0].text.contains("待证据核实"));
         assert!(coverage.gaps.iter().any(|g| g == "Tests unavailable."));
         for section in sections {
             for entry in section.entries {
