@@ -17,7 +17,7 @@ MODEL = {
 ALLOWED_MODELS = {model for options in MODEL.values() for model, _ in options}
 DEFAULT_MODEL = {
     "Astra": ("gpt-6.2-astra", "high"),
-    "Sol": ("gpt-6.1-sol", "medium"),
+    "Sol": {("gpt-6.1-sol", "medium"), ("gpt-6.2-sol", "medium")},
     "Terra": ("gpt-6.1-terra", "medium"),
     "Luna": ("gpt-6-luna", "low"),
 }
@@ -70,7 +70,8 @@ def main():
             f"{role}: description does not identify the registered role",
         )
         require(
-            (config["model"], config["model_reasoning_effort"]) == DEFAULT_MODEL[model],
+            (config["model"], config["model_reasoning_effort"]) in MODEL[model]
+            and (DEFAULT_MODEL[model] is None or (config["model"], config["model_reasoning_effort"]) == DEFAULT_MODEL[model]),
             f"{role}: default model or reasoning effort changed from task-specialized default mapping",
         )
         instructions = config["developer_instructions"]
@@ -99,8 +100,11 @@ def main():
         and all(type(limit) is int for limit in project["agents"].values()),
         "Project Agent defaults changed; review approval, sandbox and dispatch limits",
     )
+    sol_defaults = [tomllib.loads((directory / f"vss_{role.lower()}.toml").read_text(encoding="utf-8"))["model"] for role, _, model in rows if model == "Sol"]
+    require(sol_defaults.count("gpt-6.1-sol") == 8, "Expected eight Sol roles defaulting to GPT-6.1 Sol")
+    require(sol_defaults.count("gpt-6.2-sol") == 8, "Expected eight Sol roles defaulting to GPT-6.2 Sol")
     require(len(ALLOWED_MODELS) == 6, "Expected exactly six selectable model IDs across the model pool")
-    print("PASS: 30 role files, nine departments, six-model pool, task-specialized defaults and model/effort mapping and project defaults")
+    print("PASS: 30 role files, nine departments, six-model pool, balanced dual-Sol defaults, task-specialized defaults and model/effort mapping and project defaults")
 
 
 if __name__ == "__main__":
