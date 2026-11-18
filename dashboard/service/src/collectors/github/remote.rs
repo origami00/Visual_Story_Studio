@@ -1,4 +1,4 @@
-use super::{CheckFact, CiState, PrFact, Sample, SyncIssue, Target};
+use super::{CheckFact, CiState, MAX_SAFE_ID, PrFact, Sample, SyncIssue, Target};
 use serde::{Deserialize, de::DeserializeOwned};
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
@@ -11,6 +11,9 @@ const PER_PAGE: usize = 100;
 const MAX_CHECK_PAGES: usize = 4;
 const MAX_REQUIREMENTS: usize = 100;
 const RATE_FALLBACK_SECONDS: i64 = 60;
+// The largest epoch supported by the client. Beyond it, suppress automatic
+// retries for the lifetime of the current registration.
+const MAX_RETRY_EPOCH: i64 = 8_640_000_000_000;
 const FOUNDATION_CONTEXT: &str = "validate-foundation";
 const ACTIONS_APP_ID: u64 = 15368;
 const VSS_REPOSITORY: &str = "origami00/Visual_Story_Studio";
@@ -42,7 +45,7 @@ pub fn observe(client: &mut impl ReadTransport, target: &Target, number: u64, no
         issue: None,
         retry_not_before: None,
     };
-    if !valid_target(target) || number == 0 || now < 0 {
+    if !valid_target(target) || number == 0 || !(0..MAX_RETRY_EPOCH).contains(&now) {
         sample.issue = Some(SyncIssue::Protocol);
         return sample;
     }
@@ -158,31 +161,48 @@ impl<T: ReadTransport> Reader<'_, T> {
         if self.started.elapsed() >= MAX_WINDOW {
             return Err(SyncIssue::Offline);
         }
-        let reply = match self.client.get(path) {
+        let result = self.client.get(path);
+        let received_at = self
+            .now
+            .saturating_add(self.started.elapsed().as_secs() as i64);
+        let reply = match result {
             Ok(reply) => reply,
             Err(SyncIssue::RateLimited) => {
-                self.retry_not_before = Some(self.now.saturating_add(RATE_FALLBACK_SECONDS));
+                self.retry_not_before = Some(
+                    received_at
+                        .saturating_add(RATE_FALLBACK_SECONDS)
+                        .min(MAX_RETRY_EPOCH),
+                );
                 return Err(SyncIssue::RateLimited);
             }
             Err(issue) => return Err(issue),
         };
 
         let exhausted = decimal(reply.rate_remaining.as_deref()) == Some(0);
-        let retry_at = self.retry_at(&reply);
+        let retry_at = retry_at(&reply, received_at, exhausted);
         if reply.status != 200 {
             let issue = response_issue(&reply, exhausted);
             self.retry_not_before = match issue {
-                SyncIssue::RateLimited => {
-                    Some(retry_at.unwrap_or(self.now.saturating_add(RATE_FALLBACK_SECONDS)))
-                }
+                SyncIssue::RateLimited => Some(
+                    retry_at.unwrap_or(
+                        received_at
+                            .saturating_add(RATE_FALLBACK_SECONDS)
+                            .min(MAX_RETRY_EPOCH),
+                    ),
+                ),
                 SyncIssue::Offline => retry_at,
                 _ => None,
             };
             return Err(issue);
         }
         if exhausted {
-            self.retry_not_before =
-                Some(retry_at.unwrap_or(self.now.saturating_add(RATE_FALLBACK_SECONDS)));
+            self.retry_not_before = Some(
+                retry_at.unwrap_or(
+                    received_at
+                        .saturating_add(RATE_FALLBACK_SECONDS)
+                        .min(MAX_RETRY_EPOCH),
+                ),
+            );
         }
         if self.started.elapsed() >= MAX_WINDOW {
             return Err(SyncIssue::Offline);
@@ -193,16 +213,6 @@ impl<T: ReadTransport> Reader<'_, T> {
         let next = has_next(reply.link.as_deref())?;
         let body = serde_json::from_slice(&reply.body).map_err(|_| SyncIssue::Protocol)?;
         Ok((body, next))
-    }
-
-    fn retry_at(&self, reply: &HttpReply) -> Option<i64> {
-        let retry = retry_after(reply.retry_after.as_deref(), self.now);
-        let reset = if decimal(reply.rate_remaining.as_deref()) == Some(0) {
-            decimal(reply.rate_reset.as_deref()).filter(|&at| at > self.now)
-        } else {
-            None
-        };
-        retry.max(reset)
     }
 }
 
@@ -392,7 +402,8 @@ fn requirements(rules: Vec<Rule>, repository: &str) -> Result<BTreeMap<String, u
                         }
                         ACTIONS_APP_ID
                     } else {
-                        pin.filter(|&id| id > 0).ok_or(SyncIssue::Incomplete)?
+                        pin.filter(|id| (1..=MAX_SAFE_ID).contains(id))
+                            .ok_or(SyncIssue::Incomplete)?
                     };
                     if required
                         .insert(item.context, app)
@@ -585,6 +596,19 @@ fn decimal(header: Option<&str>) -> Option<i64> {
             .saturating_mul(10)
             .saturating_add(i64::from(byte - b'0'))
     }))
+}
+
+fn retry_at(reply: &HttpReply, received_at: i64, exhausted: bool) -> Option<i64> {
+    let retry = retry_after(reply.retry_after.as_deref(), received_at);
+    // Reset is authoritative when the primary limit is exhausted. Also use it
+    // for a 429 that omitted the remaining header.
+    let remaining_missing = reply.rate_remaining.is_none();
+    let reset = if exhausted || (reply.status == 429 && remaining_missing) {
+        decimal(reply.rate_reset.as_deref()).filter(|&at| at > received_at)
+    } else {
+        None
+    };
+    retry.max(reset).map(|at| at.min(MAX_RETRY_EPOCH))
 }
 
 fn retry_after(header: Option<&str>, now: i64) -> Option<i64> {
@@ -960,6 +984,11 @@ mod tests {
         let sample = collect(vec![(PR.into(), Ok(limited))], &target());
         assert!(matches!(sample.issue, Some(SyncIssue::RateLimited)));
         assert_eq!(sample.retry_not_before, Some(NOW + 90));
+
+        let mut huge = response(429, json!({}));
+        huge.retry_after = Some("1000000000000000000000000000000000".into());
+        let sample = collect(vec![(PR.into(), Ok(huge))], &target());
+        assert_eq!(sample.retry_not_before, Some(MAX_RETRY_EPOCH));
 
         let mut exhausted = response(200, pr(HEAD, BASE, "main"));
         exhausted.rate_remaining = Some("0".into());
