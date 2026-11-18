@@ -1312,7 +1312,7 @@ impl crate::collectors::github::ReadTransport for GitHubFixtureTransport {
             json!({
                 "number": GITHUB_SUCCESS, "state": "open", "draft": false, "merged": false,
                 "updated_at": "2026-11-18T03:01:00Z", "head": {"sha": GITHUB_HEAD},
-                "base": {"ref": "main", "sha": "0".repeat(40),
+                "base": {"ref": "main", "sha": "2".repeat(40),
                     "repo": {"id": GITHUB_REPO_ID, "full_name": GITHUB_REPO}},
                 "body": "synthetic-github-raw-pr"
             })
