@@ -35,7 +35,7 @@ struct HttpState {
     origin: String,
     identity: crate::StoreIdentity,
     project_id: Option<String>,
-    store: Arc<tokio::sync::Mutex<crate::RoundStore>>,
+    store: Arc<tokio::sync::Mutex<Option<crate::RoundStore>>>,
     auth: Mutex<AuthState>,
 }
 
@@ -98,7 +98,7 @@ impl AuthState {
 
 pub(crate) fn router(
     mut options: RouterOptions,
-    store: Arc<tokio::sync::Mutex<crate::RoundStore>>,
+    store: Arc<tokio::sync::Mutex<Option<crate::RoundStore>>>,
 ) -> Router {
     let auth = AuthState::new(&options.bootstrap, Instant::now());
     options.bootstrap.fill(0);
@@ -236,9 +236,15 @@ async fn bootstrap(
     if getrandom::fill(&mut secret).is_err() {
         return unavailable(&context);
     }
-    let observed_at = match state.store.lock().await.observation_time().await {
-        Ok(time) => time,
-        Err(_) => return unavailable(&context),
+    let observed_at = {
+        let mut slot = state.store.lock().await;
+        let Some(store) = slot.as_mut() else {
+            return unavailable(&context);
+        };
+        match store.observation_time().await {
+            Ok(time) => time,
+            Err(_) => return unavailable(&context),
+        }
     };
     let issued = match state.auth.lock() {
         Ok(mut auth) => auth.exchange(&nonce, secret_digest(&secret), Instant::now()),
@@ -271,15 +277,21 @@ async fn status(
     if !authenticated(&state, &headers) {
         return unauthorized(&context);
     }
-    let (observed_at, watermark) = if let Some(project_id) = state.project_id.as_deref() {
-        match state.store.lock().await.observe_scope(project_id).await {
-            Ok(Some(scope)) => (scope.observed_at, Some(scope.watermark)),
-            Ok(None) | Err(_) => return unavailable(&context),
-        }
-    } else {
-        match state.store.lock().await.observation_time().await {
-            Ok(time) => (time, None),
-            Err(_) => return unavailable(&context),
+    let (observed_at, watermark) = {
+        let mut slot = state.store.lock().await;
+        let Some(store) = slot.as_mut() else {
+            return unavailable(&context);
+        };
+        if let Some(project_id) = state.project_id.as_deref() {
+            match store.observe_scope(project_id).await {
+                Ok(Some(scope)) => (scope.observed_at, Some(scope.watermark)),
+                Ok(None) | Err(_) => return unavailable(&context),
+            }
+        } else {
+            match store.observation_time().await {
+                Ok(time) => (time, None),
+                Err(_) => return unavailable(&context),
+            }
         }
     };
     envelope(
@@ -307,10 +319,16 @@ async fn project(
     let Some(project_id) = state.project_id.as_deref() else {
         return error(StatusCode::FORBIDDEN, "FORBIDDEN", &context.request_id);
     };
-    let scope = match state.store.lock().await.observe_scope(project_id).await {
-        Ok(Some(scope)) => scope,
-        Ok(None) => return error(StatusCode::NOT_FOUND, "NOT_FOUND", &context.request_id),
-        Err(_) => return unavailable(&context),
+    let scope = {
+        let mut slot = state.store.lock().await;
+        let Some(store) = slot.as_mut() else {
+            return unavailable(&context);
+        };
+        match store.observe_scope(project_id).await {
+            Ok(Some(scope)) => scope,
+            Ok(None) => return error(StatusCode::NOT_FOUND, "NOT_FOUND", &context.request_id),
+            Err(_) => return unavailable(&context),
+        }
     };
     envelope(
         &state,

@@ -5,6 +5,8 @@
 mod canonical;
 mod database;
 mod events;
+#[cfg(windows)]
+mod observation;
 mod projection;
 mod registry;
 
@@ -22,7 +24,7 @@ pub struct RoundStore {
     connection: SqliteConnection,
 }
 
-fn is_uuid(value: &str) -> bool {
+pub(crate) fn is_uuid(value: &str) -> bool {
     value.len() == 36
         && value.bytes().enumerate().all(|(index, byte)| match index {
             8 | 13 | 18 | 23 => byte == b'-',
