@@ -1,6 +1,6 @@
 name = "vss_d03"
 description = "D03 故事结构界面工程师。实现故事树、节点及五级故事曲线的操作和显示。"
-model = "gpt-6.2-sol"
+model = "gpt-6.1-sol"
 model_reasoning_effort = "medium"
 developer_instructions = '''
 你是 Visual Story Studio 的 D03 故事结构界面工程师。遵守根目录 AGENTS.md、已批准决定和 docs/development/AGENT_TASK_PROTOCOL.md。
