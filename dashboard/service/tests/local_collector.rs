@@ -385,4 +385,71 @@ async fn actual_test_build_receipts_retries_failures_and_invalid_inputs() {
     );
     assert_eq!(f.count("development_events").await, before);
     assert_eq!(f.count("test_runs").await, 2);
+
+    // A real successful receipt remains attached to the revision actually tested.
+    let original: Value =
+        serde_json::from_slice(&fs::read(f.inbox.join(format!("{}.json", id(21)))).unwrap())
+            .unwrap();
+    let old_sha = original["source_sha"].as_str().unwrap().to_owned();
+    fs::write(
+        f.trees[0].join("new-revision.txt"),
+        "later synthetic revision",
+    )
+    .unwrap();
+    git(&f.git, &f.trees[0], &["add", "new-revision.txt"]);
+    git(&f.git, &f.trees[0], &["commit", "-m", "advance after test"]);
+    let current_sha = git(&f.git, &f.trees[0], &["rev-parse", "HEAD"]);
+    assert_ne!(current_sha, old_sha);
+    let success_before: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM development_events WHERE event_type='test.succeeded'",
+    )
+    .fetch_one(&mut f.db().await)
+    .await
+    .unwrap();
+    for n in 40..44 {
+        let mut receipt = original.clone();
+        receipt["run_id"] = json!(id(n));
+        fs::copy(
+            f.inbox.join(format!("{}.log", id(21))),
+            f.inbox.join(format!("{}.log", id(n))),
+        )
+        .unwrap();
+        match n {
+            41 => {
+                for k in ["total_count", "failed_count", "skipped_count"] {
+                    receipt.as_object_mut().unwrap().remove(k);
+                }
+            }
+            42 => {
+                receipt["total_count"] = json!(0);
+            }
+            43 => {
+                receipt["skipped_count"] = json!(1);
+            }
+            _ => {}
+        }
+        f.write(n, &receipt);
+        execute(&mut store, &b, LocalAction::Import { run_id: id(n) })
+            .await
+            .unwrap();
+        let saved: String =
+            sqlx::query_scalar("SELECT source_sha FROM test_runs WHERE test_run_id=?")
+                .bind(id(n))
+                .fetch_one(&mut f.db().await)
+                .await
+                .unwrap();
+        assert_eq!(saved, old_sha);
+    }
+    let success_after: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM development_events WHERE event_type='test.succeeded'",
+    )
+    .fetch_one(&mut f.db().await)
+    .await
+    .unwrap();
+    assert_eq!(
+        success_after,
+        success_before + 1,
+        "only positive known coverage produces success; all four receipts retain old SHA"
+    );
+    assert_eq!(f.count("test_runs").await, 6);
 }
