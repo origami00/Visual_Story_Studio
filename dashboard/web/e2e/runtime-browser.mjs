@@ -66,6 +66,7 @@ try {
     await page.getByTestId('current-round').waitFor();
     await page.locator('#sessions').waitFor(); await page.locator('#evidence').waitFor();
     pass('real project/task/current/history/evidence views and foreign-project isolation');
+    if (process.env.VSS_BROWSER_SCREENSHOT) await page.screenshot({ path: resolve(process.env.VSS_BROWSER_SCREENSHOT), fullPage: true });
     await fixture.command('event', 'VSS_FIXTURE_EVENT_ACCEPTED');
     await page.locator('#task-detail [data-status="in_progress"]').waitFor();
     pass('native event commits SQLite and real SSE updates task');
