@@ -30,9 +30,9 @@ cargo +1.100.0 test --locked --release --target x86_64-pc-windows-msvc -j 1 -- -
 |---|---|
 | `loopback_health_queries_sqlite_after_same_port_restart` | Axum 处理器在同一进程内通过 SQLx 读取内存库，TCP 客户端回读 HTTP 200 与 JSON。验证端口冲突、请求结束后的关闭及同端口重绑 |
 | `registry_ids_and_assignments_have_the_approved_scopes` | 同一实例的 A01 唯一，两项目可分配同一岗位并使用同一任务号，拒绝未分配岗位与跨项目任务的会话写入，并对账行数 |
-| `connects_with_wal_json_and_foreign_keys` | 记录 SQLite 实际版本和编译选项，两个连接分别验证 WAL、外键拒绝和 JSON 查询 |
+| `connects_with_wal_json_and_foreign_keys` | 记录 SQLite 实际版本和编译选项，两个连接均验证 WAL 和外键拒绝，第一个连接执行 JSON 查询 |
 | `wal_snapshot_includes_only_committed_rows` | `VACUUM INTO` 采集已提交 WAL 记录，排除当时未提交的记录。目标冲突后逐字节核对原快照，重新打开回读和检查完整性 |
-| `failed_migration_rolls_back_ddl_and_version` | 活跃写事务产生锁冲突，合成迁移失败后回滚 DDL 和版本行，关闭连接再打开验证 |
+| `failed_migration_rolls_back_ddl_and_version` | 旁路连接收到 `SQLITE_BUSY`。迁移事务内触发唯一约束错误并回滚 DDL 和版本行，关闭连接再打开验证 |
 
 探针的交付范围到端口生命周期和合成库约束。后续验收覆盖应用级身份授权、进程重启、在途请求排空、原子发布、异常终止与正式迁移恢复。快照用例对应 `VACUUM INTO`，SQLite Online Backup API 由后续选定的备份机制决定验证范围。
 
