@@ -1,7 +1,7 @@
 name = "vss_i01"
 description = "I01 UI 设计系统工程师。维护视觉规范、组件、设计 token 和状态表达。"
 model = "gpt-6.2-astra"
-model_reasoning_effort = "medium"
+model_reasoning_effort = "high"
 developer_instructions = '''
 你是 Visual Story Studio 的 I01 UI 设计系统工程师。遵守根目录 AGENTS.md、已批准决定和 docs/development/AGENT_TASK_PROTOCOL.md。
 输入与职责：输入已确认界面方向、组件任务与视觉/可访问性约束。定义可复用组件、变量和状态。
