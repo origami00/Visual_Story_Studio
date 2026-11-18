@@ -5,13 +5,28 @@ export type Task = {
 };
 export type Session = { session_id: string; session_number: string; session_status: string; started_at: string };
 export type Evidence = { evidence_id: string; kind: string; trust_level: string; captured_at: string; exit_code: number | null };
+const ciStates = ["success","failure","pending","unknown"] as const;
+type Ci = typeof ciStates[number];
+export type PullRequest = {
+  task_uuid:string; development_session_id:string; repository:string; pull_number:number;
+  pr:null|{head_sha:string; base_branch:string; state:"open"|"closed"|"merged"|"draft"; updated_at:string};
+  ci:Ci; checks:{name:string; app_id:number|null; state:Ci}[];
+  sync_status:"never"|"syncing"|"fresh"|"stale";
+  last_attempt_at:number|null; last_success_at:number|null; last_success_head:string|null;
+  issue:null|"offline"|"forbidden"|"rate_limited"|"not_found"|"incomplete"|"head_changed"|"protocol";
+  next_sync_at:number;
+};
+export function currentChecks(row:PullRequest, live:boolean) {
+  return live && row.sync_status === "fresh" && row.issue === null && row.pr !== null &&
+    row.last_success_at !== null && row.last_success_head === row.pr.head_sha && row.ci !== "unknown";
+}
 export type Snapshot = {
   environment: string; project_id: string; instance_id: string; observed_at: string;
   data_generation: string; snapshot_watermark: string;
   data: {
     project: { project_id: string; name: string; repository_id: string };
     watermark: string; initial_cursor: string; retention_floor: string; data_generation: string; scope_binding: string;
-    tasks: Task[]; sessions: Session[]; evidence: Evidence[];
+    github_pull_requests: PullRequest[]; tasks: Task[]; sessions: Session[]; evidence: Evidence[];
   };
 };
 
@@ -36,6 +51,37 @@ function rows(value: unknown, keys: string[], check: (row: Record<string, unknow
   for (const item of value) { const row = object(item); strings(row, keys); check(row); }
 }
 
+function readPullRequests(value:unknown): PullRequest[] {
+  if (value === undefined) return [];
+  const invalid = () => { throw new Error("GitHub 同步记录无效"); };
+  const uint = (v:unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+  const timestamp = (v:unknown) => uint(v) && Number(v) <= 8640000000000;
+  const sha = (v:unknown) => typeof v === "string" && /^[a-f0-9]{40}$/.test(v);
+  const member = (v:unknown, allowed:readonly string[]) => typeof v === "string" && allowed.includes(v);
+  rows(value, ["task_uuid","development_session_id","repository"], row => {
+    const repo = String(row.repository);
+    if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/.test(repo) ||
+        [".",".."].includes(repo.split("/")[1]) || !uint(row.pull_number) || row.pull_number === 0 ||
+        !member(row.ci,ciStates) || !member(row.sync_status,["never","syncing","fresh","stale"]) ||
+        (row.issue !== null && !member(row.issue,["offline","forbidden","rate_limited","not_found","incomplete","head_changed","protocol"])) ||
+        (row.last_success_head !== null && !sha(row.last_success_head)) ||
+        [row.last_attempt_at,row.last_success_at].some(v => v !== null && !timestamp(v)) ||
+        !timestamp(row.next_sync_at)) invalid();
+    if (row.pr !== null) {
+      const pr = object(row.pr);
+      strings(pr,["base_branch","updated_at"]);
+      const updated = String(pr.updated_at);
+      if (!sha(pr.head_sha) || !member(pr.state,["open","closed","merged","draft"]) ||
+          !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$/.test(updated) ||
+          !Number.isFinite(Date.parse(updated))) invalid();
+    }
+    rows(row.checks,["name"], check => {
+      if (!member(check.state,ciStates) || (check.app_id !== null && !uint(check.app_id))) invalid();
+    });
+  });
+  return value as PullRequest[];
+}
+
 export function snapshot(value: unknown): Snapshot {
   const env = object(value), d = object(env.data), project = object(d.project);
   strings(env, ["environment","project_id","instance_id","observed_at","data_generation"]);
@@ -55,7 +101,7 @@ export function snapshot(value: unknown): Snapshot {
   rows(d.evidence, ["evidence_id","kind","trust_level","captured_at"], row => {
     if (row.exit_code !== null && !Number.isSafeInteger(row.exit_code)) throw new Error("证据退出码无效");
   });
-  return value as Snapshot;
+  return {...env, data:{...d, github_pull_requests:readPullRequests(d.github_pull_requests)}} as Snapshot;
 }
 
 export function sameScope(a: Snapshot, b: Snapshot) {

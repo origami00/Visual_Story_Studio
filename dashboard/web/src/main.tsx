@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Viewer, type View } from "./client";
-import type { Session, Task } from "./protocol";
+import { currentChecks, type PullRequest, type Session, type Task } from "./protocol";
 import "./style.css";
 
 const states: Record<string,string> = {
@@ -19,7 +19,29 @@ function Time({value}:{value:string}) {
 function Field({label,children}:{label:string;children:ReactNode}) {
   return <div><dt>{label}</dt><dd>{children ?? "未记录"}</dd></div>;
 }
-function TaskDetail({task}:{task:Task|undefined}) {
+const ciLabels = {success:"通过",failure:"失败",pending:"等待中",unknown:"未知"};
+const issueLabels = {offline:"离线",forbidden:"访问被拒绝（403）",rate_limited:"请求受限（403 / 429）",
+  not_found:"找不到 PR",incomplete:"采集不完整",head_changed:"提交已变化",protocol:"响应无效"};
+function SyncTime({seconds}:{seconds:number|null}) {
+  return seconds === null ? <>尚无记录</> : <Time value={new Date(seconds * 1000).toISOString()}/>;
+}
+function PullDetail({row,live}:{row:PullRequest;live:boolean}) {
+  const current = currentChecks(row,live);
+  const pr = row.pr;
+  return <section className="pull-detail">
+    <h4><a href={`https://github.com/${row.repository}/pull/${row.pull_number}`} rel="noreferrer">{row.repository} #{row.pull_number}</a></h4>
+    <dl><Field label="同步状态">{{never:"尚未采集",syncing:"同步中",fresh:"已同步",stale:"已过期"}[row.sync_status]}{row.issue && " · " + issueLabels[row.issue]}</Field>
+    <Field label="最近观测的 PR 状态">{pr ? {open:"开放",closed:"已关闭",merged:"已合并",draft:"草稿"}[pr.state] : "尚无记录"}</Field>
+    <Field label="最近观测的提交"><code>{pr?.head_sha ?? "尚无记录"}</code></Field>
+    <Field label="当前 CI 汇总">{current ? ciLabels[row.ci] : "未知"}</Field>
+    <Field label="必需检查">{row.checks.length ? <ul>{row.checks.map((check,index) =>
+      <li key={index}>{check.name}{check.app_id !== null && `（App ${check.app_id}）`} · {current ? ciLabels[check.state] : "未知"}</li>)}</ul> : "尚无检查记录"}</Field>
+    <Field label="最近尝试"><SyncTime seconds={row.last_attempt_at}/></Field>
+    <Field label="最近同步成功"><SyncTime seconds={row.last_success_at}/></Field>
+    <Field label="下次计划同步"><SyncTime seconds={row.next_sync_at}/></Field></dl>
+  </section>;
+}
+function TaskDetail({task,pulls,live}:{task:Task|undefined;pulls:PullRequest[];live:boolean}) {
   return <aside id="task-detail" aria-labelledby="detail-title">
     <h3 id="detail-title">任务详情</h3>{task ? <>
       <p className="mono">{task.task_id}</p><h4>{task.title}</h4><Status value={task.status}/>
@@ -29,6 +51,8 @@ function TaskDetail({task}:{task:Task|undefined}) {
       <Field label="记录版本">{task.row_version}</Field>
       <Field label="最近事件序号">{task.last_event_sequence}</Field>
       {task.archived_at && <Field label="归档时间"><Time value={task.archived_at}/></Field>}</dl>
+      <h4>当前轮次的拉取请求</h4>{pulls.length ? pulls.map(row =>
+        <PullDetail key={row.repository + "/" + row.pull_number} row={row} live={live}/>) : <p>尚无关联 PR 记录。</p>}
     </> : <p className="muted">暂无可查看的任务。</p>}</aside>;
 }
 export function latestOpen(sessions:Session[]) {
@@ -74,7 +98,8 @@ function App() {
       <div className="task-grid"><div className="task-list">{data.tasks.length ? data.tasks.map(t =>
         <button key={t.task_uuid} aria-pressed={task?.task_uuid === t.task_uuid} aria-controls="task-detail" onClick={() => select(t.task_uuid)}>
           <span><small>{t.task_id}</small><strong>{t.title}</strong></span><Status value={t.status}/>
-        </button>) : <p className="empty">项目尚无任务记录。</p>}</div><TaskDetail task={task}/></div></section>
+        </button>) : <p className="empty">项目尚无任务记录。</p>}</div><TaskDetail task={task} live={view.status === "实时连接"}
+          pulls={(data.github_pull_requests ?? []).filter(row => row.task_uuid === task?.task_uuid && row.development_session_id === current?.session_id)}/></div></section>
       <section id="sessions"><div className="section-head"><h2>会话历史</h2><span>{data.sessions.length} 次</span></div>
       {data.sessions.length ? <ol className="records">{[...data.sessions].reverse().map(s => <li key={s.session_id}>
         <div><strong>第 {s.session_number} 轮</strong><small>{s.session_id}</small></div>
