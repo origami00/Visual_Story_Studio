@@ -268,7 +268,7 @@ pub(super) async fn collect(
         };
         let task = task_label(task);
         let worktree = worktrees[worktree_id];
-        for (is_test, kind) in [(true, "test"), (false, "build")] {
+        for (is_test, kind) in [(true, "测试"), (false, "构建")] {
             if !runs.iter().any(|run| {
                 run.task_uuid == snapshot.task_uuid
                     && run.worktree_id == worktree_id
@@ -280,7 +280,7 @@ pub(super) async fn collect(
                 fragment.line(
                     "D",
                     EntryKind::Gap,
-                    format!("{task}, worktree {worktree}, observed HEAD {sha}. Local {kind} outcome for this SHA is unavailable."),
+                    format!("{task}的工作树 {worktree} 观测到 HEAD 为 {sha}。该 SHA 的本地{kind}结果未知。"),
                     vec![format!("event:{}", snapshot.event_id), format!("evidence:{}", snapshot.event_id)],
                     cutoff,
                 );
@@ -294,12 +294,12 @@ pub(super) async fn collect(
             fragment.line(
                 "C",
                 EntryKind::Gap,
-                format!("{label} has no attributable local Git observation at this cutoff."),
+                format!("截至报告截止序号，{label}缺少可归属的本地 Git 观测。"),
                 vec![],
                 cutoff,
             );
         }
-        for (is_test, kind) in [(true, "test"), (false, "build")] {
+        for (is_test, kind) in [(true, "测试"), (false, "构建")] {
             if !runs
                 .iter()
                 .any(|run| run.task_uuid == task && run.is_test == is_test)
@@ -307,7 +307,7 @@ pub(super) async fn collect(
                 fragment.line(
                     "D",
                     EntryKind::Gap,
-                    format!("{label} has no source-versioned local {kind} receipt at this cutoff."),
+                    format!("截至报告截止序号，{label}缺少带源码 SHA 的本地{kind}回执。"),
                     vec![],
                     cutoff,
                 );
@@ -354,9 +354,9 @@ fn add_evidence(fragment: &mut Fragment, id: &str, kind: &str, label: &str) -> S
 
 fn task_label(task: &str) -> String {
     if is_uuid(task) {
-        format!("Task {task}")
+        format!("任务 {task}")
     } else {
-        "Assigned task".into()
+        "已关联任务".into()
     }
 }
 
@@ -382,7 +382,7 @@ fn display_time(value: Option<&str>) -> &str {
                     _ => c.is_ascii_digit(),
                 })
         })
-        .unwrap_or("unknown time")
+        .unwrap_or("时间未知")
 }
 
 fn public_relative(value: &str) -> bool {
@@ -478,33 +478,33 @@ fn add_snapshot(
     let sources = vec![event, evidence];
     let task = task_label(&git.task_uuid);
     let timing = if latest_for_worktree {
-        "latest scoped observation"
+        "最新观测"
     } else {
-        "earlier scoped observation"
+        "较早观测"
     };
     let branch = match (git.detached, git.branch.as_deref()) {
-        (true, None) => "detached HEAD".into(),
-        (false, Some(branch)) if public_relative(branch) => format!("branch {branch}"),
-        _ => "branch unavailable in the public projection".into(),
+        (true, None) => "HEAD 处于分离状态".into(),
+        (false, Some(branch)) if public_relative(branch) => format!("所在分支为 {branch}"),
+        _ => "公开报告无法显示分支".into(),
     };
     let sha = git
         .head_sha
         .as_deref()
         .filter(|v| valid_sha(v))
-        .unwrap_or("unknown");
+        .unwrap_or("未知");
     let state = if git.clean {
-        "clean within the collector scope"
+        "采集范围内无变更"
     } else {
-        "changes recorded within the collector scope"
+        "采集范围内有变更"
     };
     fragment.line(
         "C", EntryKind::Fact,
-        format!("{task}, worktree {worktree}, {timing}. HEAD {sha}, {branch}, {state}. Non-atomic capture from {} to {}.", display_time(Some(&git.started_at)), display_time(Some(&git.finished_at))),
+        format!("{task}的工作树 {worktree}（{timing}）。HEAD 为 {sha}，{branch}。{state}。非原子采集时段为 {} 至 {}。", display_time(Some(&git.started_at)), display_time(Some(&git.finished_at))),
         sources.clone(), cutoff,
     );
 
     if git.file_count != files.len() as i64 || git.clean != files.is_empty() {
-        fragment.line("F", EntryKind::Gap, format!("{task}, worktree {worktree}: local file rows do not reconcile with the committed observation. File inventory is unavailable for this capture."), sources, cutoff);
+        fragment.line("F", EntryKind::Gap, format!("{task}的工作树 {worktree} 的文件变更记录与已入库的观测不一致，本次采集的文件清单无法确认。"), sources, cutoff);
         return;
     }
 
@@ -514,11 +514,11 @@ fn add_snapshot(
         let state = match status.as_str() {
             "??" => {
                 untracked += 1;
-                "untracked"
+                "未跟踪"
             }
             "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU" => {
                 conflicts += 1;
-                "unmerged"
+                "未合并"
             }
             _ if status.len() == 2 && status.as_bytes().iter().all(|b| b" MADTC".contains(b)) => {
                 match status.as_bytes() {
@@ -528,16 +528,16 @@ fn add_snapshot(
                     }
                     [b' ', _] => {
                         unstaged += 1;
-                        "unstaged"
+                        "未暂存"
                     }
                     [_, b' '] => {
                         staged += 1;
-                        "staged"
+                        "已暂存"
                     }
                     _ => {
                         staged += 1;
                         unstaged += 1;
-                        "staged and unstaged"
+                        "同时有暂存和未暂存变更"
                     }
                 }
             }
@@ -554,24 +554,42 @@ fn add_snapshot(
         fragment.line(
             "C",
             EntryKind::Fact,
-            format!("Worktree {worktree} observed {path} [{status}, {state}]."),
+            format!("工作树 {worktree} 观测到 {path} [{status}，{state}]。"),
             sources.clone(),
             cutoff,
         );
     }
     if !files.is_empty() {
-        fragment.line("C", EntryKind::Fact, format!("Worktree {worktree} recorded {} changes, with {staged} staged, {unstaged} unstaged, {untracked} untracked and {conflicts} unmerged entries. An entry can be both staged and unstaged.", files.len()), sources.clone(), cutoff);
+        fragment.line("C", EntryKind::Fact, format!("工作树 {worktree} 共记录 {} 条变更，其中暂存 {staged} 条、未暂存 {unstaged} 条、未跟踪 {untracked} 条、未合并 {conflicts} 条。同一条变更可同时计入暂存和未暂存。", files.len()), sources.clone(), cutoff);
     }
     if latest_for_worktree && classes.iter().any(|count| *count > 0) {
         let [database, docs, code, other] = classes;
-        fragment.line("B", EntryKind::Fact, format!("{task}, worktree {worktree}: local working-tree observations include {database} SQL, {docs} documentation, {code} source or configuration and {other} other change entries. Delivery status requires separate evidence."), sources.clone(), cutoff);
+        fragment.line("B", EntryKind::Fact, format!("{task}的工作树 {worktree} 观测到 SQL 变更 {database} 条、文档变更 {docs} 条、源码或配置变更 {code} 条、其他变更 {other} 条。交付状态需另有证据。"), sources.clone(), cutoff);
     }
     if withheld > 0 {
-        fragment.line("F", EntryKind::Gap, format!("{task}, worktree {worktree}: {withheld} observed file entries cannot be displayed in the public report."), sources.clone(), cutoff);
+        fragment.line(
+            "F",
+            EntryKind::Gap,
+            format!("{task}的工作树 {worktree} 有 {withheld} 条文件变更记录无法在公开报告中显示。"),
+            sources.clone(),
+            cutoff,
+        );
     }
     if latest_for_worktree && conflicts > 0 {
-        fragment.line("F", EntryKind::Fact, format!("{task}, worktree {worktree}: the latest Git observation contains {conflicts} unmerged entries."), sources.clone(), cutoff);
-        fragment.line("G", EntryKind::Suggestion, format!("Inspect the unmerged entries on worktree {worktree} before using its changes as delivery evidence."), sources, cutoff);
+        fragment.line(
+            "F",
+            EntryKind::Fact,
+            format!("{task}的工作树 {worktree} 最新 Git 观测记录了 {conflicts} 条未合并变更。"),
+            sources.clone(),
+            cutoff,
+        );
+        fragment.line(
+            "G",
+            EntryKind::Suggestion,
+            format!("在将工作树 {worktree} 的变更作为交付证据前，先检查其中的未合并条目。"),
+            sources,
+            cutoff,
+        );
     }
 }
 
@@ -622,7 +640,7 @@ impl Run {
     }
 
     fn kind(&self) -> &'static str {
-        if self.is_test { "test" } else { "build" }
+        if self.is_test { "测试" } else { "构建" }
     }
 
     fn result(&self) -> (&'static str, Option<&'static str>) {
@@ -631,14 +649,10 @@ impl Run {
             self.log_id.is_some(),
             self.event_type.as_str(),
         ) {
-            (false, _, _) => ("unknown", Some("command receipt evidence is unavailable")),
-            (_, _, "test.failed" | "build.failed") if self.exit_code != 0 => {
-                ("reported failure", None)
-            }
-            (_, false, _) => ("unknown", Some("hash-verified log evidence is unavailable")),
-            (_, true, "build.succeeded") if self.exit_code == 0 => {
-                ("reported build success for the recorded SHA", None)
-            }
+            (false, _, _) => ("结果未知", Some("缺少命令回执证据")),
+            (_, _, "test.failed" | "build.failed") if self.exit_code != 0 => ("运行失败", None),
+            (_, false, _) => ("结果未知", Some("缺少经过哈希校验的日志证据")),
+            (_, true, "build.succeeded") if self.exit_code == 0 => ("该 SHA 构建成功", None),
             (_, true, "test.succeeded")
                 if self.exit_code == 0
                     && self.failed == Some(0)
@@ -647,7 +661,7 @@ impl Run {
                         .zip(self.skipped)
                         .is_some_and(|(total, skipped)| total > skipped) =>
             {
-                ("reported test success for the recorded SHA", None)
+                ("该 SHA 测试通过", None)
             }
             (_, true, "project.updated")
                 if self.is_test
@@ -655,19 +669,12 @@ impl Run {
                     && self.total.is_some()
                     && self.total == self.skipped =>
             {
-                (
-                    "receipt reports zero executed tests",
-                    Some("the receipt reports zero executed tests"),
-                )
+                ("执行的测试数为 0", Some("回执记录的测试执行数为 0"))
             }
-            (_, true, "project.updated") if self.is_test && self.exit_code == 0 => (
-                "unknown",
-                Some("the test receipt gives no count of tests executed"),
-            ),
-            _ => (
-                "unknown",
-                Some("the run data and committed result do not reconcile"),
-            ),
+            (_, true, "project.updated") if self.is_test && self.exit_code == 0 => {
+                ("结果未知", Some("测试回执没有提供执行计数"))
+            }
+            _ => ("结果未知", Some("运行记录与已入库的结果不一致")),
         }
     }
 }
@@ -710,12 +717,12 @@ fn command_label(executable: &str, one: &str, two: &str) -> &'static str {
         ("cmake", "--build", _) => "cmake --build",
         ("ctest", _, _) => "ctest",
         ("msbuild", _, _) => "msbuild",
-        _ => "withheld command executable",
+        _ => "未公开的命令",
     }
 }
 
 fn count_text(count: Option<i64>) -> String {
-    count.map_or_else(|| "unknown".into(), |n| n.to_string())
+    count.map_or_else(|| "未知".into(), |n| n.to_string())
 }
 
 fn add_run(
@@ -743,11 +750,7 @@ fn add_run(
         ));
     }
 
-    let sha = if valid_sha(&run.source_sha) {
-        run.source_sha.as_str()
-    } else {
-        "unknown"
-    };
+    let source_sha = valid_sha(&run.source_sha).then_some(run.source_sha.as_str());
     let head_sha = head
         .and_then(|g| g.head_sha.as_deref())
         .filter(|v| valid_sha(v));
@@ -755,43 +758,38 @@ fn add_run(
         sources.push(format!("event:{}", git.event_id));
         sources.push(format!("evidence:{}", git.event_id));
     }
-    let (relation, head_gap) = match (sha, head_sha) {
-        ("unknown", _) => (
-            "Source SHA unavailable.".into(),
-            Some("The source SHA is unavailable."),
-        ),
-        (sha, Some(head)) if sha == head => (
-            "Source SHA matches the latest observed HEAD for this task and worktree.".into(),
-            None,
-        ),
+    let (relation, head_gap) = match (source_sha, head_sha) {
+        (None, _) => ("源码 SHA 未知。".into(), Some("源码 SHA 未知。")),
+        (Some(sha), Some(head)) if sha == head => {
+            ("源码 SHA 与该任务工作树的最新观测 HEAD 一致。".into(), None)
+        }
         (_, Some(head)) => (
-            format!(
-                "The latest observed HEAD for this task and worktree is {head}. The receipt applies to a different SHA."
-            ),
-            Some("This receipt applies to a different SHA from the latest scoped HEAD."),
+            format!("该任务工作树的最新观测 HEAD 为 {head}，回执对应另一个 SHA。"),
+            Some("回执对应的 SHA 与最新观测 HEAD 不同。"),
         ),
         _ => (
-            "HEAD comparison unknown for this task and worktree.".into(),
-            Some("A comparable local HEAD observation is unavailable for this task and worktree."),
+            "该任务工作树缺少可比对的本地 HEAD 观测。".into(),
+            Some("该任务工作树缺少可比对的本地 HEAD 观测。"),
         ),
     };
 
-    let (result, result_gap) = if sha == "unknown" {
-        ("unknown", Some("the receipt lacks a valid source SHA"))
+    let (result, result_gap) = if source_sha.is_none() {
+        ("结果未知", Some("回执缺少有效的源码 SHA"))
     } else {
         run.result()
     };
+    let sha = source_sha.unwrap_or("未知");
     let log = if run.log_id.is_some() {
-        "verified hash at collection"
+        "日志哈希已在采集时校验。"
     } else {
-        "unavailable"
+        "日志证据缺失。"
     };
     let task = task_label(&run.task_uuid);
     let kind = run.kind();
     let command = run.command;
     let counts = if run.is_test {
         format!(
-            " Reported counts are {} total, {} failed and {} skipped.",
+            "回执计数为总数 {}、失败 {}、跳过 {}。",
             count_text(run.total),
             count_text(run.failed),
             count_text(run.skipped)
@@ -801,25 +799,33 @@ fn add_run(
     };
     fragment.line(
         "D", EntryKind::Declaration,
-        format!("{task}, worktree {worktree}, local {kind} (development). Recorded SHA {sha}. Reported command family {command}, exit code {}. Run receipt dates {} to {}. Outcome {result}. Log evidence {log}.{counts} {relation}", run.exit_code, display_time(Some(&run.started_at)), display_time(Some(&run.finished_at))),
+        format!("{task}在工作树 {worktree} 的本地{kind}（开发环境）。源码 SHA 为 {sha}。回执记录的命令类别为 {command}，退出码为 {}，运行时段为 {} 至 {}。回执显示{result}。{log}{counts}{relation}", run.exit_code, display_time(Some(&run.started_at)), display_time(Some(&run.finished_at))),
         sources.clone(), cutoff,
     );
     if let Some(reason) = result_gap {
         fragment.line(
             "F",
             EntryKind::Gap,
-            format!("{task}, worktree {worktree}, local {kind} outcome unknown because {reason}."),
+            format!("{task}在工作树 {worktree} 的本地{kind}结果未知。{reason}。"),
             sources.clone(),
             cutoff,
         );
     } else if run.log_id.is_none() {
-        fragment.line("F", EntryKind::Gap, format!("{task}, worktree {worktree}, local {kind} reported a failure and its hash-verified log evidence is unavailable."), sources.clone(), cutoff);
+        fragment.line(
+            "F",
+            EntryKind::Gap,
+            format!(
+                "{task}在工作树 {worktree} 的本地{kind}回执记录为失败。缺少经过哈希校验的日志证据。"
+            ),
+            sources.clone(),
+            cutoff,
+        );
     }
     if let Some(reason) = head_gap {
         fragment.line(
             "F",
             EntryKind::Gap,
-            format!("{task}, worktree {worktree}, local {kind}. {reason}"),
+            format!("{task}在工作树 {worktree} 的本地{kind}回执。{reason}"),
             sources,
             cutoff,
         );
@@ -1006,18 +1012,18 @@ mod tests {
                 .text
                 .clone()
         };
-        assert!(run_text(&first, 3).contains("matches the latest observed HEAD"));
-        assert!(run_text(&second, 3).contains("applies to a different SHA"));
-        assert!(run_text(&second, 4).contains("matches the latest observed HEAD"));
-        assert!(run_text(&second, 4).contains("3 total, 0 failed and 1 skipped"));
+        assert!(run_text(&first, 3).contains("最新观测 HEAD 一致"));
+        assert!(run_text(&second, 3).contains("回执对应另一个 SHA"));
+        assert!(run_text(&second, 4).contains("最新观测 HEAD 一致"));
+        assert!(run_text(&second, 4).contains("总数 3、失败 0、跳过 1"));
         assert!(run_text(&second, 4).contains("cargo test"));
-        assert!(run_text(&second, 5).contains("Outcome unknown"));
-        assert!(run_text(&second, 5).contains("unknown total, unknown failed and unknown skipped"));
+        assert!(run_text(&second, 5).contains("回执显示结果未知"));
+        assert!(run_text(&second, 5).contains("总数 未知、失败 未知、跳过 未知"));
         assert!(second.entries.iter().any(|(section, entry)| {
             section == "D"
                 && matches!(entry.kind, EntryKind::Gap)
                 && entry.text.contains(NEW)
-                && entry.text.contains("Local test outcome")
+                && entry.text.contains("本地测试结果未知")
         }));
         assert!(!first.evidence_ids.contains(&id(6)));
         assert!(!second.evidence_ids.contains(&id(7)));
@@ -1029,9 +1035,9 @@ mod tests {
             .map(|(_, entry)| entry.text.as_str())
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(all_text.contains("docs/中文.md [M , staged]"));
-        assert!(all_text.contains("db/migration.sql [ M, unstaged]"));
-        assert!(all_text.contains("src/lib.rs [MM, staged and unstaged]"));
+        assert!(all_text.contains("docs/中文.md [M ，已暂存]"));
+        assert!(all_text.contains("db/migration.sql [ M，未暂存]"));
+        assert!(all_text.contains("src/lib.rs [MM，同时有暂存和未暂存变更]"));
         assert!(!all_text.contains("private"));
         for (_, entry) in &second.entries {
             assert_eq!(entry.cutoff_sequence, second_cutoff.to_string());
