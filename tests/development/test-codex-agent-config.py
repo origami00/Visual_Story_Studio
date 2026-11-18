@@ -109,6 +109,9 @@ def main():
     for role in design_roles:
         config = tomllib.loads((directory / f"vss_{role.lower()}.toml").read_text(encoding="utf-8"))
         require(config["model"] == "gpt-6.2-astra", f"{role}: all frontend design roles must use GPT-6.2 Astra")
+    for role in ("D02", "D03"):
+        config = tomllib.loads((directory / f"vss_{role.lower()}.toml").read_text(encoding="utf-8"))
+        require("GPT-6.2 Astra" in config["developer_instructions"], f"{role}: frontend implementation must follow GPT-6.2 Astra design authority")
     require(len(ALLOWED_MODELS) == 6, "Expected exactly six selectable model IDs across the model pool")
     print("PASS: 30 role files, nine departments, six-model pool, dual-Sol defaults and GPT-6.2 Astra frontend-design ownership, task-specialized defaults and model/effort mapping and project defaults")
 
