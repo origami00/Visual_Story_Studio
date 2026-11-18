@@ -443,6 +443,7 @@ const EVENT_ONE: &str = "60000000-0000-4000-8000-000000000011";
 const EVENT_TWO: &str = "60000000-0000-4000-8000-000000000012";
 const FOREIGN_EVENT: &str = "60000000-0000-4000-8000-000000000013";
 const LIVE_RUN: &str = "70000000-0000-4000-8000-000000000011";
+const LIVE_UNKNOWN_RUN: &str = "70000000-0000-4000-8000-000000000012";
 
 impl Client {
     async fn raw(
@@ -990,7 +991,7 @@ async fn browser_fixture() {
     // Fixed rows exercise the real evidence read model and its public-field boundary.
     let mut connection = SqliteConnection::connect_with(
         &SqliteConnectOptions::new()
-            .filename(database)
+            .filename(&database)
             .foreign_keys(true),
     )
     .await
@@ -1089,14 +1090,31 @@ async fn browser_fixture() {
     };
     let address = runtime.address;
     let approve = runtime.browser_approver();
+    enum FixtureCommand {
+        Event,
+        Import { known_coverage: bool },
+    }
     let (events, mut incoming) = tokio::sync::mpsc::channel(1);
     runtime
         .run_verified(
             async {
-                while let Some(import) = incoming.recv().await {
-                    if import {
+                while let Some(command) = incoming.recv().await {
+                    if let FixtureCommand::Import { known_coverage } = command {
                         if let Some(paths) = &live_paths {
-                            import_live_receipt(fixture.path(), env, &live_binding, paths).await;
+                            let (run_id, event_kind) = if known_coverage {
+                                (LIVE_RUN, "test.succeeded")
+                            } else {
+                                (LIVE_UNKNOWN_RUN, "project.updated")
+                            };
+                            import_live_receipt(fixture.path(), env, &live_binding, paths, run_id, known_coverage).await;
+                            let mut reader = SqliteConnection::connect_with(
+                                &SqliteConnectOptions::new().filename(&database).read_only(true),
+                            ).await.unwrap();
+                            let kinds: Vec<String> = sqlx::query_scalar(
+                                "SELECT event_type FROM development_events WHERE project_id = ? AND event_id = ?",
+                            ).bind(ALPHA).bind(run_id).fetch_all(&mut reader).await.unwrap();
+                            reader.close().await.unwrap();
+                            assert_eq!(kinds, [event_kind]);
                             println!("VSS_FIXTURE_IMPORT_ACCEPTED");
                         } else {
                             println!("VSS_FIXTURE_IMPORT_REJECTED");
@@ -1128,8 +1146,14 @@ async fn browser_fixture() {
                     .spawn(move || {
                         let mut input = io::stdin().lock();
                         while let Ok(Some(frame)) = control::read_control_frame(&mut input) {
-                            if frame == b"event" || frame == b"import" {
-                                if events.blocking_send(frame == b"import").is_err() {
+                            let command = match frame.as_slice() {
+                                b"event" => Some(FixtureCommand::Event),
+                                b"import" => Some(FixtureCommand::Import { known_coverage: true }),
+                                b"import-unknown" => Some(FixtureCommand::Import { known_coverage: false }),
+                                _ => None,
+                            };
+                            if let Some(command) = command {
+                                if events.blocking_send(command).is_err() {
                                     break;
                                 }
                                 continue;
@@ -1176,6 +1200,8 @@ async fn import_live_receipt(
     env: Environment,
     binding: &LocalBinding,
     paths: &crate::collectors::local::LocalPaths,
+    run_id: &str,
+    known_coverage: bool,
 ) {
     use sha2::{Digest, Sha256};
 
@@ -1186,19 +1212,23 @@ async fn import_live_receipt(
     let args = ["diff", "--check", "HEAD", "--", FILE];
     let mut log = fixture_git(paths, &args);
     log.extend_from_slice(b"synthetic-live-log: git diff --check exited 0\n");
-    std::fs::write(paths.inbox.join(format!("{LIVE_RUN}.log")), &log).unwrap();
-    let run = serde_json::json!({
-        "schema_version": 1, "run_id": LIVE_RUN, "kind": "test",
+    std::fs::write(paths.inbox.join(format!("{run_id}.log")), &log).unwrap();
+    let mut run = serde_json::json!({
+        "schema_version": 1, "run_id": run_id, "kind": "test",
         "project_id": binding.project_id, "worktree_id": binding.worktree_id,
         "source_id": binding.source_id, "development_session_id": binding.development_session_id,
         "task_uuid": binding.task_uuid, "source_sha": std::str::from_utf8(&sha).unwrap().trim(),
         "environment": env.as_str(), "command": ["git.exe", "diff", "--check", "HEAD", "--", FILE],
         "started_at": "2026-11-18T03:00:02Z", "finished_at": "2026-11-18T03:00:03Z",
         "exit_code": 0, "log_sha256": hex::encode(Sha256::digest(&log)),
-        "total_count": 1, "failed_count": 0, "skipped_count": 0,
     });
+    if known_coverage {
+        run["total_count"] = 1.into();
+        run["failed_count"] = 0.into();
+        run["skipped_count"] = 0.into();
+    }
     std::fs::write(
-        paths.inbox.join(format!("{LIVE_RUN}.json")),
+        paths.inbox.join(format!("{run_id}.json")),
         serde_json::to_vec(&run).unwrap(),
     )
     .unwrap();
@@ -1207,12 +1237,12 @@ async fn import_live_receipt(
         env,
         binding,
         LocalAction::Import {
-            run_id: LIVE_RUN.into(),
+            run_id: run_id.into(),
         },
     )
     .await
     .unwrap();
-    assert_eq!(result["run_id"], LIVE_RUN);
+    assert_eq!(result["run_id"], run_id);
 }
 
 async fn publish_fixture_event(address: SocketAddrV4, bearer: &str, csrf: &str) {

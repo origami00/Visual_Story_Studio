@@ -103,36 +103,41 @@ try {
     assert.equal(await page.locator('#evidence dd').filter({ hasText: /^0$/ }).count(), 1);
     pass('real project/task/current/history/evidence views and foreign-project isolation');
     if (process.env.VSS_DASHBOARD_FIXTURE_GIT) {
-      const runId = '70000000-0000-4000-8000-000000000011';
-      const receipt = page.locator('#evidence li').filter({ has: page.getByText(runId, { exact: true }) });
-      const log = page.locator('#evidence li').filter({ has: page.getByText(`${runId}:log`, { exact: true }) });
       await page.getByTestId('connection').filter({ hasText: '实时连接' }).waitFor();
-      assert.equal(await receipt.count(), 0);
-      assert.equal(await log.count(), 0);
       const streamCount = streams.length;
-      const prior = snapshotBodies.at(-1);
       let navigated = false;
-      page.once('framenavigated', () => { navigated = true; });
-      await fixture.command('import', 'VSS_FIXTURE_IMPORT_ACCEPTED');
-      await receipt.getByText('reported', { exact: true }).waitFor();
-      await log.getByText('hash_verified', { exact: true }).waitFor();
-      assert.equal(streams.length, streamCount);
-      assert.ok(!navigated);
-      const refreshed = snapshotBodies.find(body => body.data.evidence.some(row => row.evidence_id === runId));
-      assert.ok(refreshed && BigInt(refreshed.data.watermark) > BigInt(prior.data.watermark));
-      assert.equal(refreshed.project_id, fixture.ready.project_id);
-      for (const [id, kind, trust, exit] of [
-        [runId, 'run_receipt', 'reported', 0], [`${runId}:log`, 'run_log', 'hash_verified', null],
+      const observeNavigation = () => { navigated = true; };
+      page.on('framenavigated', observeNavigation);
+      for (const [command, runId, event] of [
+        ['import', '70000000-0000-4000-8000-000000000011', 'test.succeeded'],
+        ['import-unknown', '70000000-0000-4000-8000-000000000012', 'project.updated'],
       ]) {
-        const evidence = refreshed.data.evidence.filter(row => row.evidence_id === id);
-        assert.deepEqual(evidence, [{ evidence_id: id, kind, trust_level: trust, captured_at: '2026-11-18T03:00:03Z', exit_code: exit }]);
+        const row = id => page.locator('#evidence li').filter({ has: page.getByText(id, { exact: true }) });
+        assert.equal(await row(runId).count(), 0);
+        assert.equal(await row(`${runId}:log`).count(), 0);
+        const prior = snapshotBodies.at(-1);
+        await fixture.command(command, 'VSS_FIXTURE_IMPORT_ACCEPTED');
+        await row(runId).getByText('reported', { exact: true }).waitFor();
+        await row(`${runId}:log`).getByText('hash_verified', { exact: true }).waitFor();
+        assert.equal(streams.length, streamCount);
+        assert.ok(!navigated);
+        const refreshed = snapshotBodies.find(body => body.data.evidence.some(row => row.evidence_id === runId));
+        assert.ok(refreshed && BigInt(refreshed.data.watermark) > BigInt(prior.data.watermark));
+        assert.equal(refreshed.project_id, fixture.ready.project_id);
+        for (const [id, kind, trust, exit] of [
+          [runId, 'run_receipt', 'reported', 0], [`${runId}:log`, 'run_log', 'hash_verified', null],
+        ]) {
+          const evidence = refreshed.data.evidence.filter(row => row.evidence_id === id);
+          assert.deepEqual(evidence, [{ evidence_id: id, kind, trust_level: trust, captured_at: '2026-11-18T03:00:03Z', exit_code: exit }]);
+        }
+        const serialized = JSON.stringify(refreshed);
+        for (const hidden of ['synthetic-live-locator', 'synthetic-live-argument', 'synthetic-live-source', 'synthetic-live-principal', 'synthetic-live-log', 'controlled_locator', 'principal_id', 'synthetic-beta-evidence']) {
+          assert.ok(!serialized.includes(hidden));
+          assert.equal(await page.getByText(hidden, { exact: false }).count(), 0);
+        }
+        pass(`native receipt import commits only ${event} and the existing SSE connection refreshes public evidence without navigation`);
       }
-      const serialized = JSON.stringify(refreshed);
-      for (const hidden of ['synthetic-live-locator', 'synthetic-live-argument', 'synthetic-live-source', 'synthetic-live-principal', 'synthetic-live-log', 'controlled_locator', 'principal_id', 'synthetic-beta-evidence']) {
-        assert.ok(!serialized.includes(hidden));
-        assert.equal(await page.getByText(hidden, { exact: false }).count(), 0);
-      }
-      pass('native receipt import uses an external SQLite writer and the existing SSE connection refreshes public receipt and log metadata without navigation');
+      page.off('framenavigated', observeNavigation);
     }
     if (process.env.VSS_BROWSER_SCREENSHOT) await page.screenshot({ path: resolve(process.env.VSS_BROWSER_SCREENSHOT), fullPage: true });
     const cursorBeforeFailure = await page.evaluate(async () => {
