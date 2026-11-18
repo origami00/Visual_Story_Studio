@@ -274,6 +274,39 @@ impl Fixture {
         sqlx::query_scalar::<_,String>("SELECT evidence_id FROM report_sources WHERE project_id=? AND report_id=? AND revision=?")
             .bind(PROJECT).bind(&report.report_id).bind(report.revision).fetch_all(&mut self.db().await).await.unwrap().into_iter().collect()
     }
+    async fn trace_sources(&self, report: &Sealed) {
+        let links = self.source_links(report).await;
+        let mut evidence = BTreeSet::new();
+        let cutoff = report.cutoff_sequence.parse::<i64>().unwrap();
+        for source in &report.sources {
+            let (kind, raw) = source.id.split_once(':').expect("typed source ID");
+            let exists: bool = match kind {
+                "evidence" => {
+                    evidence.insert(raw.to_owned());
+                    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM evidence WHERE project_id=? AND evidence_id=?)")
+                        .bind(PROJECT).bind(raw).fetch_one(&mut self.db().await).await.unwrap()
+                }
+                "event" => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM development_events WHERE project_id=? AND event_id=? AND sequence_number<=?)")
+                    .bind(PROJECT).bind(raw).bind(cutoff).fetch_one(&mut self.db().await).await.unwrap(),
+                "task" => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM development_tasks WHERE project_id=? AND task_uuid=?)")
+                    .bind(PROJECT).bind(raw).fetch_one(&mut self.db().await).await.unwrap(),
+                "session" => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM development_sessions WHERE project_id=? AND session_id=?)")
+                    .bind(PROJECT).bind(raw).fetch_one(&mut self.db().await).await.unwrap(),
+                "agent-session" => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE project_id=? AND agent_session_id=?)")
+                    .bind(PROJECT).bind(raw).fetch_one(&mut self.db().await).await.unwrap(),
+                _ => panic!("unrecognized source convention {}", source.id),
+            };
+            assert!(
+                exists,
+                "source must resolve in owning project at sealed cutoff: {}",
+                source.id
+            );
+        }
+        assert_eq!(
+            links, evidence,
+            "stored report_sources must match the public evidence provenance index exactly"
+        );
+    }
     async fn stored(&self, revision: u32) -> (String, String, Vec<u8>) {
         sqlx::query_as("SELECT sections_json,coverage_json,content_hash FROM development_reports WHERE project_id=? AND development_session_id=? AND revision=?")
             .bind(PROJECT).bind(SESSION).bind(revision).fetch_one(&mut self.db().await).await.unwrap()
@@ -435,6 +468,7 @@ async fn native_create_collect_finalize_read_and_explicit_late_revision_are_immu
         .await
         .unwrap();
     report_shape(&sealed);
+    f.trace_sources(&sealed).await;
     assert_eq!(sealed.revision, 1);
     assert_eq!(Some(sealed.content_hash.clone()), first.content_hash);
     let links = f.source_links(&sealed).await;
@@ -508,6 +542,7 @@ async fn native_create_collect_finalize_read_and_explicit_late_revision_are_immu
         .await
         .unwrap();
     report_shape(&latest);
+    f.trace_sources(&latest).await;
     assert_eq!(latest.revision, 2);
     assert_ne!(latest.content_hash, sealed.content_hash);
     assert!(
@@ -601,6 +636,7 @@ async fn cross_session_and_project_evidence_never_enter_current_report() {
         .await
         .unwrap();
     report_shape(&sealed);
+    f.trace_sources(&sealed).await;
     let links = f.source_links(&sealed).await;
     assert!(!links.contains(&id(20)) && !links.contains(&id(21)));
     let text = serde_json::to_string(&sealed).unwrap();
@@ -655,6 +691,7 @@ async fn old_sha_tests_builds_and_remote_success_are_not_current_quality_facts()
         .await
         .unwrap();
     report_shape(&report);
+    f.trace_sources(&report).await;
     assert!(!report.gaps.is_empty());
     let quality = report.sections.iter().find(|s| s.code == "D").unwrap();
     assert!(
