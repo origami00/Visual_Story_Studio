@@ -14,13 +14,14 @@ let successful = false;
 const watchdog = setTimeout(() => { console.error('FAIL browser watchdog'); process.exitCode = 1; browser?.close(); fixture.close(); }, 180000);
 try {
   for (const endpoint of ['request', 'claim']) {
-    for (const body of ['[]', '{"nonce":"a","nonce":"b"}', '{"nonce":"a","extra":true}']) {
+    const nonce = 'a'.repeat(64);
+    for (const body of [`[{"nonce":"${nonce}"}]`, `{"nonce":"${nonce}","nonce":"${nonce}"}`, `{"nonce":"${nonce}","extra":true}`]) {
       const response = await fetch(`${fixture.ready.origin}/api/v1/auth/pairing/${endpoint}`, { method: 'POST', headers: { Origin: fixture.ready.origin, 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(5000) });
       assert.equal(response.status, 400);
     }
     for (const origin of [undefined, 'http://invalid.example']) {
       const response = await fetch(`${fixture.ready.origin}/api/v1/auth/pairing/${endpoint}`, { method: 'POST', headers: { ...(origin ? { Origin: origin } : {}), 'Content-Type': 'application/json' }, body: '{"nonce":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}', signal: AbortSignal.timeout(5000) });
-      assert.ok([400, 403].includes(response.status));
+      assert.equal(response.status, 403);
     }
   }
   const approval = await fetch(`${fixture.ready.origin}/api/v1/auth/pairing/approve`, { method: 'POST', headers: { Origin: fixture.ready.origin }, signal: AbortSignal.timeout(5000) });
@@ -83,6 +84,10 @@ try {
   if (empty) {
     assert.ok((await page.locator('body').innerText()).includes('Synthetic Empty'));
     assert.equal(await page.locator('#tasks button').count(), 0);
+    assert.match(await page.getByTestId('current-round').innerText(), /当前没有进行中的轮次/);
+    assert.match(await page.locator('#tasks').innerText(), /项目尚无任务记录/);
+    assert.match(await page.locator('#sessions').innerText(), /项目尚无会话记录/);
+    assert.match(await page.locator('#evidence').innerText(), /项目尚无证据记录/);
     pass('registered empty SQLite project has no task rows');
   } else {
     await page.locator('#tasks button').filter({ hasText: 'DDP-03' }).click();
@@ -92,6 +97,10 @@ try {
     for (const hidden of ['Synthetic Beta', 'synthetic-beta-evidence', 'synthetic-private-locator', 'synthetic-private-argument']) assert.ok(!text.includes(hidden));
     await page.getByTestId('current-round').waitFor();
     await page.locator('#sessions').waitFor(); await page.locator('#evidence').waitFor();
+    assert.match(await page.locator('#sessions').innerText(), /30000000-0000-4000-8000-000000000011/);
+    assert.match(await page.locator('#sessions').innerText(), /第 1 轮/);
+    assert.match(await page.locator('#evidence').innerText(), /synthetic-alpha-evidence/);
+    assert.equal(await page.locator('#evidence dd').filter({ hasText: /^0$/ }).count(), 1);
     pass('real project/task/current/history/evidence views and foreign-project isolation');
     if (process.env.VSS_BROWSER_SCREENSHOT) await page.screenshot({ path: resolve(process.env.VSS_BROWSER_SCREENSHOT), fullPage: true });
     const cursorBeforeFailure = await page.evaluate(async () => {
