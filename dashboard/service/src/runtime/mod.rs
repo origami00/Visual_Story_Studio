@@ -21,7 +21,10 @@ use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, oneshot, watch};
 
-use crate::collectors::local::{self, CollectionResult, LocalAction, LocalBinding};
+use crate::collectors::{
+    github::{self, Binding as GitHubBinding, GitHubHttps, GitHubView, Target as GitHubTarget},
+    local::{self, CollectionResult, LocalAction, LocalBinding},
+};
 use crate::{DatabaseError, Environment, RoundStore, StoreIdentity, api};
 use windows::SecureRoot;
 pub(crate) use windows::{check_collection_file, file_identity, pin_base, pin_executable};
@@ -477,6 +480,43 @@ async fn collect_local_in(
     binding: &LocalBinding,
     action: LocalAction,
 ) -> CollectionResult<serde_json::Value> {
+    let (_root, mut store) = open_collection_store(base, environment).await?;
+    let result = local::execute(&mut store, binding, action).await;
+    store.close().await?;
+    result
+}
+
+/// Register an observation target from the native operator's private input.
+pub async fn register_github(
+    environment: Environment,
+    binding: &GitHubBinding,
+    target: &GitHubTarget,
+) -> github::SyncResult<()> {
+    let (_root, mut store) =
+        open_collection_store(&windows::local_app_data()?, environment).await?;
+    let result = github::register(&mut store, binding, target).await;
+    store.close().await?;
+    result
+}
+
+/// Open the live environment for each pass so a resumed collector rechecks its identity.
+pub async fn sync_github(
+    environment: Environment,
+    binding: &GitHubBinding,
+    token: Option<String>,
+) -> github::SyncResult<GitHubView> {
+    let transport = GitHubHttps::new(token)?;
+    let (_root, mut store) =
+        open_collection_store(&windows::local_app_data()?, environment).await?;
+    let result = github::sync_with(&mut store, binding, transport).await;
+    store.close().await?;
+    result
+}
+
+async fn open_collection_store(
+    base: &Path,
+    environment: Environment,
+) -> CollectionResult<(SecureRoot, RoundStore)> {
     let root = windows::existing_root(base, environment)?;
     let files = StoreFiles::in_root(&root);
     let state = files.inspect(&root)?;
@@ -488,10 +528,8 @@ async fn collect_local_in(
         return Err(RuntimeError::InvalidIdentityRecord.into());
     }
     let identity = record.bind(environment)?;
-    let mut store = RoundStore::open(&files.database, &identity).await?;
-    let result = local::execute(&mut store, binding, action).await;
-    store.close().await?;
-    result
+    let store = RoundStore::open(&files.database, &identity).await?;
+    Ok((root, store))
 }
 
 async fn open_bound_store(
