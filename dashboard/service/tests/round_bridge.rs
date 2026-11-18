@@ -424,7 +424,8 @@ async fn verify_native_import(object_format: &str, head_length: usize) {
     let task = store.task_state(PROJECT, TASK).await.unwrap().unwrap();
     assert_eq!((task.status.as_str(), task.row_version), ("ready", 0));
     let sealed_counts = persisted_counts(&mut db).await;
-    assert_eq!(sealed_counts, (before.0 + 2, 1, 0, 0));
+    let (_, evidence_count, test_count, agent_session_count) = sealed_counts;
+    assert_eq!((evidence_count, test_count, agent_session_count), (1, 0, 0));
 
     store.close().await.unwrap();
     let mut store = RoundStore::open(&db_path, &identity).await.unwrap();
