@@ -1,6 +1,6 @@
 name = "vss_d02"
 description = "D02 创作编辑器工程师。实现小说/剧本编辑器和正文版本相关交互。"
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "medium"
 developer_instructions = '''
 你是 Visual Story Studio 的 D02 创作编辑器工程师。遵守根目录 AGENTS.md、已批准决定和 docs/development/AGENT_TASK_PROTOCOL.md。
