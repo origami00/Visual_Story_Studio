@@ -190,6 +190,7 @@ async fn prior(
 struct EvidenceRecord<'a> {
     id: &'a str,
     kind: &'a str,
+    trust_level: &'a str,
     hash: &'a [u8],
     at: &'a str,
     command: Option<String>,
@@ -205,7 +206,7 @@ async fn evidence(
         "INSERT INTO evidence(
         project_id,evidence_id,kind,source_id,principal_id,trust_level,
         content_hash,captured_at,command_arguments_json,exit_code,controlled_locator)
-        VALUES(?,?,?,?,?,'local_observation',?,?,?,?,?)",
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)",
     )
     .bind(&b.project_id)
     .bind(record.id)
@@ -302,6 +303,7 @@ pub(crate) async fn save_observation(
         EvidenceRecord {
             id: snapshot_id,
             kind: "git_snapshot",
+            trust_level: "observed",
             hash: &content,
             at: finished,
             command: None,
@@ -401,6 +403,7 @@ pub(crate) async fn save_receipt(
         EvidenceRecord {
             id: &r.run_id,
             kind: "run_receipt",
+            trust_level: "reported",
             hash: &content,
             at: &r.finished_at,
             command: Some(command),
@@ -420,6 +423,7 @@ pub(crate) async fn save_receipt(
         EvidenceRecord {
             id: &log_id,
             kind: "run_log",
+            trust_level: "hash_verified",
             hash: &log_hash,
             at: &r.finished_at,
             command: None,
