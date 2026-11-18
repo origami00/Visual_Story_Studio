@@ -114,13 +114,15 @@ fn target() -> Target {
         interval_seconds: 60,
     }
 }
+type CannedReply = (String, Result<HttpReply, SyncIssue>);
+
 #[derive(Clone)]
 struct Fake {
     calls: Arc<Mutex<Vec<String>>>,
-    replies: Arc<Mutex<VecDeque<(String, Result<HttpReply, SyncIssue>)>>>,
+    replies: Arc<Mutex<VecDeque<CannedReply>>>,
 }
 impl Fake {
-    fn new(replies: Vec<(String, Result<HttpReply, SyncIssue>)>) -> Self {
+    fn new(replies: Vec<CannedReply>) -> Self {
         Self {
             calls: Default::default(),
             replies: Arc::new(Mutex::new(replies.into())),
