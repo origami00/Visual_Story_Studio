@@ -17,7 +17,7 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(windows)]
 mod windows_main {
-    use std::io::{self, BufRead, Read, Write};
+    use std::io::{self, BufRead, Write};
     use std::path::PathBuf;
 
     use vss_dashboard_service::{
