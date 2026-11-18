@@ -103,6 +103,8 @@ def main():
     sol_defaults = [tomllib.loads((directory / f"vss_{role.lower()}.toml").read_text(encoding="utf-8"))["model"] for role, _, model in rows if model == "Sol"]
     require(sol_defaults.count("gpt-6.1-sol") == 8, "Expected eight Sol roles defaulting to GPT-6.1 Sol")
     require(sol_defaults.count("gpt-6.2-sol") == 7, "Expected seven Sol roles defaulting to GPT-6.2 Sol after frontend design reassignment")
+    astra_defaults = [tomllib.loads((directory / f"vss_{role.lower()}.toml").read_text(encoding="utf-8"))["model"] for role, _, model in rows if model == "Astra"]
+    require(astra_defaults.count("gpt-6.2-astra") == 12, "Expected twelve Astra roles including all five frontend design roles")
     design_roles = {"D01", "D04", "I01", "I02", "I03"}
     for role in design_roles:
         config = tomllib.loads((directory / f"vss_{role.lower()}.toml").read_text(encoding="utf-8"))
