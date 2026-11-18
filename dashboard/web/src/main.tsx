@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Viewer, type View } from "./client";
-import { currentChecks, type PullRequest, type Session, type Task } from "./protocol";
+import { currentChecks, effectiveSyncStatus, type PullRequest, type Session, type Task } from "./protocol";
 import "./style.css";
 
 const states: Record<string,string> = {
@@ -28,18 +28,19 @@ function SyncTime({seconds}:{seconds:number|null}) {
 function PullDetail({row,live}:{row:PullRequest;live:boolean}) {
   const [,refresh] = useState(0);
   useEffect(() => {
-    if (row.sync_status !== "fresh") return;
+    const deadline = row.fresh_until;
+    if (row.sync_status !== "fresh" || deadline == null) return;
     let timer:number;
     const schedule = () => {
-      const delay = row.next_sync_at * 1000 - Date.now();
+      const delay = deadline * 1000 - Date.now();
       if (delay <= 0) refresh(n => n + 1);
       else timer = window.setTimeout(schedule, Math.min(delay, 2147483647));
     };
     schedule();
     return () => window.clearTimeout(timer);
-  }, [row.sync_status,row.next_sync_at]);
+  }, [row.sync_status,row.fresh_until]);
   const nowSeconds = Math.floor(Date.now() / 1000);
-  const syncStatus = row.sync_status === "fresh" && nowSeconds >= row.next_sync_at ? "stale" : row.sync_status;
+  const syncStatus = effectiveSyncStatus(row,nowSeconds);
   const current = currentChecks(row,live,nowSeconds);
   const pr = row.pr;
   return <section className="pull-detail">

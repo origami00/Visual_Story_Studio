@@ -14,10 +14,14 @@ export type PullRequest = {
   sync_status:"never"|"syncing"|"fresh"|"stale";
   last_attempt_at:number|null; last_success_at:number|null; last_success_head:string|null;
   issue:null|"offline"|"forbidden"|"rate_limited"|"not_found"|"incomplete"|"head_changed"|"protocol";
-  next_sync_at:number;
+  next_sync_at:number; fresh_until?:number|null;
 };
+export function effectiveSyncStatus(row:PullRequest, nowSeconds:number) {
+  if (row.sync_status === "fresh" && (row.fresh_until == null || nowSeconds >= row.fresh_until)) return "stale";
+  return row.sync_status;
+}
 export function currentChecks(row:PullRequest, live:boolean, nowSeconds:number) {
-  return live && nowSeconds < row.next_sync_at && row.sync_status === "fresh" && row.issue === null && row.pr !== null &&
+  return live && effectiveSyncStatus(row,nowSeconds) === "fresh" && row.issue === null && row.pr !== null &&
     row.last_success_at !== null && row.last_success_head === row.pr.head_sha && row.ci !== "unknown";
 }
 export type Snapshot = {
@@ -66,7 +70,7 @@ function readPullRequests(value:unknown): PullRequest[] {
         (row.issue !== null && !member(row.issue,["offline","forbidden","rate_limited","not_found","incomplete","head_changed","protocol"])) ||
         (row.last_success_head !== null && !sha(row.last_success_head)) ||
         [row.last_attempt_at,row.last_success_at].some(v => v !== null && !timestamp(v)) ||
-        !timestamp(row.next_sync_at)) invalid();
+        (row.fresh_until != null && !timestamp(row.fresh_until)) || !timestamp(row.next_sync_at)) invalid();
     if (row.pr !== null) {
       const pr = object(row.pr);
       strings(pr,["base_branch","updated_at"]);
