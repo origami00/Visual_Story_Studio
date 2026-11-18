@@ -6,13 +6,15 @@
 
 [原验收范围](FND011_ACCEPTANCE_PACKAGE.md) · [本轮回执](reports/2026-11-16-g1-acceptance-development-report.md)
 
-## 2026-11-18 用户批准的模型升级
+## 2026-11-18 六模型路由决策修订
 
-用户决定建立六模型池：GPT-6.2 Astra（`gpt-6.2-astra`）为 Astra 主力层，GPT-6 Astra（`gpt-6-astra`）为下位层；GPT-6.2 Sol（`gpt-6.2-sol`）为 Sol 主力层，GPT-6.1 Sol（`gpt-6.1-sol`）为下位层；GPT-6.1 Terra（`gpt-6.1-terra`）与 GPT-6 Luna（`gpt-6-luna`）维持专业模型定位。
+用户确认六模型池保留：GPT-6.2 Astra、GPT-6 Astra、GPT-6.2 Sol、GPT-6.1 Sol、GPT-6.1 Terra、GPT-6 Luna。用户进一步明确：GPT-6 Astra 与 GPT-6.1 Sol 的实际编程能力高于对应 GPT-6.2 型号；GPT-6 Astra 综合价格更高。因此不得把版本较新等同于编程能力更强，也不得把旧模型简单视为低级/备用模型。
 
-30 个岗位当前 TOML 默认仍采用 GPT-6.2 Astra / GPT-6.2 Sol 主力层（Terra/Luna 岗位不变）；下位模型作为任务调度可选项，按任务风险与复杂度选择并在对应 Agent 启动配置中设置单一 `model` 值。Codex Agent TOML 不假设支持单文件多模型数组。当前客户端对两个 GPT-6.2 新 ID 的识别和真实启动仍待桌面端验证。历史部署表保留 2026-11-15 当时模型 ID，不回写历史记录。
+当前岗位默认值调整：Astra 家族架构岗位默认 GPT-6.2 Astra；Sol 家族工程岗位默认 GPT-6.1 Sol；Terra/Luna 岗位保持原专业模型。GPT-6 Astra 保留为高能力但高综合价格的编程专项模型，仅在高难度、高影响、关键代码重构或常规模型反复失败且预期收益足以抵消成本时调用。GPT-6.2 Sol 保留为可选模型，不自动承担主力编码任务。
 
-六模型调度原则：复杂架构、事务不变量、安全关键判断与高风险审查使用 GPT-6.2 Astra；低风险、范围明确的架构辅助可使用 GPT-6 Astra。主要工程实现与复杂调试使用 GPT-6.2 Sol；低风险、可独立测试的小任务可使用 GPT-6.1 Sol。任务升级不得绕过 QA、权限、PR/CI 和所有者复核。
+任务路由：普通编码、Rust/React、DDL、API、测试和常规修复优先 GPT-6.1 Sol；复杂系统设计、跨模块推理、需求拆解和关键不变量优先 GPT-6.2 Astra；复杂高价值代码实现可按成本收益调用 GPT-6 Astra；UI/视觉使用 GPT-6.1 Terra；文档/DevOps 辅助使用 GPT-6 Luna。复杂度升级、成本例外及模型选择理由应记录；所有模型仍受同一 QA、权限、PR/CI 和所有者复核门禁约束。
+
+当前 16 个 Sol 工程岗位 TOML 默认已由 GPT-6.2 Sol 调整为 GPT-6.1 Sol；7 个 Astra 架构/审查岗位继续默认 GPT-6.2 Astra。GPT-6 Astra 和 GPT-6.2 Sol 作为任务级可选模型，不在所有岗位默认常驻。GPT-6.2 两个模型 ID 的实时 Codex 可用性及代表 Agent 启动仍待桌面端验证。历史部署表保留 2026-11-15 当时模型 ID，不回写历史记录。
 
 ## 2026-11-15 初始部署样本
 
