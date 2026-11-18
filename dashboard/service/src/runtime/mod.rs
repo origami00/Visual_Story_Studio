@@ -24,7 +24,7 @@ use tokio::sync::{Mutex, oneshot, watch};
 use crate::collectors::local::{self, CollectionResult, LocalAction, LocalBinding};
 use crate::{DatabaseError, Environment, RoundStore, StoreIdentity, api};
 use windows::SecureRoot;
-pub(crate) use windows::{file_identity, pin_base, pin_executable};
+pub(crate) use windows::{check_collection_file, file_identity, pin_base, pin_executable};
 
 pub use crate::api::ingest::AdapterOptions;
 pub use control::{ControlCommand, read_control_command};

@@ -250,7 +250,26 @@ async fn two_linked_worktrees_persist_exact_git_changes_and_scope() {
     }
     assert_eq!(f.count("git_snapshots").await, 4);
     let before = f.count("development_events").await;
-    assert_eq!(before, 2, "each worktree change must produce one event");
+    let events: Vec<String> =
+        sqlx::query_scalar("SELECT event_type FROM development_events ORDER BY sequence_number")
+            .fetch_all(&mut f.db().await)
+            .await
+            .unwrap();
+    assert_eq!(before, 4);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|name| *name == "project.updated")
+            .count(),
+        2
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|name| *name == "git.working_tree_changed")
+            .count(),
+        2
+    );
     execute(
         &mut store,
         &f.binding(0),
@@ -539,4 +558,13 @@ async fn actual_test_build_receipts_retries_failures_and_invalid_inputs() {
         "only positive known coverage produces success; all four receipts retain old SHA"
     );
     assert_eq!(f.count("test_runs").await, 6);
+    for n in 41..44 {
+        let notification: String =
+            sqlx::query_scalar("SELECT event_type FROM development_events WHERE event_id=?")
+                .bind(id(n))
+                .fetch_one(&mut f.db().await)
+                .await
+                .unwrap();
+        assert_eq!(notification, "project.updated");
+    }
 }

@@ -253,6 +253,11 @@ pub(crate) fn pin_executable(path: &Path) -> Result<File, PathError> {
     Ok(file)
 }
 
+pub(crate) fn check_collection_file(path: &Path) -> Result<(), PathError> {
+    let file = no_follow().access_mode(FILE_READ_ATTRIBUTES).open(path)?;
+    verify_object(&file, false)
+}
+
 fn prepare_directory(
     path: &Path,
     private: Option<(&str, &LocalAllocation)>,

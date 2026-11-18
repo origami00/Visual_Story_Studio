@@ -199,6 +199,21 @@ mod windows_main {
         use super::*;
 
         #[test]
+        fn local_request_uses_one_bounded_frame_and_rejects_paths_on_scan() {
+            let mut request = serde_json::json!({
+                "binding":{"project_id":"p","source_id":"s","principal_id":"operator",
+                           "development_session_id":"d","task_uuid":"t","worktree_id":"w"},
+                "action":{"operation":"scan","snapshot_id":"one"}
+            });
+            let (b, action) = read_local_request(request.to_string().as_bytes()).unwrap();
+            assert_eq!(b.worktree_id, "w");
+            assert!(matches!(action, LocalAction::Scan { .. }));
+            request["action"]["worktree"] = "unregistered".into();
+            assert!(read_local_request(request.to_string().as_bytes()).is_err());
+            assert!(read_local_request([b' '; 32 * 1024 + 1].as_slice()).is_err());
+        }
+
+        #[test]
         fn private_bootstrap_frame_is_bounded_and_leaves_the_stop_frame_unread() {
             let secret = [0x29; 32];
             let wire = format!("{}\r\nstop\r\n", hex::encode(secret));

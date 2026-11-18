@@ -326,8 +326,12 @@ pub(crate) async fn save_observation(
         .execute(&mut *tx)
         .await?;
     for (index, change) in obs.changes.iter().enumerate() {
-        sqlx::query("INSERT INTO file_changes(project_id,file_change_id,git_snapshot_id,task_uuid,relative_path,git_status,observation_scope) VALUES(?,?,?,?,?,?,'git_status_porcelain_v1_untracked_all_no_submodule_interiors')")
-            .bind(&b.project_id)
+        sqlx::query(
+            "INSERT INTO file_changes(
+                project_id,file_change_id,git_snapshot_id,task_uuid,relative_path,git_status,observation_scope)
+             VALUES(?,?,?,?,?,?,'registered_git_paths_with_sensitive_exclusions')",
+        )
+        .bind(&b.project_id)
         .bind(format!("{snapshot_id}:{index}"))
         .bind(snapshot_id)
         .bind(&b.task_uuid)
@@ -336,23 +340,27 @@ pub(crate) async fn save_observation(
         .execute(&mut *tx)
         .await?;
     }
-    if changed {
-        event(
-            &mut tx,
-            b,
-            snapshot_id,
-            "git.working_tree_changed",
-            &content,
-            finished,
-            serde_json::json!({
-                "git_snapshot_id": snapshot_id,
-                "worktree_id": b.worktree_id,
-                "snapshot_atomic": false,
-                "file_change_count": obs.changes.len()
-            }),
-        )
-        .await?;
-    }
+    // Every new evidence row changes the project snapshot. Only an observed
+    // difference from a prior capture is a Git working-tree change.
+    event(
+        &mut tx,
+        b,
+        snapshot_id,
+        if changed {
+            "git.working_tree_changed"
+        } else {
+            "project.updated"
+        },
+        &content,
+        finished,
+        serde_json::json!({
+            "git_snapshot_id": snapshot_id,
+            "worktree_id": b.worktree_id,
+            "snapshot_atomic": false,
+            "file_change_count": obs.changes.len()
+        }),
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
 }
@@ -506,24 +514,22 @@ pub(crate) async fn save_receipt(
             .zip(r.skipped_count)
             .is_some_and(|(total, skipped)| total > skipped)
             && r.failed_count.is_some());
-    if has_result {
-        event(
-            &mut tx,
-            b,
-            &r.run_id,
-            kind,
-            &content,
-            &r.finished_at,
-            serde_json::json!({
-                "run_id": r.run_id,
-                "worktree_id": b.worktree_id,
-                "source_sha": r.source_sha,
-                "environment": r.environment,
-                "exit_code": r.exit_code
-            }),
-        )
-        .await?;
-    }
+    event(
+        &mut tx,
+        b,
+        &r.run_id,
+        if has_result { kind } else { "project.updated" },
+        &content,
+        &r.finished_at,
+        serde_json::json!({
+            "run_id": r.run_id,
+            "worktree_id": b.worktree_id,
+            "source_sha": r.source_sha,
+            "environment": r.environment,
+            "exit_code": r.exit_code
+        }),
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
 }
@@ -562,8 +568,7 @@ pub(crate) async fn known_snapshot(
                 && principal == b.principal_id
                 && worktree.as_deref() == Some(b.worktree_id.as_str()) =>
         {
-            // The evidence hash also seals task/session. Baselines carry no
-            // event, so record that scope privately in evidence's locator.
+            // The immutable evidence seals the task and session as well.
             let expected = scope_seal(b, locator);
             let seal: Option<String> = sqlx::query_scalar(
                 "SELECT controlled_locator FROM evidence WHERE project_id=? AND evidence_id=?",
@@ -688,11 +693,13 @@ mod tests {
         save_observation(&mut store, &b, "private", id, "start", "finish", &obs)
             .await
             .unwrap();
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM development_events")
-            .fetch_one(&mut store.connection)
-            .await
-            .unwrap();
-        assert_eq!(count, 0);
+        let events: Vec<String> = sqlx::query_scalar(
+            "SELECT event_type FROM development_events ORDER BY sequence_number",
+        )
+        .fetch_all(&mut store.connection)
+        .await
+        .unwrap();
+        assert_eq!(events, ["project.updated"]);
         assert!(matches!(
             save_observation(&mut store, &b, "private", id, "different", "finish", &obs).await,
             Err(PersistError::Conflict)
@@ -709,10 +716,12 @@ mod tests {
         )
         .await
         .unwrap();
-        let kind: String = sqlx::query_scalar("SELECT event_type FROM development_events")
-            .fetch_one(&mut store.connection)
-            .await
-            .unwrap();
+        let kind: String = sqlx::query_scalar(
+            "SELECT event_type FROM development_events ORDER BY sequence_number DESC LIMIT 1",
+        )
+        .fetch_one(&mut store.connection)
+        .await
+        .unwrap();
         assert_eq!(kind, "git.working_tree_changed");
         sqlx::raw_sql("INSERT INTO development_sessions(project_id,session_id,session_number,initiator) VALUES('p','d2',2,'operator'); INSERT INTO development_session_tasks VALUES('p','d2','t');")
         .execute(&mut store.connection).await.unwrap();

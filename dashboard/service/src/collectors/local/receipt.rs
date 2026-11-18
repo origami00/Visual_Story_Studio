@@ -164,7 +164,8 @@ fn verify_receipt(receipt: &RunReceipt, run_id: &str) -> Result<(), ReceiptError
                 && id.trim() == *id
                 && !id.chars().any(char::is_control)
         })
-        || !lower_hex(&receipt.source_sha, 40)
+        || !(lower_hex(&receipt.source_sha, 40) || lower_hex(&receipt.source_sha, 64))
+        || receipt.source_sha.bytes().all(|byte| byte == b'0')
         || !lower_hex(&receipt.log_sha256, 64)
         || !matches!(
             receipt.environment.as_str(),
@@ -528,6 +529,7 @@ mod tests {
             build.as_object_mut().unwrap().remove(count);
         }
         build["kind"] = json!("build");
+        build["source_sha"] = json!("a".repeat(64));
         build["exit_code"] = json!(1);
         write_receipt(inbox.path(), &build);
         let run = read_receipt(inbox.path(), RUN_ID).unwrap();
@@ -655,6 +657,7 @@ mod tests {
             ("finished_at", json!("2024-02-29T23:59:59.0089Z")),
             ("finished_at", json!("2024-03-01T00:00:00+08:00")),
             ("source_sha", json!("cb69367")),
+            ("source_sha", json!("0".repeat(40))),
             ("environment", json!("dev")),
             ("total_count", Value::Null),
             ("total_count", json!(0)),

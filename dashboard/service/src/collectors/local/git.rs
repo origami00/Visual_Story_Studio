@@ -738,6 +738,9 @@ fn walk_worktree(
                 || name.eq_ignore_ascii_case(".gitignore")
                 || name.eq_ignore_ascii_case(".gitattributes")
             {
+                // Git may read these files. A hard link would bypass path exclusions.
+                crate::runtime::check_collection_file(&entry.path())
+                    .map_err(|_| GitError::Worktree)?;
                 bytes += stat.len();
                 if stat.len() > MAX_FILE_BYTES || bytes > MAX_TRACKED_BYTES {
                     return Err(GitError::Limit);
@@ -859,6 +862,7 @@ fn reparse(stat: &Metadata) -> bool {
 }
 
 fn metadata_file(path: &Path, limit: usize) -> Result<Vec<u8>, GitError> {
+    crate::runtime::check_collection_file(path).map_err(|_| GitError::Metadata)?;
     let stat = fs::symlink_metadata(path).map_err(|_| GitError::Metadata)?;
     if reparse(&stat) || !stat.is_file() {
         return Err(GitError::Metadata);
