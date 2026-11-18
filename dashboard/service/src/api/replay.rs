@@ -106,6 +106,7 @@ pub(super) async fn overview(
             },
             "tasks": snapshot.tasks,
             "sessions": snapshot.sessions,
+            "evidence": snapshot.evidence,
         }),
     )
 }

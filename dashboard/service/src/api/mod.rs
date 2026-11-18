@@ -3,6 +3,7 @@
 //! The launcher owns pipe delivery of `bootstrap` and validates the database
 //! identity before constructing this router. No request can select its audience.
 
+pub(crate) mod browser;
 pub(crate) mod ingest;
 mod replay;
 
@@ -30,6 +31,7 @@ pub(crate) struct RouterOptions {
     pub project_id: Option<String>,
     pub bootstrap: [u8; 32],
     pub adapter: Option<ingest::AdapterOptions>,
+    pub browser: Option<Arc<browser::Browser>>,
     pub closing: watch::Receiver<bool>,
 }
 
@@ -44,6 +46,7 @@ struct HttpState {
     store: Arc<tokio::sync::Mutex<Option<crate::RoundStore>>>,
     auth: Mutex<AuthState>,
     adapter: Option<ingest::Credential>,
+    browser: Option<Arc<browser::Browser>>,
     commit_watch: watch::Sender<u64>,
     closing: watch::Receiver<bool>,
 }
@@ -118,12 +121,24 @@ pub(crate) fn router(
         project_id: options.project_id,
         store,
         auth: Mutex::new(auth),
+        browser: options.browser,
         adapter: options.adapter.map(ingest::Credential::from_options),
         commit_watch: watch::channel(0).0,
         closing: options.closing,
     });
 
     Router::new()
+        .route("/", get(browser::index))
+        .route("/assets/app.js", get(browser::javascript))
+        .route("/assets/app.css", get(browser::stylesheet))
+        .route(
+            "/api/v1/auth/pairing/request",
+            post(browser::request).layer(DefaultBodyLimit::max(BOOTSTRAP_BODY_LIMIT)),
+        )
+        .route(
+            "/api/v1/auth/pairing/claim",
+            post(browser::claim).layer(DefaultBodyLimit::max(BOOTSTRAP_BODY_LIMIT)),
+        )
         .route("/api/v1/system/health", get(health))
         .route(
             "/api/v1/auth/bootstrap",
@@ -169,7 +184,12 @@ async fn boundary(
         authority.as_str() == state.authority && request.uri().scheme_str() == Some("http")
     });
     let origin_required = request.method() == axum::http::Method::POST
-        && request.uri().path() == "/api/v1/auth/bootstrap";
+        && matches!(
+            request.uri().path(),
+            "/api/v1/auth/bootstrap"
+                | "/api/v1/auth/pairing/request"
+                | "/api/v1/auth/pairing/claim"
+        );
     let valid_origin = valid_origin(request.headers(), &state.origin, origin_required);
     let response = if !valid_host || !valid_target || !valid_origin {
         error(StatusCode::FORBIDDEN, "FORBIDDEN", &context.request_id)
@@ -384,10 +404,16 @@ fn authenticated(state: &HttpState, headers: &HeaderMap) -> bool {
     let Some(candidate) = decode_secret(raw) else {
         return false;
     };
-    match state.auth.lock() {
-        Ok(mut auth) => auth.accepts(&candidate, Instant::now()),
+    let now = Instant::now();
+    let native = match state.auth.lock() {
+        Ok(mut auth) => auth.accepts(&candidate, now),
         Err(_) => false,
-    }
+    };
+    native
+        || state
+            .browser
+            .as_ref()
+            .is_some_and(|browser| browser.accepts(&candidate, now))
 }
 
 fn decode_secret(value: &str) -> Option<[u8; 32]> {
