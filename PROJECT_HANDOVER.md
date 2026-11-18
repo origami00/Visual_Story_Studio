@@ -1,10 +1,10 @@
 # Visual Story Studio 接续入口
 
-## DDP-06-ROUND 接续 · 2026-11-18
+## DDP-07-ROUND 接续 · 2026-11-18
 
-主干基线为 `8131f67fa643c30453beca60833a065080eb4c83`。所有者复核并授权合入 PR #43 的 `03e7368a9df5de2ee3bf5908dc2bb0b6fb825d62`。合并提交文件树与获授权 head 相同，主干 Foundation 已通过。 [PR #43](https://github.com/origami00/Visual_Story_Studio/pull/43) · [主干 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/44240950107)
+主干基线为 `ac11a8cf47dac45bee7d027aefa185c34d4fd5ab`。所有者复核 PR #44 并授权合入 `347b998004b33ec1cf9d514aaf49133f08650a84`。已核对合并提交的父提交、文件树和成功的主干 Foundation。 [PR #44](https://github.com/origami00/Visual_Story_Studio/pull/44) · [主干 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/44245125324)
 
-DDP-06-ROUND 位于 `codex/ddp06-round-integration-20261118`，状态 `review`。本轮可把本地任务关联到已登记仓库的指定 PR，核对当前 head 的必需检查，并在中断后续查。所有者复核本轮 PR 的最终 head、授权合入并核对主干 CI 后，C02/G03 接续 DDP-07-ROUND 的会话、报告收尾、A–G 历史和修订。 [运行说明](dashboard/service/README.md#ddp-06-round-github-只读同步) · [本轮 A–G](docs/development/reports/2026-11-18-ddp06-round-development-report.md) · [统一路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
+DDP-07-ROUND 候选在 `codex/ddp07-round-integration-20261118`。每轮报告可从会话创建、来源采集和收尾一直追溯到具体修订、截止序号及证据。当前状态为 `review`。所有者复核送审 head、授权合入并核对主干 CI 后，G05/G01 接续 DDP-09-ROUND 的首版质量验收。 [运行说明](dashboard/service/README.md#ddp-07-round-每轮报告) · [A–G 证据](docs/development/reports/2026-11-18-ddp07-round-development-report.md) · [统一路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
 
 ## G1 接续快照 · 2026-11-16
 
