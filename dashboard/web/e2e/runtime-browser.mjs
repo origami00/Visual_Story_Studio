@@ -10,9 +10,11 @@ const checks = [];
 const pass = name => { checks.push(name); console.log(`PASS ${checks.length}: ${name}`); };
 const empty = process.env.VSS_DASHBOARD_FIXTURE_EMPTY === '1';
 const liveGitHub = !empty && process.env.VSS_DASHBOARD_FIXTURE_GITHUB === '1';
-const fixture = await startFixture({ root, dist: resolve(process.env.VSS_DASHBOARD_FIXTURE_DIST || resolve(root, 'dashboard/web/dist')), executable: process.env.VSS_FIXTURE_EXE, empty });
+const reportMode = process.env.VSS_DASHBOARD_FIXTURE_REPORTS === '1';
+const fixture = await startFixture({ root, dist: resolve(process.env.VSS_DASHBOARD_FIXTURE_DIST || resolve(root, 'dashboard/web/dist')), executable: process.env.VSS_FIXTURE_EXE, empty, reports: reportMode });
 let browser;
 let successful = false;
+let reportRevisions;
 const watchdog = setTimeout(() => { console.error('FAIL browser watchdog'); process.exitCode = 1; browser?.close(); fixture.close(); }, 180000);
 try {
   for (const endpoint of ['request', 'claim']) {
@@ -96,6 +98,15 @@ try {
     assert.match(await page.locator('#sessions').innerText(), /项目尚无会话记录/);
     assert.match(await page.locator('#evidence').innerText(), /项目尚无证据记录/);
     pass('registered empty SQLite project has no task rows');
+    if (reportMode) {
+      const authorization = await overviewRequest.headerValue('authorization');
+      const response = await page.request.get(fixture.ready.origin + '/api/v1/sessions', { headers: { Authorization: authorization } });
+      assert.equal(response.status(), 200);
+      assert.deepEqual((await response.json()).data.sessions, []);
+      await page.locator('#round-report').getByText('暂无可查看报告的开发轮次。', { exact: true }).waitFor();
+      assert.equal(await page.getByTestId('sealed-report').count(), 0);
+      pass('empty project has no report history through UI and authenticated API');
+    }
   } else {
     await page.locator('#tasks button').filter({ hasText: 'DDP-03' }).click();
     await page.locator('#task-detail [data-status="ready"]').waitFor();
@@ -149,7 +160,8 @@ try {
       }
       page.off('framenavigated', observeNavigation);
     }
-    if (process.env.VSS_BROWSER_SCREENSHOT) await page.screenshot({ path: resolve(process.env.VSS_BROWSER_SCREENSHOT), fullPage: true });
+    if (reportMode) reportRevisions = await checkReports({ page, context, pair, streams, overviewRequest });
+    else if (process.env.VSS_BROWSER_SCREENSHOT) await page.screenshot({ path: resolve(process.env.VSS_BROWSER_SCREENSHOT), fullPage: true });
     const cursorBeforeFailure = await page.evaluate(async () => {
       const database = (await indexedDB.databases()).find(item => item.name?.startsWith('vss-round-'));
       if (!database) throw new Error('missing committed cache');
@@ -216,7 +228,7 @@ try {
   pass('separate tab and reload require independent pairing');
   assert.deepEqual(errors, []); assert.deepEqual(foreign, []);
   pass('no uncaught page errors or foreign requests');
-  console.log(JSON.stringify({ status: 'validation', checks, browser: browser.version(), synthetic: true }));
+  console.log(JSON.stringify({ status: 'validation', checks, browser: browser.version(), synthetic: true, report_revisions: reportRevisions }));
   successful = true;
 } catch (error) {
   console.error(`FAIL ${error instanceof Error ? error.message.split('\n')[0] : 'browser assertion'}`);
@@ -226,6 +238,148 @@ try {
   await browser?.close();
   try { await fixture.close(successful); }
   catch { console.error('FAIL fixture did not exit cleanly with status zero'); process.exitCode = 1; }
+}
+
+async function checkReports({ page, context, pair, streams, overviewRequest }) {
+  const firstSession = '30000000-0000-4000-8000-000000000071';
+  const nextSession = '30000000-0000-4000-8000-000000000072';
+  const foreignSession = '30000000-0000-4000-8000-000000000073';
+  const taskUuid = '50000000-0000-4000-8000-000000000071';
+  const firstSource = 'evidence:70000000-0000-4000-8000-000000000071';
+  const lateSource = 'evidence:70000000-0000-4000-8000-000000000072';
+  const localGitSource = 'evidence:70000000-0000-4000-8000-000000000073';
+  const firstSummary = 'Synthetic delivery at initial review';
+  const revisedSummary = 'Synthetic delivery with late verification metadata';
+  const base = fixture.ready.origin + '/api/v1/sessions';
+  const panel = page.locator('#round-report');
+  const selector = panel.locator('#report-session');
+  const revision = panel.locator('#report-revision');
+  const report = page.getByTestId('sealed-report');
+  const authorization = await overviewRequest.headerValue('authorization');
+  assert.ok(authorization);
+  const read = async (suffix, status = 200) => {
+    const response = await page.request.get(base + suffix, { headers: { Authorization: authorization }, maxRedirects: 0 });
+    assert.equal(response.status(), status);
+    const body = await response.json();
+    if (status !== 200) return;
+    assert.equal(body.project_id, fixture.ready.project_id);
+    const serialized = JSON.stringify(body.data);
+    for (const marker of [
+      foreignSession, 'foreign-only', 'synthetic-beta-evidence', 'controlled_locator', 'principal_id',
+      'synthetic-private-locator', 'synthetic-report-locator', 'synthetic-live-argument', 'synthetic-live-log',
+      'synthetic-github-raw-pr', 'synthetic-github-raw-check',
+    ]) assert.ok(!serialized.includes(marker), 'history returned private or foreign fixture data');
+    return body.data;
+  };
+  assert.equal((await page.request.get(base, { maxRedirects: 0 })).status(), 401);
+  const summaries = await read('');
+  assert.ok(summaries.sessions.every(row => row.session_id !== foreignSession));
+  await read('/' + foreignSession, 404);
+  await read('/' + foreignSession + '/report', 404);
+  assert.equal(await selector.locator('option[value="' + foreignSession + '"]').count(), 0);
+  pass('history reads require a viewer and omit a second project’s genuine sealed round');
+
+  for (const [path, data] of [
+    ['', { session_id: firstSession, task_uuids: [taskUuid], goal: 'Read credential must be rejected' }],
+    ['/' + firstSession + '/finalize', { expected_session_version: 0, summary: 'Read credential must be rejected', evidence_ids: [], revise: false }],
+  ]) {
+    const response = await page.request.post(base + path, {
+      data,
+      headers: { Authorization: authorization, Origin: fixture.ready.origin, 'Idempotency-Key': 'blocked-viewer', 'X-CSRF-Token': '0'.repeat(64) },
+      maxRedirects: 0,
+    });
+    assert.equal(response.status(), 401);
+  }
+  await read('/' + firstSession, 404);
+  pass('paired read bearer cannot create or finalize a round');
+
+  await page.getByTestId('connection').filter({ hasText: '实时连接' }).waitFor();
+  const streamCount = streams.length;
+  await fixture.command('report-create', 'VSS_FIXTURE_REPORT_ACCEPTED');
+  await selector.locator('option[value="' + firstSession + '"]').waitFor({ state: 'attached' });
+  const opened = (await read('/' + firstSession)).session;
+  assert.deepEqual(opened.task_uuids, [taskUuid]);
+  assert.deepEqual(opened.revisions, []);
+  assert.notEqual(opened.session.session_status, 'done');
+  assert.match(await page.getByTestId('current-round').innerText(), new RegExp('第 ' + opened.session.session_number + ' 轮'));
+  await panel.getByText('本轮尚无已封存报告。', { exact: true }).waitFor();
+  assert.equal(await report.count(), 0);
+  assert.equal(streams.length, streamCount);
+  pass('native HTTP creates once, replays the same key and rejects conflicts; open round appears on existing SSE');
+
+  await fixture.command('report-seal', 'VSS_FIXTURE_REPORT_ACCEPTED');
+  await selector.selectOption(firstSession);
+  await report.and(page.locator('[data-revision="1"]')).waitFor();
+  const original = (await read('/' + firstSession + '/report?revision=1')).report;
+  const originalText = await report.innerText();
+  const sourceIndex = new Map(original.sources.map(source => [source.id, source]));
+  const section = code => report.locator('[data-section="' + code + '"]');
+  assert.deepEqual(await report.locator('[data-section]').evaluateAll(nodes => nodes.map(node => node.dataset.section)), ['A', 'B', 'C', 'D', 'E', 'F', 'G']);
+  await section('B').locator('[data-kind="declaration"]').filter({ hasText: firstSummary }).waitFor();
+  await section('C').locator('[data-kind="fact"]').filter({ hasText: 'round-report-notes.txt' }).waitFor();
+  const remote = original.sections.find(item => item.code === 'D').entries
+    .find(entry => entry.kind === 'fact' && /PR #41.*[:：]\s*success[.。]/.test(entry.text));
+  assert.ok(remote?.source_ids.some(id => sourceIndex.get(id)?.kind === 'github_observation'));
+  assert.ok(sourceIndex.has(firstSource) && sourceIndex.has(localGitSource) && !sourceIndex.has(lateSource));
+  assert.ok(original.gaps.length > 0);
+  assert.ok(original.sections.every(item => item.entries.length && item.entries.every(entry => entry.source_ids.every(id => sourceIndex.has(id)))));
+  assert.match((await report.locator('[data-kind="gap"]').allTextContents()).join('\n'), /unknown|unavailable|missing|未知|未采集/i);
+  assert.ok((await report.getByTestId('report-hash').innerText()).includes(original.content_hash));
+  assert.equal(await report.getByTestId('report-cutoff').innerText(), original.cutoff_sequence);
+  const evidenceLink = report.getByRole('link', { name: firstSource, exact: true }).first();
+  assert.match(await evidenceLink.getAttribute('href'), /^#/);
+  await evidenceLink.click();
+  await page.waitForFunction(id => document.querySelector(':target')?.getAttribute('data-source-id') === id, firstSource);
+  pass('sealed report renders A–G, attributed local and GitHub evidence, explicit gaps and safe source navigation');
+
+  await fixture.command('report-revise', 'VSS_FIXTURE_REPORT_ACCEPTED');
+  await report.and(page.locator('[data-revision="2"]')).waitFor();
+  const latest = (await read('/' + firstSession + '/report')).report;
+  assert.equal(latest.revision, 2);
+  assert.notEqual(latest.content_hash, original.content_hash);
+  assert.ok(BigInt(latest.cutoff_sequence) > BigInt(original.cutoff_sequence));
+  await section('B').locator('[data-kind="declaration"]').filter({ hasText: revisedSummary }).waitFor();
+  assert.ok(latest.sources.some(source => source.id === lateSource));
+  assert.ok(latest.sections.find(item => item.code === 'D').entries.some(entry =>
+    entry.source_ids.includes(lateSource) && /unknown|unavailable|missing|not recorded|未知|未记录|缺少/i.test(entry.text)));
+  await report.locator('#report-sources [data-source-id="' + lateSource + '"]').waitFor();
+  const detail = (await read('/' + firstSession)).session;
+  assert.equal(detail.session.session_status, 'done');
+  assert.deepEqual(detail.revisions.map(item => item.revision).sort(), [1, 2]);
+  await page.locator('#tasks button').filter({ hasText: 'DDP-07' }).click();
+  await page.locator('#task-detail [data-status="ready"]').waitFor();
+  assert.equal(streams.length, streamCount);
+  pass('late unknown-coverage test evidence creates an explicit second revision without advancing its task or reconnecting SSE');
+  if (process.env.VSS_BROWSER_SCREENSHOT) await panel.screenshot({ path: resolve(process.env.VSS_BROWSER_SCREENSHOT) });
+
+  await revision.selectOption('1');
+  await report.and(page.locator('[data-revision="1"]')).waitFor();
+  assert.equal(await report.innerText(), originalText);
+  await fixture.command('report-new', 'VSS_FIXTURE_REPORT_ACCEPTED');
+  await selector.locator('option[value="' + nextSession + '"]').waitFor({ state: 'attached' });
+  assert.equal(await selector.inputValue(), firstSession);
+  assert.equal(await report.innerText(), originalText);
+  assert.deepEqual((await read('/' + firstSession + '/report?revision=1')).report, original);
+  assert.equal(streams.length, streamCount);
+
+  const reopened = await context.newPage();
+  await reopened.goto(fixture.ready.origin);
+  await pair(reopened);
+  const current = (await read('/' + nextSession)).session;
+  assert.match(await reopened.getByTestId('current-round').innerText(), new RegExp('第 ' + current.session.session_number + ' 轮'));
+  await reopened.locator('#round-report').getByText('本轮尚无已封存报告。', { exact: true }).waitFor();
+  assert.equal(await reopened.getByTestId('sealed-report').count(), 0);
+  await reopened.locator('#report-session').selectOption(firstSession);
+  await reopened.getByTestId('sealed-report').and(reopened.locator('[data-revision="2"]')).waitFor();
+  await reopened.locator('#report-revision').selectOption('1');
+  const reopenedOriginal = reopened.getByTestId('sealed-report').and(reopened.locator('[data-revision="1"]'));
+  await reopenedOriginal.waitFor();
+  assert.equal(await reopenedOriginal.innerText(), originalText);
+  await reopened.close();
+  await page.locator('#tasks button').filter({ hasText: 'DDP-03' }).click();
+  pass('new session updates live history, and an independently paired tab reopens the immutable first report');
+
+  return [original, latest].map(({ revision, cutoff_sequence, content_hash }) => ({ revision, cutoff_sequence, content_hash }));
 }
 
 async function checkGitHub({ page, fixture, streams, overviewRequest, initial }) {

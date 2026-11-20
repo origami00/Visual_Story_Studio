@@ -2,7 +2,7 @@
 
 ## 开发驾驶舱 · 2026-11-18
 
-DDP-05-ROUND 的本地采集已随 PR #43 合入主干 `8131f67fa643c30453beca60833a065080eb4c83`，主干 Foundation 成功。DDP-06-ROUND 为 `review`。任务详情显示所选轮次的 PR、观测 head、必需 CI、最近成功同步时间和下一次允许读取的时间。观测先于限流期限到期时，面板会将 CI 显示为未知。 [PR #43](https://github.com/origami00/Visual_Story_Studio/pull/43) · [主干验证](https://github.com/origami00/Visual_Story_Studio/actions/runs/44240950107) · [本轮 A–G](docs/development/reports/2026-11-18-ddp06-round-development-report.md)
+DDP-06-ROUND 已随 PR #44 合入主干 `ac11a8cf47dac45bee7d027aefa185c34d4fd5ab`，主干 Foundation 成功。DDP-07-ROUND 为 `review`。已实现开发会话创建、按截止序号封存 A–G、来源索引、晚到证据的显式修订、修订查询及浏览器历史回看。首版正式采用每轮面板的验收项在 DDP-09-ROUND。 [PR #44](https://github.com/origami00/Visual_Story_Studio/pull/44) · [主干 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/44245125324) · [本轮 A–G](docs/development/reports/2026-11-18-ddp07-round-development-report.md)
 
 ## Foundation 放行 · 2026-11-16
 

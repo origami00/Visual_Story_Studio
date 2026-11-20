@@ -29,8 +29,8 @@ mod windows_main {
             local::{LocalAction, LocalBinding},
         },
         runtime::{
-            ControlCommand, LaunchOptions, Runtime, collect_local, read_control_command,
-            register_github, sync_github,
+            ControlCommand, LaunchOptions, ReportWriterOptions, RoundRequest, Runtime,
+            collect_local, read_control_command, register_github, report_round, sync_github,
         },
     };
 
@@ -38,7 +38,8 @@ mod windows_main {
         let mut arguments = std::env::args().skip(1);
         let first_arg = arguments.next();
         let github = first_arg.as_deref() == Some("collect-github");
-        let collecting = github || first_arg.as_deref() == Some("collect-local");
+        let reporting = first_arg.as_deref() == Some("report-round");
+        let collecting = reporting || github || first_arg.as_deref() == Some("collect-local");
         let environment_arg = if collecting {
             arguments.next()
         } else {
@@ -58,6 +59,15 @@ mod windows_main {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
+            if reporting {
+                let request: RoundRequest =
+                    read_bounded_frame(io::stdin().lock(), 6 * 1024 * 1024 + 64 * 1024)?;
+                let result = runtime
+                    .block_on(report_round(environment, request))
+                    .map_err(|e| -> Box<dyn std::error::Error> { e })?;
+                writeln!(io::stdout().lock(), "{result}")?;
+                return Ok(());
+            }
             if github {
                 let request = read_frame(io::stdin().lock())?;
                 return runtime
@@ -71,23 +81,34 @@ mod windows_main {
             writeln!(io::stdout().lock(), "{value}")?;
             return Ok(());
         }
-        let first = arguments.next();
-        let (project_id, flag) = match first.as_deref() {
-            Some("--browser-resources") => (None, first),
-            _ => (first, arguments.next()),
-        };
-        let resources = match flag.as_deref() {
-            None => None,
-            Some("--browser-resources") => Some(PathBuf::from(
-                arguments.next().ok_or("Missing browser resource path.")?,
-            )),
-            _ => return Err("Expected --browser-resources followed by an absolute path.".into()),
-        };
-        if arguments.next().is_some() {
-            return Err("Unexpected dashboard launch argument.".into());
+        let mut arguments = arguments.peekable();
+        let project_id = arguments.next_if(|value| !value.starts_with("--"));
+        let mut resources = None;
+        let mut enable_report_writer = false;
+        while let Some(flag) = arguments.next() {
+            match flag.as_str() {
+                "--browser-resources" if resources.is_none() => {
+                    resources = Some(PathBuf::from(
+                        arguments.next().ok_or("Missing browser resource path.")?,
+                    ))
+                }
+                "--report-writer" if !enable_report_writer && project_id.is_some() => {
+                    enable_report_writer = true
+                }
+                _ => return Err("Unexpected dashboard launch argument.".into()),
+            }
         }
         require_launcher_pipe()?;
-        let bootstrap = read_bootstrap(io::stdin().lock())?;
+        let (bootstrap, report_writer) = {
+            let mut pipe = io::stdin().lock();
+            let bootstrap = read_bootstrap(&mut pipe)?;
+            let writer = if enable_report_writer {
+                Some(read_writer_frame(&mut pipe)?)
+            } else {
+                None
+            };
+            (bootstrap, writer)
+        };
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
@@ -98,6 +119,10 @@ mod windows_main {
                 bootstrap,
             })
             .await?;
+            let dashboard = match report_writer {
+                Some(writer) => dashboard.with_report_writer(writer)?,
+                None => dashboard,
+            };
             let dashboard = match resources {
                 Some(dist) => dashboard.with_browser(&dist)?,
                 None => dashboard,
@@ -193,16 +218,55 @@ mod windows_main {
     }
 
     fn read_frame<T: serde::de::DeserializeOwned>(reader: impl Read) -> io::Result<T> {
-        const LIMIT: u64 = 32 * 1024;
+        read_bounded_frame(reader, 32 * 1024)
+    }
+
+    fn read_writer_frame(reader: &mut impl BufRead) -> io::Result<ReportWriterOptions> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Grant {
+            binding: vss_dashboard_service::reports::Binding,
+            bearer: String,
+            csrf: String,
+        }
+        let invalid = || {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid private report writer frame",
+            )
+        };
+        let mut line = Vec::new();
+        reader.take(32 * 1024 + 1).read_until(b'\n', &mut line)?;
+        if line.len() > 32 * 1024 || line.last() != Some(&b'\n') {
+            return Err(invalid());
+        }
+        let decoded = serde_json::from_slice::<Grant>(&line);
+        line.fill(0);
+        let grant = decoded.map_err(|_| invalid())?;
+        let mut bearer = [0; 32];
+        let mut csrf = [0; 32];
+        hex::decode_to_slice(&grant.bearer, &mut bearer).map_err(|_| invalid())?;
+        hex::decode_to_slice(&grant.csrf, &mut csrf).map_err(|_| invalid())?;
+        Ok(ReportWriterOptions {
+            binding: grant.binding,
+            bearer,
+            csrf,
+        })
+    }
+
+    fn read_bounded_frame<T: serde::de::DeserializeOwned>(
+        reader: impl Read,
+        limit: u64,
+    ) -> io::Result<T> {
         let mut bytes = Vec::new();
-        reader.take(LIMIT + 1).read_to_end(&mut bytes)?;
+        reader.take(limit + 1).read_to_end(&mut bytes)?;
         let invalid = || {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "invalid local collector request",
             )
         };
-        if bytes.len() as u64 > LIMIT {
+        if bytes.len() as u64 > limit {
             return Err(invalid());
         }
         let message = serde_json::from_slice(&bytes).map_err(|_| invalid());
@@ -270,6 +334,41 @@ mod windows_main {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn explicit_report_grant_consumes_one_private_line_and_leaves_lifecycle_control() {
+            let grant = serde_json::json!({"binding":{"project_id":"p","source_id":"operator",
+                "principal_id":"fixture","task_uuids":["00000000-0000-4000-8000-000000000001"]},
+                "bearer":"ab".repeat(32),"csrf":"cd".repeat(32)});
+            let wire = format!("{}\nstop\n", grant);
+            let mut reader = io::Cursor::new(wire.as_bytes());
+            let parsed = read_writer_frame(&mut reader).unwrap();
+            assert_eq!(parsed.bearer, [0xab; 32]);
+            assert_eq!(parsed.csrf, [0xcd; 32]);
+            let mut command = String::new();
+            reader.read_line(&mut command).unwrap();
+            assert_eq!(command, "stop\n");
+            let raw = format!("{}\n", "private-sentinel".repeat(4000));
+            let error = read_writer_frame(&mut io::Cursor::new(raw)).err().unwrap();
+            assert!(!error.to_string().contains("private-sentinel"));
+        }
+
+        #[test]
+        fn bridge_private_frame_preserves_original_export_text() {
+            let package = "\u{feff}{\r\n  \"source\": \"测试\"\r\n}\n";
+            let body = serde_json::json!({"binding":{"project_id":"p","source_id":"s","principal_id":"u",
+                "task_uuids":["00000000-0000-4000-8000-000000000001"]},
+                "action":{"operation":"import_bridge","session_id":"00000000-0000-4000-8000-000000000002",
+                "package_json":package}});
+            let request: RoundRequest =
+                read_bounded_frame(body.to_string().as_bytes(), 65536).unwrap();
+            let vss_dashboard_service::runtime::RoundAction::ImportBridge { package_json, .. } =
+                request.action
+            else {
+                panic!("wrong round command")
+            };
+            assert_eq!(package_json.as_bytes(), package.as_bytes());
+        }
 
         #[test]
         fn github_request_accepts_a_private_token_only_for_sync_or_watch() {

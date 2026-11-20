@@ -4,6 +4,13 @@ mod paths;
 mod persist;
 mod receipt;
 
+pub(crate) fn excluded_path(path: &std::path::Path) -> bool {
+    paths::excluded(path)
+}
+pub(crate) fn is_relative_windows_path(value: &str) -> bool {
+    git::relative_windows_path(value).is_ok()
+}
+
 use crate::{RoundStore, store::is_uuid};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

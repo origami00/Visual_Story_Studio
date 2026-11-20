@@ -181,3 +181,57 @@ Invoke-GitHubObservation @{ operation = 'sync'; token = $readOnlyToken }
 采集器在固定的 `api.github.com` 上用 WinHTTP 发起 HTTPS GET。读取 PR、目标分支的生效规则集、同 head 的 check runs，最后重新读取 PR。检查分页每页 100 项，最多 4 页。连接直连 GitHub，每次请求最多 15 秒、响应体最多 2 MiB。整轮的 30 秒时间窗在请求之间以及处理响应时核对。VSS 的 `validate-foundation` 必须对应 GitHub Actions App `15368`。同名运行无法唯一归属、缺少检查、身份不匹配、重复或不完整的分页都会使结果留为未知。该视图的通过判断覆盖明确绑定 App 的规则集 check runs。传统分支保护、旧式 commit status 与完整合并资格另行核对。
 
 已配对的只读浏览器可从 `GET /api/v1/git/pull-requests` 的 `data.pull_requests` 或项目完整快照的 `data.github_pull_requests` 读取同一项目下的视图。任务详情按开发会话和任务筛选。`last_success_at` 是最近一次成功同步时间，`last_success_head` 是对应提交。`fresh_until` 是当前观测的有效期，`next_sync_at` 是允许再次访问网络的时间。断线、权限拒绝、观测过期或 head 冲突会清除当前绿色结论，已提交的历史记录可追溯。出现 429 时，采集器结合 `Retry-After`、GitHub 的重置时间及本地退避安排下次尝试。私有仓库授权、代理网络和长时间运行的部署验证仍待实际环境复验。
+
+## DDP-07-ROUND 每轮报告
+
+`report-round` 在已初始化的 Dashboard 环境中创建开发会话。会话可关联一个或多个已登记任务。收尾时，服务用同一 SQLite 事务读取项目事件截止序号、关联任务、Git、质量与 GitHub 观察，封存 A–G 七节、来源索引及覆盖缺口。报告有稳定的 `report_id`，每个修订保留各自的截止序号、取证时间和 SHA-256。首次收尾的时间在后续修订中仍可追溯。
+
+**创建与收尾。** 在 PowerShell 7 中把示例变量换为当前 Development 环境已登记的项目、操作员来源、实际主体和任务。`$dashboardExe` 指向本地构建的 `vss-dashboard.exe`。
+
+~~~powershell
+$sessionId = [guid]::NewGuid().ToString()
+$binding = @{
+    project_id = $projectId
+    source_id = $sourceId
+    principal_id = $principalId
+    task_uuids = @($taskUuid)
+}
+function Invoke-ReportRound([hashtable]$action) {
+    $json = @{ binding = $binding; action = $action } | ConvertTo-Json -Depth 8 -Compress
+    $result = $json | & $dashboardExe report-round development
+    if ($LASTEXITCODE -ne 0) { throw "Report command failed ($LASTEXITCODE)" }
+    $result | ConvertFrom-Json
+}
+$createKey = [guid]::NewGuid().ToString()
+$session = Invoke-ReportRound @{
+    operation = 'create'; key = $createKey
+    request = @{ session_id = $sessionId; task_uuids = @($taskUuid); goal = $publicGoal }
+}
+
+# 在此会话、任务范围内采集实际 Git、测试、构建与 GitHub 证据。
+$finishKey = [guid]::NewGuid().ToString()
+$first = Invoke-ReportRound @{
+    operation = 'finalize'; key = $finishKey; session_id = $sessionId
+    request = @{ expected_session_version = 0; summary = $publicSummary; evidence_ids = @(); revise = $false }
+}
+~~~
+
+丢失响应时沿用原键、会话和请求内容。即使已发布下一版，重试仍返回原来的业务结果。相同键用于不同内容会返回冲突。迟到的测试或 GitHub 观察随原采集入口写入后，需要以新键、`revise = $true` 和上个 `session_version` 再次收尾才会封存新修订。证据 ID 必须属于本会话和任务范围。原始 Git/测试/构建及远端观察会自动归集，`evidence_ids` 用于明确引用其中的记录。`summary` 是供整个项目阅读的声明，受控原始参数、路径和凭据不宜写入。报告同时保留事实、声明、缺口与建议的类别。任务状态由既有任务流程维护。
+
+**导入 INT-002 v0.1。** 对既有导出包，创建会话时沿用包中的 `sessionId`，并使用受信登记的真实任务映射。私有管道提交原始 UTF-8 文本；以下代码保留 UTF-8 字节对应的字符、空白和换行。
+
+~~~powershell
+$utf8 = [Text.UTF8Encoding]::new($false, $true)
+$original = $utf8.GetString([IO.File]::ReadAllBytes($exportPath))
+$bridge = Invoke-ReportRound @{
+    operation = 'import_bridge'; session_id = $sessionId; package_json = $original
+}
+~~~
+
+成功结果含 `evidence_id` 和原包 `package_hash`。字节相同的重试复用记录，内容冲突会拒绝。输入上限为 1 MiB，公开投影上限为 60 KiB。导入器把公开任务号、岗位声明、受支持的 Git 观察和缺口映射到本会话。包内目录、命令和日志保持为外部数据。完整报告上限为 1 MiB，超限有明确错误。
+
+**浏览与 API。** 常规配对浏览器可选择会话、修订和 A–G 段落，并沿来源 ID 查看该版封存的来源说明。查看历史版时，SSE 收到新事件仍保留所选版本。历史详情默认列出最近 100 版，超过该窗口可直接输入版本号。`GET /api/v1/sessions` 按会话编号倒序分页，默认 50、每页至多 100，`before` 为排他游标。`GET /api/v1/sessions/{id}` 返回任务、已登记的 AgentSession、会话水位与修订引用。`GET /api/v1/sessions/{id}/report?revision=N` 校验后返回指定封存版本，省略 `revision` 时读取最新版本。历史格式不兼容或完整性校验失败时返回对应错误，仍可在会话列表发现其记录。
+
+需要通过 HTTP 写入的原生调用方可在 `Runtime::with_report_writer` 安装 `ReportWriterOptions`，或以 `vss-dashboard.exe development <project-uuid> --report-writer` 启动服务。原生启动器在原有 bootstrap 行之后，通过同一私有 stdin 管道写入第二行 JSON，字段为 `binding`、`bearer`、`csrf`。后两者是各自独立随机生成的 32 字节值，以 64 位十六进制传入，并与 bootstrap 及现有事件适配器密钥区分。该能力限时 5 分钟。已配对的浏览器凭据继续只读。
+
+`POST /api/v1/sessions` 接受上例的 `request` 对象。`POST /api/v1/sessions/{id}/finalize` 接受收尾或修订的 `request`。两者需要精确 `Origin`、`Authorization: Bearer …`、`X-CSRF-Token`、`Idempotency-Key` 和 `application/json`。正常首次创建返回 201，重复创建及收尾返回 200。写入、重放和来源读取均重新核对当前授权。 [本轮证据与验证限制](../../docs/development/reports/2026-11-18-ddp07-round-development-report.md)

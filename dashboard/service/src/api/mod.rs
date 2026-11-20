@@ -6,6 +6,7 @@
 pub(crate) mod browser;
 pub(crate) mod ingest;
 mod replay;
+pub(crate) mod reports;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -31,6 +32,7 @@ pub(crate) struct RouterOptions {
     pub project_id: Option<String>,
     pub bootstrap: [u8; 32],
     pub adapter: Option<ingest::AdapterOptions>,
+    pub report_writer: Option<reports::ReportWriterOptions>,
     pub browser: Option<Arc<browser::Browser>>,
     pub closing: watch::Receiver<bool>,
 }
@@ -46,6 +48,7 @@ struct HttpState {
     store: Arc<tokio::sync::Mutex<Option<crate::RoundStore>>>,
     auth: Mutex<AuthState>,
     adapter: Option<ingest::Credential>,
+    report_writer: Option<reports::Credential>,
     browser: Option<Arc<browser::Browser>>,
     commit_watch: watch::Sender<u64>,
     closing: watch::Receiver<bool>,
@@ -114,6 +117,9 @@ pub(crate) fn router(
 ) -> Router {
     let auth = AuthState::new(&options.bootstrap, Instant::now());
     options.bootstrap.fill(0);
+    let report_writer = options.report_writer.map(|writer| {
+        reports::Credential::from_options(writer, &options.identity, options.project_id.as_deref())
+    });
     let state = Arc::new(HttpState {
         origin: format!("http://{}", options.authority),
         authority: options.authority,
@@ -123,10 +129,15 @@ pub(crate) fn router(
         auth: Mutex::new(auth),
         browser: options.browser,
         adapter: options.adapter.map(ingest::Credential::from_options),
+        report_writer,
         commit_watch: watch::channel(0).0,
         closing: options.closing,
     });
 
+    routes(state)
+}
+
+fn routes(state: Arc<HttpState>) -> Router {
     Router::new()
         .route("/", get(browser::index))
         .route("/assets/app.js", get(browser::javascript))
@@ -149,6 +160,16 @@ pub(crate) fn router(
             post(ingest::append).layer(DefaultBodyLimit::max(64 * 1024)),
         )
         .route("/api/v1/project/overview", get(replay::overview))
+        .route(
+            "/api/v1/sessions",
+            get(reports::sessions).post(reports::create),
+        )
+        .route("/api/v1/sessions/{session_id}", get(reports::session))
+        .route("/api/v1/sessions/{session_id}/report", get(reports::report))
+        .route(
+            "/api/v1/sessions/{session_id}/finalize",
+            post(reports::finalize),
+        )
         .route("/api/v1/git/pull-requests", get(replay::pull_requests))
         .route("/api/v1/events/stream", get(replay::stream))
         .route("/api/v1/system/status", get(status))

@@ -1,5 +1,6 @@
 import { DocumentCache, type Committed } from "./cache";
 import { HttpError, action, frames, reconcile, snapshot } from "./protocol";
+import { reportData, sealedReport, sessionDetail, type RevisionSelection } from "./reports";
 
 export type View = { status: string; record?: Committed; code?: string; pairing?: boolean; retry?: boolean };
 const base = "/api/v1/";
@@ -82,6 +83,38 @@ export class Viewer {
     return snapshot(await r.json());
   }
 
+  private async reportRead(sessionId:string, revision:number|undefined, navigation:AbortSignal) {
+    if (!this.committed || !this.token || !this.attempt) throw new Error();
+    // Keep the credential within this client. Session IDs are single path segments.
+    if (!/^[A-Za-z0-9_-]+$/.test(sessionId)) throw new Error();
+    const scope = this.committed.snapshot;
+    const signal = AbortSignal.any([navigation,this.signal,this.attempt.signal]);
+    const path = "sessions/" + encodeURIComponent(sessionId) + (revision === undefined ? "" : "/report?revision=" + revision);
+    try {
+      const response = await request(path,signal,{headers:{Authorization:"Bearer " + this.token}});
+      const result:unknown = await response.json();
+      signal.throwIfAborted();
+      return reportData(result,scope);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
+        this.show({status:message(error.status)});
+        this.dispose();
+      }
+      throw error;
+    }
+  }
+
+  async sessionDetail(sessionId:string, signal:AbortSignal) {
+    const data = await this.reportRead(sessionId,undefined,signal);
+    return sessionDetail(data.session,sessionId);
+  }
+
+  async sealedReport(sessionId:string, revision:RevisionSelection, signal:AbortSignal) {
+    const data = await this.reportRead(sessionId,revision.revision,signal);
+    return sealedReport(data.report,sessionId,revision);
+  }
+
   private async install(state: Committed["snapshot"], cursor: string) {
     const committed = await this.cache.commit(state,cursor);
     this.signal.throwIfAborted();
@@ -133,6 +166,7 @@ export class Viewer {
           if (Date.now()-connected > 30000) failures = 0;
           throw new Error("实时流已关闭");
         } catch (e) {
+          this.attempt?.abort();
           this.attempt = undefined;
           if (this.signal.aborted) return;
           if (e instanceof HttpError && [401,403,410].includes(e.status)) {

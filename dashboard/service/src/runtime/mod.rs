@@ -2,6 +2,7 @@
 
 mod control;
 mod peer;
+mod round;
 mod verify;
 mod windows;
 
@@ -30,7 +31,9 @@ use windows::SecureRoot;
 pub(crate) use windows::{check_collection_file, file_identity, pin_base, pin_executable};
 
 pub use crate::api::ingest::AdapterOptions;
+pub use crate::api::reports::ReportWriterOptions;
 pub use control::{ControlCommand, read_control_command};
+pub use round::{RoundAction, RoundRequest, report_round};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PathError {
@@ -71,6 +74,8 @@ pub enum RuntimeError {
     InvalidProject,
     #[error("trusted event adapter does not match the configured project or credential scope")]
     InvalidAdapter,
+    #[error("report writer does not match the launch project or credential scope")]
+    InvalidReportWriter,
     #[error("Windows cryptographic randomness is unavailable")]
     RandomUnavailable,
     #[error("dashboard database lifecycle check failed: {0}")]
@@ -104,6 +109,7 @@ pub struct Runtime {
     store: RoundStore,
     lease: Arc<Lease>,
     adapter: Option<AdapterOptions>,
+    report_writer: Option<ReportWriterOptions>,
     browser: Option<Arc<api::browser::Browser>>,
 }
 
@@ -176,6 +182,7 @@ impl Runtime {
             options,
             store,
             adapter: None,
+            report_writer: None,
             browser: None,
             lease: Arc::new(Lease {
                 _instance: instance,
@@ -203,10 +210,35 @@ impl Runtime {
             || adapter.bearer == adapter.csrf
             || adapter.bearer == self.options.bootstrap
             || adapter.csrf == self.options.bootstrap
+            || self.report_writer.as_ref().is_some_and(|writer| {
+                [writer.bearer, writer.csrf]
+                    .iter()
+                    .any(|k| k == &adapter.bearer || k == &adapter.csrf)
+            })
         {
             return Err(RuntimeError::InvalidAdapter);
         }
         self.adapter = Some(adapter);
+        Ok(self)
+    }
+
+    /// The native issuer explicitly enables this separate, task-scoped writer.
+    pub fn with_report_writer(mut self, writer: ReportWriterOptions) -> Result<Self, RuntimeError> {
+        if self.options.project_id.as_deref() != Some(writer.binding.project_id.as_str())
+            || !writer.binding.valid()
+            || writer.bearer == writer.csrf
+            || [writer.bearer, writer.csrf].iter().any(|k| {
+                *k == [0; 32]
+                    || *k == self.options.bootstrap
+                    || self
+                        .adapter
+                        .as_ref()
+                        .is_some_and(|a| *k == a.bearer || *k == a.csrf)
+            })
+        {
+            return Err(RuntimeError::InvalidReportWriter);
+        }
+        self.report_writer = Some(writer);
         Ok(self)
     }
 
@@ -293,6 +325,7 @@ impl Runtime {
             store,
             lease,
             adapter,
+            report_writer,
             browser,
         } = self;
         let store = Arc::new(Mutex::new(Some(store)));
@@ -304,6 +337,7 @@ impl Runtime {
                 project_id: options.project_id,
                 bootstrap: options.bootstrap,
                 adapter,
+                report_writer,
                 browser,
                 closing,
             },

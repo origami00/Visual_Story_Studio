@@ -59,11 +59,12 @@ FND-005 后续证据见 docs/development/reports/2026-11-15-fnd005-development-r
 
 ## 首版每轮开发面板 · 2026-11-18
 
-下表跟踪首版 ROUND 子集。DDP-05-ROUND 已按所有者授权随 PR #43 合入，主干 Foundation 成功。 [PR #43](https://github.com/origami00/Visual_Story_Studio/pull/43) · [合并后 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/44240950107)
+下表跟踪首版 ROUND 子集。PR #44 已按所有者授权合入，DDP-06-ROUND 的主干 Foundation 成功。 [PR #44](https://github.com/origami00/Visual_Story_Studio/pull/44) · [合并后 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/44245125324)
 
 | ID | 主责 | 技术复核 | 状态 | 依赖与验收 |
 |---|---|---|---|---|
 | DDP-04-ROUND | D01 | G04、F02 | validation | 私有配对、真实读取和断线恢复已在 Windows 验证，PR #42 和主干 CI 已核对。 [A–G](docs/development/reports/2026-11-18-ddp04-round-development-report.md) |
 | DDP-05-ROUND | E03 | G03、F02、G04 | validation | 两处合成工作树、确定源码版本的运行回执、失败诊断及真实 Edge 证据刷新已验证。 [A–G](docs/development/reports/2026-11-18-ddp05-round-development-report.md) |
-| DDP-06-ROUND | F01 | G01、G03、G04 | review | PR 与同 head 检查、分页、限流、离线补偿和 Edge 过期显示已验证。 [A–G](docs/development/reports/2026-11-18-ddp06-round-development-report.md) |
-| DDP-07-ROUND | C02 | G03 | proposed | 依赖 DDP-06-ROUND 合入。创建会话至 A–G 历史回看，处理重复收尾与迟到的证据。 [准入记录](docs/development/dashboard/DDP-00-ROUND-ADMISSION.md) |
+| DDP-06-ROUND | F01 | G01、G03、G04 | validation | PR 与同 head 检查、分页、限流、离线补偿和 Edge 过期显示已验证。 [A–G](docs/development/reports/2026-11-18-ddp06-round-development-report.md) |
+| DDP-07-ROUND | C02 | G03、G02、G04、G01、F02 | review | 创建会话、真实来源 A–G、幂等收尾、晚到修订和历史回看已交付审查。 [A–G](docs/development/reports/2026-11-18-ddp07-round-development-report.md) |
+| DDP-09-ROUND | G05 | G01、所有者 | proposed | 依赖 DDP-07-ROUND 合入与主干核验，执行 Windows 原生服务、安全、恢复、贯通流程和性能基线验收。 [准入记录](docs/development/dashboard/DDP-00-ROUND-ADMISSION.md) |
