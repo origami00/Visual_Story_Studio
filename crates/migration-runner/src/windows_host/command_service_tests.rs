@@ -1,5 +1,6 @@
 use super::super::command::{CommandAccess, CommandPrincipal, CommandService, CommandSource};
 use super::*;
+use rusqlite::types::Value as SqlValue;
 use serde_json::json;
 
 fn permit(_: CommandAccess<'_>) -> Option<CommandPrincipal> {
@@ -51,6 +52,150 @@ fn summary_replays_the_sealed_result_after_reopening() {
             .name,
         "Changed"
     );
+}
+
+#[test]
+fn inline_receipt_survives_database_restore_while_package_capture_is_rejected() {
+    fn receipt_row(db: &rusqlite::Connection) -> Vec<SqlValue> {
+        let mut statement = db
+            .prepare(
+                "SELECT environment_id, project_id, command_id, session_id, command_type,
+                        request_hash, result_json, result_schema_version, transaction_id,
+                        operation_group_id, operation_id, completed_at FROM command_receipts",
+            )
+            .unwrap();
+        let columns = statement.column_count();
+        let mut rows = statement.query([]).unwrap();
+        let row = rows.next().unwrap().expect("one summary receipt");
+        let fields = (0..columns)
+            .map(|column| row.get(column).unwrap())
+            .collect();
+        assert!(
+            rows.next().unwrap().is_none(),
+            "only one receipt is present"
+        );
+        fields
+    }
+
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(
+            &new_operation_id().unwrap(),
+            "summary-source",
+            "Synthetic summary",
+        )
+        .unwrap();
+    let envelope = json!({
+        "schema_version": 1,
+        "environment_id": "development",
+        "project_id": project.project_id,
+        "command_id": "summary-before-backup",
+        "command_type": "project.summary",
+        "payload": {},
+    });
+    let request = serde_json::to_vec(&envelope).unwrap();
+    let reply = CommandService::new(&host, &project, permit)
+        .execute(&request)
+        .unwrap();
+    assert!(!reply.replayed);
+    let mut canonical_request = envelope;
+    canonical_request["actor"] = json!({"id": "synthetic-user", "source": "user"});
+    let request_hash = crate::lineage::sha256(&serde_jcs::to_vec(&canonical_request).unwrap());
+
+    let source = fixture.packages().join("summary-source");
+    let source_db = source.join(DATABASE);
+    let registry_db = fixture.projects().join(REGISTRY);
+    let originals = [
+        source_db.clone(),
+        source.join(DESCRIPTOR),
+        source.join(PROJECT_LOCK),
+        registry_db.clone(),
+        fixture.projects().join(REGISTRY_LOCK),
+    ]
+    .map(|path| {
+        let bytes = fs::read(&path).unwrap();
+        (path, bytes)
+    });
+    native_files::require_no_sidecars(&source_db).unwrap();
+    native_files::require_no_sidecars(&registry_db).unwrap();
+    let original_binding = Registry::open(&host)
+        .unwrap()
+        .binding(&project.registration_id)
+        .unwrap();
+
+    let capture_id = new_operation_id().unwrap();
+    let denied = host
+        .capture_project(&capture_id, &project.registration_id, project.generation)
+        .unwrap_err();
+    assert_eq!(denied.code, ErrorCode::DatabaseIdentityMismatch);
+    assert!(
+        denied
+            .detail
+            .contains("cannot prove absence of external references"),
+        "{denied:?}"
+    );
+    assert!(host.recover_capture(&capture_id, false).is_err());
+    for prefix in [".capture-stage-", "capture-"] {
+        assert!(
+            native_files::absent(&fixture.projects().join(format!("{prefix}{capture_id}")))
+                .unwrap()
+        );
+    }
+
+    // The database pair and restored file stay outside the registered package.
+    let scratch = Builder::new()
+        .prefix("summary-recovery-")
+        .tempdir_in(fixture.scope.path())
+        .unwrap();
+    let scratch_root = crate::paths::canonical_plain(scratch.path(), true).unwrap();
+    let pair_root = scratch_root.join("database-pair");
+    fs::create_dir(&pair_root).unwrap();
+    let scratch_context = host.project_context(&original_binding.descriptor, &pair_root);
+    let (backup, original_receipt) = {
+        let registry = Registry::open(&host).unwrap();
+        let binding = registry
+            .binding_at(&project.registration_id, project.generation)
+            .unwrap();
+        let bound = host.verified_bound(&registry, &binding).unwrap();
+        let db = bound.connection(true).unwrap();
+        let receipt = receipt_row(&db);
+        assert_eq!(receipt[5], SqlValue::Text(request_hash));
+        assert_eq!(receipt[6], SqlValue::Text(reply.result_json));
+        assert_eq!(receipt[7], SqlValue::Integer(reply.result_schema_version));
+        for field in [3, 9, 10] {
+            assert_eq!(receipt[field], SqlValue::Null);
+        }
+        let backup = crate::backup::create(&pair_root, &db, &scratch_context, SCHEMA).unwrap();
+        (backup, receipt)
+    };
+    let offline = scratch_root.join("restored.sqlite3");
+    let restored = crate::RestoreService
+        .restore(&scratch_context, &backup, &offline)
+        .unwrap();
+    assert_eq!(restored, offline);
+    let db = crate::connect(&restored, true).unwrap();
+    assert_eq!(receipt_row(&db), original_receipt);
+    assert_eq!(
+        crate::checks::verify(&db, &scratch_context, SCHEMA)
+            .unwrap()
+            .version,
+        SCHEMA
+    );
+    db.close().unwrap();
+    native_files::require_no_sidecars(&restored).unwrap();
+
+    let registry = Registry::open(&host).unwrap();
+    assert_eq!(
+        registry.binding(&project.registration_id).unwrap(),
+        original_binding
+    );
+    drop(registry);
+    for (path, bytes) in originals {
+        assert_eq!(fs::read(&path).unwrap(), bytes, "changed {path:?}");
+    }
+    native_files::require_no_sidecars(&source_db).unwrap();
+    native_files::require_no_sidecars(&registry_db).unwrap();
 }
 
 fn seed_document(host: &WindowsProjectHost, project: &ActivationReceipt) {
