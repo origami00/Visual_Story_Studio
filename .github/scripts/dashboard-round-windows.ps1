@@ -11,6 +11,15 @@ function Invoke-NativeCheck([string]$Executable, [string[]]$Arguments) {
     }
 }
 
+function Invoke-RecordedCheck([string]$Name, [scriptblock]$Check) {
+    try {
+        & $Check
+    } catch {
+        $failedChecks.Add($Name)
+        Write-Warning "Check '$Name' failed. $($_.Exception.Message)"
+    }
+}
+
 if ($AsTestUser) {
     $test = [Console]::In.ReadToEnd() | ConvertFrom-Json
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -27,38 +36,60 @@ if ($AsTestUser) {
     $env:Path = "$($test.rust_bin);$($test.git_bin);$PSHOME;$env:Path"
     $env:VSS_FIXTURE_EXE = $test.fixture
     $env:VSS_DASHBOARD_FIXTURE_REPORTS = '1'
+    $failedChecks = [Collections.Generic.List[string]]::new()
     Write-Output 'Dashboard checks are running as a standard Windows user with a separate profile.'
 
     Push-Location (Join-Path $test.workspace 'dashboard/service')
     try {
-        foreach ($binary in $test.test_binaries) { Invoke-NativeCheck $binary @() }
+        foreach ($binary in $test.test_binaries) {
+            Invoke-RecordedCheck (Split-Path -Leaf $binary) { Invoke-NativeCheck $binary @() }
+        }
     } finally { Pop-Location }
 
     Set-Location -LiteralPath $test.workspace
-    Invoke-NativeCheck $test.node @('dashboard/web/e2e/runtime-browser.mjs')
-    Invoke-NativeCheck $test.node @('dashboard/web/e2e/restart-browser.mjs')
-    Invoke-NativeCheck $test.node @('dashboard/web/e2e/restart-browser.mjs', '--force-stop')
+    Invoke-RecordedCheck 'report-browser' {
+        Invoke-NativeCheck $test.node @('dashboard/web/e2e/runtime-browser.mjs')
+    }
+    Invoke-RecordedCheck 'graceful-restart' {
+        Invoke-NativeCheck $test.node @('dashboard/web/e2e/restart-browser.mjs')
+    }
+    Invoke-RecordedCheck 'forced-restart' {
+        Invoke-NativeCheck $test.node @('dashboard/web/e2e/restart-browser.mjs', '--force-stop')
+    }
 
-    $first = ./scripts/dashboard/start-dashboard.ps1 -Environment Development -VerifyOnly
-    $second = ./scripts/dashboard/start-dashboard.ps1 -Environment Development -VerifyOnly
-    $staging = ./scripts/dashboard/start-dashboard.ps1 -Environment Staging -VerifyOnly
-    if (-not $first.Instance -or $first.Instance -cne $second.Instance) { throw 'Development instance changed after shutdown.' }
-    if (-not $staging.Instance -or $staging.Instance -ceq $first.Instance) { throw 'Staging must have a distinct instance.' }
-    $first, $second, $staging | Select-Object Origin,Environment,Instance | ConvertTo-Json -Compress
+    Invoke-RecordedCheck 'release-launcher' {
+        $first = ./scripts/dashboard/start-dashboard.ps1 -Environment Development -VerifyOnly
+        $second = ./scripts/dashboard/start-dashboard.ps1 -Environment Development -VerifyOnly
+        $staging = ./scripts/dashboard/start-dashboard.ps1 -Environment Staging -VerifyOnly
+        if (-not $first.Instance -or $first.Instance -cne $second.Instance) { throw 'Development instance changed after shutdown.' }
+        if (-not $staging.Instance -or $staging.Instance -ceq $first.Instance) { throw 'Staging must have a distinct instance.' }
+        $first, $second, $staging | Select-Object Origin,Environment,Instance | ConvertTo-Json -Compress
+    }
 
     if ($test.github_token) {
-        try {
-            $env:GITHUB_REPOSITORY = $test.repository
-            $env:GITHUB_REPOSITORY_ID = $test.repository_id
-            $env:VSS_CI_PULL_NUMBER = $test.pull_number
-            $env:VSS_CI_PULL_HEAD = $test.head
-            $env:VSS_CI_GITHUB_TOKEN = $test.github_token
-            Invoke-NativeCheck $test.fixture @('runtime::tests::github_private_read_smoke', '--ignored', '--exact', '--nocapture')
-        } finally {
-            Remove-Item Env:VSS_CI_GITHUB_TOKEN -ErrorAction SilentlyContinue
+        Invoke-RecordedCheck 'private-github' {
+            try {
+                $env:GITHUB_REPOSITORY = $test.repository
+                $env:GITHUB_REPOSITORY_ID = $test.repository_id
+                $env:VSS_CI_PULL_NUMBER = $test.pull_number
+                $env:VSS_CI_PULL_HEAD = $test.head
+                $env:VSS_CI_GITHUB_TOKEN = $test.github_token
+                Invoke-NativeCheck $test.fixture @('runtime::tests::github_private_read_smoke', '--ignored', '--exact', '--nocapture')
+            } finally {
+                Remove-Item Env:VSS_CI_GITHUB_TOKEN -ErrorAction SilentlyContinue
+            }
         }
     }
-    Invoke-NativeCheck $test.node @('dashboard/web/e2e/profile-round.mjs', '20')
+    if ($failedChecks.Contains('graceful-restart')) {
+        Write-Warning 'Timing profile skipped because the graceful restart check failed.'
+    } else {
+        Invoke-RecordedCheck 'latency-profile' {
+            Invoke-NativeCheck $test.node @('dashboard/web/e2e/profile-round.mjs', '20')
+        }
+    }
+    if ($failedChecks.Count) {
+        throw ('Failed standard-user checks ' + ($failedChecks -join ', '))
+    }
     return
 }
 
@@ -91,6 +122,13 @@ if (-not (Test-Path -LiteralPath (Join-Path $rustRoot 'bin/rustc.exe') -PathType
     throw 'The audited Rust toolchain has no rustc.exe.'
 }
 
+# The Dashboard collector accepts the cmd and mingw entry points from Git for Windows.
+$gitEntry = Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
+if (-not (Test-Path -LiteralPath $gitEntry -PathType Leaf)) {
+    throw 'The admitted Git for Windows cmd entry point is missing.'
+}
+Invoke-NativeCheck $gitEntry @('--version')
+
 $accountName = 'VssCi' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
 $password = ConvertTo-SecureString ('Vss!' + [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))) -AsPlainText -Force
 $account = New-LocalUser -Name $accountName -Password $password -Description 'Disposable Visual Story Studio CI user'
@@ -111,7 +149,7 @@ try {
         fixture = $fixtures[0]
         test_binaries = @($artifacts | Select-Object -ExpandProperty executable)
         rust_bin = Join-Path $rustRoot 'bin'
-        git_bin = Split-Path -Parent (Get-Command git.exe).Source
+        git_bin = Split-Path -Parent $gitEntry
         node = (Get-Command node.exe).Source
         repository = $env:GITHUB_REPOSITORY
         repository_id = $env:GITHUB_REPOSITORY_ID
