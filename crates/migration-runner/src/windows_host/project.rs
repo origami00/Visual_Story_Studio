@@ -154,11 +154,22 @@ impl WindowsProjectHost {
         registration_id: &str,
         expected_generation: i64,
     ) -> Result<ProjectBatch> {
+        self.run_bound_read(registration_id, expected_generation, |db, binding| {
+            project_info(db, &binding.descriptor.project_id)
+        })
+    }
+
+    pub(super) fn run_bound_read<T>(
+        &self,
+        registration_id: &str,
+        expected_generation: i64,
+        inspect: impl FnOnce(&Connection, &Binding) -> Result<T>,
+    ) -> Result<T> {
         let registry = Registry::open(self)?;
         let binding = registry.binding_at(registration_id, expected_generation)?;
         let project = self.verified_bound(&registry, &binding)?;
         let db = project.connection(true)?;
-        project_info(&db, &binding.descriptor.project_id)
+        inspect(&db, &binding)
     }
 
     /// Verifies admission to a scoped write transaction for this generation.
@@ -177,22 +188,49 @@ impl WindowsProjectHost {
         expected_generation: i64,
         apply: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<()>,
     ) -> Result<()> {
+        self.run_bound_write_batch(
+            registration_id,
+            expected_generation,
+            |_| Ok(()),
+            |tx, ()| apply(tx),
+        )
+    }
+
+    pub(super) fn run_bound_write_batch<A, T>(
+        &self,
+        registration_id: &str,
+        expected_generation: i64,
+        admit: impl FnOnce(&Binding) -> Result<A>,
+        apply: impl FnOnce(&rusqlite::Transaction<'_>, A) -> Result<T>,
+    ) -> Result<T> {
         let registry = Registry::open(self)?;
         let binding = registry.binding_at(registration_id, expected_generation)?;
         let project = self.verified_bound(&registry, &binding)?;
+        let admission = admit(&binding)?;
         let mut db = project.connection(false)?;
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .code(SQL)?;
         project.verify_at(&tx, binding.verified_schema_version)?;
-        apply(&tx)?;
+        let result = apply(&tx, admission)?;
         project.verify_at(&tx, binding.verified_schema_version)?;
         project.revalidate_identity()?;
         project.verify_descriptor()?;
         super::native_files::verify_transaction_sidecars(project.database_path(), &self.owner)?;
         tx.commit().code(ErrorCode::MigrationCommitUnknown)?;
-        db.close().map_err(|(_, error)| error).code(SQL)?;
-        project.revalidate()
+        let confirmation = db
+            .close()
+            .map_err(|(_, error)| error)
+            .code(SQL)
+            .and_then(|()| project.revalidate());
+        #[cfg(not(all(test, feature = "command-preview")))]
+        confirmation?;
+        #[cfg(all(test, feature = "command-preview"))]
+        {
+            confirmation.code(ErrorCode::MigrationCommitUnknown)?;
+            super::boundary("command-committed");
+        }
+        Ok(result)
     }
 
     #[cfg(test)]
@@ -698,7 +736,7 @@ fn exact_entries(directory: &Path, expected: &[&str]) -> Result<()> {
     Ok(())
 }
 
-fn project_info(db: &Connection, id: &str) -> Result<ProjectBatch> {
+pub(super) fn project_info(db: &Connection, id: &str) -> Result<ProjectBatch> {
     db.query_row(
         "SELECT name,updated_at FROM projects WHERE id=?1 AND deleted_at IS NULL",
         [id],
