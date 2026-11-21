@@ -1,10 +1,10 @@
 # Visual Story Studio 接续入口
 
-## DDP-07-ROUND 接续 · 2026-11-18
+## DDP-09-ROUND 接续 · 2026-11-21
 
-主干基线为 `ac11a8cf47dac45bee7d027aefa185c34d4fd5ab`。所有者复核 PR #44 并授权合入 `347b998004b33ec1cf9d514aaf49133f08650a84`。已核对合并提交的父提交、文件树和成功的主干 Foundation。 [PR #44](https://github.com/origami00/Visual_Story_Studio/pull/44) · [主干 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/44245125324)
+基线 `787240c4ceb3fd485923988183c4baa8cad60218` 为所有者已授权的 [PR #45](https://github.com/origami00/Visual_Story_Studio/pull/45) 合并提交。已核对父提交、文件树和主干 `validate-foundation`。DDP-07-ROUND 处于 `validation`。 [主干 Foundation](https://github.com/origami00/Visual_Story_Studio/actions/runs/44750722486/job/136337598250) · [A–G 证据](docs/development/reports/2026-11-18-ddp07-round-development-report.md)
 
-DDP-07-ROUND 候选在 `codex/ddp07-round-integration-20261118`。每轮报告可从会话创建、来源采集和收尾一直追溯到具体修订、截止序号及证据。当前状态为 `review`。所有者复核送审 head、授权合入并核对主干 CI 后，G05/G01 接续 DDP-09-ROUND 的首版质量验收。 [运行说明](dashboard/service/README.md#ddp-07-round-每轮报告) · [A–G 证据](docs/development/reports/2026-11-18-ddp07-round-development-report.md) · [统一路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
+DDP-09-ROUND 处于 `in_progress`。G05 以合成数据验证 Windows 原生服务的重启回读，G01 独立复核。保留两版 A–G 的哈希、截止序号、来源索引及实际 SSE 水位。GitHub 的 PR 检查提供固定提交对应的原生、前端、Edge 和启动器证据。后续按准入记录完成首版安全、恢复和性能验证，交由所有者正式验收。 [Windows 验证说明](dashboard/web/e2e/README.md) · [准入记录](docs/development/dashboard/DDP-00-ROUND-ADMISSION.md) · [统一路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
 
 ## G1 接续快照 · 2026-11-16
 

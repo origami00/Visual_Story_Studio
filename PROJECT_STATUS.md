@@ -1,8 +1,10 @@
 # Visual Story Studio 项目状态
 
-## 开发驾驶舱 · 2026-11-18
+## 开发驾驶舱 · 2026-11-21
 
-DDP-06-ROUND 已随 PR #44 合入主干 `ac11a8cf47dac45bee7d027aefa185c34d4fd5ab`，主干 Foundation 成功。DDP-07-ROUND 为 `review`。已实现开发会话创建、按截止序号封存 A–G、来源索引、晚到证据的显式修订、修订查询及浏览器历史回看。首版正式采用每轮面板的验收项在 DDP-09-ROUND。 [PR #44](https://github.com/origami00/Visual_Story_Studio/pull/44) · [主干 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/44245125324) · [本轮 A–G](docs/development/reports/2026-11-18-ddp07-round-development-report.md)
+DDP-07-ROUND 随 [PR #45](https://github.com/origami00/Visual_Story_Studio/pull/45) 合入主干 `787240c4ceb3fd485923988183c4baa8cad60218`。[主干 Foundation](https://github.com/origami00/Visual_Story_Studio/actions/runs/44750722486/job/136337598250) 已通过，阶段处于 `validation`。A–G 报告包含封存来源、截止序号、修订和可追溯证据。 [DDP-07 A–G](docs/development/reports/2026-11-18-ddp07-round-development-report.md)
+
+DDP-09-ROUND 处于 `in_progress`。G05 负责首版质量验收，G01 独立复核。首个候选把同库跨进程恢复、真实 Edge 复看和 Last-Event-ID 续传纳入 Windows 云端测试。 [Windows 验证说明](dashboard/web/e2e/README.md) · [当前任务板](DEVELOPMENT_TASK_BOARD.md)
 
 ## Foundation 放行 · 2026-11-16
 
