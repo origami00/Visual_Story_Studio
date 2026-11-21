@@ -1,3 +1,6 @@
+#[path = "command_tests.rs"]
+mod command_tests;
+
 #[path = "intake_tests.rs"]
 mod intake_tests;
 
