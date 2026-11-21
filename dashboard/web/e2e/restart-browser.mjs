@@ -27,13 +27,15 @@ const replayTask = snapshot => tasks(snapshot).find(task => task.task_id === 'DD
 const check = detail => console.log('PASS ' + detail);
 const elapsedMs = start => Math.round((performance.now() - start) * 10) / 10;
 
-async function pair(browser, fixture) {
-  const page = await browser.newPage();
+async function pair(context, fixture) {
+  const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const navigationStarted = performance.now();
   await page.goto(fixture.ready.origin, { timeout: 15000 });
+  const startPairing = page.getByRole('button', { name: '开始配对', exact: true });
+  await startPairing.waitFor();
   assert.equal(await page.locator('#tasks').count(), 0);
-  await page.getByRole('button', { name: '开始配对', exact: true }).click();
+  await startPairing.click();
   const code = await page.getByTestId('pair-code').innerText();
   assert.ok(/^[A-Z0-9]{8}$/.test(code.trim()), 'fixture pairing code shape');
   const [overview] = await Promise.all([
@@ -48,7 +50,7 @@ async function pair(browser, fixture) {
 
 function get(viewer, path) {
   return fetch(viewer.origin + path, {
-    headers: { Authorization: viewer.authorization },
+    headers: { Authorization: viewer.authorization, Connection: 'close' },
     redirect: 'error',
     signal: AbortSignal.timeout(10000),
   });
@@ -178,12 +180,18 @@ try {
     timeout: 25000,
   });
   const browserVersion = browser.version();
+  const context = await browser.newContext();
 
   const freshStart = performance.now();
   fixture = await startFixture(options);
   const freshFixtureMs = elapsedMs(freshStart);
   const firstPid = fixture.pid;
-  const first = await pair(browser, fixture);
+  const origin = new URL(fixture.ready.origin);
+  assert.equal(origin.protocol, 'http:');
+  assert.equal(origin.hostname, '127.0.0.1');
+  const port = Number(origin.port);
+  assert.ok(Number.isInteger(port) && port > 0 && port <= 65535);
+  const first = await pair(context, fixture);
   for (const command of ['report-create', 'report-seal']) {
     await fixture.command(command, 'VSS_FIXTURE_REPORT_ACCEPTED');
   }
@@ -203,7 +211,7 @@ try {
   assert.equal(replayTask(before).status, 'ready');
   check('Edge committed the first process cursor with two sealed A–G revisions available');
 
-  await first.page.context().close();
+  await first.page.close();
   const eventStarted = performance.now();
   await fixture.command('event', 'VSS_FIXTURE_EVENT_ACCEPTED');
   const eventRoundTripMs = elapsedMs(eventStarted);
@@ -224,14 +232,15 @@ try {
   fixture = undefined;
 
   const reopenStarted = performance.now();
-  fixture = await startFixture({ ...options, reopen: true });
+  fixture = await startFixture({ ...options, reopen: true, port });
   const reopenedFixtureMs = elapsedMs(reopenStarted);
   const secondPid = fixture.pid;
   assert.notEqual(secondPid, firstPid);
+  assert.equal(fixture.ready.origin, origin.origin);
   const staleResponse = await get({ ...first, origin: fixture.ready.origin }, sessionPath);
   assert.equal(staleResponse.status, 401);
   await staleResponse.body?.cancel();
-  const second = await pair(browser, fixture);
+  const second = await pair(context, fixture);
   const after = await read(second, snapshotPath);
   for (const key of ['project_id', 'instance_id', 'environment', 'data_generation']) {
     assert.equal(after[key], before[key], key);
@@ -255,6 +264,7 @@ try {
     shutdown: forceStop ? 'forced' : 'graceful',
     process_ids: [firstPid, secondPid], exit_codes: [forceStop ? null : 0, 0],
     first_exit_signal: firstSignal,
+    loopback_origin: origin.origin,
     fixture_size: { tasks: before.data.tasks.length, sessions: before.data.sessions.length, evidence: before.data.evidence.length },
     elapsed_ms: {
       fresh_fixture: freshFixtureMs,

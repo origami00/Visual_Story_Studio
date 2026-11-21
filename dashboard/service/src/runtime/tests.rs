@@ -953,6 +953,15 @@ async fn browser_fixture() {
         !reopen || shared_root.is_some(),
         "reopen requires a synthetic root"
     );
+    let port = std::env::var("VSS_DASHBOARD_FIXTURE_PORT")
+        .unwrap_or_else(|_| "0".to_owned())
+        .parse::<u16>()
+        .expect("fixture port must be a u16");
+    assert_eq!(
+        reopen,
+        port != 0,
+        "a reopened fixture uses the original port"
+    );
     let local_root = shared_root.is_none().then(|| tempfile::tempdir().unwrap());
     let base = shared_root
         .as_deref()
@@ -1022,7 +1031,7 @@ async fn browser_fixture() {
     let mut csrf = [0; 32];
     getrandom::fill(&mut bearer).unwrap();
     getrandom::fill(&mut csrf).unwrap();
-    let runtime = Runtime::start_in(base, scoped, 0)
+    let runtime = Runtime::start_in(base, scoped, port)
         .await
         .unwrap()
         .with_browser(&dist)
