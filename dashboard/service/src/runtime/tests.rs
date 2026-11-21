@@ -1653,6 +1653,82 @@ async fn register_fixture_github_target(
     .unwrap();
 }
 
+#[tokio::test]
+#[ignore = "requires a same-repository Actions job with a read-only GitHub token"]
+async fn github_private_read_smoke() {
+    use crate::NewAgent;
+    use crate::collectors::github::{self, CiState, GitHubHttps, Target};
+
+    let repository = std::env::var("GITHUB_REPOSITORY").expect("set the Actions repository");
+    let repository_id = std::env::var("GITHUB_REPOSITORY_ID")
+        .expect("set the Actions repository ID")
+        .parse()
+        .unwrap();
+    let number = std::env::var("VSS_CI_PULL_NUMBER")
+        .expect("set the current pull request number")
+        .parse()
+        .unwrap();
+    let expected_head =
+        std::env::var("VSS_CI_PULL_HEAD").expect("set the current pull request head");
+    let transport = GitHubHttps::new(Some(
+        std::env::var("VSS_CI_GITHUB_TOKEN").expect("inject a job-scoped read token"),
+    ))
+    .unwrap();
+
+    let temp = tempfile::tempdir().unwrap();
+    let mut runtime = Runtime::start_in(temp.path(), options(Environment::Development), 0)
+        .await
+        .unwrap();
+    runtime
+        .store
+        .register_agent(NewAgent {
+            agent_uuid: STREAM_AGENT,
+            agent_id: "A01",
+            role: "fixture",
+        })
+        .await
+        .unwrap();
+    register_event_fixture(&mut runtime.store, ALPHA, "alpha", "Synthetic Alpha").await;
+    register_fixture_github_source(&mut runtime.store, ALPHA).await;
+    let binding = github_fixture_binding(ALPHA, number);
+    github::register(
+        &mut runtime.store,
+        &binding,
+        &Target {
+            repository,
+            repository_id,
+            base_branch: "main".into(),
+            interval_seconds: 60,
+        },
+    )
+    .await
+    .unwrap();
+    let observed = github::sync_with(&mut runtime.store, &binding, transport)
+        .await
+        .unwrap();
+    assert_eq!(observed.issue, None);
+    assert_eq!(observed.pull_number, number);
+    assert_eq!(
+        observed.last_success_head.as_deref(),
+        Some(expected_head.as_str())
+    );
+    assert!(observed.checks.iter().any(|check| {
+        check.name == "validate-foundation"
+            && check.app_id == Some(15368)
+            && check.state != CiState::Unknown
+    }));
+    let view = runtime.store.github_snapshot(ALPHA).await.unwrap().unwrap();
+    assert_eq!(
+        view.pull_requests.as_slice(),
+        std::slice::from_ref(&observed)
+    );
+    runtime.serve(future::ready(())).await.unwrap();
+    println!(
+        "Private Actions read verified PR #{number} at {expected_head}, required CI {:?}",
+        observed.ci
+    );
+}
+
 struct GitHubFixtureTransport {
     pull_number: u64,
     head: String,

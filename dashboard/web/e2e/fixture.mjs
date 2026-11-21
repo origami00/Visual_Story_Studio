@@ -20,6 +20,7 @@ export async function startFixture({ root, dist, executable, empty = false, repo
   let readiness;
   let exited = false;
   let exitCode;
+  let exitSignal;
   const closed = new Promise(resolve => child.once('close', resolve));
   child.stderr.resume();
   child.stdin.on('error', () => fail());
@@ -41,7 +42,12 @@ export async function startFixture({ root, dist, executable, empty = false, repo
   });
   const fail = () => { for (const item of pending) { clearTimeout(item.timer); item.reject(new Error('fixture exited before checkpoint')); } pending.clear(); };
   child.on('error', () => { exited = true; fail(); });
-  child.on('exit', code => { exited = true; exitCode = code; fail(); });
+  child.on('exit', (code, signal) => {
+    exited = true;
+    exitCode = code;
+    exitSignal = signal;
+    fail();
+  });
   async function waitForClose() {
     let timer;
     try {
@@ -72,6 +78,20 @@ export async function startFixture({ root, dist, executable, empty = false, repo
         return result;
       },
       close,
+      async terminate() {
+        if (!executable || exited || !child.kill('SIGKILL')) {
+          throw new Error('fixture could not be forcibly stopped');
+        }
+        try {
+          await waitForClose();
+        } finally {
+          lines.close();
+        }
+        if (exitCode !== null || exitSignal !== 'SIGKILL') {
+          throw new Error('fixture did not confirm forced termination');
+        }
+        return exitSignal;
+      },
     };
   } catch (error) { await close(); throw error; }
 }

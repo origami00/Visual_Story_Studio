@@ -4,7 +4,7 @@
 
 基线 `787240c4ceb3fd485923988183c4baa8cad60218` 为所有者已授权的 [PR #45](https://github.com/origami00/Visual_Story_Studio/pull/45) 合并提交。已核对父提交、文件树和主干 `validate-foundation`。DDP-07-ROUND 处于 `validation`。 [主干 Foundation](https://github.com/origami00/Visual_Story_Studio/actions/runs/44750722486/job/136337598250) · [A–G 证据](docs/development/reports/2026-11-18-ddp07-round-development-report.md)
 
-DDP-09-ROUND 处于 `in_progress`。G05 以合成数据验证 Windows 原生服务的重启回读，G01 独立复核。保留两版 A–G 的哈希、截止序号、来源索引及实际 SSE 水位。GitHub 的 PR 检查提供固定提交对应的原生、前端、Edge 和启动器证据。后续按准入记录完成首版安全、恢复和性能验证，交由所有者正式验收。 [Windows 验证说明](dashboard/web/e2e/README.md) · [准入记录](docs/development/dashboard/DDP-00-ROUND-ADMISSION.md) · [统一路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
+DDP-09-ROUND 处于 `in_progress`。G05 以合成数据验证 Windows 原生服务的重启回读，G01 独立复核。保留两版 A–G 的哈希、截止序号、来源索引及实际 SSE 水位。GitHub 的 PR 检查提供固定提交对应的原生、前端、Edge 和启动器证据。后续按准入记录完成首版安全、恢复和性能验证，交由所有者正式验收。 [Windows 验证说明](dashboard/web/e2e/README.md) · [DDP-09 A–G](docs/development/reports/2026-11-21-ddp09-round-development-report.md) · [准入记录](docs/development/dashboard/DDP-00-ROUND-ADMISSION.md) · [统一路线图](https://chatgpt.com/space/page_e81e6792fd7481918b6094ee6a321d4d)
 
 ## G1 接续快照 · 2026-11-16
 

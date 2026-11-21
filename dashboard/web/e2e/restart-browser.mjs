@@ -5,6 +5,10 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { startFixture } from './fixture.mjs';
 
+const args = process.argv.slice(2);
+const forceStop = args.length === 1 && args[0] === '--force-stop';
+if (args.length !== 0 && !forceStop) throw new Error('usage: restart-browser.mjs [--force-stop]');
+
 const root = resolve(import.meta.dirname, '../../..');
 const web = resolve(root, 'dashboard/web');
 const require = createRequire(resolve(process.env.VSS_PLAYWRIGHT_ROOT || web, 'package.json'));
@@ -21,10 +25,12 @@ const sessionPath = '/api/v1/sessions/' + sessionId;
 const tasks = snapshot => snapshot.data.tasks;
 const replayTask = snapshot => tasks(snapshot).find(task => task.task_id === 'DDP-03');
 const check = detail => console.log('PASS ' + detail);
+const elapsedMs = start => Math.round((performance.now() - start) * 10) / 10;
 
 async function pair(browser, fixture) {
   const page = await browser.newPage();
   page.setDefaultTimeout(15000);
+  const navigationStarted = performance.now();
   await page.goto(fixture.ready.origin, { timeout: 15000 });
   assert.equal(await page.locator('#tasks').count(), 0);
   await page.getByRole('button', { name: '开始配对', exact: true }).click();
@@ -37,7 +43,7 @@ async function pair(browser, fixture) {
   const authorization = await overview.request().headerValue('authorization');
   assert.ok(authorization?.startsWith('Bearer '), 'paired request has a read bearer');
   await page.locator('#tasks').waitFor();
-  return { page, authorization, origin: fixture.ready.origin };
+  return { page, authorization, origin: fixture.ready.origin, dashboardMs: elapsedMs(navigationStarted) };
 }
 
 function get(viewer, path) {
@@ -173,36 +179,53 @@ try {
   });
   const browserVersion = browser.version();
 
+  const freshStart = performance.now();
   fixture = await startFixture(options);
+  const freshFixtureMs = elapsedMs(freshStart);
   const firstPid = fixture.pid;
   const first = await pair(browser, fixture);
-  for (const command of ['report-create', 'report-seal', 'report-revise']) {
+  for (const command of ['report-create', 'report-seal']) {
     await fixture.command(command, 'VSS_FIXTURE_REPORT_ACCEPTED');
   }
-  const saved = await history(first);
+  const revisionStarted = performance.now();
+  await fixture.command('report-revise', 'VSS_FIXTURE_REPORT_ACCEPTED');
+  const queryStarted = performance.now();
   const before = await read(first, snapshotPath);
+  const queryRoundTripMs = elapsedMs(queryStarted);
   assert.equal(before.project_id, projectId);
   assert.equal(before.environment, 'development');
   assert.ok(before.instance_id && before.data_generation && before.data.scope_binding, 'complete persisted identity');
   const cursor = before.data.initial_cursor;
   assert.equal(cursor, before.data.watermark);
   await expectCommitted(first.page, cursor);
+  const revisionToCommittedCursorMs = elapsedMs(revisionStarted);
+  const saved = await history(first);
   assert.equal(replayTask(before).status, 'ready');
   check('Edge committed the first process cursor with two sealed A–G revisions available');
 
   await first.page.context().close();
+  const eventStarted = performance.now();
   await fixture.command('event', 'VSS_FIXTURE_EVENT_ACCEPTED');
+  const eventRoundTripMs = elapsedMs(eventStarted);
   const independentlyObserved = await read(first, snapshotPath);
   const missed = replayTask(independentlyObserved);
   assert.equal(missed.status, 'in_progress');
   assert.ok(BigInt(missed.last_event_sequence) > BigInt(cursor));
   assert.equal(missed.last_event_sequence, independentlyObserved.data.watermark);
   assert.equal(BigInt(missed.row_version), BigInt(replayTask(before).row_version) + 1n);
-  await fixture.close(true);
+  let firstSignal = null;
+  if (forceStop) {
+    firstSignal = await fixture.terminate();
+    check('first native process was forcibly stopped after the disconnected event committed');
+  } else {
+    await fixture.close(true);
+    check('first native process stopped with exit zero after committing a disconnected event');
+  }
   fixture = undefined;
-  check('first native process stopped with exit zero after committing a disconnected event');
 
+  const reopenStarted = performance.now();
   fixture = await startFixture({ ...options, reopen: true });
+  const reopenedFixtureMs = elapsedMs(reopenStarted);
   const secondPid = fixture.pid;
   assert.notEqual(secondPid, firstPid);
   const staleResponse = await get({ ...first, origin: fixture.ready.origin }, sessionPath);
@@ -229,7 +252,19 @@ try {
   check('second native process stopped with exit zero');
   console.log(JSON.stringify({
     status: 'validation', synthetic: true, browser: browserVersion,
-    process_ids: [firstPid, secondPid], exit_codes: [0, 0],
+    shutdown: forceStop ? 'forced' : 'graceful',
+    process_ids: [firstPid, secondPid], exit_codes: [forceStop ? null : 0, 0],
+    first_exit_signal: firstSignal,
+    fixture_size: { tasks: before.data.tasks.length, sessions: before.data.sessions.length, evidence: before.data.evidence.length },
+    elapsed_ms: {
+      fresh_fixture: freshFixtureMs,
+      reopened_fixture: reopenedFixtureMs,
+      first_dashboard: first.dashboardMs,
+      reopened_dashboard: second.dashboardMs,
+      event_round_trip: eventRoundTripMs,
+      revision_to_committed_cursor: revisionToCommittedCursorMs,
+      snapshot_round_trip: queryRoundTripMs,
+    },
     instance_id: after.instance_id, data_generation: after.data_generation, cursor, replayed,
     task: { task_id: reportTask.task_id, status: reportTask.status, row_version: reportTask.row_version },
     revisions: saved.revisions.map(({ report: { report_id, revision, cutoff_sequence, content_hash } }) =>
