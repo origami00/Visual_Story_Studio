@@ -96,6 +96,8 @@ pub(super) async fn overview(
         return unauthorized(&context);
     }
     #[cfg(test)]
+    let read_timing = snapshot.read_timing;
+    #[cfg(test)]
     let encode_started = Instant::now();
     let head = snapshot.bounds.head.to_string();
     let response = envelope(
@@ -127,7 +129,9 @@ pub(super) async fn overview(
         let lock_ms = acquired.duration_since(requested).as_secs_f64() * 1000.0;
         let encode_ms = encode_started.elapsed().as_secs_f64() * 1000.0;
         let timing = format!(
-            "vss_lock;dur={lock_ms:.3}, vss_db;dur={database_ms:.3}, vss_json;dur={encode_ms:.3}"
+            "vss_lock;dur={lock_ms:.3}, vss_db;dur={database_ms:.3}, vss_json;dur={encode_ms:.3}, \
+             vss_project;dur={:.3}, vss_tasks;dur={:.3}, vss_github;dur={:.3}",
+            read_timing.project_ms, read_timing.tasks_ms, read_timing.github_ms,
         );
         let mut response = response;
         response.headers_mut().insert(

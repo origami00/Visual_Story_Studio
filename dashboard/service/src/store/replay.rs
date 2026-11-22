@@ -22,8 +22,19 @@ pub(crate) struct ReplayBounds {
     pub floor: i64,
 }
 
+#[cfg(test)]
+#[derive(Debug)]
+pub(crate) struct SnapshotReadTiming {
+    pub project_ms: f64,
+    pub tasks_ms: f64,
+    #[cfg(windows)]
+    pub github_ms: f64,
+}
+
 #[derive(Debug)]
 pub(crate) struct RoundSnapshot {
+    #[cfg(test)]
+    pub read_timing: SnapshotReadTiming,
     pub bounds: ReplayBounds,
     pub observed_at: String,
     pub name: String,
@@ -176,6 +187,8 @@ impl RoundStore {
         &mut self,
         project: &str,
     ) -> Result<Option<RoundSnapshot>, sqlx::Error> {
+        #[cfg(test)]
+        let project_started = std::time::Instant::now();
         let mut transaction = self.connection.begin().await?;
         let Some((name, repository_id, head, floor, observed_at)) =
             read_project(&mut transaction, &mut self.receipt_window, project).await?
@@ -184,6 +197,8 @@ impl RoundStore {
             return Ok(None);
         };
 
+        #[cfg(test)]
+        let tasks_started = std::time::Instant::now();
         let tasks = sqlx::query(
             "SELECT t.task_uuid, t.task_id, t.title, p.status,
                     CAST(p.row_version AS TEXT) AS row_version,
@@ -215,6 +230,8 @@ impl RoundStore {
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()?;
 
+        #[cfg(test)]
+        let tasks_ms = tasks_started.elapsed().as_secs_f64() * 1000.0;
         let sessions = sqlx::query(
             "SELECT s.session_id, CAST(s.session_number AS TEXT) AS session_number,
                     s.session_status, s.started_at
@@ -245,11 +262,22 @@ impl RoundStore {
                     exit_code: row.try_get("exit_code")?,
                 })
             }).collect::<Result<Vec<_>, sqlx::Error>>()?;
+        #[cfg(all(test, windows))]
+        let github_started = std::time::Instant::now();
         #[cfg(windows)]
         let github_pull_requests =
             crate::collectors::github::project_views(&mut transaction, project).await?;
+        #[cfg(all(test, windows))]
+        let github_ms = github_started.elapsed().as_secs_f64() * 1000.0;
         transaction.commit().await?;
         Ok(Some(RoundSnapshot {
+            #[cfg(test)]
+            read_timing: SnapshotReadTiming {
+                project_ms: tasks_started.duration_since(project_started).as_secs_f64() * 1000.0,
+                tasks_ms,
+                #[cfg(windows)]
+                github_ms,
+            },
             bounds: ReplayBounds { head, floor },
             observed_at,
             name,

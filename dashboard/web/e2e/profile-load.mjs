@@ -95,15 +95,17 @@ function postEvent(url, agent, grant, n, scheduled) {
           const writerWaitUs = Number(res.headers['x-vss-qa-writer-wait-us']);
           const transactionUs = Number(res.headers['x-vss-qa-transaction-us']);
           const batchSize = Number(res.headers['x-vss-qa-batch-size']);
-          const committedMs = Number(res.headers['x-vss-qa-committed-ms']);
+          const commitRequestedMs = Number(res.headers['x-vss-qa-commit-requested-ms']);
+          const commitConfirmedMs = Number(res.headers['x-vss-qa-commit-confirmed-ms']);
           assert.ok(data.event_id === id && data.replayed === false && Number.isSafeInteger(sequence) &&
             [elapsedUs, queueWaitUs, writerWaitUs, transactionUs].every(value =>
               Number.isSafeInteger(value) && value >= 0) &&
             queueWaitUs + writerWaitUs + transactionUs <= elapsedUs &&
             Number.isSafeInteger(batchSize) && batchSize >= 1 && batchSize <= 32 &&
-            Number.isSafeInteger(committedMs) && committedMs > 0);
+            Number.isSafeInteger(commitRequestedMs) && commitRequestedMs > 0 &&
+            Number.isSafeInteger(commitConfirmedMs) && commitConfirmedMs >= commitRequestedMs);
           complete({
-            sequence, committedMs, batchSize, processingMs: elapsedUs / 1000,
+            sequence, commitRequestedMs, commitConfirmedMs, batchSize, processingMs: elapsedUs / 1000,
             queueWaitMs: queueWaitUs / 1000, writerWaitMs: writerWaitUs / 1000,
             transactionMs: transactionUs / 1000,
           });
@@ -236,16 +238,31 @@ function timeAtSequence(checkpoints, sequence) {
   return checkpoints[start]?.[1];
 }
 
+function cursorDelayBounds(commitRequested, commitConfirmed, persisted) {
+  if (persisted < commitRequested) return null;
+  // SQLite can make the commit visible before the writer receives confirmation.
+  // Each wall-clock observation has one millisecond of timestamp granularity.
+  return {
+    lower: Math.max(0, persisted - commitConfirmed - 1),
+    upper: persisted - commitRequested + 1,
+  };
+}
+
 function phaseReceipt(phase, receipts, checkpoints, overviewTimings) {
   const accepted = receipts.filter(x => x.sequence !== undefined);
-  const delays = [];
-  let negativeClock = 0;
+  const lowerDelays = [], upperDelays = [];
+  let cursorBeforeCommitRequest = 0, confirmationAfterCursor = 0;
   for (const receipt of accepted) {
     const persisted = timeAtSequence(checkpoints, receipt.sequence);
     if (persisted === undefined) continue;
-    const ms = persisted - receipt.committedMs;
-    if (ms >= 0) delays.push(ms);
-    else negativeClock++;
+    const bounds = cursorDelayBounds(receipt.commitRequestedMs, receipt.commitConfirmedMs, persisted);
+    if (!bounds) {
+      cursorBeforeCommitRequest++;
+      continue;
+    }
+    lowerDelays.push(bounds.lower);
+    upperDelays.push(bounds.upper);
+    if (persisted < receipt.commitConfirmedMs) confirmationAfterCursor++;
   }
   const failures = {};
   for (const receipt of receipts) {
@@ -283,16 +300,21 @@ function phaseReceipt(phase, receipts, checkpoints, overviewTimings) {
     writer_store_lock_wait_ms: rateSummary(accepted.map(x => x.writerWaitMs), 500),
     batch_to_sqlite_commit_ms: rateSummary(accepted.map(x => x.transactionMs), 500),
     accepted_events_by_batch_size: eventsByBatchSize,
-    sqlite_commit_to_edge_cursor_ms: rateSummary(delays, 1000),
+    sqlite_commit_to_edge_cursor_lower_bound_ms: rateSummary(lowerDelays, 1000),
+    sqlite_commit_to_edge_cursor_upper_bound_ms: rateSummary(upperDelays, 1000),
     overview_requests: {
       browser_headers_ms: rateSummary(overviews.map(item => item.headerWait), 500),
       browser_response_ms: rateSummary(overviews.map(item => item.total), 500),
       reader_wait_ms: serverTimings('vss_lock'),
       database_ms: serverTimings('vss_db'),
+      project_read_ms: serverTimings('vss_project'),
+      task_read_ms: serverTimings('vss_tasks'),
+      github_views_ms: serverTimings('vss_github'),
       encoding_ms: serverTimings('vss_json'),
     },
-    missing_sse_timing: accepted.length - delays.length - negativeClock,
-    negative_clock_deltas: negativeClock,
+    missing_sse_timing: accepted.length - upperDelays.length - cursorBeforeCommitRequest,
+    cursor_before_commit_request: cursorBeforeCommitRequest,
+    commit_confirmation_after_cursor: confirmationAfterCursor,
   };
 }
 
@@ -333,6 +355,9 @@ async function run(smoke) {
     state.viewer = await openViewer(browser, fixture);
     await expectCommitted(state.viewer.page, String(history), requestDeadline);
     if (smoke) {
+      assert.deepEqual(cursorDelayBounds(100, 125, 112), { lower: 0, upper: 13 });
+      assert.deepEqual(cursorDelayBounds(100, 125, 135), { lower: 9, upper: 36 });
+      assert.equal(cursorDelayBounds(100, 125, 99), null);
       // The writer has not started. The real projection cannot have advanced.
       await assert.rejects(expectCommitted(state.viewer.page, String(history + 1), 300),
         /Expected committed cursor/);
@@ -382,7 +407,8 @@ async function run(smoke) {
     const functional = integrity && finalCursor && tailCheckpoint &&
       state.rotations.every(item => !item.writer_error && !item.viewer_error);
     const sentAllInWindow = phases.every(phase => phase.sent_in_window === phase.intended_events);
-    const timedAllCursors = phases.every(phase => phase.missing_sse_timing === 0 && phase.negative_clock_deltas === 0);
+    const timedAllCursors = phases.every(phase =>
+      phase.missing_sse_timing === 0 && phase.cursor_before_commit_request === 0);
     console.log(JSON.stringify({
       profile: 'ddp09-native-http-and-edge-load', smoke, synthetic: true,
       platform: process.platform, arch: arch(), os_release: release(), node: process.version,

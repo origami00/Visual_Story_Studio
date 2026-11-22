@@ -140,7 +140,8 @@ struct LoadBatchClock {
     locked_at: Instant,
     transaction_started_at: Instant,
     committed_at: Instant,
-    committed_ms: u128,
+    commit_requested_ms: u128,
+    commit_confirmed_ms: u128,
     size: usize,
 }
 
@@ -150,7 +151,8 @@ struct LoadTiming {
     writer_lock_wait_us: u128,
     transaction_us: u128,
     processing_us: u128,
-    committed_ms: u128,
+    commit_requested_ms: u128,
+    commit_confirmed_ms: u128,
     batch_size: usize,
 }
 
@@ -171,7 +173,8 @@ impl LoadBatchClock {
                 .committed_at
                 .duration_since(request.body_ready_at)
                 .as_micros(),
-            committed_ms: self.committed_ms,
+            commit_requested_ms: self.commit_requested_ms,
+            commit_confirmed_ms: self.commit_confirmed_ms,
             batch_size: self.size,
         }
     }
@@ -185,7 +188,8 @@ impl LoadTiming {
             ("x-vss-qa-writer-wait-us", self.writer_lock_wait_us),
             ("x-vss-qa-transaction-us", self.transaction_us),
             ("x-vss-qa-processing-us", self.processing_us),
-            ("x-vss-qa-committed-ms", self.committed_ms),
+            ("x-vss-qa-commit-requested-ms", self.commit_requested_ms),
+            ("x-vss-qa-commit-confirmed-ms", self.commit_confirmed_ms),
             ("x-vss-qa-batch-size", self.batch_size as u128),
         ] {
             headers.insert(
@@ -332,20 +336,23 @@ impl EventWriter {
                         let transaction_started_at = Instant::now();
                         let receipts = store.append_event_batch(&events).await;
                         #[cfg(test)]
-                        if receipts.is_ok() && batch.iter().any(|item| item.load_clock.is_some()) {
+                        if let Ok(receipts) = receipts.as_ref()
+                            && batch.iter().any(|item| item.load_clock.is_some())
+                        {
                             load_clock = Some(LoadBatchClock {
                                 selected_at,
                                 locked_at,
                                 transaction_started_at,
                                 committed_at: Instant::now(),
-                                committed_ms: std::time::SystemTime::now()
+                                commit_requested_ms: receipts.commit_requested_ms,
+                                commit_confirmed_ms: std::time::SystemTime::now()
                                     .duration_since(std::time::UNIX_EPOCH)
                                     .expect("load host clock")
                                     .as_millis(),
                                 size: batch.len(),
                             });
                         }
-                        receipts.ok().map(|receipts| (observed, receipts))
+                        receipts.ok().map(|receipts| (observed, receipts.entries))
                     }
                     Err(_) => None,
                 }

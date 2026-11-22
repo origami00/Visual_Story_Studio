@@ -278,12 +278,19 @@ pub(crate) enum QueuedWriteError {
 }
 
 #[cfg(windows)]
+pub(crate) struct BatchReceipts {
+    pub entries: Vec<Result<EventReceipt, QueuedWriteError>>,
+    #[cfg(test)]
+    pub commit_requested_ms: u128,
+}
+
+#[cfg(windows)]
 impl RoundStore {
     /// Return individual results only after the shared transaction is durable.
     pub(crate) async fn append_event_batch(
         &mut self,
         entries: &[QueuedEvent<'_>],
-    ) -> Result<Vec<Result<EventReceipt, QueuedWriteError>>, sqlx::Error> {
+    ) -> Result<BatchReceipts, sqlx::Error> {
         use sqlx::Acquire;
         let payloads = entries
             .iter()
@@ -315,8 +322,17 @@ impl RoundStore {
                 }
             }
         }
+        #[cfg(test)]
+        let commit_requested_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("load host clock")
+            .as_millis();
         transaction.commit().await?;
-        Ok(receipts)
+        Ok(BatchReceipts {
+            entries: receipts,
+            #[cfg(test)]
+            commit_requested_ms,
+        })
     }
 }
 
@@ -761,7 +777,7 @@ mod tests {
                 .await
                 .unwrap();
             assert!(matches!(
-                results.as_slice(),
+                results.entries.as_slice(),
                 [
                     Ok(EventReceipt {
                         sequence: 1,
@@ -783,7 +799,7 @@ mod tests {
                 .await
                 .unwrap();
             assert!(matches!(
-                results.as_slice(),
+                results.entries.as_slice(),
                 [
                     Ok(EventReceipt {
                         sequence: 3,
