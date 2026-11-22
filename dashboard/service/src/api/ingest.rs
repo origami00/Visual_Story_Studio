@@ -244,10 +244,18 @@ pub(super) async fn append(
         expected_version: body.expected_version,
         payload_json: body.payload.get(),
     };
+    #[cfg(test)]
+    let lock_timer = load_start.map(|_| Instant::now());
+    #[cfg(test)]
+    let writer_wait_us;
     let (receipt, observed_at) = {
         let Ok(mut slot) = tokio::time::timeout_at(expires_at, state.store.lock()).await else {
             return unauthorized(&context);
         };
+        #[cfg(test)]
+        {
+            writer_wait_us = lock_timer.map(|start| start.elapsed().as_micros());
+        }
         let Some(store) = slot.as_mut() else {
             return unavailable(&context);
         };
@@ -294,6 +302,13 @@ pub(super) async fn append(
         }),
     );
     *response.status_mut() = status;
+    #[cfg(test)]
+    if let Some(wait_us) = writer_wait_us {
+        response.headers_mut().insert(
+            "x-vss-qa-writer-wait-us",
+            wait_us.to_string().parse().unwrap(),
+        );
+    }
     #[cfg(test)]
     if let Some((processing_us, committed_ms)) = timing {
         response.headers_mut().insert(

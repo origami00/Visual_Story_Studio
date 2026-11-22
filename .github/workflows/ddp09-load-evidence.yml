@@ -1,9 +1,9 @@
-name: Dashboard replay candidate sustained and burst evidence
+name: Dashboard read isolation and writer-wait evidence
 
 on:
   push:
     branches:
-      - codex/ddp09-replay-cache-cloud-20261122
+      - codex/ddp09-replay-reader-cloud-20261122
 
 permissions:
   contents: read

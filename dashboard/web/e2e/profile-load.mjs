@@ -91,11 +91,15 @@ function postEvent(url, agent, grant, n, scheduled) {
           const { data } = JSON.parse(raw);
           const sequence = Number(data.sequence_number);
           const elapsedUs = Number(res.headers['x-vss-qa-processing-us']);
+          const writerWaitUs = Number(res.headers['x-vss-qa-writer-wait-us']);
           const committedMs = Number(res.headers['x-vss-qa-committed-ms']);
           assert.ok(data.event_id === id && data.replayed === false && Number.isSafeInteger(sequence) &&
             Number.isSafeInteger(elapsedUs) && elapsedUs >= 0 &&
+            Number.isSafeInteger(writerWaitUs) && writerWaitUs >= 0 && writerWaitUs <= elapsedUs &&
             Number.isSafeInteger(committedMs) && committedMs > 0);
-          complete({ sequence, committedMs, processingMs: elapsedUs / 1000 });
+          complete({
+            sequence, committedMs, processingMs: elapsedUs / 1000, writerWaitMs: writerWaitUs / 1000,
+          });
         } catch {
           complete({ error: 'invalid commit receipt' });
         }
@@ -248,6 +252,8 @@ function phaseReceipt(phase, receipts, checkpoints) {
     accepted: accepted.length, errors: failures,
     offer_delay_ms: rateSummary(receipts.flatMap(x => x.offerLag ?? []), 1000 / phase.rate),
     processing_body_to_sqlite_commit_ms: rateSummary(accepted.map(x => x.processingMs), 500),
+    writer_lock_wait_ms: rateSummary(accepted.map(x => x.writerWaitMs), 500),
+    processing_without_writer_wait_ms: rateSummary(accepted.map(x => x.processingMs - x.writerWaitMs), 500),
     sqlite_commit_to_edge_cursor_ms: rateSummary(delays, 1000),
     missing_sse_timing: accepted.length - delays.length - negativeClock,
     negative_clock_deltas: negativeClock,
