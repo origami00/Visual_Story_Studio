@@ -14,6 +14,8 @@ use tokio::task::JoinHandle;
 use super::*;
 use crate::NewProject;
 
+mod scale;
+
 const ALPHA: &str = "10000000-0000-4000-8000-000000000001";
 const BETA: &str = "10000000-0000-4000-8000-000000000002";
 const NONCE: [u8; 32] = [7; 32];
