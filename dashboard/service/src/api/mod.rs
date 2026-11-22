@@ -26,6 +26,8 @@ const BOOTSTRAP_LIFETIME: Duration = Duration::from_secs(60);
 const TOKEN_LIFETIME: Duration = Duration::from_secs(300);
 const BOOTSTRAP_BODY_LIMIT: usize = 256;
 
+pub(crate) type StoreSlot = Arc<tokio::sync::Mutex<Option<crate::RoundStore>>>;
+
 pub(crate) struct RouterOptions {
     pub authority: String,
     pub identity: crate::StoreIdentity,
@@ -45,13 +47,20 @@ struct HttpState {
     origin: String,
     identity: crate::StoreIdentity,
     project_id: Option<String>,
-    store: Arc<tokio::sync::Mutex<Option<crate::RoundStore>>>,
+    store: StoreSlot,
+    replay_reader: Option<StoreSlot>,
     auth: Mutex<AuthState>,
     adapter: Option<ingest::Credential>,
     report_writer: Option<reports::Credential>,
     browser: Option<Arc<browser::Browser>>,
     commit_watch: watch::Sender<u64>,
     closing: watch::Receiver<bool>,
+}
+
+impl HttpState {
+    fn replay_store(&self) -> &StoreSlot {
+        self.replay_reader.as_ref().unwrap_or(&self.store)
+    }
 }
 
 #[derive(Clone)]
@@ -113,7 +122,8 @@ impl AuthState {
 
 pub(crate) fn router(
     mut options: RouterOptions,
-    store: Arc<tokio::sync::Mutex<Option<crate::RoundStore>>>,
+    store: StoreSlot,
+    replay_reader: Option<StoreSlot>,
 ) -> Router {
     let auth = AuthState::new(&options.bootstrap, Instant::now());
     options.bootstrap.fill(0);
@@ -126,6 +136,7 @@ pub(crate) fn router(
         identity: options.identity,
         project_id: options.project_id,
         store,
+        replay_reader,
         auth: Mutex::new(auth),
         browser: options.browser,
         adapter: options.adapter.map(ingest::Credential::from_options),

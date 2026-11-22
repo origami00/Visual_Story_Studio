@@ -119,6 +119,23 @@ pub(crate) async fn open(
     Ok(connection)
 }
 
+/// Open a live, read-only view after the writer has established the WAL store.
+#[cfg(windows)]
+pub(crate) async fn open_replay_reader(
+    path: &Path,
+    identity: &StoreIdentity,
+) -> Result<SqliteConnection, DatabaseError> {
+    validate_identity(identity)?;
+    let path = absolute_path(path)?;
+    preflight(&path, identity, false).await?;
+    let mut connection = SqliteConnection::connect_with(&options(&path).read_only(true)).await?;
+    if let Err(error) = verify_metadata(&mut connection, identity).await {
+        connection.close().await?;
+        return Err(error);
+    }
+    Ok(connection)
+}
+
 pub(crate) async fn backup(
     source: &Path,
     destination: &Path,

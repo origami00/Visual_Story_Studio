@@ -64,6 +64,16 @@ impl RoundStore {
         Ok(Self::from_connection(database::open(path, identity).await?))
     }
 
+    #[cfg(windows)]
+    pub(crate) async fn open_replay_reader(
+        path: &std::path::Path,
+        identity: &StoreIdentity,
+    ) -> Result<Self, DatabaseError> {
+        Ok(Self::from_connection(
+            database::open_replay_reader(path, identity).await?,
+        ))
+    }
+
     pub async fn backup(
         source: &std::path::Path,
         destination: &std::path::Path,

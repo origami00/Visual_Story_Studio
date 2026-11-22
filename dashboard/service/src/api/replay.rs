@@ -72,7 +72,7 @@ pub(super) async fn overview(
         return invalid(&context);
     }
     let snapshot = {
-        let mut slot = state.store.lock().await;
+        let mut slot = state.replay_store().lock().await;
         let Some(store) = slot.as_mut() else {
             return unavailable(&context);
         };
@@ -129,7 +129,7 @@ pub(super) async fn pull_requests(
         return invalid(&context);
     }
     let snapshot = {
-        let mut slot = state.store.lock().await;
+        let mut slot = state.replay_store().lock().await;
         let Some(store) = slot.as_mut() else {
             return unavailable(&context);
         };
@@ -172,7 +172,7 @@ fn binding_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 async fn replay(state: &HttpState, project: &str, after: i64) -> Result<Option<ReplayBatch>, ()> {
-    let mut slot = state.store.lock().await;
+    let mut slot = state.replay_store().lock().await;
     let store = slot.as_mut().ok_or(())?;
     store.replay_after(project, after).await.map_err(|_| ())
 }
@@ -452,6 +452,7 @@ mod tests {
             },
             project_id: project.map(str::to_owned),
             store: Arc::new(tokio::sync::Mutex::new(None)),
+            replay_reader: None,
             auth: std::sync::Mutex::new(auth),
             adapter: None,
             browser: None,
@@ -519,10 +520,8 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn pull_requests_rechecks_credentials_after_waiting_for_store() {
+    async fn populated_test_store() -> crate::RoundStore {
         use sqlx::Connection;
-        let state = test_state(Some("synthetic-a"));
         let mut connection = sqlx::SqliteConnection::connect("sqlite::memory:")
             .await
             .unwrap();
@@ -532,7 +531,44 @@ mod tests {
             .unwrap();
         sqlx::query("INSERT INTO projects(project_id,repository_id,name) VALUES ('synthetic-a','opaque','fixture')")
             .execute(&mut connection).await.unwrap();
-        *state.store.lock().await = Some(crate::RoundStore::from_connection(connection));
+        crate::RoundStore::from_connection(connection)
+    }
+
+    #[tokio::test]
+    async fn snapshot_and_replay_do_not_wait_for_an_occupied_writer_slot() {
+        let mut state = test_state(Some("synthetic-a"));
+        let mut reader = populated_test_store().await;
+        reader.prepare_receipt_window("synthetic-a").await;
+        Arc::get_mut(&mut state).unwrap().replay_reader =
+            Some(Arc::new(tokio::sync::Mutex::new(Some(reader))));
+        let _writer_guard = state.store.lock().await;
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_str(&format!("Bearer {}", "08".repeat(32))).unwrap(),
+        );
+        tokio::time::timeout(Duration::from_secs(2), async {
+            let snapshot = overview(
+                State(state.clone()),
+                Extension(RequestContext {
+                    request_id: "synthetic-request".into(),
+                }),
+                Uri::from_static("/api/v1/project/overview?snapshot=full"),
+                headers,
+            )
+            .await;
+            assert_eq!(snapshot.status(), StatusCode::OK);
+            let batch = replay(&state, "synthetic-a", 0).await.unwrap().unwrap();
+            assert_eq!(batch.bounds.head, 0);
+        })
+        .await
+        .expect("reader endpoints must not share the held writer lock");
+    }
+
+    #[tokio::test]
+    async fn pull_requests_rechecks_credentials_after_waiting_for_store() {
+        let state = test_state(Some("synthetic-a"));
+        *state.store.lock().await = Some(populated_test_store().await);
         let mut headers = HeaderMap::new();
         headers.insert(
             header::AUTHORIZATION,

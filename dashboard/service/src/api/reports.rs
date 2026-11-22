@@ -541,6 +541,7 @@ mod tests {
             identity,
             project_id: project.map(str::to_owned),
             store: Arc::new(tokio::sync::Mutex::new(None)),
+            replay_reader: None,
             auth: std::sync::Mutex::new(auth),
             adapter: None,
             report_writer: Some(writer),
