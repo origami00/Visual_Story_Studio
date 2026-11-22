@@ -2,12 +2,14 @@
 
 use sqlx::SqliteConnection;
 
+#[derive(Clone)]
 pub(in crate::store) struct ReceiptWindow {
     project: String,
     head: Option<i64>,
     ranges: Vec<ReceiptRange>,
 }
 
+#[derive(Clone)]
 struct ReceiptRange {
     bucket: i64,
     first_sequence: i64,

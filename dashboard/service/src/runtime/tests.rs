@@ -688,18 +688,17 @@ async fn scoped_ingest_and_sse_replay_survive_client_disconnect() {
             csrf: csrf_secret,
         })
         .unwrap();
-    let read_only = runtime
-        .replay_reader
-        .as_mut()
-        .expect("scoped runtime replay reader");
-    let denied = sqlx::query("CREATE TABLE synthetic_reader_write (value INTEGER)")
-        .execute(&mut read_only.connection)
-        .await
-        .unwrap_err();
-    assert_eq!(
-        denied.as_database_error().and_then(|e| e.code()).as_deref(),
-        Some("8")
-    );
+    for reader in [&mut runtime.replay_reader, &mut runtime.stream_reader] {
+        let read_only = reader.as_mut().expect("scoped runtime reader");
+        let denied = sqlx::query("CREATE TABLE synthetic_reader_write (value INTEGER)")
+            .execute(&mut read_only.connection)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            denied.as_database_error().and_then(|e| e.code()).as_deref(),
+            Some("8")
+        );
+    }
 
     let server = serve(runtime).await;
     let mut reader = Client::connect(server.address).await;
