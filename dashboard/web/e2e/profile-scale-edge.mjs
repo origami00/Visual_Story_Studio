@@ -44,9 +44,9 @@ function summarize(readings, target) {
 }
 
 async function run() {
-  assert.ok(process.platform === 'win32' && process.env.GITHUB_ACTIONS === 'true' &&
-    process.env.RUNNER_ENVIRONMENT === 'github-hosted' && /^VssCi[0-9a-f]{12}$/.test(userInfo().username),
-  'test requires a disposable standard Windows CI user');
+  // The PowerShell launcher validates the hosted runner and the child's SID and privileges.
+  assert.ok(process.platform === 'win32' && /^VssCi[0-9a-f]{12}$/.test(userInfo().username),
+    'test requires a disposable standard Windows CI user');
 
   assert.equal(process.argv.length, 4, 'expected package directory and disposable LocalAppData');
   const packageRoot = await realpath(resolve(process.argv[2]));
