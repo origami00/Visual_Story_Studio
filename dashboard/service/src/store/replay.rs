@@ -92,23 +92,22 @@ pub(crate) struct ReplayRow {
 // The floor uses SQLite receipt time, never the source's occurred_at clock.
 // Facts remain append-only: expiry changes the replay boundary, not storage.
 type ProjectRead = (String, String, i64, i64, String);
-
-async fn project_read(
-    connection: &mut SqliteConnection,
-    project: &str,
-) -> Result<Option<ProjectRead>, sqlx::Error> {
-    sqlx::query_as(
-        "SELECT p.name, p.repository_id,
+const PROJECT_READ_SQL: &str = "SELECT p.name, p.repository_id,
            COALESCE((SELECT MAX(sequence_number) FROM development_events), 0),
            COALESCE((SELECT MAX(sequence_number) FROM development_events
                      WHERE project_id = p.project_id
                        AND julianday(received_at) < julianday('now', '-7 days')), 0),
            strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-         FROM projects p WHERE p.project_id = ?",
-    )
-    .bind(project)
-    .fetch_optional(connection)
-    .await
+         FROM projects p WHERE p.project_id = ?";
+
+async fn project_read(
+    connection: &mut SqliteConnection,
+    project: &str,
+) -> Result<Option<ProjectRead>, sqlx::Error> {
+    sqlx::query_as(PROJECT_READ_SQL)
+        .bind(project)
+        .fetch_optional(connection)
+        .await
 }
 
 impl RoundStore {
@@ -282,6 +281,8 @@ impl RoundStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod evidence;
     use crate::store::{InitialTaskStatus, NewDevelopmentSession, NewProject, NewTask};
 
     async fn fixture() -> RoundStore {

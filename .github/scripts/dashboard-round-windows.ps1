@@ -1,7 +1,7 @@
 [CmdletBinding()]
-param([switch]$AsTestUser, [string]$ScaleEdgePackage, [switch]$LoadEvidence)
+param([switch]$AsTestUser, [string]$ScaleEdgePackage, [switch]$LoadEvidence, [switch]$ReplayEvidence)
 
-if ($ScaleEdgePackage -and $LoadEvidence) {
+if (@($ScaleEdgePackage, $LoadEvidence, $ReplayEvidence).Where({ $_ }).Count -gt 1) {
     throw 'Select one Dashboard validation profile.'
 }
 
@@ -51,6 +51,14 @@ if ($AsTestUser) {
     $env:TMP = $testTemp
     $env:Path = "$($test.rust_bin);$($test.git_bin);$PSHOME;$env:Path"
     $env:VSS_FIXTURE_EXE = $test.fixture
+    if ($test.replay_evidence) {
+        Set-Location -LiteralPath $test.workspace
+        $env:VSS_DASHBOARD_FIXTURE_DIST = Join-Path $test.workspace 'dashboard/web/dist'
+        Write-Output 'Running query and first-view diagnostics as the disposable standard Windows user.'
+        Invoke-NativeCheck $test.fixture @('store::replay::tests::evidence', '--include-ignored', '--nocapture', '--test-threads=1')
+        Invoke-NativeCheck $test.node @('dashboard/web/e2e/profile-read-phases.mjs')
+        return
+    }
     if ($test.load_evidence) {
         Set-Location -LiteralPath $test.workspace
         $env:VSS_DASHBOARD_FIXTURE_DIST = Join-Path $test.workspace 'dashboard/web/dist'
@@ -209,7 +217,7 @@ if ($env:VSS_CI_READ_PRIVATE -ceq 'true') {
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 Set-Location -LiteralPath $repo
 $package = if ($ScaleEdgePackage) { (Resolve-Path -LiteralPath $ScaleEdgePackage).Path }
-$testProfile = if ($package -or $LoadEvidence) { @('--release', '--lib') } else { @() }
+$testProfile = if ($package -or $LoadEvidence -or $ReplayEvidence) { @('--release', '--lib') } else { @() }
 $messages = cargo +1.100.0 test --locked --manifest-path dashboard/service/Cargo.toml --target x86_64-pc-windows-msvc --no-run --message-format=json @testProfile
 if ($LASTEXITCODE -ne 0) {
     $messages | ForEach-Object {
@@ -260,6 +268,7 @@ try {
         node = (Get-Command node.exe).Source
         scale_edge_package = $package
         load_evidence = [bool]$LoadEvidence
+        replay_evidence = [bool]$ReplayEvidence
         repository = $env:GITHUB_REPOSITORY
         repository_id = $env:GITHUB_REPOSITORY_ID
         pull_number = $env:VSS_CI_PULL_NUMBER
