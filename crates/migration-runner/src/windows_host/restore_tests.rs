@@ -601,13 +601,14 @@ fn capture_upgrades_preexisting_move_registry_and_preserves_history() {
     );
 }
 
-struct CrossVolumeTarget {
+pub(super) struct CrossVolumeTarget {
     _scope: native_files::fixture_cloud::Scope,
-    directory: TempDir,
+    pub(super) directory: TempDir,
+    pub(super) capture_serial: u64,
     serial: u64,
 }
 
-fn cross_volume_target(
+pub(super) fn cross_volume_target(
     fixture: &Fixture,
     host: &WindowsProjectHost,
     capture: &CaptureReceipt,
@@ -640,11 +641,12 @@ fn cross_volume_target(
     Some(CrossVolumeTarget {
         _scope: scope,
         directory,
+        capture_serial: from,
         serial,
     })
 }
 
-fn active_binding(host: &WindowsProjectHost, registration: &str) -> Binding {
+pub(super) fn active_binding(host: &WindowsProjectHost, registration: &str) -> Binding {
     let registry = Registry::open(host).unwrap();
     let count: i64 = registry
         .db
