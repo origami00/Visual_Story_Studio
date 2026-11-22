@@ -541,8 +541,11 @@ mod tests {
             identity,
             project_id: project.map(str::to_owned),
             store: Arc::new(tokio::sync::Mutex::new(None)),
+            replay_reader: None,
+            stream_reader: None,
             auth: std::sync::Mutex::new(auth),
             adapter: None,
+            event_writes: None,
             report_writer: Some(writer),
             browser: None,
             commit_watch: tokio::sync::watch::channel(0).0,
@@ -931,7 +934,7 @@ mod tests {
         .execute(&mut connection)
         .await
         .unwrap();
-        *state.store.lock().await = Some(crate::RoundStore { connection });
+        *state.store.lock().await = Some(crate::RoundStore::from_connection(connection));
         let mut mounted = Mounted::start(state).await;
         let (status, body) = mounted
             .request("GET", "/api/v1/sessions", Some(8), None, "")

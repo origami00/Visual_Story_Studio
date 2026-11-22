@@ -20,11 +20,13 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 const BOOTSTRAP_LIFETIME: Duration = Duration::from_secs(60);
 const TOKEN_LIFETIME: Duration = Duration::from_secs(300);
 const BOOTSTRAP_BODY_LIMIT: usize = 256;
+
+pub(crate) type StoreSlot = Arc<tokio::sync::Mutex<Option<crate::RoundStore>>>;
 
 pub(crate) struct RouterOptions {
     pub authority: String,
@@ -45,13 +47,28 @@ struct HttpState {
     origin: String,
     identity: crate::StoreIdentity,
     project_id: Option<String>,
-    store: Arc<tokio::sync::Mutex<Option<crate::RoundStore>>>,
+    store: StoreSlot,
+    replay_reader: Option<StoreSlot>,
+    stream_reader: Option<StoreSlot>,
     auth: Mutex<AuthState>,
-    adapter: Option<ingest::Credential>,
+    adapter: Option<Arc<ingest::Credential>>,
+    event_writes: Option<mpsc::Sender<ingest::PendingWrite>>,
     report_writer: Option<reports::Credential>,
     browser: Option<Arc<browser::Browser>>,
     commit_watch: watch::Sender<u64>,
     closing: watch::Receiver<bool>,
+}
+
+impl HttpState {
+    fn replay_store(&self) -> &StoreSlot {
+        self.replay_reader.as_ref().unwrap_or(&self.store)
+    }
+
+    fn stream_store(&self) -> &StoreSlot {
+        self.stream_reader
+            .as_ref()
+            .unwrap_or_else(|| self.replay_store())
+    }
 }
 
 #[derive(Clone)]
@@ -113,28 +130,37 @@ impl AuthState {
 
 pub(crate) fn router(
     mut options: RouterOptions,
-    store: Arc<tokio::sync::Mutex<Option<crate::RoundStore>>>,
-) -> Router {
+    store: StoreSlot,
+    replay_reader: Option<StoreSlot>,
+    stream_reader: Option<StoreSlot>,
+) -> (Router, ingest::EventWriter) {
     let auth = AuthState::new(&options.bootstrap, Instant::now());
     options.bootstrap.fill(0);
     let report_writer = options.report_writer.map(|writer| {
         reports::Credential::from_options(writer, &options.identity, options.project_id.as_deref())
     });
+    let commit_watch = watch::channel(0).0;
+    let (event_writes, writer) = ingest::EventWriter::new(Arc::clone(&store), commit_watch.clone());
     let state = Arc::new(HttpState {
         origin: format!("http://{}", options.authority),
         authority: options.authority,
         identity: options.identity,
         project_id: options.project_id,
         store,
+        replay_reader,
+        stream_reader,
         auth: Mutex::new(auth),
         browser: options.browser,
-        adapter: options.adapter.map(ingest::Credential::from_options),
+        adapter: options
+            .adapter
+            .map(|options| Arc::new(ingest::Credential::from_options(options))),
+        event_writes: Some(event_writes),
         report_writer,
-        commit_watch: watch::channel(0).0,
+        commit_watch,
         closing: options.closing,
     });
 
-    routes(state)
+    (routes(state), writer)
 }
 
 fn routes(state: Arc<HttpState>) -> Router {

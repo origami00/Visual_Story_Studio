@@ -107,6 +107,8 @@ pub struct Runtime {
     identity: StoreIdentity,
     options: LaunchOptions,
     store: RoundStore,
+    replay_reader: Option<RoundStore>,
+    stream_reader: Option<RoundStore>,
     lease: Arc<Lease>,
     adapter: Option<AdapterOptions>,
     report_writer: Option<ReportWriterOptions>,
@@ -162,6 +164,8 @@ impl Runtime {
 
         let (identity, mut store) =
             open_bound_store(&root, &files, state, options.environment).await?;
+        let mut replay_reader = None;
+        let mut stream_reader = None;
         if let Some(project) = options.project_id.as_deref() {
             match store.observe_scope(project).await {
                 Ok(Some(_)) => {}
@@ -173,6 +177,13 @@ impl Runtime {
                     });
                 }
             }
+            match RoundStore::open_replay_readers(&files.database, &identity, project).await {
+                Ok((snapshot, stream)) => {
+                    replay_reader = Some(snapshot);
+                    stream_reader = stream;
+                }
+                Err(_) => store.prepare_receipt_window(project).await,
+            }
         }
 
         Ok(Self {
@@ -181,6 +192,8 @@ impl Runtime {
             identity,
             options,
             store,
+            replay_reader,
+            stream_reader,
             adapter: None,
             report_writer: None,
             browser: None,
@@ -323,14 +336,18 @@ impl Runtime {
             identity,
             options,
             store,
+            replay_reader,
+            stream_reader,
             lease,
             adapter,
             report_writer,
             browser,
         } = self;
         let store = Arc::new(Mutex::new(Some(store)));
+        let replay_reader = replay_reader.map(|reader| Arc::new(Mutex::new(Some(reader))));
+        let stream_reader = stream_reader.map(|reader| Arc::new(Mutex::new(Some(reader))));
         let (close_streams, closing) = watch::channel(false);
-        let app = api::router(
+        let (app, event_writer) = api::router(
             api::RouterOptions {
                 authority: address.to_string(),
                 identity,
@@ -342,8 +359,16 @@ impl Runtime {
                 closing,
             },
             Arc::clone(&store),
-        )
-        .layer(Extension(Arc::clone(&lease)));
+            replay_reader.clone(),
+            stream_reader.clone(),
+        );
+        let app = app.layer(Extension(Arc::clone(&lease)));
+        let (writer_stop, stop_writer) = oneshot::channel();
+        let writer_lease = Arc::clone(&lease);
+        let writer_task = tokio::spawn(async move {
+            event_writer.run(stop_writer).await;
+            drop(writer_lease);
+        });
         let (begin_drain, drain_signal) = oneshot::channel();
         let draining = {
             let service = axum::serve(listener, app)
@@ -368,13 +393,24 @@ impl Runtime {
         // is still draining or the server returned an error. Keep the lease
         // throughout the explicit SQLite close in every branch.
         close_streams.send_replace(true);
-        let database = store.lock().await.take();
-        let closed = match database {
-            Some(database) => database.close().await.map_err(RuntimeError::Storage),
-            None => Ok(()),
+        let _ = writer_stop.send(());
+        let writer_finished = writer_task.await.map_err(|_| RuntimeError::ServiceTask);
+        let stream = match stream_reader {
+            Some(slot) => slot.lock().await.take(),
+            None => None,
         };
+        let reader = match replay_reader {
+            Some(slot) => slot.lock().await.take(),
+            None => None,
+        };
+        let writer = store.lock().await.take();
+        let mut closed = Ok(());
+        for database in [stream, reader, writer].into_iter().flatten() {
+            let result = database.close().await.map_err(RuntimeError::Storage);
+            closed = closed.and(result);
+        }
         drop(lease);
-        draining.and(closed)
+        draining.and(writer_finished).and(closed)
     }
 }
 

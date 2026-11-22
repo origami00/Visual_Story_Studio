@@ -8,12 +8,14 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{error::Category, json, value::RawValue};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use super::{
-    HttpState, RequestContext, decode_secret, digest_matches, envelope, error, secret_digest,
-    single_header, unauthorized, unavailable, valid_origin,
+    HttpState, RequestContext, StoreSlot, decode_secret, digest_matches, envelope, error,
+    secret_digest, single_header, unauthorized, unavailable, valid_origin,
 };
-use crate::{AgentExecution, EventInput, EventKind, EventScope, EventWriteError};
+use crate::store::{QueuedEvent, QueuedWriteError};
+use crate::{AgentExecution, EventInput, EventKind, EventReceipt, EventScope, EventWriteError};
 
 const ADAPTER_LIFETIME: Duration = Duration::from_secs(300);
 const EVENT_REQUEST_LIMIT: usize = 64 * 1024;
@@ -85,6 +87,157 @@ struct AppendRequest {
     source_sequence: Option<i64>,
     expected_version: Option<i64>,
     payload: Box<RawValue>,
+}
+
+const WRITE_QUEUE_CAPACITY: usize = 128;
+const WRITE_BATCH_LIMIT: usize = 32;
+
+type WriteResponse = Result<(EventReceipt, String), QueuedWriteError>;
+
+pub(super) struct PendingWrite {
+    credential: Arc<Credential>,
+    key: String,
+    kind: EventKind,
+    body: AppendRequest,
+    reply: oneshot::Sender<WriteResponse>,
+}
+
+impl PendingWrite {
+    fn event(&self) -> QueuedEvent<'_> {
+        let credential = &self.credential;
+        let body = &self.body;
+        QueuedEvent {
+            expires_at: credential.expires_at,
+            scope: EventScope {
+                project_id: &credential.project_id,
+                source_id: &credential.source_id,
+                principal_id: &credential.principal_id,
+            },
+            event: EventInput {
+                schema_version: body.schema_version,
+                event_id: &body.event_id,
+                kind: self.kind,
+                idempotency_key: &self.key,
+                development_session_id: &credential.development_session_id,
+                task_uuid: body.task_uuid.as_deref(),
+                agent: Some(AgentExecution {
+                    agent_uuid: &credential.agent_uuid,
+                    agent_session_id: &credential.agent_session_id,
+                }),
+                occurred_at: &body.occurred_at,
+                correlation_id: body.correlation_id.as_deref(),
+                source_epoch: body.source_epoch.as_deref(),
+                source_sequence: body.source_sequence,
+                expected_version: body.expected_version,
+                payload_json: body.payload.get(),
+            },
+        }
+    }
+}
+
+pub(crate) struct EventWriter {
+    store: StoreSlot,
+    commit_watch: watch::Sender<u64>,
+    pending: mpsc::Receiver<PendingWrite>,
+}
+
+impl EventWriter {
+    pub(super) fn new(
+        store: StoreSlot,
+        commit_watch: watch::Sender<u64>,
+    ) -> (mpsc::Sender<PendingWrite>, Self) {
+        let (sender, pending) = mpsc::channel(WRITE_QUEUE_CAPACITY);
+        (
+            sender,
+            Self {
+                store,
+                commit_watch,
+                pending,
+            },
+        )
+    }
+
+    pub(crate) async fn run(mut self, mut stop: oneshot::Receiver<()>) {
+        loop {
+            let first = tokio::select! {
+                biased;
+                _ = &mut stop => break,
+                next = self.pending.recv() => match next {
+                    Some(item) => item,
+                    None => break,
+                },
+            };
+            let mut batch = Vec::with_capacity(WRITE_BATCH_LIMIT);
+            batch.push(first);
+            while batch.len() < WRITE_BATCH_LIMIT {
+                match self.pending.try_recv() {
+                    Ok(item) => batch.push(item),
+                    Err(_) => break,
+                }
+            }
+            batch.retain(|item| !item.reply.is_closed());
+            let Some(deadline) = batch.iter().map(|item| item.credential.expires_at).max() else {
+                continue;
+            };
+            let slot = tokio::select! {
+                biased;
+                _ = &mut stop => break,
+                locked = tokio::time::timeout_at(deadline.into(), self.store.lock()) => locked,
+            };
+            match slot {
+                Ok(slot) => self.write(slot, batch).await,
+                Err(_) => {
+                    for item in batch {
+                        let _ = item.reply.send(Err(QueuedWriteError::Expired));
+                    }
+                }
+            }
+        }
+    }
+
+    async fn write(
+        &self,
+        mut slot: tokio::sync::MutexGuard<'_, Option<crate::RoundStore>>,
+        mut batch: Vec<PendingWrite>,
+    ) {
+        batch.retain(|item| !item.reply.is_closed());
+        if batch.is_empty() {
+            return;
+        }
+        let result = match slot.as_mut() {
+            Some(store) => {
+                let events = batch.iter().map(PendingWrite::event).collect::<Vec<_>>();
+                match store.observation_time().await {
+                    Ok(observed) => store
+                        .append_event_batch(&events)
+                        .await
+                        .ok()
+                        .map(|receipts| (observed, receipts)),
+                    Err(_) => None,
+                }
+            }
+            None => None,
+        };
+        let Some((observed, receipts)) = result else {
+            for item in batch {
+                let _ = item.reply.send(Err(QueuedWriteError::Unavailable));
+            }
+            return;
+        };
+        if receipts
+            .iter()
+            .any(|r| matches!(r, Ok(receipt) if !receipt.replayed))
+        {
+            self.commit_watch
+                .send_modify(|revision| *revision = revision.saturating_add(1));
+        }
+        drop(slot);
+        for (item, receipt) in batch.into_iter().zip(receipts) {
+            let _ = item
+                .reply
+                .send(receipt.map(|value| (value, observed.clone())));
+        }
+    }
 }
 
 pub(super) async fn append(
@@ -186,54 +339,32 @@ pub(super) async fn append(
         "task.started" => EventKind::TaskStarted,
         _ => return invalid_envelope(),
     };
-    let scope = EventScope {
-        project_id: &credential.project_id,
-        source_id: &credential.source_id,
-        principal_id: &credential.principal_id,
+    let Some(queue) = state.event_writes.as_ref() else {
+        return unavailable(&context);
     };
-    let event = EventInput {
-        schema_version: body.schema_version,
-        event_id: &body.event_id,
+    let event_id = body.event_id.clone();
+    let (reply, outcome) = oneshot::channel();
+    let item = PendingWrite {
+        credential: Arc::clone(credential),
+        key,
         kind,
-        idempotency_key: &key,
-        development_session_id: &credential.development_session_id,
-        task_uuid: body.task_uuid.as_deref(),
-        agent: Some(AgentExecution {
-            agent_uuid: &credential.agent_uuid,
-            agent_session_id: &credential.agent_session_id,
-        }),
-        occurred_at: &body.occurred_at,
-        correlation_id: body.correlation_id.as_deref(),
-        source_epoch: body.source_epoch.as_deref(),
-        source_sequence: body.source_sequence,
-        expected_version: body.expected_version,
-        payload_json: body.payload.get(),
+        body,
+        reply,
     };
-    let (receipt, observed_at) = {
-        let Ok(mut slot) = tokio::time::timeout_at(expires_at, state.store.lock()).await else {
-            return unauthorized(&context);
-        };
-        let Some(store) = slot.as_mut() else {
-            return unavailable(&context);
-        };
-        let observed_at = match store.observation_time().await {
-            Ok(time) => time,
-            Err(_) => return unavailable(&context),
-        };
-        if Instant::now() >= credential.expires_at {
-            return unauthorized(&context);
-        }
-        match store.append_event(scope, event).await {
-            Ok(receipt) => (receipt, observed_at),
-            Err(cause) => return write_error(cause, &context),
-        }
+    match tokio::time::timeout_at(expires_at, queue.send(item)).await {
+        Ok(Ok(())) => (),
+        Ok(Err(_)) => return unavailable(&context),
+        Err(_) => return unauthorized(&context),
+    }
+    let (receipt, observed_at) = match outcome.await {
+        Ok(Ok(result)) => result,
+        Ok(Err(QueuedWriteError::Expired)) => return unauthorized(&context),
+        Ok(Err(QueuedWriteError::Event(cause))) => return write_error(cause, &context),
+        Ok(Err(QueuedWriteError::Unavailable)) | Err(_) => return unavailable(&context),
     };
     let status = if receipt.replayed {
         StatusCode::OK
     } else {
-        state
-            .commit_watch
-            .send_modify(|revision| *revision = revision.saturating_add(1));
         StatusCode::CREATED
     };
     let mut response = envelope(
@@ -242,7 +373,7 @@ pub(super) async fn append(
         observed_at,
         None,
         json!({
-            "event_id": body.event_id,
+            "event_id": event_id,
             "sequence_number": receipt.sequence.to_string(),
             "task_version": receipt.task_version,
             "replayed": receipt.replayed

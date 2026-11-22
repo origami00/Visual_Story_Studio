@@ -673,7 +673,7 @@ async fn scoped_ingest_and_sse_replay_survive_client_disconnect() {
     scoped.project_id = Some(ALPHA.to_owned());
     let writer_secret = [11; 32];
     let csrf_secret = [13; 32];
-    let runtime = Runtime::start_in(fixture.path(), scoped, 0)
+    let mut runtime = Runtime::start_in(fixture.path(), scoped, 0)
         .await
         .unwrap()
         .with_adapter(AdapterOptions {
@@ -688,6 +688,18 @@ async fn scoped_ingest_and_sse_replay_survive_client_disconnect() {
             csrf: csrf_secret,
         })
         .unwrap();
+    for reader in [&mut runtime.replay_reader, &mut runtime.stream_reader] {
+        let read_only = reader.as_mut().expect("scoped runtime reader");
+        let denied = sqlx::query("CREATE TABLE synthetic_reader_write (value INTEGER)")
+            .execute(&mut read_only.connection)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            denied.as_database_error().and_then(|e| e.code()).as_deref(),
+            Some("8")
+        );
+    }
+
     let server = serve(runtime).await;
     let mut reader = Client::connect(server.address).await;
     let (code, bootstrap) = reader.bootstrap().await;

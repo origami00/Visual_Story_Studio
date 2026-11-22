@@ -437,7 +437,7 @@ mod tests {
             sqlx::query("INSERT INTO development_sessions(project_id, session_id, session_number, initiator) VALUES(?, ?, 1, 'private-principal')")
                 .bind(project).bind(SESSION).execute(&mut db).await.unwrap();
         }
-        RoundStore { connection: db }
+        RoundStore::from_connection(db)
     }
 
     async fn sealed(store: &mut RoundStore, revision: u32, text: &str, corrupt: bool) {
