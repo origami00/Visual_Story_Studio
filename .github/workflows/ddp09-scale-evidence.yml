@@ -1,0 +1,40 @@
+name: Dashboard scale evidence (Windows)
+
+on:
+  push:
+    branches:
+      - codex/ddp09-scale-validation-20261122
+
+permissions:
+  contents: read
+
+jobs:
+  scale-store:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_BUILD_JOBS: '2'
+      EXPECTED_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pin checked-out commit and load the Windows toolchain
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $env:EXPECTED_SHA) { throw 'Unexpected checkout.' }
+          Write-Host "Tested commit $actual"
+          rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc --component rustfmt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc +1.100.0 --version
+          Get-CimInstance Win32_OperatingSystem | Select-Object Version,OSArchitecture
+          Get-CimInstance Win32_Processor | Select-Object Name,NumberOfLogicalProcessors
+          Get-FileHash dashboard/service/Cargo.lock
+      - name: Check formatting and measure the full synthetic store
+        run: |
+          cargo +1.100.0 fmt --manifest-path dashboard/service/Cargo.toml -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./.github/scripts/dashboard-round-windows.ps1 -ScaleOnly

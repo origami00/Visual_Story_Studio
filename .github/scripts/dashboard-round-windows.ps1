@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$AsTestUser)
+param([switch]$AsTestUser, [switch]$ScaleOnly)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -34,6 +34,11 @@ if ($AsTestUser) {
     $env:TEMP = $testTemp
     $env:TMP = $testTemp
     $env:Path = "$($test.rust_bin);$($test.git_bin);$PSHOME;$env:Path"
+    if ($test.scale_only) {
+        Remove-Item Env:VSS_DDP09_SCALE_SMOKE -ErrorAction SilentlyContinue
+        Invoke-NativeCheck $test.fixture @('runtime::tests::scale::profile_full_history', '--ignored', '--exact', '--nocapture')
+        return
+    }
     $env:VSS_FIXTURE_EXE = $test.fixture
     $env:VSS_DASHBOARD_FIXTURE_REPORTS = '1'
     $failedChecks = [Collections.Generic.List[string]]::new()
@@ -113,7 +118,8 @@ if ($env:VSS_CI_READ_PRIVATE -ceq 'true') {
 }
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 Set-Location -LiteralPath $repo
-$messages = cargo +1.100.0 test --locked --manifest-path dashboard/service/Cargo.toml --target x86_64-pc-windows-msvc --no-run --message-format=json
+$scaleArguments = if ($ScaleOnly) { @('--release', '--lib') } else { @() }
+$messages = cargo +1.100.0 test --locked --manifest-path dashboard/service/Cargo.toml --target x86_64-pc-windows-msvc --no-run --message-format=json @scaleArguments
 if ($LASTEXITCODE -ne 0) {
     $messages | ForEach-Object {
         $message = $_ | ConvertFrom-Json
@@ -160,7 +166,8 @@ try {
         test_binaries = @($artifacts | Select-Object -ExpandProperty executable)
         rust_bin = Join-Path $rustRoot 'bin'
         git_bin = Split-Path -Parent $gitEntry
-        node = (Get-Command node.exe).Source
+        node = if ($ScaleOnly) { $null } else { (Get-Command node.exe).Source }
+        scale_only = [bool]$ScaleOnly
         repository = $env:GITHUB_REPOSITORY
         repository_id = $env:GITHUB_REPOSITORY_ID
         pull_number = $env:VSS_CI_PULL_NUMBER
