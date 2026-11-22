@@ -1,6 +1,7 @@
 # Candidate Model Validation Matrix
 
-**Status:** Six-model routing policy revised by user on 2026-11-18 based on observed coding performance and relative cost; historical T01/T02 records retained without reinterpretation  
+**Status:** Six-model routing policy revised by user on 2026-11-18 based on observed coding performance and relative cost. Historical T01/T02 records are retained without reinterpretation.
+
 **Repository:** Visual Story Studio  
 **Validation scope:** Codex desktop model availability and user-provided T01 outputs
 
@@ -258,9 +259,11 @@ The exact role-by-role mapping is maintained in `AGENT_ROSTER.md` V1.0 and is au
 This is a user-approved engineering allocation based on T01/T02 evidence and user preference. It is not a claim that each model has been exhaustively tested across every task category. Do not continue model benchmarking unless the user asks. Continue ordinary software testing, code review, security checks and release validation for all actual product changes.
 
 
-## 12. Six-model task-routing decision — 2026-11-18
+## 12. Earlier six-model routing draft — 2026-11-18
 
-The active agent model pool contains exactly six model IDs:
+Sections 13–15 record the approved routing policy. This section preserves the earlier proposal for traceability.
+
+The proposal introduced these six model IDs:
 
 | Task role | Model | Model ID | Intended use |
 |---|---|---|---|
@@ -271,7 +274,7 @@ The active agent model pool contains exactly six model IDs:
 | Specialist | GPT-6.1 Terra | `gpt-6.1-terra` | UI, visual reasoning, interaction and accessibility |
 | Specialist | GPT-6 Luna | `gpt-6-luna` | Documentation, task organization and bounded DevOps support |
 
-Each Codex custom Agent TOML retains one active `model` value; do not invent an array or multi-model field unsupported by the Codex schema. The scheduler/owner may select one of the six model IDs for a given agent invocation or update its active configuration. Current role TOMLs default to GPT-6.2 Astra for Astra-family architecture roles and GPT-6.1 Sol for Sol-family engineering roles, with Terra/Luna unchanged. GPT-6 Astra and GPT-6.2 Sol remain task-level selectable alternatives; GPT-6 Astra is reserved due to its higher overall price.
+Each Codex custom Agent TOML retains one active `model` value. The scheduler or owner may select one of the six model IDs for an invocation or update the role configuration. The earlier proposal used GPT-6.2 Astra as the architecture default and GPT-6.1 Sol as the sole primary coding model. The approved co-primary coding defaults and frontend design roles are recorded below.
 
 Task-based model selection never relaxes task scope, sandbox, permissions, independent QA, CI, PR review or repository-owner merge requirements. Route by task type, observed coding performance, risk and total delivery cost. Escalate complex code to GPT-6 Astra only when expected quality/time gains justify its higher price; use GPT-6.2 Astra for architecture analysis when the blocker is design-level. Do not treat model self-confidence as sufficient evidence.
 
@@ -318,11 +321,4 @@ The user directs that all Visual Story Studio frontend design work be assigned t
 - I02 interaction/accessibility: interaction patterns, keyboard behavior, accessibility design and consistency specifications.
 - I03 UX: creative workflow experience design, usability criteria and UX acceptance.
 
-These five roles now default to `gpt-6.2-astra`. GPT-6.1 Terra remains in the six-model pool for other specialist visual tasks but is no longer the owner/default model for VSS frontend design. Frontend feature implementation remains distributed between GPT-6.1 Sol and GPT-6.2 Sol (e.g. D02/D03), according to the dual-Sol coding allocation. The design authority belongs to GPT-6.2 Astra; implementation authority remains with the assigned coding role. All work remains subject to independent QA and the existing PR/CI/owner review rules.
-
-
-## 15. Frontend design ownership — 2026-11-18
-
-The user directs that all Visual Story Studio frontend design work be assigned to GPT-6.2 Astra. This includes D01 frontend architecture/information architecture, D04 visualization UI design, I01 design systems, I02 interaction/accessibility design, and I03 UX design and acceptance. Their Agent TOMLs now default to `gpt-6.2-astra`.
-
-GPT-6.1 Terra remains in the six-model pool for specialist visual reasoning but no longer owns VSS frontend design. Frontend feature implementation remains with the dual-Sol engineering roles (D02 and D03 among them). GPT-6.2 Astra defines the design/architecture and acceptance specifications; the Sol implementation agents build to those specifications. Keep design decisions, implementation tasks and QA evidence linked, and preserve independent QA, PR/CI and repository-owner review gates.
+These five roles default to `gpt-6.2-astra`. GPT-6.1 Terra remains available for specialist visual work. GPT-6.2 Astra defines the design and acceptance specifications, and the assigned Sol engineering roles (including D02 and D03) implement them. Keep the design decisions, implementation tasks, and QA evidence linked. The existing independent QA, PR, CI, and repository-owner review rules apply.
