@@ -25,14 +25,14 @@ const tasks = snapshot => snapshot.data.tasks;
 const replayTask = snapshot => tasks(snapshot).find(task => task.task_id === 'DDP-03');
 const elapsedMs = start => Math.round((performance.now() - start) * 10) / 10;
 
-async function requirePlainDirectory(path) {
+export async function requirePlainDirectory(path) {
   const item = await lstat(path);
   const resolved = await realpath(path);
   assert.ok(item.isDirectory() && !item.isSymbolicLink() && resolved.toLowerCase() === path.toLowerCase(),
     'the synthetic Dashboard path must resolve directly to a plain directory');
 }
 
-async function installSyntheticStore(sourceRoot, targetDashboard) {
+export async function installSyntheticStore(sourceRoot, targetDashboard) {
   const shared = join(sourceRoot, 'VisualStoryStudio');
   const dashboard = join(shared, 'Dashboard');
   const source = join(dashboard, 'Development');
@@ -60,7 +60,7 @@ function summarizeStartup(readings) {
   };
 }
 
-async function pair(context, fixture) {
+export async function pair(context, fixture) {
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const navigationStarted = performance.now();
@@ -124,7 +124,7 @@ async function history(viewer) {
 }
 
 // Read the cursor the first Edge viewer actually committed to IndexedDB.
-async function expectCommitted(page, cursor) {
+export async function expectCommitted(page, cursor) {
   await page.waitForFunction(async expected => {
     const entry = (await indexedDB.databases()).find(db => db.name?.startsWith('vss-round-'));
     if (!entry) return false;

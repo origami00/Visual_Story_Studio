@@ -1,0 +1,64 @@
+name: Dashboard full-volume Release and Edge evidence
+
+on:
+  push:
+    branches:
+      - codex/ddp09-scale-edge-20261122
+
+permissions:
+  contents: read
+
+jobs:
+  packaged-release-edge:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_BUILD_JOBS: '2'
+      EXPECTED_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: '11.7.0'
+          run_install: false
+      - name: Pin source and build the native Release
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $env:EXPECTED_SHA) { throw 'Unexpected checkout.' }
+          Write-Host "Tested commit $actual"
+          rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc --component rustfmt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc +1.100.0 --version
+          node --version
+          pnpm --version
+          Get-FileHash dashboard/service/Cargo.lock,dashboard/web/pnpm-lock.yaml
+          Get-PSDrive -Name ([IO.Path]::GetPathRoot($env:RUNNER_TEMP).Substring(0,1))
+          cargo +1.100.0 fmt --manifest-path dashboard/service/Cargo.toml -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.100.0 build --locked --release --manifest-path dashboard/service/Cargo.toml --target x86_64-pc-windows-msvc --target-dir dashboard/service/target --bin vss-dashboard
+      - name: Build the locked production web assets
+        working-directory: dashboard/web
+        run: |
+          pnpm install --frozen-lockfile --config.package-import-method=copy --registry=https://registry.npmjs.org
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm build
+      - name: Create a portable verification ZIP and test its extracted copy
+        run: |
+          $target = (Resolve-Path -LiteralPath 'dashboard/service/target').Path
+          $stage = Join-Path $target 'ddp09-scale-edge-package'
+          [void](New-Item -ItemType Directory -Path $stage)
+          Copy-Item -LiteralPath (Join-Path $target 'x86_64-pc-windows-msvc/release/vss-dashboard.exe') -Destination $stage
+          Copy-Item -LiteralPath 'dashboard/web/dist' -Destination $stage -Recurse
+          $archive = Join-Path $target 'ddp09-scale-edge-win-x64.zip'
+          [IO.Compression.ZipFile]::CreateFromDirectory($stage, $archive)
+          Get-FileHash -LiteralPath $archive
+          ./.github/scripts/dashboard-round-windows.ps1 -ScaleEdgePackage $archive

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$AsTestUser)
+param([switch]$AsTestUser, [string]$ScaleEdgePackage)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -47,6 +47,17 @@ if ($AsTestUser) {
     $env:TMP = $testTemp
     $env:Path = "$($test.rust_bin);$($test.git_bin);$PSHOME;$env:Path"
     $env:VSS_FIXTURE_EXE = $test.fixture
+    if ($test.scale_edge_package) {
+        Remove-Item Env:VSS_DDP09_SCALE_SMOKE -ErrorAction SilentlyContinue
+        $packageParent = Join-Path $testTemp ('vss-ddp09-package-' + [Guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $packageParent)
+        $package = Join-Path $packageParent '视觉工作室 测试包'
+        [IO.Compression.ZipFile]::ExtractToDirectory($test.scale_edge_package, $package)
+        Set-Location -LiteralPath $test.workspace
+        Write-Output 'Testing the extracted Release package as a disposable standard Windows user.'
+        Invoke-NativeCheck $test.node @('dashboard/web/e2e/profile-scale-edge.mjs', $package, $localAppData)
+        return
+    }
     $env:VSS_DASHBOARD_FIXTURE_REPORTS = '1'
     $failedChecks = [Collections.Generic.List[string]]::new()
     Write-Output 'Dashboard checks are running as a standard Windows user with a separate profile.'
@@ -183,7 +194,9 @@ if ($env:VSS_CI_READ_PRIVATE -ceq 'true') {
 }
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 Set-Location -LiteralPath $repo
-$messages = cargo +1.100.0 test --locked --manifest-path dashboard/service/Cargo.toml --target x86_64-pc-windows-msvc --no-run --message-format=json
+$package = if ($ScaleEdgePackage) { (Resolve-Path -LiteralPath $ScaleEdgePackage).Path }
+$testProfile = if ($package) { @('--release', '--lib') } else { @() }
+$messages = cargo +1.100.0 test --locked --manifest-path dashboard/service/Cargo.toml --target x86_64-pc-windows-msvc --no-run --message-format=json @testProfile
 if ($LASTEXITCODE -ne 0) {
     $messages | ForEach-Object {
         $message = $_ | ConvertFrom-Json
@@ -231,6 +244,7 @@ try {
         rust_bin = Join-Path $rustRoot 'bin'
         git_bin = Split-Path -Parent $gitEntry
         node = (Get-Command node.exe).Source
+        scale_edge_package = $package
         repository = $env:GITHUB_REPOSITORY
         repository_id = $env:GITHUB_REPOSITORY_ID
         pull_number = $env:VSS_CI_PULL_NUMBER

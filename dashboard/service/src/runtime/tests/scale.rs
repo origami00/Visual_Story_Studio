@@ -131,25 +131,34 @@ fn authenticated_boot(root: &Path, instance: &str) -> f64 {
     elapsed.expect("authenticated startup receipt must match the seeded instance")
 }
 
-#[tokio::test]
-#[ignore = "bounded full-volume synthetic DDP-09 benchmark"]
-async fn profile_full_history() {
-    let smoke = std::env::var_os("VSS_DDP09_SCALE_SMOKE").is_some_and(|v| v == "1");
-    let (tasks, events, samples) = if smoke {
+struct SeededScale {
+    ready: ReadyStatus,
+    sqlite: String,
+    database_bytes: u64,
+}
+
+fn fixture_size(tasks: usize, events: usize) -> Value {
+    json!({
+        "projects": 1, "agents": AGENTS, "open_sessions": SESSIONS,
+        "agent_sessions": SESSIONS, "worktree_records": WORKTREES,
+        "tasks": tasks, "historical_events": events,
+    })
+}
+
+fn profile_size() -> (usize, usize, usize) {
+    if std::env::var_os("VSS_DDP09_SCALE_SMOKE").is_some_and(|value| value == "1") {
         (100, 1_000, 3)
     } else {
         (10_000, 1_000_000, SAMPLES)
-    };
-    let root = tempfile::Builder::new()
-        .prefix("vss-ddp09-scale-")
-        .tempdir()
-        .unwrap();
-    let base = root.path();
-    let seed_started = Instant::now();
+    }
+}
+
+async fn seed_scale_fixture(base: &Path, tasks: usize, events: usize) -> SeededScale {
+    assert!(std::fs::read_dir(base).unwrap().next().is_none());
     let mut runtime = Runtime::start_in(base, launch_options(false), 0)
         .await
         .unwrap();
-    let instance = runtime.ready().instance_id;
+    let ready = runtime.ready();
     let store = &mut runtime.store;
     store
         .register_project(NewProject {
@@ -282,11 +291,49 @@ async fn profile_full_history() {
         .unwrap();
     let database = StoreFiles::in_root(&runtime.lease._root).database;
     runtime.serve(future::ready(())).await.unwrap();
+    SeededScale {
+        ready,
+        sqlite,
+        database_bytes: std::fs::metadata(database).unwrap().len(),
+    }
+}
+
+#[tokio::test]
+#[ignore = "prepares a disposable full-volume store for the native Release package"]
+async fn prepare_release_store() {
+    let root = profile_root();
+    let (tasks, events, _) = profile_size();
+    let started = Instant::now();
+    let seed = seed_scale_fixture(&root, tasks, events).await;
+    println!(
+        "VSS_SCALE_FIXTURE_READY {}",
+        json!({
+            "instance_id": seed.ready.instance_id,
+            "data_generation": seed.ready.data_generation,
+            "sqlite": seed.sqlite,
+            "database_bytes": seed.database_bytes,
+            "seed_ms": milliseconds(started),
+            "dataset": fixture_size(tasks, events),
+        })
+    );
+}
+
+#[tokio::test]
+#[ignore = "bounded full-volume synthetic DDP-09 benchmark"]
+async fn profile_full_history() {
+    let (tasks, events, samples) = profile_size();
+    let root = tempfile::Builder::new()
+        .prefix("vss-ddp09-scale-")
+        .tempdir()
+        .unwrap();
+    let base = root.path();
+    let seed_started = Instant::now();
+    let seed = seed_scale_fixture(base, tasks, events).await;
     let elapsed_seed = milliseconds(seed_started);
     println!("VSS_SCALE_SEEDED {events} events and {tasks} task projections");
 
     let startup: Vec<_> = (0..samples)
-        .map(|_| authenticated_boot(base, &instance))
+        .map(|_| authenticated_boot(base, &seed.ready.instance_id))
         .collect();
     let mut reader = Runtime::start_in(base, launch_options(true), 0)
         .await
@@ -325,12 +372,11 @@ async fn profile_full_history() {
         "{}",
         json!({
             "profile": "ddp09-scale-storage-and-authenticated-native-startup",
-            "smoke": smoke,
-            "sqlite": sqlite,
+            "smoke": tasks != 10_000,
+            "sqlite": seed.sqlite,
             "seed_ms": elapsed_seed,
-            "database_bytes": std::fs::metadata(database).unwrap().len(),
-            "dataset": {"projects": 1, "agents": AGENTS, "open_sessions": SESSIONS,
-                        "worktree_records": WORKTREES, "tasks": tasks, "historical_events": events},
+            "database_bytes": seed.database_bytes,
+            "dataset": fixture_size(tasks, events),
             "startup_to_verified_status_ms": summary(&startup),
             "snapshot_store_query_ms": summary(&overview),
             "tail_store_replay_batch_ms": summary(&tail),
