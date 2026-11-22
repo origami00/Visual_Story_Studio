@@ -33,6 +33,10 @@ async fn serve_load_fixture() {
     assert_eq!(runtime.ready().data_generation, seed.ready.data_generation);
     assert_eq!(runtime.ready().instance_id, seed.ready.instance_id);
     let database = StoreFiles::in_root(&runtime.lease._root).database;
+    let readers = json!({
+        "overview": runtime.replay_reader.is_some(),
+        "sse": runtime.stream_reader.is_some(),
+    });
     let session = synthetic_id(0xa2000000, 1);
     let agent_session = synthetic_id(0xa3000000, 1);
     let agent = synthetic_id(0xa1000000, 1);
@@ -68,6 +72,7 @@ async fn serve_load_fixture() {
                         "data_generation": ready.data_generation,
                         "session_id": session,
                         "dataset": fixture_size(tasks, history),
+                        "readers": readers,
                         "sqlite": seed.sqlite,
                         "seed_ms": seeded_ms,
                         "database_bytes": seed.database_bytes,

@@ -321,6 +321,8 @@ async function run(smoke) {
     'load targets the native fixture loopback listener');
     assert.equal(fixture.ready.project_id, project);
     assert.equal(fixture.ready.session_id, session);
+    assert.deepEqual(fixture.ready.readers, { overview: true, sse: true },
+      'the native fixture must open both read-only connections');
     const history = smoke ? 1000 : 1_000_000;
     assert.deepEqual(fixture.ready.dataset, {
       projects: 1, agents: 30, open_sessions: 10, agent_sessions: 10, worktree_records: 20,
@@ -385,7 +387,8 @@ async function run(smoke) {
       profile: 'ddp09-native-http-and-edge-load', smoke, synthetic: true,
       platform: process.platform, arch: arch(), os_release: release(), node: process.version,
       cpu: cpus()[0]?.model, logical_cpus: cpus().length, memory_bytes: totalmem(), edge: browser.version(),
-      dataset: fixture.ready.dataset, sqlite: fixture.ready.sqlite, database_bytes_before_load: fixture.ready.database_bytes,
+      dataset: fixture.ready.dataset, read_connections: fixture.ready.readers,
+      sqlite: fixture.ready.sqlite, database_bytes_before_load: fixture.ready.database_bytes,
       seed_ms: round(fixture.ready.seed_ms), workload_event: 'agent.started', peak_pending: state.peakPending,
       rotations: state.rotations, audit, integrity, final_cursor_verified: finalCursor,
       final_cursor_transaction_recorded: tailCheckpoint, final_cursor_error: finalCursorError, functional,
@@ -394,7 +397,9 @@ async function run(smoke) {
       acknowledged_ids_match_store: acknowledgedIdsMatchStore, socket_capacity: socketCapacity,
       phases,
     }));
-    if (!functional || !sentAllInWindow || !timedAllCursors) process.exitCode = 1;
+    // The one-second smoke burst reports timer jitter. The full run also
+    // requires every request to be flushed inside its original load window.
+    if (!functional || !timedAllCursors || (!smoke && !sentAllInWindow)) process.exitCode = 1;
   } finally {
     signal.abort();
     try {
