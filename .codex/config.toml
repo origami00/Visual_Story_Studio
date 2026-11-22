@@ -6,6 +6,6 @@ allow_login_shell = false
 web_search = "disabled"
 
 [agents]
-# Deliberate scheduling limits, not a measured concurrency capacity.
-max_concurrent_threads_per_session = 6
+# Permit the project's standard batch of 12 independent tasks.
+max_concurrent_threads_per_session = 12
 max_depth = 1
