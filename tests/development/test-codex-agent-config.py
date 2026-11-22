@@ -9,8 +9,15 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL = {
-    "Astra": ("gpt-6-astra", "high"),
-    "Sol": ("gpt-6.1-sol", "medium"),
+    "Astra": {("gpt-6.2-astra", "high"), ("gpt-6-astra", "high")},
+    "Sol": {("gpt-6.2-sol", "medium"), ("gpt-6.1-sol", "medium")},
+    "Terra": {("gpt-6.1-terra", "medium")},
+    "Luna": {("gpt-6-luna", "low")},
+}
+ALLOWED_MODELS = {model for options in MODEL.values() for model, _ in options}
+DEFAULT_MODEL = {
+    "Astra": ("gpt-6.2-astra", "high"),
+    "Sol": None,
     "Terra": ("gpt-6.1-terra", "medium"),
     "Luna": ("gpt-6-luna", "low"),
 }
@@ -63,8 +70,9 @@ def main():
             f"{role}: description does not identify the registered role",
         )
         require(
-            (config["model"], config["model_reasoning_effort"]) == MODEL[model],
-            f"{role}: model or reasoning effort changed from approved deployment mapping",
+            (config["model"], config["model_reasoning_effort"]) in MODEL[model]
+            and (DEFAULT_MODEL[model] is None or (config["model"], config["model_reasoning_effort"]) == DEFAULT_MODEL[model]),
+            f"{role}: default model or reasoning effort changed from task-specialized default mapping",
         )
         instructions = config["developer_instructions"]
         require(
@@ -92,7 +100,20 @@ def main():
         and all(type(limit) is int for limit in project["agents"].values()),
         "Project Agent defaults changed; review approval, sandbox and dispatch limits",
     )
-    print("PASS: 30 role files, nine departments, model/effort mapping and project defaults")
+    sol_defaults = [tomllib.loads((directory / f"vss_{role.lower()}.toml").read_text(encoding="utf-8"))["model"] for role, _, model in rows if model == "Sol"]
+    require(sol_defaults.count("gpt-6.1-sol") == 8, "Expected eight Sol roles defaulting to GPT-6.1 Sol")
+    require(sol_defaults.count("gpt-6.2-sol") == 7, "Expected seven Sol roles defaulting to GPT-6.2 Sol after frontend design reassignment")
+    astra_defaults = [tomllib.loads((directory / f"vss_{role.lower()}.toml").read_text(encoding="utf-8"))["model"] for role, _, model in rows if model == "Astra"]
+    require(astra_defaults.count("gpt-6.2-astra") == 12, "Expected twelve Astra roles including all five frontend design roles")
+    design_roles = {"D01", "D04", "I01", "I02", "I03"}
+    for role in design_roles:
+        config = tomllib.loads((directory / f"vss_{role.lower()}.toml").read_text(encoding="utf-8"))
+        require(config["model"] == "gpt-6.2-astra", f"{role}: all frontend design roles must use GPT-6.2 Astra")
+    for role in ("D02", "D03"):
+        config = tomllib.loads((directory / f"vss_{role.lower()}.toml").read_text(encoding="utf-8"))
+        require("GPT-6.2 Astra" in config["developer_instructions"], f"{role}: frontend implementation must follow GPT-6.2 Astra design authority")
+    require(len(ALLOWED_MODELS) == 6, "Expected exactly six selectable model IDs across the model pool")
+    print("PASS: 30 role files, nine departments, six-model pool, dual-Sol defaults and GPT-6.2 Astra frontend-design ownership, task-specialized defaults and model/effort mapping and project defaults")
 
 
 if __name__ == "__main__":

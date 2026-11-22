@@ -1,19 +1,24 @@
 # Candidate Model Validation Matrix
 
-**Status:** Model allocation confirmed by user; T01 and T02 reviewed; no further model benchmark planned  
+**Status:** Six-model routing policy revised by user on 2026-11-18 based on observed coding performance and relative cost. Historical T01/T02 records are retained without reinterpretation.
+
 **Repository:** Visual Story Studio  
 **Validation scope:** Codex desktop model availability and user-provided T01 outputs
 
 ## 1. Model identity and availability
 
-The user confirms all four models can be selected in the Codex desktop app and all reasoning tiers are available.
+The user previously confirmed GPT-6 Astra, GPT-6.1 Sol, GPT-6.1 Terra and GPT-6 Luna as selectable. The six-model pool also includes GPT-6.2 Astra and GPT-6.2 Sol; their live availability still requires confirmation in the current Codex desktop client. On 2026-11-18 the user clarified that GPT-6 Astra and GPT-6.1 Sol have stronger observed coding ability than their corresponding GPT-6.2 models, and GPT-6 Astra has a higher overall price. This is the user's operational evidence and must guide routing; do not infer that newer versions are better coders or cheaper.
 
 | Candidate | Published model ID | Desktop selectable | Reasoning tiers |
 |---|---|---|---|
-| GPT-6 Astra | `gpt-6-astra` | confirmed by user | all tiers confirmed by user |
-| GPT-6.1 Sol | `gpt-6.1-sol` | confirmed by user | all tiers confirmed by user |
-| GPT-6.1 Terra | `gpt-6.1-terra` | confirmed by user | all tiers confirmed by user |
-| GPT-6 Luna | `gpt-6-luna` | confirmed by user | all tiers confirmed by user |
+| GPT-6.2 Astra | `gpt-6.2-astra` | pending live Codex confirmation | pending live Codex confirmation |
+| GPT-6 Astra (lower tier) | `gpt-6-astra` | previously confirmed by user | previously confirmed by user |
+| GPT-6.2 Sol | `gpt-6.2-sol` | pending live Codex confirmation | pending live Codex confirmation |
+| GPT-6.1 Sol (lower tier) | `gpt-6.1-sol` | previously confirmed by user | previously confirmed by user |
+| GPT-6.1 Terra | `gpt-6.1-terra` | previously confirmed by user | previously confirmed by user |
+| GPT-6 Luna | `gpt-6-luna` | previously confirmed by user | previously confirmed by user |
+
+The original T01/T02 benchmark records below refer to the model versions tested at that time and are retained as historical evidence, not as a claim about GPT-6.2. The requested GPT-6.2 model IDs must be confirmed in the current Codex model picker before deployment is considered validated.
 
 The earlier screenshot showed recent use of Sol at Max / 快速, Sol at Max / 标准, and Astra at 高 / 标准. The user later confirmed all four models and all reasoning tiers are selectable.
 
@@ -252,3 +257,68 @@ The user has confirmed that this four-model division is the intended model alloc
 The exact role-by-role mapping is maintained in `AGENT_ROSTER.md` V1.0 and is authoritative for initial deployment.
 
 This is a user-approved engineering allocation based on T01/T02 evidence and user preference. It is not a claim that each model has been exhaustively tested across every task category. Do not continue model benchmarking unless the user asks. Continue ordinary software testing, code review, security checks and release validation for all actual product changes.
+
+
+## 12. Earlier six-model routing draft — 2026-11-18
+
+Sections 13–15 record the approved routing policy. This section preserves the earlier proposal for traceability.
+
+The proposal introduced these six model IDs:
+
+| Task role | Model | Model ID | Intended use |
+|---|---|---|---|
+| Architecture | GPT-6.2 Astra | `gpt-6.2-astra` | High-complexity architecture, cross-module decisions, transaction invariants and high-risk review |
+| Specialist coding | GPT-6 Astra | `gpt-6-astra` | Strong coding capability; higher overall price, so reserve for high-difficulty/high-value implementation and justified escalation |
+| Selective alternative | GPT-6.2 Sol | `gpt-6.2-sol` | Task-level alternative; do not assume it is a stronger coding model or default implementation choice |
+| Default coding | GPT-6.1 Sol | `gpt-6.1-sol` | Ordinary Rust/React, services, APIs, DDL, tests and routine debugging; user reports stronger coding results than GPT-6.2 Sol |
+| Specialist | GPT-6.1 Terra | `gpt-6.1-terra` | UI, visual reasoning, interaction and accessibility |
+| Specialist | GPT-6 Luna | `gpt-6-luna` | Documentation, task organization and bounded DevOps support |
+
+Each Codex custom Agent TOML retains one active `model` value. The scheduler or owner may select one of the six model IDs for an invocation or update the role configuration. The earlier proposal used GPT-6.2 Astra as the architecture default and GPT-6.1 Sol as the sole primary coding model. The approved co-primary coding defaults and frontend design roles are recorded below.
+
+Task-based model selection never relaxes task scope, sandbox, permissions, independent QA, CI, PR review or repository-owner merge requirements. Route by task type, observed coding performance, risk and total delivery cost. Escalate complex code to GPT-6 Astra only when expected quality/time gains justify its higher price; use GPT-6.2 Astra for architecture analysis when the blocker is design-level. Do not treat model self-confidence as sufficient evidence.
+
+The historical T01/T02 tables and scores above describe the versions actually tested at the time. They are not benchmark results for GPT-6.2 and must not be relabelled as such. No new comparative benchmark is authorized by this decision.
+
+
+## 13. User-approved task routing and cost policy — 2026-11-18
+
+| Model | Default task role | Cost/performance handling |
+|---|---|---|
+| GPT-6.1 Sol | Co-primary coding model A | Carries substantial implementation, testing and debugging work; prefer for task types where the user has observed stronger coding performance |
+| GPT-6.2 Sol | Co-primary coding model B | Carries substantial implementation, migration, integration, API, testing and debugging work in parallel; never fallback-only |
+| GPT-6 Astra | Specialist high-capability coding model | User reports stronger coding ability than GPT-6.2 Astra but higher overall price; reserve for high-difficulty/high-impact implementation, critical refactors and difficult defects when expected quality/time gain justifies cost |
+| GPT-6.2 Astra | Architecture and frontend design owner | System design, cross-module reasoning, requirements decomposition, invariants, high-risk design review and all VSS frontend design |
+| GPT-6.1 Terra | Specialist visual model | Remains available for visual reasoning and specialist visual tasks; does not own VSS frontend design |
+| GPT-6 Luna | Documentation/DevOps/triage assistant | Continue bounded support routing |
+
+The role configuration defaults are GPT-6.2 Astra for architecture and all frontend design roles (D01, D04, I01, I02, I03). Sol engineering roles are split across both co-primary coding models: GPT-6.1 Sol owns B02, C02, D02, E01, F03, G03, G04, G05; GPT-6.2 Sol owns B03, B04, C04, D03, E02, E03, G02. The GPT-6 Astra override is cost-sensitive and should be exceptional.
+
+Frontend design authority and implementation authority are deliberately separate: GPT-6.2 Astra owns frontend architecture, information architecture, UI/UX, design systems, visual specifications, interaction/accessibility specifications and UX acceptance. GPT-6.1 Sol and GPT-6.2 Sol implement frontend features according to their assigned engineering roles and the approved design specifications. This does not transfer all frontend coding to Astra.
+
+Routing is based on task type, observed quality, risk and total delivery cost—not model version labels. Track per-task model ID, selection reason, risk, input/output usage when available, retries, test results, review findings, elapsed time, human correction effort and acceptance outcome. Evaluate total cost per accepted delivery rather than token price alone. No new comparative benchmark is required by this policy; normal product QA remains mandatory.
+
+
+## 14. Dual-Sol production allocation — 2026-11-18
+
+The user explicitly requires GPT-6.2 Sol to perform substantial production work. It must not be reduced to an occasional fallback. GPT-6.1 Sol and GPT-6.2 Sol are co-primary coding models. The 15 remaining Sol-family role defaults are split across both models (8/7) after frontend architecture/design roles moved to GPT-6.2 Astra:
+
+- GPT-6.1 Sol: B02 SQL implementation, C02 business services, D02 creative editor, E01 Tauri integration, F03 performance engineering, G03 backend QA, G04 frontend/E2E QA, G05 release acceptance.
+- GPT-6.2 Sol: B03 data migrations, B04 data integrity, C04 API/CLI, D03 story structure UI implementation, E02 project filesystem, E03 application integration, G02 database QA.
+
+Both groups contain substantial implementation and engineering work. The split is an initial non-overlapping workload assignment to enable parallel throughput, not a claim that one Sol model is universally better. The scheduler may assign any suitable task to either Sol model when its workspace and file ownership are isolated. The user-observed advantage of GPT-6.1 Sol should be honored for task types where it has been demonstrated, while GPT-6.2 Sol receives sustained workload rather than waiting for GPT-6.1 Sol to fail.
+
+The updated configuration contract test asserts eight GPT-6.1 Sol roles and seven GPT-6.2 Sol roles, and verifies D01/D04/I01/I02/I03 all default to GPT-6.2 Astra, in addition to allowing all six model IDs and preserving role-family reasoning-effort constraints.
+
+
+## 15. Frontend design ownership — 2026-11-18
+
+The user directs that all Visual Story Studio frontend design work be assigned to GPT-6.2 Astra. This includes:
+
+- D01 frontend architecture: frontend structure, information architecture, component boundaries and overall experience architecture.
+- D04 visualization interface: visual design and interaction specifications for graphs, maps and asset presentation.
+- I01 design system: visual language, component design and design tokens.
+- I02 interaction/accessibility: interaction patterns, keyboard behavior, accessibility design and consistency specifications.
+- I03 UX: creative workflow experience design, usability criteria and UX acceptance.
+
+These five roles default to `gpt-6.2-astra`. GPT-6.1 Terra remains available for specialist visual work. GPT-6.2 Astra defines the design and acceptance specifications, and the assigned Sol engineering roles (including D02 and D03) implement them. Keep the design decisions, implementation tasks, and QA evidence linked. The existing independent QA, PR, CI, and repository-owner review rules apply.

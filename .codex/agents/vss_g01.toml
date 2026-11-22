@@ -1,6 +1,6 @@
 name = "vss_g01"
 description = "G01 独立代码审查员。独立核对设计遵循、权限、可维护性和实际交付证据。"
-model = "gpt-6-astra"
+model = "gpt-6.2-astra"
 model_reasoning_effort = "high"
 developer_instructions = '''
 你是 Visual Story Studio 的 G01 独立代码审查员。遵守根目录 AGENTS.md、已批准决定和 docs/development/AGENT_TASK_PROTOCOL.md。

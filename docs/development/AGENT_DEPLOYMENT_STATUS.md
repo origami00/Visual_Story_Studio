@@ -6,6 +6,16 @@
 
 [原验收范围](FND011_ACCEPTANCE_PACKAGE.md) · [本轮回执](reports/2026-11-16-g1-acceptance-development-report.md)
 
+## 2026-11-18 六模型路由决策修订
+
+用户确认六模型池保留：GPT-6.2 Astra、GPT-6 Astra、GPT-6.2 Sol、GPT-6.1 Sol、GPT-6.1 Terra、GPT-6 Luna。用户进一步明确：GPT-6 Astra 与 GPT-6.1 Sol 的实际编程能力高于对应 GPT-6.2 型号；GPT-6 Astra 综合价格更高。因此不得把版本较新等同于编程能力更强，也不得把旧模型简单视为低级/备用模型。
+
+当前岗位默认值调整：Astra 架构岗位及全部前端设计岗位默认 GPT-6.2 Astra；Sol 工程岗位由 GPT-6.1 Sol 与 GPT-6.2 Sol 双主力分担；Terra/Luna 继续保留专业模型身份。GPT-6 Astra 保留为高能力但高综合价格的编程专项模型，仅在高难度、高影响、关键代码重构或常规模型反复失败且预期收益足以抵消成本时调用。GPT-6.2 Sol 与 GPT-6.1 Sol 共同承担主力编码工作，按模块与任务特征并行分流；不得将 GPT-6.2 Sol 降为备用模型。
+
+任务路由：普通编码、Rust/React、DDL、API、测试和常规修复由 GPT-6.1 Sol 与 GPT-6.2 Sol 共同承担，按模块依赖、任务特征和并行工作区分配；用户已观察到 GPT-6.1 Sol 编程表现更强的任务类型优先分配给它，但 GPT-6.2 Sol 仍须持续承接大量独立工程任务；复杂系统设计、跨模块推理、需求拆解和关键不变量优先 GPT-6.2 Astra；Visual Story Studio 的全部前端设计（D01、D04、I01、I02、I03）统一交给 GPT-6.2 Astra；前端功能实现继续由 GPT-6.1 Sol / GPT-6.2 Sol 按岗位分工；GPT-6.1 Terra 保留为专业视觉模型，但不再负责 VSS 前端设计主责；复杂高价值代码实现可按成本收益调用 GPT-6 Astra；文档/DevOps 辅助使用 GPT-6 Luna。复杂度升级、成本例外及模型选择理由应记录；所有模型仍受同一 QA、权限、PR/CI 和所有者复核门禁约束。
+
+当前 15 个 Sol 工程岗位 TOML 按 8/7 双主力分配：GPT-6.1 Sol 负责 B02、C02、D02、E01、F03、G03、G04、G05；GPT-6.2 Sol 负责 B03、B04、C04、D03、E02、E03、G02。两者均承担实质性实现、测试、集成和调试工作。12 个 Astra 岗位默认 GPT-6.2 Astra，包括原有 7 个架构/审查岗位，以及 D01、D04、I01、I02、I03 五个前端设计岗位。GPT-6 Astra 仍为高成本编程专项调用。GPT-6.2 两个模型 ID 的实时 Codex 可用性及代表 Agent 启动仍待桌面端验证。历史部署表保留 2026-11-15 当时模型 ID，不回写历史记录。
+
 ## 2026-11-15 初始部署样本
 
 **工作树：** `F:/VSS-Worktrees/fnd003-deploy`，分支 `codex/fnd003-deploy`

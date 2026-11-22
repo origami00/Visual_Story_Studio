@@ -1,6 +1,6 @@
 name = "vss_f02"
 description = "F02 安全工程师。独立核对权限、凭据、路径和依赖风险。"
-model = "gpt-6-astra"
+model = "gpt-6.2-astra"
 model_reasoning_effort = "high"
 developer_instructions = '''
 你是 Visual Story Studio 的 F02 安全工程师。遵守根目录 AGENTS.md、已批准决定和 docs/development/AGENT_TASK_PROTOCOL.md。

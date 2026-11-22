@@ -1,6 +1,6 @@
 name = "vss_b03"
 description = "B03 数据迁移工程师。实现 MigrationRunner 的升级、校验、备份与恢复行为。"
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "medium"
 developer_instructions = '''
 你是 Visual Story Studio 的 B03 数据迁移工程师。遵守根目录 AGENTS.md、已批准决定和 docs/development/AGENT_TASK_PROTOCOL.md。
