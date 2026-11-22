@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, realpath, rename, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { startFixture } from './fixture.mjs';
+import { startFixture, startRelease } from './fixture.mjs';
 
 const args = process.argv.slice(2);
 const forceStop = args.length === 1 && args[0] === '--force-stop';
-if (args.length !== 0 && !forceStop) throw new Error('usage: restart-browser.mjs [--force-stop]');
+const releaseLocalData = args.length === 2 && args[0] === '--release-project' ? resolve(args[1]) : undefined;
+if (args.length !== 0 && !forceStop && !releaseLocalData) {
+  throw new Error('usage: restart-browser.mjs [--force-stop | --release-project <disposable LocalAppData>]');
+}
 
 const root = resolve(import.meta.dirname, '../../..');
 const web = resolve(root, 'dashboard/web');
@@ -23,10 +26,47 @@ const agentEventId = '60000000-0000-4000-8000-000000000012';
 const overviewPath = '/api/v1/project/overview';
 const snapshotPath = overviewPath + '?snapshot=full';
 const sessionPath = '/api/v1/sessions/' + sessionId;
+const releasePort = 4310;
+const releaseSamples = 20;
 const tasks = snapshot => snapshot.data.tasks;
 const replayTask = snapshot => tasks(snapshot).find(task => task.task_id === 'DDP-03');
 const check = detail => console.log('PASS ' + detail);
 const elapsedMs = start => Math.round((performance.now() - start) * 10) / 10;
+
+async function requirePlainDirectory(path) {
+  const item = await lstat(path);
+  const resolved = await realpath(path);
+  assert.ok(item.isDirectory() && !item.isSymbolicLink() && resolved.toLowerCase() === path.toLowerCase(),
+    'the synthetic Dashboard path must resolve directly to a plain directory');
+}
+
+async function installSyntheticStore(sourceRoot, targetDashboard) {
+  const shared = join(sourceRoot, 'VisualStoryStudio');
+  const dashboard = join(shared, 'Dashboard');
+  const source = join(dashboard, 'Development');
+  const target = join(targetDashboard, 'Development');
+  for (const path of [sourceRoot, shared, dashboard, source, targetDashboard]) {
+    await requirePlainDirectory(path);
+  }
+  await assert.rejects(lstat(target), { code: 'ENOENT' });
+  await rename(source, target);
+  await requirePlainDirectory(target);
+}
+
+function summarizeStartup(readings) {
+  const sorted = readings.toSorted((a, b) => a - b);
+  const percentile = p => sorted[Math.ceil(sorted.length * p) - 1];
+  return {
+    sample_count: sorted.length,
+    failed: 0,
+    p50_ms: percentile(0.5),
+    p95_ms: percentile(0.95),
+    p99_ms: percentile(0.99),
+    max_ms: sorted.at(-1),
+    over_5000_ms: sorted.filter(ms => ms > 5000).length,
+    readings_ms: readings,
+  };
+}
 
 async function pair(context, fixture) {
   const page = await context.newPage();
@@ -177,6 +217,19 @@ async function replay(viewer, before, cursor, afterTask, watermark) {
 }
 
 const tempRoot = await realpath(tmpdir());
+let releaseDashboard;
+if (releaseLocalData) {
+  assert.ok(process.platform === 'win32' && /^VssCi[0-9a-f]{12}$/.test(userInfo().username),
+    'project-scoped Release verification requires the disposable Windows CI user');
+  assert.ok(tempRoot.toLowerCase() === join(releaseLocalData, 'Temp').toLowerCase(),
+    'the fixture temp directory must be inside the disposable LocalAppData');
+  const releaseShared = join(releaseLocalData, 'VisualStoryStudio');
+  releaseDashboard = join(releaseShared, 'Dashboard');
+  for (const path of [releaseLocalData, tempRoot, releaseShared, releaseDashboard]) {
+    await requirePlainDirectory(path);
+  }
+  await assert.rejects(lstat(join(releaseDashboard, 'Development')), { code: 'ENOENT' });
+}
 const databaseRoot = await mkdtemp(join(tempRoot, 'vss-round-restart-'));
 const options = {
   root, executable, databaseRoot, reports: true,
@@ -194,7 +247,7 @@ try {
   const context = await browser.newContext();
 
   const freshStart = performance.now();
-  fixture = await startFixture(options);
+  fixture = await startFixture(releaseDashboard ? { ...options, port: releasePort, prepareRelease: true } : options);
   const freshFixtureMs = elapsedMs(freshStart);
   const firstPid = fixture.pid;
   const origin = new URL(fixture.ready.origin);
@@ -245,8 +298,28 @@ try {
   fixture = undefined;
 
   const reopenStarted = performance.now();
-  fixture = await startFixture({ ...options, reopen: true, port });
-  const reopenedFixtureMs = elapsedMs(reopenStarted);
+  const releaseReadings = [];
+  if (releaseDashboard) {
+    await installSyntheticStore(databaseRoot, releaseDashboard);
+    const binary = join(root, 'dashboard/service/target/x86_64-pc-windows-msvc/release/vss-dashboard.exe');
+    for (let sample = 1; sample <= releaseSamples; sample++) {
+      fixture = await startRelease({ root, dist: options.dist, executable: binary, projectId });
+      assert.equal(fixture.ready.origin, origin.origin);
+      for (const key of ['project_id', 'instance_id', 'environment', 'data_generation']) {
+        assert.equal(fixture.ready[key], before[key], 'authenticated Release scope: ' + key);
+      }
+      assert.ok(Number.isFinite(fixture.startupMs) && fixture.startupMs > 0, 'valid Release readiness duration');
+      releaseReadings.push(fixture.startupMs);
+      if (sample < releaseSamples) {
+        await fixture.close(true);
+        fixture = undefined;
+      }
+    }
+    check('twenty native Release processes reopened the populated project and reported authenticated readiness');
+  } else {
+    fixture = await startFixture({ ...options, reopen: true, port });
+  }
+  const reopenedFixtureMs = releaseDashboard ? fixture.startupMs : elapsedMs(reopenStarted);
   const secondPid = fixture.pid;
   assert.notEqual(secondPid, firstPid);
   assert.equal(fixture.ready.origin, origin.origin);
@@ -292,6 +365,7 @@ try {
     task: { task_id: reportTask.task_id, status: reportTask.status, row_version: reportTask.row_version },
     revisions: saved.revisions.map(({ report: { report_id, revision, cutoff_sequence, content_hash } }) =>
       ({ report_id, revision, cutoff_sequence, content_hash })),
+    ...(releaseDashboard ? { release_project_startup: summarizeStartup(releaseReadings) } : {}),
   }));
 } catch (error) {
   console.error('FAIL ' + (error instanceof Error ? error.message.split('\n')[0] : 'restart verification'));

@@ -132,6 +132,10 @@ if ($AsTestUser) {
         $first, $second, $staging | Select-Object Origin,Environment,Instance | ConvertTo-Json -Compress
     }
 
+    Invoke-RecordedCheck 'release-project' {
+        Invoke-NativeCheck $test.node @('dashboard/web/e2e/restart-browser.mjs', '--release-project', $localAppData)
+    }
+
     if ($test.github_token) {
         Invoke-RecordedCheck 'private-github' {
             try {
