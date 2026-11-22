@@ -1068,7 +1068,7 @@ async fn browser_fixture() {
     let address = runtime.address;
     let approve = runtime.browser_approver();
     enum FixtureCommand {
-        Event,
+        Event { observation: bool },
         Import { known_coverage: bool },
         SyncGitHub { pull_number: u64 },
         Report(ReportFixtureCommand),
@@ -1119,6 +1119,9 @@ async fn browser_fixture() {
                         }
                         continue;
                     }
+                    let FixtureCommand::Event { observation } = command else {
+                        unreachable!("other fixture commands already handled");
+                    };
                     if empty || reopen {
                         println!("VSS_FIXTURE_EVENT_REJECTED");
                     } else {
@@ -1128,6 +1131,7 @@ async fn browser_fixture() {
                                 address,
                                 &hex::encode(bearer),
                                 &hex::encode(csrf),
+                                observation,
                             ),
                         )
                         .await
@@ -1145,7 +1149,8 @@ async fn browser_fixture() {
                         let mut input = io::stdin().lock();
                         while let Ok(Some(frame)) = control::read_control_frame(&mut input) {
                             let command = match frame.as_slice() {
-                                b"event" => Some(FixtureCommand::Event),
+                                b"event" => Some(FixtureCommand::Event { observation: false }),
+                                b"event-observation" => Some(FixtureCommand::Event { observation: true }),
                                 b"import" => Some(FixtureCommand::Import { known_coverage: true }),
                                 b"import-unknown" => Some(FixtureCommand::Import { known_coverage: false }),
                                 b"github-success" => Some(FixtureCommand::SyncGitHub { pull_number: GITHUB_SUCCESS }),
@@ -1953,7 +1958,26 @@ async fn import_live_receipt(
     assert_eq!(result["run_id"], run_id);
 }
 
-async fn publish_fixture_event(address: SocketAddrV4, bearer: &str, csrf: &str) {
+async fn publish_fixture_event(address: SocketAddrV4, bearer: &str, csrf: &str, observation: bool) {
+    let (event_id, key, kind, occurred_at, version, payload) = if observation {
+        (
+            EVENT_TWO,
+            "fixture-agent-observation",
+            "agent.task_started",
+            "2026-11-18T03:00:02Z",
+            None,
+            serde_json::json!({}),
+        )
+    } else {
+        (
+            EVENT_ONE,
+            "fixture-task-start",
+            "task.started",
+            "2026-11-18T03:00:01Z",
+            Some(0),
+            serde_json::json!({"name": "Synthetic task start"}),
+        )
+    };
     let mut client = Client::connect(address).await;
     let response = client
         .raw(
@@ -1962,14 +1986,14 @@ async fn publish_fixture_event(address: SocketAddrV4, bearer: &str, csrf: &str) 
             Some(bearer),
             &[
                 ("Content-Type", "application/json"),
-                ("Idempotency-Key", "fixture-task-start"),
+                ("Idempotency-Key", key),
                 ("X-VSS-CSRF-Token", csrf),
             ],
             Bytes::from(
                 serde_json::json!({
-                    "event_id": EVENT_ONE, "schema_version": 1, "kind": "task.started",
-                    "occurred_at": "2026-11-18T03:00:01Z", "task_uuid": STREAM_TASK,
-                    "expected_version": 0, "payload": {"name": "Synthetic task start"}
+                    "event_id": event_id, "schema_version": 1, "kind": kind,
+                    "occurred_at": occurred_at, "task_uuid": STREAM_TASK,
+                    "expected_version": version, "payload": payload
                 })
                 .to_string(),
             ),

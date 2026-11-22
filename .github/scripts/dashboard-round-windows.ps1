@@ -96,10 +96,20 @@ if ($AsTestUser) {
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') {
     throw 'The disposable test account is provisioned only on a GitHub-hosted Windows runner.'
 }
-$readToken = $env:VSS_CI_GITHUB_TOKEN
+$readToken = $null
+if ($env:VSS_CI_READ_PRIVATE -ceq 'true') {
+    $readToken = $env:VSS_CI_GITHUB_TOKEN
+}
 Remove-Item Env:VSS_CI_GITHUB_TOKEN -ErrorAction SilentlyContinue
-if ($env:VSS_CI_READ_PRIVATE -ceq 'true' -and -not $readToken) {
-    throw 'The same-repository validation is missing its read-only Actions token.'
+if ($env:VSS_CI_READ_PRIVATE -ceq 'true') {
+    if ($env:GITHUB_EVENT_NAME -cne 'pull_request' -or
+        $env:VSS_CI_PULL_NUMBER -cnotmatch '^[1-9][0-9]*$' -or
+        $env:VSS_CI_PULL_HEAD -cnotmatch '^[0-9a-f]{40}$' -or
+        $env:VSS_CI_PULL_HEAD -cne $env:EXPECTED_SHA -or -not $readToken) {
+        throw 'The private read check requires same-repository PR metadata and its read-only Actions token.'
+    }
+} else {
+    Write-Output 'Private GitHub PR read check skipped outside a same-repository pull request.'
 }
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 Set-Location -LiteralPath $repo

@@ -9,6 +9,14 @@ on:
       - 'scripts/dashboard/start-dashboard.ps1'
       - '.github/scripts/dashboard-round-windows.ps1'
       - '.github/workflows/ddp09-round-windows.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'dashboard/**'
+      - 'scripts/dashboard/start-dashboard.ps1'
+      - '.github/scripts/dashboard-round-windows.ps1'
+      - '.github/workflows/ddp09-round-windows.yml'
 
 permissions:
   contents: read
@@ -16,7 +24,7 @@ permissions:
   checks: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -28,10 +36,11 @@ jobs:
         shell: pwsh
     env:
       CARGO_BUILD_JOBS: '2'
+      EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ env.EXPECTED_SHA }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -42,11 +51,9 @@ jobs:
           version: '11.7.0'
           run_install: false
       - name: Record candidate and install audited Rust toolchain
-        env:
-          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           $actualHead = git rev-parse HEAD
-          if ($LASTEXITCODE -ne 0 -or $actualHead -cne $env:EXPECTED_HEAD) { throw 'Unexpected checkout' }
+          if ($LASTEXITCODE -ne 0 -or $actualHead -cne $env:EXPECTED_SHA) { throw 'Unexpected checkout' }
           Write-Host "Tested commit $actualHead"
           rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc --component rustfmt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -70,6 +77,6 @@ jobs:
         env:
           VSS_CI_PULL_NUMBER: ${{ github.event.pull_request.number }}
           VSS_CI_PULL_HEAD: ${{ github.event.pull_request.head.sha }}
-          VSS_CI_READ_PRIVATE: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
-          VSS_CI_GITHUB_TOKEN: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.token || '' }}
+          VSS_CI_READ_PRIVATE: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+          VSS_CI_GITHUB_TOKEN: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.token || '' }}
         run: ./.github/scripts/dashboard-round-windows.ps1

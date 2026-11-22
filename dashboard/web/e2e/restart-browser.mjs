@@ -18,7 +18,8 @@ if (!executable) throw new Error('Set VSS_FIXTURE_EXE to the prebuilt Windows li
 
 const projectId = '10000000-0000-4000-8000-000000000001';
 const sessionId = '30000000-0000-4000-8000-000000000071';
-const eventId = '60000000-0000-4000-8000-000000000011';
+const taskEventId = '60000000-0000-4000-8000-000000000011';
+const agentEventId = '60000000-0000-4000-8000-000000000012';
 const overviewPath = '/api/v1/project/overview';
 const snapshotPath = overviewPath + '?snapshot=full';
 const sessionPath = '/api/v1/sessions/' + sessionId;
@@ -114,11 +115,15 @@ async function expectCommitted(page, cursor) {
   }, cursor, { polling: 50 });
 }
 
-async function replay(viewer, before, cursor, afterTask) {
+async function replay(viewer, before, cursor, afterTask, watermark) {
   const stop = new AbortController();
   const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(12000)]);
+  const sequences = [];
+  const expected = [
+    { id: taskEventId, type: 'task.updated', sequence: afterTask.last_event_sequence },
+    { id: agentEventId, type: 'agent.task_started', sequence: watermark },
+  ];
   let quiet;
-  let sequence;
   try {
     const response = await fetch(viewer.origin + '/api/v1/events/stream', {
       headers: {
@@ -142,17 +147,23 @@ async function replay(viewer, before, cursor, afterTask) {
         buffer = buffer.slice(end + 2);
         const dataLine = lines.find(line => line.startsWith('data: '));
         if (!dataLine) continue;
-        assert.equal(sequence, undefined, 'only the missing frame may be replayed');
+        const event = expected[sequences.length];
+        assert.ok(event, 'unexpected extra replay frame');
         const frame = JSON.parse(dataLine.slice(6));
-        assert.ok(lines.includes('event: task.updated'), 'task event type');
-        assert.ok(lines.includes('id: ' + afterTask.last_event_sequence), 'persisted SSE sequence');
-        assert.equal(frame.sequence_number, afterTask.last_event_sequence);
-        assert.equal(frame.event_id, eventId);
-        assert.equal(frame.entity_id, afterTask.task_uuid);
-        assert.equal(frame.row_version, afterTask.row_version);
-        assert.equal(frame.projection_delta.last_event_sequence, afterTask.last_event_sequence);
-        sequence = frame.sequence_number;
-        quiet = setTimeout(() => stop.abort(), 350);
+        assert.ok(lines.includes('event: ' + event.type), 'ordered SSE event type');
+        assert.ok(lines.includes('id: ' + event.sequence), 'persisted SSE sequence');
+        assert.equal(frame.sequence_number, event.sequence);
+        assert.equal(frame.event_id, event.id);
+        if (event.type === 'task.updated') {
+          assert.equal(frame.entity_id, afterTask.task_uuid);
+          assert.equal(frame.row_version, afterTask.row_version);
+          assert.equal(frame.projection_delta.last_event_sequence, afterTask.last_event_sequence);
+        } else {
+          assert.equal(frame.task_uuid, afterTask.task_uuid);
+        }
+        sequences.push(frame.sequence_number);
+        // Keep the stream open through a one-second replay poll to catch duplicates.
+        if (sequences.length === expected.length) quiet = setTimeout(() => stop.abort(), 1250);
       }
     }
   } catch (error) {
@@ -161,8 +172,8 @@ async function replay(viewer, before, cursor, afterTask) {
     clearTimeout(quiet);
     stop.abort();
   }
-  assert.equal(sequence, afterTask.last_event_sequence);
-  return sequence;
+  assert.deepEqual(sequences, expected.map(event => event.sequence));
+  return sequences;
 }
 
 const tempRoot = await realpath(tmpdir());
@@ -215,19 +226,21 @@ try {
   const eventStarted = performance.now();
   await fixture.command('event', 'VSS_FIXTURE_EVENT_ACCEPTED');
   const eventRoundTripMs = elapsedMs(eventStarted);
+  await fixture.command('event-observation', 'VSS_FIXTURE_EVENT_ACCEPTED');
   const independentlyObserved = await read(first, snapshotPath);
+  const watermark = independentlyObserved.data.watermark;
   const missed = replayTask(independentlyObserved);
   assert.equal(missed.status, 'in_progress');
-  assert.ok(BigInt(missed.last_event_sequence) > BigInt(cursor));
-  assert.equal(missed.last_event_sequence, independentlyObserved.data.watermark);
+  assert.equal(BigInt(missed.last_event_sequence), BigInt(cursor) + 1n);
+  assert.equal(BigInt(watermark), BigInt(missed.last_event_sequence) + 1n);
   assert.equal(BigInt(missed.row_version), BigInt(replayTask(before).row_version) + 1n);
   let firstSignal = null;
   if (forceStop) {
     firstSignal = await fixture.terminate();
-    check('first native process was forcibly stopped after the disconnected event committed');
+    check('first native process was forcibly stopped after both disconnected events committed');
   } else {
     await fixture.close(true);
-    check('first native process stopped with exit zero after committing a disconnected event');
+    check('first native process stopped with exit zero after committing both disconnected events');
   }
   fixture = undefined;
 
@@ -246,12 +259,12 @@ try {
     assert.equal(after[key], before[key], key);
   }
   assert.ok(after.data.scope_binding === before.data.scope_binding, 'same persisted project binding');
-  assert.equal(after.data.watermark, independentlyObserved.data.watermark);
+  assert.equal(after.data.watermark, watermark);
   assert.deepEqual(tasks(after), tasks(independentlyObserved));
   assert.deepEqual(await history(second), saved);
   check('second process rejects the old bearer, then Edge reopens both unchanged revisions with a new pairing');
-  const replayed = await replay(second, before, cursor, missed);
-  check('Last-Event-ID replays only the unconsumed committed task event from the first process');
+  const replayed = await replay(second, before, cursor, missed, watermark);
+  check('Last-Event-ID replays both committed frames in order without duplicates');
 
   const reportTask = tasks(after).find(task => task.task_uuid === saved.detail.task_uuids[0]);
   assert.ok(reportTask && reportTask.status === 'ready', 'report task must retain its state');
