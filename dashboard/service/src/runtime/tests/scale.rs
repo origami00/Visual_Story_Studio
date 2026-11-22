@@ -131,6 +131,54 @@ fn authenticated_boot(root: &Path, instance: &str) -> f64 {
     elapsed.expect("authenticated startup receipt must match the seeded instance")
 }
 
+async fn read_samples(
+    store: &mut RoundStore,
+    tasks: usize,
+    events: usize,
+    samples: usize,
+) -> (Vec<f64>, Vec<f64>) {
+    let mut overview = Vec::with_capacity(samples);
+    let mut tail = Vec::with_capacity(samples);
+    for _ in 0..samples {
+        let started = Instant::now();
+        let view = store.round_snapshot(ALPHA).await.unwrap().unwrap();
+        overview.push(milliseconds(started));
+        assert_eq!(view.bounds.head, events as i64);
+        assert_eq!(view.tasks.len(), tasks);
+        assert_eq!(view.sessions.len(), SESSIONS);
+
+        let cursor = events as i64 - crate::store::REPLAY_LIMIT as i64;
+        assert!(view.bounds.floor <= cursor);
+        let started = Instant::now();
+        let page = store.replay_after(ALPHA, cursor).await.unwrap().unwrap();
+        tail.push(milliseconds(started));
+        assert_eq!(page.bounds.head, events as i64);
+        assert_eq!(
+            page.events
+                .iter()
+                .map(|row| row.sequence)
+                .collect::<Vec<_>>(),
+            (cursor + 1..=events as i64).collect::<Vec<_>>()
+        );
+    }
+    (overview, tail)
+}
+
+async fn floor_plan(store: &mut RoundStore) -> Vec<String> {
+    use sqlx::Row;
+    sqlx::query(
+        "EXPLAIN QUERY PLAN SELECT MAX(sequence_number) FROM development_events
+         WHERE project_id = ? AND julianday(received_at) < julianday('now', '-7 days')",
+    )
+    .bind(ALPHA)
+    .fetch_all(&mut store.connection)
+    .await
+    .unwrap()
+    .iter()
+    .map(|row| row.get::<String, _>(3))
+    .collect()
+}
+
 #[tokio::test]
 #[ignore = "bounded full-volume synthetic DDP-09 benchmark"]
 async fn profile_full_history() {
@@ -291,35 +339,21 @@ async fn profile_full_history() {
     let mut reader = Runtime::start_in(base, launch_options(true), 0)
         .await
         .unwrap();
-    let mut overview = Vec::with_capacity(samples);
-    let mut tail = Vec::with_capacity(samples);
-    for _ in 0..samples {
-        let started = Instant::now();
-        let view = reader.store.round_snapshot(ALPHA).await.unwrap().unwrap();
-        overview.push(milliseconds(started));
-        assert_eq!(view.bounds.head, events as i64);
-        assert_eq!(view.tasks.len(), tasks);
-        assert_eq!(view.sessions.len(), SESSIONS);
-
-        let cursor = events as i64 - crate::store::REPLAY_LIMIT as i64;
-        assert!(view.bounds.floor <= cursor);
-        let started = Instant::now();
-        let page = reader
-            .store
-            .replay_after(ALPHA, cursor)
-            .await
-            .unwrap()
-            .unwrap();
-        tail.push(milliseconds(started));
-        assert_eq!(page.bounds.head, events as i64);
-        assert_eq!(
-            page.events
-                .iter()
-                .map(|row| row.sequence)
-                .collect::<Vec<_>>(),
-            (cursor + 1..=events as i64).collect::<Vec<_>>()
-        );
-    }
+    sqlx::query("ANALYZE development_events")
+        .execute(&mut reader.store.connection)
+        .await
+        .unwrap();
+    let baseline_plan = floor_plan(&mut reader.store).await;
+    let (overview, tail) = read_samples(&mut reader.store, tasks, events, samples).await;
+    let index_started = Instant::now();
+    sqlx::raw_sql(
+        "CREATE INDEX qa_scale_receipt_window ON development_events(project_id, julianday(received_at), sequence_number);
+         ANALYZE development_events;",
+    ).execute(&mut reader.store.connection).await.unwrap();
+    let index_ms = milliseconds(index_started);
+    let indexed_plan = floor_plan(&mut reader.store).await;
+    let (indexed_overview, indexed_tail) =
+        read_samples(&mut reader.store, tasks, events, samples).await;
     reader.serve(future::ready(())).await.unwrap();
     println!(
         "{}",
@@ -334,7 +368,14 @@ async fn profile_full_history() {
             "startup_to_verified_status_ms": summary(&startup),
             "snapshot_store_query_ms": summary(&overview),
             "tail_store_replay_batch_ms": summary(&tail),
-            "errors": 0
+            "synthetic_index_experiment": {
+            "build_and_analyze_ms": index_ms,
+            "baseline_floor_plan": baseline_plan,
+            "indexed_floor_plan": indexed_plan,
+            "snapshot_store_query_ms": summary(&indexed_overview),
+            "tail_store_replay_batch_ms": summary(&indexed_tail)
+        },
+        "errors": 0
         })
     );
 }
