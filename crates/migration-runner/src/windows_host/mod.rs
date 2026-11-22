@@ -1,5 +1,7 @@
 //! Windows Rust entry point for first registration and NEW.
 mod assets;
+#[cfg(all(test, feature = "command-preview"))]
+mod command;
 mod intake;
 mod native_files;
 mod project;
@@ -40,6 +42,9 @@ const SCHEMA: i64 = 4;
 
 #[cfg(all(feature = "production-host", feature = "d09-preview"))]
 compile_error!("D09 candidate is unavailable for Production");
+
+#[cfg(all(feature = "production-host", feature = "command-preview"))]
+compile_error!("CommandService preview is unavailable for Production");
 
 fn stable_schema() -> i64 {
     SCHEMA
