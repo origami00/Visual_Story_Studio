@@ -404,6 +404,7 @@ fn apply_sample(state: &mut State, sample: &Sample, at: i64) {
 
 /// Return the latest observation for each registered target (up to 256 per project).
 /// SQLite ranks the project's immutable history within the caller's read transaction.
+/// Start with operator sources so the existing project/source index skips agent history.
 pub(crate) async fn project_views(
     db: &mut SqliteConnection,
     project: &str,
@@ -411,10 +412,11 @@ pub(crate) async fn project_views(
     let rows: Vec<(String,i64,bool)>=sqlx::query_as(
         "WITH ranked AS (SELECT e.payload_json, e.task_uuid,e.development_session_id,s.enabled,
          row_number() OVER (PARTITION BY e.task_uuid,e.development_session_id,json_extract(e.payload_json,'$.view.pull_number') ORDER BY e.sequence_number DESC) AS rank
-         FROM development_events e JOIN projects p ON p.project_id=e.project_id
-         JOIN event_sources s ON s.project_id=e.project_id AND s.source_id=e.source_id AND s.principal_id=e.principal_id
+         FROM event_sources s
+         CROSS JOIN development_events e ON e.project_id=s.project_id AND e.source_id=s.source_id AND e.principal_id=s.principal_id
+         JOIN projects p ON p.project_id=e.project_id
          JOIN development_tasks t ON t.project_id=e.project_id AND t.task_uuid=e.task_uuid
-         WHERE e.project_id=? AND p.archived_at IS NULL AND t.archived_at IS NULL AND s.source_kind='operator'
+         WHERE s.project_id=? AND p.archived_at IS NULL AND t.archived_at IS NULL AND s.source_kind='operator'
          AND e.event_type='project.updated' AND json_extract(e.payload_json,'$.component')=?)
          SELECT payload_json,unixepoch('now'),enabled FROM ranked WHERE rank=1
          ORDER BY task_uuid,development_session_id,json_extract(payload_json,'$.view.pull_number') LIMIT ?")
