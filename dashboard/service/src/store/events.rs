@@ -187,6 +187,67 @@ impl EventInput<'_> {
 }
 
 impl RoundStore {
+    /// Bulk-imports valid synthetic historical events for the isolated scale fixture.
+    /// This fixture bypasses live ingestion while preparing its disposable store.
+    #[cfg(test)]
+    pub(crate) async fn seed_scale_history(
+        &mut self,
+        scope: EventScope<'_>,
+        sessions: &[(&str, AgentExecution<'_>)],
+        count: usize,
+    ) -> Result<(), EventWriteError> {
+        let mut tx = self.connection.begin_with("BEGIN IMMEDIATE").await?;
+        let occurred_at: String = sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')")
+            .fetch_one(&mut *tx)
+            .await?;
+        for start in (1..=count).step_by(512) {
+            let mut rows = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+                "INSERT INTO development_events(event_id,project_id,source_id,principal_id,event_type,schema_version,idempotency_key,canonical_hash,development_session_id,agent_session_id,agent_uuid,occurred_at,payload_json) ",
+            );
+            let mut values = Vec::with_capacity(512);
+            for n in start..=(start + 511).min(count) {
+                let (session, agent) = sessions[(n - 1) % sessions.len()];
+                let id = format!("ee000000-0000-4000-8000-{n:012x}");
+                let key = format!("scale-history-{n}");
+                let event = EventInput {
+                    schema_version: 1,
+                    event_id: &id,
+                    kind: EventKind::AgentStarted,
+                    idempotency_key: &key,
+                    development_session_id: session,
+                    task_uuid: None,
+                    agent: Some(agent),
+                    occurred_at: &occurred_at,
+                    correlation_id: None,
+                    source_epoch: None,
+                    source_sequence: None,
+                    expected_version: None,
+                    payload_json: "{}",
+                };
+                let hash = event.canonical(scope, "agent", &event.validated_payload()?)?;
+                values.push((id, key, hash.to_vec(), session, agent));
+            }
+            rows.push_values(values, |mut row, (id, key, hash, session, agent)| {
+                row.push_bind(id)
+                    .push_bind(scope.project_id)
+                    .push_bind(scope.source_id)
+                    .push_bind(scope.principal_id)
+                    .push_bind("agent.started")
+                    .push_bind(1_i64)
+                    .push_bind(key)
+                    .push_bind(hash)
+                    .push_bind(session)
+                    .push_bind(agent.agent_session_id)
+                    .push_bind(agent.agent_uuid)
+                    .push_bind(occurred_at.as_str())
+                    .push_bind("{}");
+            });
+            rows.build().execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Writes the event and any task projection transition in one transaction.
     pub async fn append_event(
         &mut self,

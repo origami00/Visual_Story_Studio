@@ -22,6 +22,20 @@ export async function startFixture({ root, dist, executable, empty = false, repo
   });
 }
 
+export async function startLoadFixture({ root, dist, executable, smoke }) {
+  if (!executable) throw new Error('A built Windows test executable is required');
+  return startProcess({
+    root, executable, native: true,
+    args: ['runtime::tests::scale::load::serve_load_fixture', '--ignored', '--exact', '--nocapture'],
+    readyPrefix: 'VSS_LOAD_READY ', readyTimeout: 300000,
+    env: {
+      ...process.env,
+      VSS_DASHBOARD_FIXTURE_DIST: dist,
+      VSS_DDP09_SCALE_SMOKE: smoke ? '1' : '0',
+    },
+  });
+}
+
 export async function startRelease({ root, dist, executable, projectId }) {
   return startProcess({
     root, executable, native: true, args: ['development', projectId, '--browser-resources', dist],
@@ -48,10 +62,10 @@ async function startProcess({ root, executable, native, args, env, readyPrefix, 
     pending.clear();
   };
   child.stdin.on('error', () => fail());
-  const wait = (prefix, timeout = 60000) => new Promise((resolve, reject) => {
+  const wait = (prefix, timeout = 60000, decode = () => true) => new Promise((resolve, reject) => {
     if (exited) return reject(new Error('fixture exited before checkpoint'));
     if (prefix === readyPrefix && readiness) return resolve(readiness);
-    const item = { prefix, resolve, reject };
+    const item = { prefix, resolve, reject, decode };
     item.timer = setTimeout(() => { pending.delete(item); reject(new Error(`fixture timeout: ${prefix.trim()}`)); }, timeout);
     pending.add(item);
   });
@@ -71,7 +85,13 @@ async function startProcess({ root, executable, native, args, env, readyPrefix, 
       }
     }
     for (const item of pending) if (line.startsWith(item.prefix)) {
-      clearTimeout(item.timer); pending.delete(item); item.resolve(item.prefix === readyPrefix ? readiness : true);
+      clearTimeout(item.timer);
+      pending.delete(item);
+      try {
+        item.resolve(item.prefix === readyPrefix ? readiness : item.decode(line.slice(item.prefix.length)));
+      } catch {
+        item.reject(new Error('invalid fixture checkpoint: ' + item.prefix.trim()));
+      }
     }
   });
   child.on('error', () => { exited = true; fail(); });
@@ -108,8 +128,8 @@ async function startProcess({ root, executable, native, args, env, readyPrefix, 
       pid: child.pid,
       ready,
       startupMs,
-      async command(command, receipt) {
-        const result = wait(receipt);
+      async command(command, receipt, decode) {
+        const result = wait(receipt, 60000, decode);
         if (!exited) child.stdin.write(command + '\n');
         return result;
       },

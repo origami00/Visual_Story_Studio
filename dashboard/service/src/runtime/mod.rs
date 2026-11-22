@@ -110,6 +110,8 @@ pub struct Runtime {
     replay_reader: Option<RoundStore>,
     lease: Arc<Lease>,
     adapter: Option<AdapterOptions>,
+    #[cfg(test)]
+    load_probe: Option<Arc<api::ingest::LoadProbe>>,
     report_writer: Option<ReportWriterOptions>,
     browser: Option<Arc<api::browser::Browser>>,
 }
@@ -192,6 +194,8 @@ impl Runtime {
             store,
             replay_reader,
             adapter: None,
+            #[cfg(test)]
+            load_probe: None,
             report_writer: None,
             browser: None,
             lease: Arc::new(Lease {
@@ -336,6 +340,8 @@ impl Runtime {
             replay_reader,
             lease,
             adapter,
+            #[cfg(test)]
+            load_probe,
             report_writer,
             browser,
         } = self;
@@ -357,6 +363,11 @@ impl Runtime {
             replay_reader.clone(),
         );
         let app = app.layer(Extension(Arc::clone(&lease)));
+        #[cfg(test)]
+        let app = match load_probe {
+            Some(probe) => app.layer(Extension(probe)),
+            None => app,
+        };
         let (writer_stop, stop_writer) = oneshot::channel();
         let writer_lease = Arc::clone(&lease);
         let writer_task = tokio::spawn(async move {

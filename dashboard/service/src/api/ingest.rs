@@ -74,6 +74,33 @@ impl Credential {
     }
 }
 
+/// Test-only control for a sustained run with overlapping, normally expiring grants.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct LoadProbe {
+    grants: std::sync::RwLock<[Option<Arc<Credential>>; 2]>,
+}
+
+#[cfg(test)]
+impl LoadProbe {
+    pub(crate) fn install(&self, options: AdapterOptions) {
+        let mut grants = self.grants.write().expect("load grant lock");
+        let previous = grants[0].take();
+        grants[1] = previous;
+        grants[0] = Some(Arc::new(Credential::from_options(options)));
+    }
+
+    fn credential(&self, headers: &HeaderMap) -> Option<Arc<Credential>> {
+        self.grants
+            .read()
+            .expect("load grant lock")
+            .iter()
+            .flatten()
+            .find(|grant| grant.accepts_bearer(headers))
+            .cloned()
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AppendRequest {
@@ -92,13 +119,90 @@ struct AppendRequest {
 const WRITE_QUEUE_CAPACITY: usize = 128;
 const WRITE_BATCH_LIMIT: usize = 32;
 
-type WriteResponse = Result<(EventReceipt, String), QueuedWriteError>;
+struct WrittenEvent {
+    receipt: EventReceipt,
+    observed_at: String,
+    #[cfg(test)]
+    timing: Option<LoadTiming>,
+}
+
+type WriteResponse = Result<WrittenEvent, QueuedWriteError>;
+
+#[cfg(test)]
+struct LoadRequestClock {
+    body_ready_at: Instant,
+    send_started_at: Instant,
+}
+
+#[cfg(test)]
+struct LoadBatchClock {
+    selected_at: Instant,
+    locked_at: Instant,
+    transaction_started_at: Instant,
+    committed_at: Instant,
+    committed_ms: u128,
+    size: usize,
+}
+
+#[cfg(test)]
+struct LoadTiming {
+    queue_wait_us: u128,
+    writer_lock_wait_us: u128,
+    transaction_us: u128,
+    processing_us: u128,
+    committed_ms: u128,
+    batch_size: usize,
+}
+
+#[cfg(test)]
+impl LoadBatchClock {
+    fn timing(&self, request: &LoadRequestClock) -> LoadTiming {
+        LoadTiming {
+            queue_wait_us: self
+                .selected_at
+                .duration_since(request.send_started_at)
+                .as_micros(),
+            writer_lock_wait_us: self.locked_at.duration_since(self.selected_at).as_micros(),
+            transaction_us: self
+                .committed_at
+                .duration_since(self.transaction_started_at)
+                .as_micros(),
+            processing_us: self
+                .committed_at
+                .duration_since(request.body_ready_at)
+                .as_micros(),
+            committed_ms: self.committed_ms,
+            batch_size: self.size,
+        }
+    }
+}
+
+#[cfg(test)]
+impl LoadTiming {
+    fn write_headers(&self, headers: &mut HeaderMap) {
+        for (name, value) in [
+            ("x-vss-qa-queue-wait-us", self.queue_wait_us),
+            ("x-vss-qa-writer-wait-us", self.writer_lock_wait_us),
+            ("x-vss-qa-transaction-us", self.transaction_us),
+            ("x-vss-qa-processing-us", self.processing_us),
+            ("x-vss-qa-committed-ms", self.committed_ms),
+            ("x-vss-qa-batch-size", self.batch_size as u128),
+        ] {
+            headers.insert(
+                name,
+                value.to_string().parse().expect("numeric timing header"),
+            );
+        }
+    }
+}
 
 pub(super) struct PendingWrite {
     credential: Arc<Credential>,
     key: String,
     kind: EventKind,
     body: AppendRequest,
+    #[cfg(test)]
+    load_clock: Option<LoadRequestClock>,
     reply: oneshot::Sender<WriteResponse>,
 }
 
@@ -179,13 +283,23 @@ impl EventWriter {
             let Some(deadline) = batch.iter().map(|item| item.credential.expires_at).max() else {
                 continue;
             };
+            #[cfg(test)]
+            let selected_at = Instant::now();
             let slot = tokio::select! {
                 biased;
                 _ = &mut stop => break,
                 locked = tokio::time::timeout_at(deadline.into(), self.store.lock()) => locked,
             };
             match slot {
-                Ok(slot) => self.write(slot, batch).await,
+                Ok(slot) => {
+                    self.write(
+                        slot,
+                        batch,
+                        #[cfg(test)]
+                        selected_at,
+                    )
+                    .await
+                }
                 Err(_) => {
                     for item in batch {
                         let _ = item.reply.send(Err(QueuedWriteError::Expired));
@@ -199,20 +313,40 @@ impl EventWriter {
         &self,
         mut slot: tokio::sync::MutexGuard<'_, Option<crate::RoundStore>>,
         mut batch: Vec<PendingWrite>,
+        #[cfg(test)] selected_at: Instant,
     ) {
+        #[cfg(test)]
+        let locked_at = Instant::now();
         batch.retain(|item| !item.reply.is_closed());
         if batch.is_empty() {
             return;
         }
+        #[cfg(test)]
+        let mut load_clock = None;
         let result = match slot.as_mut() {
             Some(store) => {
                 let events = batch.iter().map(PendingWrite::event).collect::<Vec<_>>();
                 match store.observation_time().await {
-                    Ok(observed) => store
-                        .append_event_batch(&events)
-                        .await
-                        .ok()
-                        .map(|receipts| (observed, receipts)),
+                    Ok(observed) => {
+                        #[cfg(test)]
+                        let transaction_started_at = Instant::now();
+                        let receipts = store.append_event_batch(&events).await;
+                        #[cfg(test)]
+                        if receipts.is_ok() && batch.iter().any(|item| item.load_clock.is_some()) {
+                            load_clock = Some(LoadBatchClock {
+                                selected_at,
+                                locked_at,
+                                transaction_started_at,
+                                committed_at: Instant::now(),
+                                committed_ms: std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .expect("load host clock")
+                                    .as_millis(),
+                                size: batch.len(),
+                            });
+                        }
+                        receipts.ok().map(|receipts| (observed, receipts))
+                    }
                     Err(_) => None,
                 }
             }
@@ -233,9 +367,17 @@ impl EventWriter {
         }
         drop(slot);
         for (item, receipt) in batch.into_iter().zip(receipts) {
-            let _ = item
-                .reply
-                .send(receipt.map(|value| (value, observed.clone())));
+            let _ = item.reply.send(receipt.map(|receipt| {
+                WrittenEvent {
+                    receipt,
+                    observed_at: observed.clone(),
+                    #[cfg(test)]
+                    timing: load_clock
+                        .as_ref()
+                        .zip(item.load_clock.as_ref())
+                        .map(|(batch, request)| batch.timing(request)),
+                }
+            }));
         }
     }
 }
@@ -244,6 +386,7 @@ pub(super) async fn append(
     State(state): State<Arc<HttpState>>,
     Extension(context): Extension<RequestContext>,
     path: Result<Path<String>, PathRejection>,
+    #[cfg(test)] probe: Option<Extension<Arc<LoadProbe>>>,
     request: Request,
 ) -> Response {
     let forbidden = || error(StatusCode::FORBIDDEN, "FORBIDDEN", &context.request_id);
@@ -258,7 +401,12 @@ pub(super) async fn append(
     if !valid_origin(headers, &state.origin, true) {
         return forbidden();
     }
-    let Some(credential) = state.adapter.as_ref() else {
+    let credential = state.adapter.as_ref();
+    #[cfg(test)]
+    let load_grant = probe.as_ref().and_then(|probe| probe.credential(headers));
+    #[cfg(test)]
+    let credential = load_grant.as_ref().or(credential);
+    let Some(credential) = credential else {
         return unauthorized(&context);
     };
     if !credential.accepts_bearer(headers) {
@@ -312,6 +460,8 @@ pub(super) async fn append(
         }
         Err(_) => return unauthorized(&context),
     };
+    #[cfg(test)]
+    let body_ready_at = load_grant.is_some().then(Instant::now);
     // Serde structs may also deserialize from arrays. This endpoint takes one object.
     let first = bytes.iter().find(|byte| !byte.is_ascii_whitespace());
     let body: AppendRequest = match serde_json::from_slice(&bytes) {
@@ -349,6 +499,11 @@ pub(super) async fn append(
         key,
         kind,
         body,
+        #[cfg(test)]
+        load_clock: body_ready_at.map(|body_ready_at| LoadRequestClock {
+            body_ready_at,
+            send_started_at: Instant::now(),
+        }),
         reply,
     };
     match tokio::time::timeout_at(expires_at, queue.send(item)).await {
@@ -356,7 +511,12 @@ pub(super) async fn append(
         Ok(Err(_)) => return unavailable(&context),
         Err(_) => return unauthorized(&context),
     }
-    let (receipt, observed_at) = match outcome.await {
+    let WrittenEvent {
+        receipt,
+        observed_at,
+        #[cfg(test)]
+        timing,
+    } = match outcome.await {
         Ok(Ok(result)) => result,
         Ok(Err(QueuedWriteError::Expired)) => return unauthorized(&context),
         Ok(Err(QueuedWriteError::Event(cause))) => return write_error(cause, &context),
@@ -380,6 +540,10 @@ pub(super) async fn append(
         }),
     );
     *response.status_mut() = status;
+    #[cfg(test)]
+    if let Some(timing) = timing {
+        timing.write_headers(response.headers_mut());
+    }
     response
 }
 
