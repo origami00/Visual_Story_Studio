@@ -55,6 +55,7 @@ if ($AsTestUser) {
         [IO.Compression.ZipFile]::ExtractToDirectory($test.scale_edge_package, $package)
         Set-Location -LiteralPath $test.workspace
         Write-Output 'Testing the extracted Release package as a disposable standard Windows user.'
+        Invoke-NativeCheck $test.fixture @('runtime::tests::scale::relocated_scale_fixture_preserves_the_managed_profile', '--exact')
         Invoke-NativeCheck $test.node @('dashboard/web/e2e/profile-scale-edge.mjs', $package, $localAppData)
         return
     }

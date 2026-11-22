@@ -32,7 +32,7 @@ export async function requirePlainDirectory(path) {
     'the synthetic Dashboard path must resolve directly to a plain directory');
 }
 
-export async function installSyntheticStore(sourceRoot, targetDashboard) {
+async function installSyntheticStore(sourceRoot, targetDashboard) {
   const shared = join(sourceRoot, 'VisualStoryStudio');
   const dashboard = join(shared, 'Dashboard');
   const source = join(dashboard, 'Development');

@@ -42,12 +42,32 @@ async function startProcess({ root, executable, native, args, env, readyPrefix, 
   let exitCode;
   let exitSignal;
   const closed = new Promise(resolve => child.once('close', resolve));
-  child.stderr.resume();
+  let releaseStderr = '';
+  child.stderr.on('data', chunk => {
+    if (bootstrap && releaseStderr.length < 1024) {
+      releaseStderr += chunk.toString('utf8').slice(0, 1024 - releaseStderr.length);
+    }
+  });
   const fail = (error = new Error('fixture exited before checkpoint')) => {
     for (const item of pending) { clearTimeout(item.timer); item.reject(error); }
     pending.clear();
   };
-  child.stdin.on('error', () => fail());
+  child.stdin.on('error', () => { if (!bootstrap) fail(); });
+  child.once('close', () => {
+    if (bootstrap) {
+      const labels = [
+        'dashboard path is outside its Windows trust boundary',
+        'dashboard database lifecycle check failed',
+        'dashboard startup I/O failed',
+        'asset path rejected',
+        'the dashboard listen port is in use',
+        'the configured project is absent or invalid',
+        'dashboard authenticated readiness check failed',
+      ];
+      const reason = labels.find(label => releaseStderr.includes(label)) ?? ('exit ' + exitCode);
+      fail(new Error('native Release exited before checkpoint (' + reason + ')'));
+    }
+  });
   const wait = (prefix, timeout = 60000) => new Promise((resolve, reject) => {
     if (exited) return reject(new Error('fixture exited before checkpoint'));
     if (prefix === readyPrefix && readiness) return resolve(readiness);
@@ -79,7 +99,7 @@ async function startProcess({ root, executable, native, args, env, readyPrefix, 
     exited = true;
     exitCode = code;
     exitSignal = signal;
-    fail();
+    if (!bootstrap) fail();
   });
   async function waitForClose() {
     let timer;

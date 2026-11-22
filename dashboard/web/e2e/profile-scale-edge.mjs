@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, realpath, rename } from 'node:fs/promises';
 import { arch, cpus, release, tmpdir, totalmem, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { startRelease } from './fixture.mjs';
-import { expectCommitted, installSyntheticStore, launchRoundBrowser, pair, requirePlainDirectory } from './restart-browser.mjs';
+import { expectCommitted, launchRoundBrowser, pair, requirePlainDirectory } from './restart-browser.mjs';
 
 const projectId = '10000000-0000-4000-8000-000000000001';
 const sampleCount = 20;
@@ -57,14 +57,18 @@ async function run() {
     'extracted package must be in the disposable profile');
 
   const shared = join(localData, 'VisualStoryStudio');
-  const dashboard = join(shared, 'Dashboard');
-  await mkdir(shared);
-  await mkdir(dashboard);
+  await requirePlainDirectory(localData);
+  await assert.rejects(lstat(shared), { code: 'ENOENT' });
   const databaseRoot = await mkdtemp(join(temp, 'vss-ddp09-scale-'));
   await requirePlainDirectory(databaseRoot);
   const fixture = seedHistory(process.env.VSS_FIXTURE_EXE, databaseRoot);
-  console.log('Prepared 1,000,000 synthetic events and 10,000 task projections.');
-  await installSyntheticStore(databaseRoot, dashboard);
+  console.log('Prepared 1,000,000 synthetic events and 10,000 task projections in ' +
+    Math.round(fixture.seed_ms) + ' ms.');
+  const sourceProfile = join(databaseRoot, 'VisualStoryStudio');
+  await requirePlainDirectory(sourceProfile);
+  // The in-volume rename keeps the native Dashboard's protected DACLs.
+  await rename(sourceProfile, shared);
+  await requirePlainDirectory(join(shared, 'Dashboard'));
 
   const executable = join(packageRoot, 'vss-dashboard.exe');
   const dist = join(packageRoot, 'dist');

@@ -384,3 +384,39 @@ async fn profile_full_history() {
         })
     );
 }
+
+#[tokio::test]
+async fn relocated_scale_fixture_preserves_the_managed_profile() {
+    let source = tempfile::tempdir().unwrap();
+    let target = tempfile::tempdir().unwrap();
+    let seed = seed_scale_fixture(source.path(), 2, 16).await;
+    let dashboard = target.path().join("VisualStoryStudio").join("Dashboard");
+    std::fs::create_dir_all(&dashboard).unwrap();
+    let error = Runtime::start_in(target.path(), launch_options(true), 0)
+        .await
+        .err()
+        .expect("a default Windows directory is not a private Dashboard root");
+    assert!(matches!(
+        error,
+        RuntimeError::Path(PathError::UnsafePath(_))
+    ));
+    std::fs::remove_dir(&dashboard).unwrap();
+    std::fs::remove_dir(dashboard.parent().unwrap()).unwrap();
+
+    std::fs::rename(
+        source.path().join("VisualStoryStudio"),
+        target.path().join("VisualStoryStudio"),
+    )
+    .unwrap();
+    let runtime = Runtime::start_in(target.path(), launch_options(true), 0)
+        .await
+        .unwrap();
+    let ready = runtime.ready();
+    assert_eq!(ready.instance_id, seed.ready.instance_id);
+    assert_eq!(ready.data_generation, seed.ready.data_generation);
+    assert_eq!(ready.project_id.as_deref(), Some(ALPHA));
+    runtime
+        .run_verified(future::ready(()), |_| Ok(()))
+        .await
+        .unwrap();
+}
