@@ -9,9 +9,8 @@ import { startRelease } from './fixture.mjs';
 import { expectCommitted, launchRoundBrowser, pair, requirePlainDirectory } from './restart-browser.mjs';
 
 const projectId = '10000000-0000-4000-8000-000000000001';
-const edgeProcessCount = 3;
-const samplesPerProcess = 2;
-const sampleCount = edgeProcessCount * samplesPerProcess;
+const sampleCount = 20;
+const freshEdgeSamples = new Set([0, 7, 14]);
 const expected = {
   agents: 30, agent_sessions: 10, historical_events: 1_000_000,
   open_sessions: 10, projects: 1, tasks: 10_000, worktree_records: 20,
@@ -108,7 +107,7 @@ async function run() {
   let service;
   try {
     for (let sample = 0; sample < sampleCount; sample++) {
-      const freshEdgeProcess = sample % samplesPerProcess === 0;
+      const freshEdgeProcess = freshEdgeSamples.has(sample);
       if (freshEdgeProcess) {
         await browser?.close();
         browser = await launchRoundBrowser();
@@ -185,7 +184,7 @@ async function run() {
       dataset: fixture.dataset, sqlite: fixture.sqlite, database_bytes: fixture.database_bytes,
       seed_ms: fixture.seed_ms, executable_sha256: executableSha256, index_html_sha256: indexSha256,
       attempted: sampleCount, completed: sampleCount, errors: 0,
-      edge_processes: edgeProcessCount, samples_per_process: samplesPerProcess, trials,
+      edge_processes: freshEdgeSamples.size, fresh_process_sample_numbers: [...freshEdgeSamples].map(i => i + 1), trials,
       release_to_authenticated_status_ms: summarize(startup, 5000),
       navigation_to_task_interaction_ms: summarize(firstView, 2000),
       navigation_to_successful_pairing_claim_ms: summarize(claims),
