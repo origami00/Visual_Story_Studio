@@ -37,6 +37,12 @@ section[id]{margin-top:2rem;scroll-margin-top:1rem}
 .task-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);border:1px solid #36423e;border-radius:.55rem;background:#1a211f}
 .task-list{padding:.4rem}
 .task-list button{border:1px solid transparent;color:inherit;background:transparent;display:flex;justify-content:space-between;align-items:center;gap:.8rem;width:100%;padding:.8rem;text-align:left;border-radius:.35rem;overflow-wrap:anywhere}
+/* Defer offscreen contents while preserving every native button and its tab order.
+   The fallback is the usual two text lines at the dashboard's 1.6 line height. */
+.task-list>button {
+  content-visibility:auto;
+  contain-intrinsic-block-size:auto 2.912rem;
+}
 .task-list button:hover{background:#27322d}
 .task-list button[aria-pressed=true]{border-color:#527463;background:#25372e}
 strong,small{display:block}
