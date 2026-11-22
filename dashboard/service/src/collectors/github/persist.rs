@@ -472,7 +472,7 @@ mod tests {
             INSERT INTO event_sources(project_id,source_id,principal_id,source_kind) VALUES('p','s','u','operator');")
             .execute(&mut connection).await.unwrap();
         (
-            RoundStore { connection },
+            RoundStore::from_connection(connection),
             Binding {
                 project_id: "p".into(),
                 source_id: "s".into(),

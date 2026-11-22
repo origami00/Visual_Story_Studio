@@ -866,7 +866,7 @@ mod tests {
         .unwrap();
         sqlx::query("INSERT INTO event_sources(project_id,source_id,principal_id,source_kind) VALUES(?,'operator','principal','operator')").bind(PROJECT).execute(&mut connection).await.unwrap();
         sqlx::query("INSERT INTO development_tasks(project_id,task_uuid,task_id,title,initial_status) VALUES(?,?,'SYN-1','Synthetic task','ready')").bind(PROJECT).bind(TASK).execute(&mut connection).await.unwrap();
-        RoundStore { connection }
+        RoundStore::from_connection(connection)
     }
 
     #[tokio::test]

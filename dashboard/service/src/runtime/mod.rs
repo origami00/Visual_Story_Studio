@@ -175,6 +175,7 @@ impl Runtime {
                     });
                 }
             }
+            store.prepare_receipt_window(project).await;
         }
 
         Ok(Self {
