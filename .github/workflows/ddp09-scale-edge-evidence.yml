@@ -1,9 +1,9 @@
-name: Dashboard first-view pairing and full-volume Release evidence
+name: Dashboard cold Edge first-view timing
 
 on:
   push:
     branches:
-      - codex/ddp09-first-view-cloud-20261122
+      - codex/ddp09-cold-first-view-trace-20261122
 
 permissions:
   contents: read
@@ -39,6 +39,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           rustc +1.100.0 --version
           node --version
+          node --check dashboard/web/e2e/profile-scale-edge.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm --version
           Get-FileHash dashboard/service/Cargo.lock,dashboard/web/pnpm-lock.yaml
           Get-PSDrive -Name ([IO.Path]::GetPathRoot($env:RUNNER_TEMP).Substring(0,1))
