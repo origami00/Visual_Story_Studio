@@ -8,8 +8,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { startLoadFixture } from './fixture.mjs';
 import { expectCommitted, launchRoundBrowser, pair } from './restart-browser.mjs';
 
-const maxPending = 2048;
+const steadyRate = 20;
+const burstRate = 200;
 const requestDeadline = 45_000;
+// Allow every scheduled request to reach the socket layer even during a full deadline window.
+const socketCapacity = burstRate * (requestDeadline / 1000 + 1);
 const originPath = '/api/v1/sessions/';
 const project = '10000000-0000-4000-8000-000000000001';
 const session = 'a2000000-0000-4000-8000-000000000001';
@@ -178,10 +181,6 @@ async function offer(phase, firstEvent, url, agent, state, pending) {
     const when = phase.start + index * spacing;
     await until(when);
     const number = firstEvent + index;
-    if (pending.size >= maxPending) {
-      results[index] = { id: eventId(number), error: 'driver queue full' };
-      continue;
-    }
     const operation = postEvent(url, agent, state.grant, number, when)
       .then(receipt => { results[index] = receipt; })
       .finally(() => pending.delete(operation));
@@ -239,6 +238,8 @@ function phaseReceipt(phase, receipts, checkpoints) {
     intended_events: phase.rate * phase.seconds,
     started_in_window: receipts.filter(x => inWindow(x.started)).length,
     sent_in_window: traffic.reduce((total, count) => total + count, 0),
+    sent_after_window: receipts.filter(x => x.flushedAt >= phase.start + phase.seconds * 1000).length,
+    attempts_without_transport_flush: receipts.filter(x => x.flushedAt === undefined).length,
     send_rate_per_second: {
       min: Math.min(...traffic), max: Math.max(...traffic),
       exact_target_seconds: traffic.filter(count => count === phase.rate).length,
@@ -253,6 +254,12 @@ function phaseReceipt(phase, receipts, checkpoints) {
   };
 }
 
+function eventIdDigest(ids) {
+  const hash = createHash('sha256');
+  for (const id of ids.toSorted()) hash.update(id + '\n');
+  return hash.digest('hex');
+}
+
 async function run(smoke) {
   assert.equal(process.platform, 'win32');
   const root = resolve(import.meta.dirname, '../../..');
@@ -261,7 +268,7 @@ async function run(smoke) {
     dist: resolve(process.env.VSS_DASHBOARD_FIXTURE_DIST ?? resolve(root, 'dashboard/web/dist')),
   });
   let browser;
-  const agent = new Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 16 });
+  const agent = new Agent({ keepAlive: true, maxSockets: socketCapacity, maxFreeSockets: 16 });
   const signal = new AbortController();
   const state = { rotations: [], cursorSets: [], peakPending: 0 };
   let rotation;
@@ -285,8 +292,8 @@ async function run(smoke) {
 
     const started = performance.now() + 100;
     const url = new URL(originPath + session + '/events', configured);
-    const steady = { name: 'steady', rate: 20, seconds: smoke ? 5 : 600, start: started };
-    const burst = { name: 'burst', rate: 200, seconds: smoke ? 1 : 60, start: started + steady.seconds * 1000 };
+    const steady = { name: 'steady', rate: steadyRate, seconds: smoke ? 5 : 600, start: started };
+    const burst = { name: 'burst', rate: burstRate, seconds: smoke ? 1 : 60, start: started + steady.seconds * 1000 };
     rotation = rotateAt(smoke ? [2] : [240, 480], started, signal.signal, browser, fixture, state);
     const pending = new Set();
     const steadyCount = steady.rate * steady.seconds;
@@ -307,12 +314,13 @@ async function run(smoke) {
 
     const all = counts.flatMap(x => x[1]);
     const accepted = all.filter(x => x.sequence !== undefined);
-    const hash = createHash('sha256');
-    for (const item of all) hash.update(item.id + '\n');
     const sorted = accepted.map(x => x.sequence).toSorted((a, b) => a - b);
+    const acknowledgedIdsMatchStore = audit.count === accepted.length &&
+      audit.sorted_event_id_sha256 === eventIdDigest(accepted.map(receipt => receipt.id));
     const integrity = sorted.every((value, index) => value === history + index + 1) &&
-      audit.expected_scope && audit.contiguous && audit.count === all.length && audit.count === accepted.length &&
-      audit.sorted_event_id_sha256 === hash.digest('hex') && audit.last_sequence === history + accepted.length;
+      audit.expected_scope && audit.contiguous && audit.count === all.length && acknowledgedIdsMatchStore &&
+      audit.sorted_event_id_sha256 === eventIdDigest(all.map(receipt => receipt.id)) &&
+      audit.last_sequence === history + accepted.length;
     const checkpoints = sseMilestones(state.cursorSets, history);
     const phases = counts.map(([phase, receipts]) => phaseReceipt(phase, receipts, checkpoints));
     const functional = integrity && finalCursor &&
@@ -324,6 +332,9 @@ async function run(smoke) {
       dataset: fixture.ready.dataset, sqlite: fixture.ready.sqlite, database_bytes_before_load: fixture.ready.database_bytes,
       seed_ms: round(fixture.ready.seed_ms), workload_event: 'agent.started', peak_pending: state.peakPending,
       rotations: state.rotations, audit, integrity, final_cursor_verified: finalCursor, functional,
+      attempted_all_scheduled: phases.every(phase => phase.requests === phase.intended_events),
+      sent_all_in_scheduled_windows: phases.every(phase => phase.sent_in_window === phase.intended_events),
+      acknowledged_ids_match_store: acknowledgedIdsMatchStore, socket_capacity: socketCapacity,
       phases,
     }));
     if (!functional) process.exitCode = 1;
