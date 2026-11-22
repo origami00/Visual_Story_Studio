@@ -57,14 +57,14 @@ P1-01..08 按原路线图保留 proposed；高级 P2 为 deferred。没有冻结
 
 FND-005 后续证据见 docs/development/reports/2026-11-15-fnd005-development-report.md；子任务 PATH/LINK/DEPS/SQLITE/TAURI 均提交 review，独立 G01 复核与 PR #3 交接。FND-005-R1 保留为前轮历史记录，FND-011 不因此解除。
 
-## 首版每轮开发面板 · 2026-11-18
+## 首版每轮开发面板 · 2026-11-21
 
-下表跟踪首版 ROUND 子集。PR #44 已按所有者授权合入，DDP-06-ROUND 的主干 Foundation 成功。 [PR #44](https://github.com/origami00/Visual_Story_Studio/pull/44) · [合并后 CI](https://github.com/origami00/Visual_Story_Studio/actions/runs/44245125324)
+下表跟踪首版 ROUND 子集。DDP-07-ROUND 的 [PR #45](https://github.com/origami00/Visual_Story_Studio/pull/45) 已按所有者授权合入。[主干 Foundation](https://github.com/origami00/Visual_Story_Studio/actions/runs/44750722486/job/136337598250) 已通过。
 
 | ID | 主责 | 技术复核 | 状态 | 依赖与验收 |
 |---|---|---|---|---|
 | DDP-04-ROUND | D01 | G04、F02 | validation | 私有配对、真实读取和断线恢复已在 Windows 验证，PR #42 和主干 CI 已核对。 [A–G](docs/development/reports/2026-11-18-ddp04-round-development-report.md) |
 | DDP-05-ROUND | E03 | G03、F02、G04 | validation | 两处合成工作树、确定源码版本的运行回执、失败诊断及真实 Edge 证据刷新已验证。 [A–G](docs/development/reports/2026-11-18-ddp05-round-development-report.md) |
 | DDP-06-ROUND | F01 | G01、G03、G04 | validation | PR 与同 head 检查、分页、限流、离线补偿和 Edge 过期显示已验证。 [A–G](docs/development/reports/2026-11-18-ddp06-round-development-report.md) |
-| DDP-07-ROUND | C02 | G03、G02、G04、G01、F02 | review | 创建会话、真实来源 A–G、幂等收尾、晚到修订和历史回看已交付审查。 [A–G](docs/development/reports/2026-11-18-ddp07-round-development-report.md) |
-| DDP-09-ROUND | G05 | G01、所有者 | proposed | 依赖 DDP-07-ROUND 合入与主干核验，执行 Windows 原生服务、安全、恢复、贯通流程和性能基线验收。 [准入记录](docs/development/dashboard/DDP-00-ROUND-ADMISSION.md) |
+| DDP-07-ROUND | C02 | G03、G02、G04、G01、F02 | validation | 创建会话、真实来源 A–G、幂等收尾、晚到修订和历史回看已验证。 [A–G](docs/development/reports/2026-11-18-ddp07-round-development-report.md) |
+| DDP-09-ROUND | G05 | G01、所有者 | in_progress | 首项验证同一合成数据库跨原生进程重启、Edge 历史回看和 SSE 续传。正式启用还需首版安全、恢复、性能基线及所有者验收。 [Windows 验证说明](dashboard/web/e2e/README.md) · [DDP-09 A–G](docs/development/reports/2026-11-21-ddp09-round-development-report.md) · [准入记录](docs/development/dashboard/DDP-00-ROUND-ADMISSION.md) |

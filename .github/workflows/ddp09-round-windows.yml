@@ -1,0 +1,82 @@
+name: Dashboard Round Windows Validation
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'dashboard/**'
+      - 'scripts/dashboard/start-dashboard.ps1'
+      - '.github/scripts/dashboard-round-windows.ps1'
+      - '.github/workflows/ddp09-round-windows.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'dashboard/**'
+      - 'scripts/dashboard/start-dashboard.ps1'
+      - '.github/scripts/dashboard-round-windows.ps1'
+      - '.github/workflows/ddp09-round-windows.yml'
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  dashboard-round-windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_BUILD_JOBS: '2'
+      EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.EXPECTED_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: '11.7.0'
+          run_install: false
+      - name: Record candidate and install audited Rust toolchain
+        run: |
+          $actualHead = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actualHead -cne $env:EXPECTED_SHA) { throw 'Unexpected checkout' }
+          Write-Host "Tested commit $actualHead"
+          rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc --component rustfmt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc +1.100.0 --version
+      - name: Check Rust formatting and build the release launcher
+        run: |
+          cargo +1.100.0 fmt --manifest-path dashboard/service/Cargo.toml -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.100.0 build --locked --release --manifest-path dashboard/service/Cargo.toml --target x86_64-pc-windows-msvc --target-dir dashboard/service/target --bin vss-dashboard
+      - name: Typecheck, test and build the Dashboard web package
+        working-directory: dashboard/web
+        run: |
+          pnpm install --frozen-lockfile --config.package-import-method=copy --registry=https://registry.npmjs.org
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm typecheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm build
+      - name: Run native, Edge and launcher validation as a standard user
+        env:
+          VSS_CI_PULL_NUMBER: ${{ github.event.pull_request.number }}
+          VSS_CI_PULL_HEAD: ${{ github.event.pull_request.head.sha }}
+          VSS_CI_READ_PRIVATE: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+          VSS_CI_GITHUB_TOKEN: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.token || '' }}
+        run: ./.github/scripts/dashboard-round-windows.ps1
