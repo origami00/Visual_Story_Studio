@@ -11,28 +11,6 @@ permissions:
   contents: read
 
 jobs:
-  migration-runner:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        shell: pwsh
-        working-directory: crates/migration-runner
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Select the audited Rust toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc --component rustfmt --component clippy
-
-      - name: Verify formatting
-        run: cargo +1.100.0 fmt -- --check
-
-      - name: Lint the runner and tests
-        run: cargo +1.100.0 clippy --locked --target x86_64-pc-windows-msvc --all-targets -- -D warnings
-
-      - name: Run migration, subprocess, backup and offline restore tests
-        run: cargo +1.100.0 test --locked --target x86_64-pc-windows-msvc
-
   command-preview:
     runs-on: windows-latest
     timeout-minutes: 12
@@ -59,3 +37,25 @@ jobs:
           cargo +1.100.0 check --locked --target x86_64-pc-windows-msvc --features 'staging-host,command-preview' --all-targets
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo +1.100.0 check --locked --target x86_64-pc-windows-msvc --features production-host
+
+  migration-runner:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: crates/migration-runner
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select the audited Rust toolchain
+        run: rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc --component rustfmt --component clippy
+
+      - name: Verify formatting
+        run: cargo +1.100.0 fmt -- --check
+
+      - name: Lint the runner and tests
+        run: cargo +1.100.0 clippy --locked --target x86_64-pc-windows-msvc --all-targets -- -D warnings
+
+      - name: Run migration, subprocess, backup and offline restore tests
+        run: cargo +1.100.0 test --locked --target x86_64-pc-windows-msvc
