@@ -666,6 +666,185 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn sqlite_full_during_seal_rolls_back_and_retries_after_reopen() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+
+        use crate::{
+            Environment, EventSourceKind, InitialTaskStatus, NewEventSource, NewProject, NewTask,
+            StoreIdentity,
+        };
+
+        const STATE: &str = "SELECT
+            (SELECT session_status FROM development_sessions),
+            (SELECT COUNT(*) FROM development_events),
+            (SELECT COUNT(*) FROM development_reports),
+            (SELECT COUNT(*) FROM report_sources),
+            (SELECT COUNT(*) FROM qa_capacity_probe),
+            (SELECT row_version FROM task_projection)";
+        type State = (String, i64, i64, i64, i64, i64);
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("synthetic-capacity.sqlite");
+        let identity = StoreIdentity {
+            app_identity: "vss.dashboard.development".into(),
+            environment: Environment::Development,
+            instance_id: "a7400000-0000-4000-8000-000000000001".into(),
+            data_generation: "a7500000-0000-4000-8000-000000000001".into(),
+        };
+        let mut store = RoundStore::create(&path, &identity).await.unwrap();
+        let grant = binding();
+        store
+            .register_project(NewProject {
+                project_id: PROJECT,
+                repository_id: "synthetic-capacity",
+                name: "Synthetic capacity test",
+            })
+            .await
+            .unwrap();
+        store
+            .register_task(NewTask {
+                project_id: PROJECT,
+                task_uuid: TASK,
+                task_id: "DDP-09-CAPACITY",
+                title: "Synthetic report capacity",
+                initial_status: InitialTaskStatus::Ready,
+            })
+            .await
+            .unwrap();
+        store
+            .register_event_source(NewEventSource {
+                project_id: PROJECT,
+                source_id: &grant.source_id,
+                principal_id: &grant.principal_id,
+                source_kind: EventSourceKind::Operator,
+            })
+            .await
+            .unwrap();
+        create(
+            &mut store,
+            &grant,
+            "create",
+            &Create {
+                session_id: SESSION.into(),
+                task_uuids: vec![TASK.into()],
+                goal: "Synthetic bounded storage failure".into(),
+            },
+        )
+        .await
+        .unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE qa_capacity_probe (marker INTEGER PRIMARY KEY, payload BLOB);
+             CREATE TRIGGER qa_limit_seal BEFORE INSERT ON development_reports
+             BEGIN
+                INSERT INTO qa_capacity_probe(marker) VALUES(1);
+                INSERT INTO qa_capacity_probe(marker,payload) VALUES(2,zeroblob(4194304));
+             END;",
+        )
+        .execute(&mut store.connection)
+        .await
+        .unwrap();
+        let before: State = sqlx::query_as(STATE)
+            .fetch_one(&mut store.connection)
+            .await
+            .unwrap();
+        let pages: i64 = sqlx::query_scalar("PRAGMA main.page_count")
+            .fetch_one(&mut store.connection)
+            .await
+            .unwrap();
+        let page_size: i64 = sqlx::query_scalar("PRAGMA main.page_size")
+            .fetch_one(&mut store.connection)
+            .await
+            .unwrap();
+        let limit: i64 = sqlx::query_scalar("PRAGMA main.max_page_count=512")
+            .fetch_one(&mut store.connection)
+            .await
+            .unwrap();
+        assert_eq!(limit, 512);
+        assert!(pages + 8 < limit && limit * page_size < 4_194_304);
+        // Establish the SQLite error on this connection without filling the drive.
+        let capacity = sqlx::query("INSERT INTO qa_capacity_probe VALUES(2,zeroblob(4194304))")
+            .execute(&mut store.connection)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            capacity
+                .as_database_error()
+                .and_then(|error| error.code())
+                .as_deref(),
+            Some("13")
+        );
+
+        let reached_report_insert = Arc::new(AtomicBool::new(false));
+        let marker = Arc::clone(&reached_report_insert);
+        store
+            .connection
+            .lock_handle()
+            .await
+            .unwrap()
+            .set_update_hook(move |event| {
+                if event.table == "qa_capacity_probe" && event.rowid == 1 {
+                    marker.store(true, Ordering::Relaxed);
+                }
+            });
+        let input = Finalize {
+            expected_session_version: 0,
+            evidence_ids: vec![],
+            summary: "Synthetic report to seal after storage recovery".into(),
+            revise: false,
+        };
+        assert!(matches!(
+            finalize(&mut store, &grant, SESSION, "seal", &input).await,
+            Err(ReportError::Database)
+        ));
+        assert!(
+            reached_report_insert.load(Ordering::Relaxed),
+            "failure must reach the report write"
+        );
+        store.close().await.unwrap();
+
+        let mut recovered = RoundStore::open(&path, &identity).await.unwrap();
+        let after_failure: State = sqlx::query_as(STATE)
+            .fetch_one(&mut recovered.connection)
+            .await
+            .unwrap();
+        assert_eq!(after_failure, before, "failed seal leaked durable state");
+        sqlx::query("DROP TRIGGER qa_limit_seal")
+            .execute(&mut recovered.connection)
+            .await
+            .unwrap();
+        let sealed = finalize(&mut recovered, &grant, SESSION, "seal", &input)
+            .await
+            .unwrap();
+        assert!(!sealed.replayed);
+        assert_eq!(sealed.revision, Some(1));
+        let after_seal: State = sqlx::query_as(STATE)
+            .fetch_one(&mut recovered.connection)
+            .await
+            .unwrap();
+        assert_eq!(after_seal.0, "done");
+        assert_eq!(after_seal.1, before.1 + 2);
+        assert_eq!(after_seal.2, 1);
+        assert_eq!(after_seal.4, before.4);
+        assert_eq!(after_seal.5, before.5);
+        let replay = finalize(&mut recovered, &grant, SESSION, "seal", &input)
+            .await
+            .unwrap();
+        assert!(replay.replayed);
+        assert_eq!(replay.content_hash, sealed.content_hash);
+        assert_eq!(
+            sqlx::query_as::<_, State>(STATE)
+                .fetch_one(&mut recovered.connection)
+                .await
+                .unwrap(),
+            after_seal
+        );
+        recovered.close().await.unwrap();
+    }
+
     fn fragment(reverse: bool) -> Fragment {
         let mut entries = vec![
             (
