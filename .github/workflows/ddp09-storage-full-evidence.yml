@@ -1,0 +1,40 @@
+name: Dashboard SQLite FULL verification
+
+on:
+  push:
+    branches:
+      - codex/ddp09-report-storage-full-20261122
+
+permissions:
+  contents: read
+
+jobs:
+  verify-report-storage-full:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_BUILD_JOBS: '2'
+      EXPECTED_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify evaluation commit and select the locked Windows toolchain
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $env:EXPECTED_SHA) { throw 'Unexpected checkout.' }
+          Write-Host "Tested commit $actual"
+          rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc --component rustfmt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc +1.100.0 --version
+      - name: Prove report recovery after SQLite FULL
+        run: |
+          cargo +1.100.0 fmt --manifest-path dashboard/service/Cargo.toml -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $name = 'reports::write::tests::sqlite_full_during_seal_rolls_back_and_retries_after_reopen'
+          cargo +1.100.0 test --locked --manifest-path dashboard/service/Cargo.toml --target x86_64-pc-windows-msvc --lib $name -- --exact --nocapture | Tee-Object -Variable output
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not ($output -match '^test result: ok\. 1 passed; 0 failed;')) { throw 'Expected one executed capacity check.' }
