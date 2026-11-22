@@ -532,7 +532,7 @@ mod tests {
             .unwrap();
         sqlx::query("INSERT INTO projects(project_id,repository_id,name) VALUES ('synthetic-a','opaque','fixture')")
             .execute(&mut connection).await.unwrap();
-        *state.store.lock().await = Some(crate::RoundStore { connection });
+        *state.store.lock().await = Some(crate::RoundStore::from_connection(connection));
         let mut headers = HeaderMap::new();
         headers.insert(
             header::AUTHORIZATION,

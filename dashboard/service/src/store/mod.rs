@@ -12,6 +12,7 @@ mod observation;
 mod projection;
 mod registry;
 mod replay;
+use replay::ReceiptWindow;
 
 use sqlx::SqliteConnection;
 
@@ -26,6 +27,7 @@ pub(crate) use replay::{REPLAY_LIMIT, ReplayBatch, ReplayRow};
 /// Owns one SQLite connection. Application callers serialize a single owner's operations.
 pub struct RoundStore {
     pub(crate) connection: SqliteConnection,
+    receipt_window: Option<ReceiptWindow>,
 }
 
 pub(crate) fn is_uuid(value: &str) -> bool {
@@ -37,14 +39,21 @@ pub(crate) fn is_uuid(value: &str) -> bool {
 }
 
 impl RoundStore {
+    pub(crate) fn from_connection(connection: SqliteConnection) -> Self {
+        Self {
+            connection,
+            receipt_window: None,
+        }
+    }
+
     /// Publishes an initialized database under a new name in the trusted directory.
     pub async fn create(
         path: &std::path::Path,
         identity: &StoreIdentity,
     ) -> Result<Self, DatabaseError> {
-        Ok(Self {
-            connection: database::create(path, identity).await?,
-        })
+        Ok(Self::from_connection(
+            database::create(path, identity).await?,
+        ))
     }
 
     /// Opens a previously initialized database after verifying its identity.
@@ -52,9 +61,7 @@ impl RoundStore {
         path: &std::path::Path,
         identity: &StoreIdentity,
     ) -> Result<Self, DatabaseError> {
-        Ok(Self {
-            connection: database::open(path, identity).await?,
-        })
+        Ok(Self::from_connection(database::open(path, identity).await?))
     }
 
     pub async fn backup(

@@ -931,7 +931,7 @@ mod tests {
         .execute(&mut connection)
         .await
         .unwrap();
-        *state.store.lock().await = Some(crate::RoundStore { connection });
+        *state.store.lock().await = Some(crate::RoundStore::from_connection(connection));
         let mut mounted = Mounted::start(state).await;
         let (status, body) = mounted
             .request("GET", "/api/v1/sessions", Some(8), None, "")

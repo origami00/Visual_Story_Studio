@@ -9,6 +9,9 @@ use sqlx::{Connection, Row, SqliteConnection};
 
 use super::RoundStore;
 
+mod window;
+pub(super) use window::ReceiptWindow;
+
 pub(crate) const REPLAY_LIMIT: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,7 +114,62 @@ async fn project_read(
     .await
 }
 
+async fn read_project(
+    connection: &mut SqliteConnection,
+    window: &mut Option<ReceiptWindow>,
+    project: &str,
+) -> Result<Option<ProjectRead>, sqlx::Error> {
+    let Some(receipts) = window
+        .as_mut()
+        .filter(|receipts| receipts.project() == project)
+    else {
+        return project_read(connection, project).await;
+    };
+
+    // Anchor both the expiry time and the global head in this same read snapshot.
+    let anchor: Option<(String, String, i64, f64, String)> = sqlx::query_as(
+        "SELECT p.name, p.repository_id,
+           COALESCE((SELECT MAX(sequence_number) FROM development_events), 0),
+           julianday('now', '-7 days'),
+           strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         FROM projects p WHERE p.project_id = ?",
+    )
+    .bind(project)
+    .fetch_optional(&mut *connection)
+    .await?;
+    let Some((name, repository_id, head, cutoff, observed_at)) = anchor else {
+        return Ok(None);
+    };
+    match receipts.floor(connection, head, cutoff).await {
+        Ok(floor) => Ok(Some((name, repository_id, head, floor, observed_at))),
+        Err(_) => {
+            // Summaries are optional. An unusable summary cannot prevent an exact read.
+            *window = None;
+            project_read(connection, project).await
+        }
+    }
+}
+
 impl RoundStore {
+    /// Build an optional receipt summary after the scoped runtime has verified the project.
+    #[cfg(any(windows, test))]
+    pub(crate) async fn prepare_receipt_window(&mut self, project: &str) {
+        let prepared = async {
+            let mut tx = self.connection.begin().await?;
+            let head: i64 = sqlx::query_scalar(
+                "SELECT COALESCE(MAX(sequence_number),0) FROM development_events",
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            let mut window = ReceiptWindow::new(project);
+            window.advance(&mut tx, head).await?;
+            tx.commit().await?;
+            Ok::<_, sqlx::Error>(window)
+        }
+        .await;
+        self.receipt_window = prepared.ok();
+    }
+
     /// Reads all implemented ROUND task and development-session collections
     /// and safe GitHub views together with their bounds in one read transaction.
     pub(crate) async fn round_snapshot(
@@ -120,7 +178,7 @@ impl RoundStore {
     ) -> Result<Option<RoundSnapshot>, sqlx::Error> {
         let mut transaction = self.connection.begin().await?;
         let Some((name, repository_id, head, floor, observed_at)) =
-            project_read(&mut transaction, project).await?
+            read_project(&mut transaction, &mut self.receipt_window, project).await?
         else {
             transaction.commit().await?;
             return Ok(None);
@@ -213,7 +271,7 @@ impl RoundStore {
     ) -> Result<Option<GitHubSnapshot>, sqlx::Error> {
         let mut transaction = self.connection.begin().await?;
         let Some((_, _, head, floor, observed_at)) =
-            project_read(&mut transaction, project).await?
+            read_project(&mut transaction, &mut self.receipt_window, project).await?
         else {
             transaction.commit().await?;
             return Ok(None);
@@ -237,7 +295,9 @@ impl RoundStore {
         after: i64,
     ) -> Result<Option<ReplayBatch>, sqlx::Error> {
         let mut transaction = self.connection.begin().await?;
-        let Some((_, _, head, floor, _)) = project_read(&mut transaction, project).await? else {
+        let Some((_, _, head, floor, _)) =
+            read_project(&mut transaction, &mut self.receipt_window, project).await?
+        else {
             transaction.commit().await?;
             return Ok(None);
         };
@@ -290,7 +350,7 @@ mod tests {
     }
 
     async fn fixture_on(connection: SqliteConnection) -> RoundStore {
-        let mut store = RoundStore { connection };
+        let mut store = RoundStore::from_connection(connection);
         sqlx::raw_sql(include_str!("../../migrations/0001_round.sql"))
             .execute(&mut store.connection)
             .await
@@ -373,24 +433,30 @@ mod tests {
             .create_if_missing(true)
             .journal_mode(SqliteJournalMode::Wal);
         let mut store = fixture_on(SqliteConnection::connect_with(&options).await.unwrap()).await;
-        let mut writer = RoundStore {
-            connection: SqliteConnection::connect_with(&options).await.unwrap(),
-        };
-        let receipt = now(&mut writer).await;
+        let mut writer =
+            RoundStore::from_connection(SqliteConnection::connect_with(&options).await.unwrap());
+        store.prepare_receipt_window("synthetic-a").await;
+        assert!(store.receipt_window.is_some());
         let mut tx = store.connection.begin().await.unwrap();
-        let before = project_read(&mut tx, "synthetic-a").await.unwrap().unwrap();
-        assert_eq!(before.2, 0);
-        event(&mut writer, "synthetic-a", 1, &receipt).await;
+        let before = read_project(&mut tx, &mut store.receipt_window, "synthetic-a")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((before.2, before.3), (0, 0));
+        event(&mut writer, "synthetic-a", 1, "2000-01-01T00:00:00.000Z").await;
         // This is the same helper/read transaction sequence used by both endpoints.
         let views = crate::collectors::github::project_views(&mut tx, "synthetic-a")
             .await
             .unwrap();
         assert!(views.is_empty());
-        let pinned = project_read(&mut tx, "synthetic-a").await.unwrap().unwrap();
-        assert_eq!(pinned.2, before.2);
+        let pinned = read_project(&mut tx, &mut store.receipt_window, "synthetic-a")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((pinned.2, pinned.3), (before.2, before.3));
         tx.commit().await.unwrap();
         let next = store.github_snapshot("synthetic-a").await.unwrap().unwrap();
-        assert_eq!(next.bounds.head, 1);
+        assert_eq!(next.bounds, ReplayBounds { head: 1, floor: 1 });
     }
 
     #[tokio::test]
@@ -556,6 +622,122 @@ mod tests {
             assert_eq!(batch.bounds.head, 40);
             assert!(batch.events.is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn receipt_ranges_keep_the_exact_floor_across_scope_and_clock_changes() {
+        let mut store = fixture().await;
+        let expired = "2000-01-02T00:00:00.000Z";
+        let current = now(&mut store).await;
+        for (sequence, project, receipt) in [
+            (4095_i64, "synthetic-a", current.as_str()),
+            (4096, "synthetic-a", expired),
+            (4097, "synthetic-b", expired),
+            (8191, "synthetic-a", "invalid"),
+            (8192, "synthetic-a", current.as_str()),
+        ] {
+            let id = format!("window-test-{sequence}");
+            sqlx::query(
+                "INSERT INTO development_events(sequence_number,event_id,project_id,source_id,principal_id,
+                    event_type,schema_version,idempotency_key,canonical_hash,development_session_id,
+                    occurred_at,received_at,payload_json)
+                 VALUES (?,?,?,'synthetic-source','synthetic-private-principal','synthetic.observed',
+                    1,?,zeroblob(32),'00000000-0000-4000-8000-000000000002',?,?, '{}')",
+            )
+            .bind(sequence)
+            .bind(&id)
+            .bind(project)
+            .bind(&id)
+            .bind(&current)
+            .bind(receipt)
+            .execute(&mut store.connection)
+            .await
+            .unwrap();
+        }
+
+        store.prepare_receipt_window("synthetic-a").await;
+        let mut tx = store.connection.begin().await.unwrap();
+        for (clock, expected) in [
+            (expired, 0),
+            ("2000-01-03T00:00:00.000Z", 4096),
+            ("2999-01-01T00:00:00.000Z", 8192),
+            (expired, 0),
+        ] {
+            let cutoff: f64 = sqlx::query_scalar("SELECT julianday(?)")
+                .bind(clock)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+            let reference: i64 = sqlx::query_scalar(
+                "SELECT COALESCE(MAX(sequence_number),0) FROM development_events
+                 WHERE project_id='synthetic-a' AND julianday(received_at) < ?",
+            )
+            .bind(cutoff)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            assert_eq!(reference, expected);
+            assert_eq!(
+                store
+                    .receipt_window
+                    .as_mut()
+                    .unwrap()
+                    .floor(&mut tx, 8192, cutoff)
+                    .await
+                    .unwrap(),
+                reference
+            );
+        }
+        tx.commit().await.unwrap();
+
+        let other = store.round_snapshot("synthetic-b").await.unwrap().unwrap();
+        assert_eq!(
+            other.bounds,
+            ReplayBounds {
+                head: 8192,
+                floor: 4097
+            }
+        );
+        assert_eq!(
+            store.receipt_window.as_ref().unwrap().project(),
+            "synthetic-a"
+        );
+        let replay = store
+            .replay_after("synthetic-a", 4096)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            replay.bounds,
+            ReplayBounds {
+                head: 8192,
+                floor: 4096
+            }
+        );
+        assert_eq!(
+            replay
+                .events
+                .iter()
+                .map(|event| event.sequence)
+                .collect::<Vec<_>>(),
+            vec![8191, 8192]
+        );
+
+        event(&mut store, "synthetic-a", 9, expired).await;
+        let view = store.round_snapshot("synthetic-a").await.unwrap().unwrap();
+        assert_eq!(
+            view.bounds,
+            ReplayBounds {
+                head: 8193,
+                floor: 8193
+            }
+        );
+        let expired_cursor = store
+            .replay_after("synthetic-a", 8192)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(expired_cursor.events.is_empty());
     }
 
     #[tokio::test]
