@@ -1,9 +1,9 @@
-name: Dashboard full-volume Release and Edge evidence
+name: Dashboard replay candidate full-volume Release and Edge evidence
 
 on:
   push:
     branches:
-      - codex/ddp09-scale-edge-20261122
+      - codex/ddp09-replay-cache-cloud-20261122
 
 permissions:
   contents: read

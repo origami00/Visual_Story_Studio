@@ -1,9 +1,9 @@
-name: Dashboard sustained and burst load evidence
+name: Dashboard replay candidate sustained and burst evidence
 
 on:
   push:
     branches:
-      - codex/ddp09-load-20261122
+      - codex/ddp09-replay-cache-cloud-20261122
 
 permissions:
   contents: read
