@@ -66,15 +66,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           [IO.Compression.ZipFile]::ExtractToDirectory($baselineArchive, $baselineSource)
 
-          $buildArgs = @('--locked', '--release', '--target', 'x86_64-pc-windows-msvc',
-              '--target-dir', $target, '--bin', 'vss-dashboard')
-          $binary = Join-Path $target 'x86_64-pc-windows-msvc/release/vss-dashboard.exe'
+          $buildArgs = @('--locked', '--release', '--target', 'x86_64-pc-windows-msvc', '--bin', 'vss-dashboard')
+          $executableHashes = @{}
           foreach ($version in @(
-              @{name='before'; manifest=(Join-Path $baselineSource 'dashboard/service/Cargo.toml')},
-              @{name='candidate'; manifest=(Join-Path $repo 'dashboard/service/Cargo.toml')}
+              @{name='before'; manifest=(Join-Path $baselineSource 'dashboard/service/Cargo.toml');
+                  target=(Join-Path $env:RUNNER_TEMP 'vss-ddp09-baseline-target')},
+              @{name='candidate'; manifest=(Join-Path $repo 'dashboard/service/Cargo.toml'); target=$target}
           )) {
-              cargo +1.100.0 build --manifest-path $version.manifest @buildArgs
+              cargo +1.100.0 build --manifest-path $version.manifest --target-dir $version.target @buildArgs
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              $binary = Join-Path $version.target 'x86_64-pc-windows-msvc/release/vss-dashboard.exe'
+              $executableHashes[$version.name] = (Get-FileHash -LiteralPath $binary).Hash
+              Write-Host "Release $($version.name) executable SHA-256 $($executableHashes[$version.name])"
               $stage = Join-Path $target ('vss-upgrade-' + $version.name)
               [void](New-Item -ItemType Directory -Path $stage)
               Copy-Item -LiteralPath $binary -Destination $stage
@@ -82,5 +85,8 @@ jobs:
               $package = Join-Path $target ($version.name + '.zip')
               [IO.Compression.ZipFile]::CreateFromDirectory($stage, $package)
               Get-FileHash -LiteralPath $package
+          }
+          if ($executableHashes.before -ceq $executableHashes.candidate) {
+              throw 'The packages must contain two distinct Release executables.'
           }
           ./.github/scripts/dashboard-round-windows.ps1 -UpgradeBaseline (Join-Path $target 'before.zip') -UpgradeCandidate (Join-Path $target 'candidate.zip')
