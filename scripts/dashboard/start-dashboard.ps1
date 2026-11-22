@@ -7,11 +7,17 @@ param(
 
     [switch]$VerifyOnly,
 
-    [switch]$NoBrowser
+    [switch]$NoBrowser,
+
+    [switch]$MeasureStartup
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+if ($MeasureStartup -and (-not $VerifyOnly -or $NoBrowser)) {
+    throw 'MeasureStartup requires VerifyOnly with Dashboard browser resources.'
+}
 
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $binary = Join-Path $repo 'dashboard/service/target/x86_64-pc-windows-msvc/release/vss-dashboard.exe'
@@ -35,7 +41,7 @@ if ($PSBoundParameters.ContainsKey('ProjectId')) {
 
 $expectedProject = if ($PSBoundParameters.ContainsKey('ProjectId')) { $ProjectId.ToString('D') }
 $serveBrowser = -not ($NoBrowser -or $VerifyOnly)
-if ($serveBrowser) {
+if ($serveBrowser -or $MeasureStartup) {
     $launch.ArgumentList.Add('--browser-resources')
     $launch.ArgumentList.Add((Join-Path $repo 'dashboard/web/dist'))
 }
@@ -63,6 +69,7 @@ $process = [System.Diagnostics.Process]::new()
 $process.StartInfo = $launch
 $started = $false
 try {
+    if ($MeasureStartup) { $launchStartedAt = [Diagnostics.Stopwatch]::GetTimestamp() }
     if (-not $process.Start()) {
         throw 'The dashboard process did not start.'
     }
@@ -77,6 +84,9 @@ try {
 
     # Child readiness is emitted after a process-bound authenticated loopback check.
     $readiness = $process.StandardOutput.ReadLineAsync().WaitAsync([TimeSpan]::FromSeconds(15)).GetAwaiter().GetResult()
+    if ($MeasureStartup) {
+        $startupMilliseconds = [Math]::Round([Diagnostics.Stopwatch]::GetElapsedTime($launchStartedAt).TotalMilliseconds, 1)
+    }
     if (-not $readiness) {
         throw 'Dashboard startup ended before verified readiness.'
     }
@@ -87,12 +97,14 @@ try {
         $status.project_id -cne $expectedProject) {
         throw 'Dashboard readiness does not match the selected origin, environment and project.'
     }
-    [pscustomobject]@{
+    $result = [ordered]@{
         Origin = $status.origin
         Environment = $status.environment
         Instance = $status.instance_id
         Project = $status.project_id
     }
+    if ($MeasureStartup) { $result.StartupMilliseconds = $startupMilliseconds }
+    [pscustomobject]$result
     if ($serveBrowser) {
         Write-Host "Open $($status.origin) in the browser."
         Write-Host 'Compare the browser code, then type pair CODE and press Enter. Input is hidden. Press Enter on a blank line or type stop to exit.'
