@@ -11,6 +11,33 @@ permissions:
   contents: read
 
 jobs:
+  command-preview:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: crates/migration-runner
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Select the audited Rust toolchain
+        run: rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc --component clippy
+
+      - name: Lint the CommandService preview
+        run: cargo +1.100.0 clippy --locked --target x86_64-pc-windows-msvc --features command-preview --all-targets -- -D warnings
+
+      - name: Run the synthetic CommandService tests
+        run: cargo +1.100.0 test --locked --target x86_64-pc-windows-msvc --features command-preview command_service_tests
+
+      - name: Verify Staging preview and the Production build separately
+        run: |
+          cargo +1.100.0 check --locked --target x86_64-pc-windows-msvc --features 'staging-host,command-preview' --all-targets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.100.0 check --locked --target x86_64-pc-windows-msvc --features production-host
+
   migration-runner:
     runs-on: windows-latest
     timeout-minutes: 15

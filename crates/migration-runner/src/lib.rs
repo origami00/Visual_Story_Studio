@@ -46,6 +46,22 @@ pub enum ErrorCode {
     MigrationSqlFailed,
     DocumentWorkScopeInvalid,
     RestoreFailed,
+    #[cfg(all(test, windows, feature = "command-preview"))]
+    CommandInvalid,
+    #[cfg(all(test, windows, feature = "command-preview"))]
+    CommandPermissionDenied,
+    #[cfg(all(test, windows, feature = "command-preview"))]
+    EnvironmentMismatch,
+    #[cfg(all(test, windows, feature = "command-preview"))]
+    TargetScopeMismatch,
+    #[cfg(all(test, windows, feature = "command-preview"))]
+    IdempotencyKeyReused,
+    #[cfg(all(test, windows, feature = "command-preview"))]
+    SessionNotOpen,
+    #[cfg(all(test, windows, feature = "command-preview"))]
+    TargetNotFound,
+    #[cfg(all(test, windows, feature = "command-preview"))]
+    RevisionConflict,
 }
 
 impl ErrorCode {
@@ -70,6 +86,22 @@ impl ErrorCode {
             Self::MigrationSqlFailed => "MIGRATION_SQL_FAILED",
             Self::DocumentWorkScopeInvalid => "DOCUMENT_WORK_SCOPE_INVALID",
             Self::RestoreFailed => "RESTORE_FAILED",
+            #[cfg(all(test, windows, feature = "command-preview"))]
+            Self::CommandInvalid => "COMMAND_INVALID",
+            #[cfg(all(test, windows, feature = "command-preview"))]
+            Self::CommandPermissionDenied => "COMMAND_PERMISSION_DENIED",
+            #[cfg(all(test, windows, feature = "command-preview"))]
+            Self::EnvironmentMismatch => "ENVIRONMENT_MISMATCH",
+            #[cfg(all(test, windows, feature = "command-preview"))]
+            Self::TargetScopeMismatch => "TARGET_SCOPE_MISMATCH",
+            #[cfg(all(test, windows, feature = "command-preview"))]
+            Self::IdempotencyKeyReused => "IDEMPOTENCY_KEY_REUSED",
+            #[cfg(all(test, windows, feature = "command-preview"))]
+            Self::SessionNotOpen => "SESSION_NOT_OPEN",
+            #[cfg(all(test, windows, feature = "command-preview"))]
+            Self::TargetNotFound => "TARGET_NOT_FOUND",
+            #[cfg(all(test, windows, feature = "command-preview"))]
+            Self::RevisionConflict => "REVISION_CONFLICT",
         }
     }
 }

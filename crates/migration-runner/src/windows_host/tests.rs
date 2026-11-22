@@ -286,6 +286,16 @@ fn native_child() {
     let _cloud = native_files::fixture_cloud::Scope::bind(Path::new(&root));
     let host = synthetic_host(Path::new(&root), Application { environment });
     let id = env::var("VSS_D3_CHILD_ID").unwrap();
+    #[cfg(feature = "command-preview")]
+    if env::var("VSS_D3_CHILD_ACTION").as_deref() == Ok("command-committed") {
+        command_service_tests::run_child(&host, &id);
+        return;
+    }
+    #[cfg(feature = "command-preview")]
+    if env::var("VSS_D3_CHILD_ACTION").as_deref() == Ok("command-busy") {
+        command_service_tests::run_busy_child(&host, &id);
+        return;
+    }
     if env::var_os("VSS_D3_RESTORE_CAPTURE").is_some() {
         restore_tests::run_child(&host, Path::new(&root), &id);
         return;
@@ -1157,3 +1167,7 @@ mod restore_tests;
 
 #[path = "d09_tests.rs"]
 mod d09_tests;
+
+#[cfg(feature = "command-preview")]
+#[path = "command_service_tests.rs"]
+mod command_service_tests;

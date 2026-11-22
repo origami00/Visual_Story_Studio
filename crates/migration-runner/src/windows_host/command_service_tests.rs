@@ -1,0 +1,1121 @@
+use super::super::command::{CommandAccess, CommandPrincipal, CommandService, CommandSource};
+use super::*;
+use rusqlite::types::Value as SqlValue;
+use serde_json::json;
+
+fn permit(_: CommandAccess<'_>) -> Option<CommandPrincipal> {
+    Some(CommandPrincipal {
+        id: "synthetic-user".into(),
+        source: CommandSource::User,
+    })
+}
+
+#[test]
+fn summary_replays_the_sealed_result_after_reopening() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(&new_operation_id().unwrap(), "command-test", "Original")
+        .unwrap();
+    let envelope = json!({
+        "schema_version": 1,
+        "environment_id": "development",
+        "project_id": project.project_id,
+        "command_id": "read-summary",
+        "command_type": "project.summary",
+        "payload": {},
+    });
+    let request = serde_json::to_vec(&envelope).unwrap();
+
+    let first = CommandService::new(&host, &project, permit)
+        .execute(&request)
+        .unwrap();
+    let data: serde_json::Value = serde_json::from_str(&first.result_json).unwrap();
+    assert_eq!(data["name"], "Original");
+    assert_eq!(first.result_schema_version, 1);
+    assert!(!first.replayed);
+
+    host.test_write_display_name(&project.registration_id, project.generation, "Changed")
+        .unwrap();
+    drop(host);
+    let reopened = fixture.host();
+    let again = CommandService::new(&reopened, &project, permit)
+        .execute(&request)
+        .unwrap();
+    assert!(again.replayed);
+    assert_eq!(again.result_json, first.result_json);
+    assert_eq!(again.result_schema_version, first.result_schema_version);
+    assert_eq!(
+        reopened
+            .read_project(&project.registration_id, project.generation)
+            .unwrap()
+            .name,
+        "Changed"
+    );
+}
+
+#[test]
+fn inline_receipt_survives_database_restore_while_package_capture_is_rejected() {
+    fn receipt_row(db: &rusqlite::Connection) -> Vec<SqlValue> {
+        let mut statement = db
+            .prepare(
+                "SELECT environment_id, project_id, command_id, session_id, command_type,
+                        request_hash, result_json, result_schema_version, transaction_id,
+                        operation_group_id, operation_id, completed_at FROM command_receipts",
+            )
+            .unwrap();
+        let columns = statement.column_count();
+        let mut rows = statement.query([]).unwrap();
+        let row = rows.next().unwrap().expect("one summary receipt");
+        let fields = (0..columns)
+            .map(|column| row.get(column).unwrap())
+            .collect();
+        assert!(
+            rows.next().unwrap().is_none(),
+            "only one receipt is present"
+        );
+        fields
+    }
+
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(
+            &new_operation_id().unwrap(),
+            "summary-source",
+            "Synthetic summary",
+        )
+        .unwrap();
+    let envelope = json!({
+        "schema_version": 1,
+        "environment_id": "development",
+        "project_id": project.project_id,
+        "command_id": "summary-before-backup",
+        "command_type": "project.summary",
+        "payload": {},
+    });
+    let request = serde_json::to_vec(&envelope).unwrap();
+    let reply = CommandService::new(&host, &project, permit)
+        .execute(&request)
+        .unwrap();
+    assert!(!reply.replayed);
+    let mut canonical_request = envelope;
+    canonical_request["actor"] = json!({"id": "synthetic-user", "source": "user"});
+    let request_hash = crate::lineage::sha256(&serde_jcs::to_vec(&canonical_request).unwrap());
+
+    let source = fixture.packages().join("summary-source");
+    let source_db = source.join(DATABASE);
+    let registry_db = fixture.projects().join(REGISTRY);
+    let originals = [
+        source_db.clone(),
+        source.join(DESCRIPTOR),
+        source.join(PROJECT_LOCK),
+        registry_db.clone(),
+        fixture.projects().join(REGISTRY_LOCK),
+    ]
+    .map(|path| {
+        let bytes = fs::read(&path).unwrap();
+        (path, bytes)
+    });
+    native_files::require_no_sidecars(&source_db).unwrap();
+    native_files::require_no_sidecars(&registry_db).unwrap();
+    let original_binding = Registry::open(&host)
+        .unwrap()
+        .binding(&project.registration_id)
+        .unwrap();
+
+    let capture_id = new_operation_id().unwrap();
+    let denied = host
+        .capture_project(&capture_id, &project.registration_id, project.generation)
+        .unwrap_err();
+    assert_eq!(denied.code, ErrorCode::DatabaseIdentityMismatch);
+    assert!(
+        denied
+            .detail
+            .contains("cannot prove absence of external references"),
+        "{denied:?}"
+    );
+    assert!(host.recover_capture(&capture_id, false).is_err());
+    for prefix in [".capture-stage-", "capture-"] {
+        assert!(
+            native_files::absent(&fixture.projects().join(format!("{prefix}{capture_id}")))
+                .unwrap()
+        );
+    }
+
+    // The database pair and restored file stay outside the registered package.
+    let scratch = Builder::new()
+        .prefix("summary-recovery-")
+        .tempdir_in(fixture.scope.path())
+        .unwrap();
+    let scratch_root = crate::paths::canonical_plain(scratch.path(), true).unwrap();
+    let pair_root = scratch_root.join("database-pair");
+    fs::create_dir(&pair_root).unwrap();
+    let scratch_context = host.project_context(&original_binding.descriptor, &pair_root);
+    let (backup, original_receipt) = {
+        let registry = Registry::open(&host).unwrap();
+        let binding = registry
+            .binding_at(&project.registration_id, project.generation)
+            .unwrap();
+        let bound = host.verified_bound(&registry, &binding).unwrap();
+        let db = bound.connection(true).unwrap();
+        let receipt = receipt_row(&db);
+        assert_eq!(receipt[5], SqlValue::Text(request_hash));
+        assert_eq!(receipt[6], SqlValue::Text(reply.result_json));
+        assert_eq!(receipt[7], SqlValue::Integer(reply.result_schema_version));
+        for field in [3, 9, 10] {
+            assert_eq!(receipt[field], SqlValue::Null);
+        }
+        let backup = crate::backup::create(&pair_root, &db, &scratch_context, SCHEMA).unwrap();
+        (backup, receipt)
+    };
+    let offline = scratch_root.join("restored.sqlite3");
+    let restored = crate::RestoreService
+        .restore(&scratch_context, &backup, &offline)
+        .unwrap();
+    assert_eq!(restored, offline);
+    let db = crate::connect(&restored, true).unwrap();
+    assert_eq!(receipt_row(&db), original_receipt);
+    assert_eq!(
+        crate::checks::verify(&db, &scratch_context, SCHEMA)
+            .unwrap()
+            .version,
+        SCHEMA
+    );
+    db.close().unwrap();
+    native_files::require_no_sidecars(&restored).unwrap();
+
+    let registry = Registry::open(&host).unwrap();
+    assert_eq!(
+        registry.binding(&project.registration_id).unwrap(),
+        original_binding
+    );
+    drop(registry);
+    for (path, bytes) in originals {
+        assert_eq!(fs::read(&path).unwrap(), bytes, "changed {path:?}");
+    }
+    native_files::require_no_sidecars(&source_db).unwrap();
+    native_files::require_no_sidecars(&registry_db).unwrap();
+}
+
+fn seed_document(host: &WindowsProjectHost, project: &ActivationReceipt) {
+    host.test_d09_batch(&project.registration_id, project.generation, |tx| {
+        tx.execute(
+            "INSERT INTO works (id, project_id, name, created_at, updated_at)
+             VALUES ('work', ?1, 'Synthetic work', 1, 1)",
+            [&project.project_id],
+        )
+        .code(SQL)?;
+        tx.execute(
+            "INSERT INTO documents (id, work_id, title, created_at, updated_at)
+             VALUES ('doc', 'work', 'Old title', 1, 1)",
+            [],
+        )
+        .code(SQL)?;
+        tx.execute(
+            "INSERT INTO edit_sessions (id, environment_id, project_id, editor_type, document_id,
+                started_at, last_activity_at)
+             VALUES ('editor', ?1, ?2, 'novel', 'doc', 1, 1)",
+            rusqlite::params![host.application.environment.id(), project.project_id],
+        )
+        .code(SQL)?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn rename_request(
+    environment: Environment,
+    project: &ActivationReceipt,
+    id: &str,
+    revision: i64,
+    title: &str,
+) -> serde_json::Value {
+    json!({
+        "schema_version": 1,
+        "environment_id": environment.id(),
+        "project_id": project.project_id,
+        "command_id": id,
+        "command_type": "document.rename",
+        "payload": { "document_id": "doc", "session_id": "editor", "expected_revision": revision, "title": title },
+    })
+}
+
+#[test]
+fn rename_replays_even_after_the_edit_session_closes() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(&new_operation_id().unwrap(), "renames", "Synthetic project")
+        .unwrap();
+    seed_document(&host, &project);
+    let mut request = rename_request(Environment::Development, &project, "rename", 1, "New title");
+    let service = CommandService::new(&host, &project, permit);
+
+    let first = service
+        .execute(&serde_json::to_vec(&request).unwrap())
+        .unwrap();
+    let data: serde_json::Value = serde_json::from_str(&first.result_json).unwrap();
+    assert_eq!(
+        data,
+        json!({"document_id": "doc", "title": "New title", "revision": 2})
+    );
+    assert!(!first.replayed);
+    host.test_d09_batch(&project.registration_id, project.generation, |tx| {
+        tx.execute(
+            "UPDATE edit_sessions SET status='closed', closed_at=2 WHERE id='editor'",
+            [],
+        )
+        .code(SQL)?;
+        Ok(())
+    })
+    .unwrap();
+
+    let again = service
+        .execute(&serde_json::to_vec(&request).unwrap())
+        .unwrap();
+    assert!(again.replayed);
+    assert_eq!(again.result_json, first.result_json);
+    request["command_id"] = json!("new-rename");
+    let refused = service
+        .execute(&serde_json::to_vec(&request).unwrap())
+        .unwrap_err();
+    assert_eq!(refused.code.as_str(), "SESSION_NOT_OPEN");
+}
+
+#[test]
+fn recovery_miss_does_not_execute_and_hit_returns_the_sealed_result() {
+    let fixture = Fixture::new(Environment::Staging);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(&new_operation_id().unwrap(), "recover", "Synthetic project")
+        .unwrap();
+    seed_document(&host, &project);
+    let request = serde_json::to_vec(&rename_request(
+        Environment::Staging,
+        &project,
+        "recover-rename",
+        1,
+        "New title",
+    ))
+    .unwrap();
+    let service = CommandService::new(&host, &project, permit);
+    assert_eq!(service.recover_receipt(&request).unwrap(), None);
+
+    // The first execute still sees the old revision and applies the rename.
+    let first = service.execute(&request).unwrap();
+    assert!(!first.replayed);
+    drop(host);
+    let reopened = fixture.host();
+    let restored = CommandService::new(&reopened, &project, permit)
+        .recover_receipt(&request)
+        .unwrap()
+        .unwrap();
+    assert!(restored.replayed);
+    assert_eq!(restored.result_json, first.result_json);
+    assert_eq!(restored.result_schema_version, first.result_schema_version);
+}
+
+fn document_state(
+    host: &WindowsProjectHost,
+    project: &ActivationReceipt,
+) -> (String, i64, i64, i64) {
+    host.run_bound_read(&project.registration_id, project.generation, |db, _| {
+        db.query_row(
+            "SELECT title,revision,(SELECT count(*) FROM command_receipts),
+                (SELECT count(*) FROM edit_operations) FROM documents WHERE id='doc'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .code(SQL)
+    })
+    .unwrap()
+}
+
+#[test]
+fn canonical_request_ignores_transport_and_preserves_the_business_payload() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(
+            &new_operation_id().unwrap(),
+            "canonical",
+            "Synthetic project",
+        )
+        .unwrap();
+    seed_document(&host, &project);
+    let service = CommandService::new(&host, &project, permit);
+    let mut request = rename_request(Environment::Development, &project, "canonical", 1, "潮汐");
+    let first = service
+        .execute(&serde_json::to_vec(&request).unwrap())
+        .unwrap();
+
+    let reordered = format!(
+        r#"{{"transport":{{"retry_count":7,"timestamp_ms":9007199254740993}},
+          "payload":{{"title":"\u6f6e\u6c50","session_id":"editor","expected_revision":1,"document_id":"doc"}},
+          "command_type":"document.rename","command_id":"canonical","project_id":"{}","environment_id":"development","schema_version":1}}"#,
+        project.project_id
+    );
+    let replay = service.execute(reordered.as_bytes()).unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.result_json, first.result_json);
+
+    let expected = format!(
+        r#"{{"actor":{{"id":"synthetic-user","source":"user"}},"command_id":"canonical","command_type":"document.rename","environment_id":"development","payload":{{"document_id":"doc","expected_revision":1,"session_id":"editor","title":"潮汐"}},"project_id":"{}","schema_version":1}}"#,
+        project.project_id
+    );
+    let digest = host
+        .run_bound_read(&project.registration_id, project.generation, |db, _| {
+            db.query_row(
+                "SELECT request_hash FROM command_receipts WHERE command_id='canonical'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .code(SQL)
+        })
+        .unwrap();
+    assert_eq!(digest, crate::lineage::sha256(expected.as_bytes()));
+
+    request["payload"]["title"] = json!("変更");
+    assert_eq!(
+        service
+            .execute(&serde_json::to_vec(&request).unwrap())
+            .unwrap_err()
+            .code,
+        ErrorCode::IdempotencyKeyReused
+    );
+    assert_eq!(document_state(&host, &project), ("潮汐".into(), 2, 1, 1));
+}
+
+#[test]
+fn duplicate_members_and_forged_principals_are_rejected_before_authorization() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(
+            &new_operation_id().unwrap(),
+            "invalid-input",
+            "Synthetic project",
+        )
+        .unwrap();
+    seed_document(&host, &project);
+    let called = std::cell::Cell::new(0);
+    let service = CommandService::new(&host, &project, |access: CommandAccess<'_>| {
+        called.set(called.get() + 1);
+        permit(access)
+    });
+    let request = rename_request(
+        Environment::Development,
+        &project,
+        "untrusted",
+        1,
+        "New title",
+    )
+    .to_string();
+    let inputs = [
+        request.replacen(
+            r#""command_id":"untrusted""#,
+            r#""command_id":"untrusted","command\u005fid":"untrusted""#,
+            1,
+        ),
+        request.replacen(
+            r#""title":"New title""#,
+            r#""title":"Other title","\u0074itle":"New title""#,
+            1,
+        ),
+        request.replacen(
+            r#""expected_revision":1"#,
+            r#""expected_revision":9007199254740992"#,
+            1,
+        ),
+        request.replacen(
+            '{',
+            r#"{"actor":{"source":"user","id":"synthetic-user"},"#,
+            1,
+        ),
+        request.replacen('{', r#"{"transport":{"retry_count":1,"retry_count":2},"#, 1),
+    ];
+    for input in inputs {
+        assert_ne!(input, request);
+        assert_eq!(
+            service.execute(input.as_bytes()).unwrap_err().code,
+            ErrorCode::CommandInvalid
+        );
+    }
+    assert_eq!(called.get(), 0);
+    assert_eq!(
+        document_state(&host, &project),
+        ("Old title".into(), 1, 0, 0)
+    );
+}
+
+#[test]
+fn revocation_blocks_receipt_replay_and_recovery() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(
+            &new_operation_id().unwrap(),
+            "revocation",
+            "Synthetic project",
+        )
+        .unwrap();
+    seed_document(&host, &project);
+    let active = std::cell::Cell::new(true);
+    let service = CommandService::new(&host, &project, |access: CommandAccess<'_>| {
+        assert_eq!(access.environment, Environment::Development);
+        assert_eq!(access.project_id, project.project_id);
+        assert_eq!(access.registration_id, project.registration_id);
+        assert_eq!(access.generation, project.generation);
+        assert_eq!(access.command_id, "permission");
+        assert_eq!(
+            access.target,
+            super::super::command::CommandTarget::RenameDocument {
+                document_id: "doc",
+                session_id: "editor",
+                expected_revision: 1,
+                title: "Authorized",
+            }
+        );
+        if active.get() { permit(access) } else { None }
+    });
+    let request = serde_json::to_vec(&rename_request(
+        Environment::Development,
+        &project,
+        "permission",
+        1,
+        "Authorized",
+    ))
+    .unwrap();
+    let first = service.execute(&request).unwrap();
+    assert!(!first.replayed);
+    active.set(false);
+    assert_eq!(
+        service.execute(&request).unwrap_err().code,
+        ErrorCode::CommandPermissionDenied
+    );
+    assert_eq!(
+        service.recover_receipt(&request).unwrap_err().code,
+        ErrorCode::CommandPermissionDenied
+    );
+
+    let another = CommandService::new(&host, &project, |_access: CommandAccess<'_>| {
+        Some(CommandPrincipal {
+            id: "another-authorized-user".into(),
+            source: CommandSource::User,
+        })
+    });
+    assert_eq!(
+        another.recover_receipt(&request).unwrap_err().code,
+        ErrorCode::IdempotencyKeyReused
+    );
+    assert_eq!(
+        document_state(&host, &project),
+        ("Authorized".into(), 2, 1, 1)
+    );
+}
+
+#[test]
+fn scope_and_revision_rejections_leave_the_command_key_unused() {
+    let fixture = Fixture::new(Environment::Staging);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(&new_operation_id().unwrap(), "scope", "Synthetic project")
+        .unwrap();
+    seed_document(&host, &project);
+    let service = CommandService::new(&host, &project, permit);
+    let mut request = rename_request(Environment::Development, &project, "edit", 99, "Verified");
+    let failure = service
+        .execute(&serde_json::to_vec(&request).unwrap())
+        .unwrap_err();
+    assert_eq!(failure.code, ErrorCode::EnvironmentMismatch);
+
+    request["environment_id"] = json!("staging");
+    request["project_id"] = json!(new_operation_id().unwrap());
+    let failure = service
+        .execute(&serde_json::to_vec(&request).unwrap())
+        .unwrap_err();
+    assert_eq!(failure.code, ErrorCode::TargetScopeMismatch);
+
+    request["project_id"] = json!(project.project_id);
+    let stale = serde_json::to_vec(&request).unwrap();
+    assert_eq!(
+        service.execute(&stale).unwrap_err().code,
+        ErrorCode::RevisionConflict
+    );
+    assert_eq!(service.recover_receipt(&stale).unwrap(), None);
+
+    request["payload"]["expected_revision"] = json!(1);
+    request["payload"]["document_id"] = json!("other-document");
+    let failure = service
+        .execute(&serde_json::to_vec(&request).unwrap())
+        .unwrap_err();
+    assert_eq!(failure.code, ErrorCode::TargetScopeMismatch);
+    assert_eq!(
+        document_state(&host, &project),
+        ("Old title".into(), 1, 0, 0)
+    );
+
+    request["payload"]["document_id"] = json!("doc");
+    assert!(
+        !service
+            .execute(&serde_json::to_vec(&request).unwrap())
+            .unwrap()
+            .replayed
+    );
+    assert_eq!(
+        document_state(&host, &project),
+        ("Verified".into(), 2, 1, 1)
+    );
+}
+
+#[test]
+fn edit_log_failure_rolls_back_the_receipt_and_the_title() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(
+            &new_operation_id().unwrap(),
+            "rollback",
+            "Synthetic project",
+        )
+        .unwrap();
+    seed_document(&host, &project);
+    super::super::command::EDIT_OPERATION_FAULT.with(|fault| {
+        fault.set(Some(
+            super::super::command::EditOperationFault::RejectInsert,
+        ))
+    });
+
+    let request = serde_json::to_vec(&rename_request(
+        Environment::Development,
+        &project,
+        "fail-log",
+        1,
+        "New title",
+    ))
+    .unwrap();
+    let service = CommandService::new(&host, &project, permit);
+    let failed = service.execute(&request).unwrap_err();
+    assert_eq!(failed.code, ErrorCode::MigrationSqlFailed);
+    assert!(failed.detail.contains("synthetic edit log failure"));
+    assert_eq!(service.recover_receipt(&request).unwrap(), None);
+    assert_eq!(
+        document_state(&host, &project),
+        ("Old title".into(), 1, 0, 0)
+    );
+}
+
+#[test]
+fn lost_reply_after_commit_can_be_resolved_after_process_exit() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(
+            &new_operation_id().unwrap(),
+            "lost-reply",
+            "Synthetic project",
+        )
+        .unwrap();
+    seed_document(&host, &project);
+    drop(host);
+
+    let status = fixture.child("command-committed", &project.operation_id);
+    assert_eq!(status.code(), Some(93));
+
+    let reopened = fixture.host();
+    let request = serde_json::to_vec(&rename_request(
+        Environment::Development,
+        &project,
+        "lost-ack",
+        1,
+        "Committed",
+    ))
+    .unwrap();
+    let service = CommandService::new(&reopened, &project, permit);
+    let recovered = service.recover_receipt(&request).unwrap().unwrap();
+    assert!(recovered.replayed);
+    assert_eq!(service.execute(&request).unwrap(), recovered);
+    assert_eq!(
+        document_state(&reopened, &project),
+        ("Committed".into(), 2, 1, 1)
+    );
+}
+
+pub(super) fn run_child(host: &WindowsProjectHost, operation_id: &str) {
+    let NewRecovery::Committed(project) = host.recover_new(operation_id, false).unwrap() else {
+        panic!("fixture project was not committed");
+    };
+    let request = serde_json::to_vec(&rename_request(
+        host.application.environment,
+        &project,
+        "lost-ack",
+        1,
+        "Committed",
+    ))
+    .unwrap();
+    let result = CommandService::new(host, &project, permit)
+        .execute(&request)
+        .unwrap();
+    panic!("fixture should have exited after commit before returning {result:?}");
+}
+
+#[test]
+fn competing_process_gets_busy_then_the_same_key_replays_on_retry() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(
+            &new_operation_id().unwrap(),
+            "competing",
+            "Synthetic project",
+        )
+        .unwrap();
+    seed_document(&host, &project);
+    let request = serde_json::to_vec(&rename_request(
+        Environment::Development,
+        &project,
+        "same-command",
+        1,
+        "Once",
+    ))
+    .unwrap();
+    let service = CommandService::new(&host, &project, |access: CommandAccess<'_>| {
+        let status = fixture
+            .child_command("command-busy", &project.operation_id)
+            .env("VSS_D3_COMMAND_PROJECT_ID", &project.project_id)
+            .env("VSS_D3_COMMAND_REGISTRATION_ID", &project.registration_id)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        permit(access)
+    });
+
+    let first = service.execute(&request).unwrap();
+    assert!(!first.replayed);
+    let retry = CommandService::new(&host, &project, permit)
+        .execute(&request)
+        .unwrap();
+    assert!(retry.replayed);
+    assert_eq!(retry.result_json, first.result_json);
+    assert_eq!(document_state(&host, &project), ("Once".into(), 2, 1, 1));
+}
+
+pub(super) fn run_busy_child(host: &WindowsProjectHost, operation_id: &str) {
+    let project = ActivationReceipt {
+        operation_id: operation_id.into(),
+        project_id: env::var("VSS_D3_COMMAND_PROJECT_ID").unwrap(),
+        registration_id: env::var("VSS_D3_COMMAND_REGISTRATION_ID").unwrap(),
+        generation: 1,
+    };
+    let request = serde_json::to_vec(&rename_request(
+        host.application.environment,
+        &project,
+        "same-command",
+        1,
+        "Once",
+    ))
+    .unwrap();
+    let service = CommandService::new(host, &project, permit);
+    assert_eq!(
+        service.execute(&request).unwrap_err().code,
+        ErrorCode::ProjectBusy
+    );
+}
+
+#[test]
+fn an_old_registration_cannot_recover_a_receipt_at_the_new_generation() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let original = host
+        .new_project(
+            &new_operation_id().unwrap(),
+            "before-move",
+            "Synthetic project",
+        )
+        .unwrap();
+    let current = host
+        .move_project(
+            &new_operation_id().unwrap(),
+            &original.registration_id,
+            original.generation,
+            &fixture.packages(),
+            "after-move",
+        )
+        .unwrap();
+    assert!(current.generation > original.generation);
+    let request = json!({
+        "schema_version": 1,
+        "environment_id": "development",
+        "project_id": current.project_id,
+        "command_id": "current-generation",
+        "command_type": "project.summary",
+        "payload": {},
+    })
+    .to_string();
+    let service = CommandService::new(&host, &current, permit);
+    assert!(!service.execute(request.as_bytes()).unwrap().replayed);
+
+    let stale = CommandService::new(&host, &original, |_scope: CommandAccess<'_>| {
+        panic!("an old registration must not reach the authorization policy");
+    });
+    assert_eq!(
+        stale.recover_receipt(request.as_bytes()).unwrap_err().code,
+        ErrorCode::DatabaseIdentityMismatch
+    );
+    assert!(
+        service
+            .recover_receipt(request.as_bytes())
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn codex_writes_and_production_commands_are_rejected() {
+    let production = Fixture::new(Environment::Production);
+    let host = production.initialize();
+    let project = host
+        .new_project(
+            &new_operation_id().unwrap(),
+            "prod-fixture",
+            "Synthetic project",
+        )
+        .unwrap();
+    let request = json!({
+        "schema_version": 1,
+        "environment_id": "production",
+        "project_id": project.project_id,
+        "command_id": "production-summary",
+        "command_type": "project.summary",
+        "payload": {},
+    })
+    .to_string();
+    let command = CommandService::new(&host, &project, |_scope: CommandAccess<'_>| {
+        panic!("production command must be refused before authorization");
+    });
+    assert_eq!(
+        command.execute(request.as_bytes()).unwrap_err().code,
+        ErrorCode::CommandPermissionDenied
+    );
+    assert_eq!(
+        command
+            .recover_receipt(request.as_bytes())
+            .unwrap_err()
+            .code,
+        ErrorCode::CommandPermissionDenied
+    );
+    drop(host);
+    drop(production);
+
+    let development = Fixture::new(Environment::Development);
+    let host = development.initialize();
+    let project = host
+        .new_project(
+            &new_operation_id().unwrap(),
+            "codex-fixture",
+            "Synthetic project",
+        )
+        .unwrap();
+    seed_document(&host, &project);
+    let command = CommandService::new(&host, &project, |_scope: CommandAccess<'_>| {
+        Some(CommandPrincipal {
+            id: "synthetic-codex".into(),
+            source: CommandSource::Codex,
+        })
+    });
+    let rename =
+        rename_request(Environment::Development, &project, "write", 1, "Codex edit").to_string();
+    assert_eq!(
+        command.execute(rename.as_bytes()).unwrap_err().code,
+        ErrorCode::CommandPermissionDenied
+    );
+    assert_eq!(
+        document_state(&host, &project),
+        ("Old title".into(), 1, 0, 0)
+    );
+    let read = json!({
+        "schema_version": 1,
+        "environment_id": "development",
+        "project_id": project.project_id,
+        "command_id": "codex-summary",
+        "command_type": "project.summary",
+        "payload": {},
+    })
+    .to_string();
+    assert!(!command.execute(read.as_bytes()).unwrap().replayed);
+    assert_eq!(
+        document_state(&host, &project),
+        ("Old title".into(), 1, 1, 0)
+    );
+}
+
+#[test]
+fn expired_edit_lease_cannot_create_a_receipt() {
+    let fixture = Fixture::new(Environment::Staging);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(&new_operation_id().unwrap(), "lease", "Synthetic project")
+        .unwrap();
+    seed_document(&host, &project);
+    host.test_d09_batch(&project.registration_id, project.generation, |tx| {
+        tx.execute(
+            "UPDATE edit_sessions SET lease_token = 'synthetic-lease', lease_expires_at = 1",
+            [],
+        )
+        .code(SQL)?;
+        Ok(())
+    })
+    .unwrap();
+    let request = rename_request(Environment::Staging, &project, "expired", 1, "Later").to_string();
+    let command = CommandService::new(&host, &project, permit);
+    assert_eq!(
+        command.execute(request.as_bytes()).unwrap_err().code,
+        ErrorCode::SessionNotOpen
+    );
+    assert_eq!(command.recover_receipt(request.as_bytes()).unwrap(), None);
+    assert_eq!(
+        document_state(&host, &project),
+        ("Old title".into(), 1, 0, 0)
+    );
+}
+
+#[test]
+fn repeated_edits_preserve_session_sequence_and_the_inverse_titles() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(&new_operation_id().unwrap(), "ordered", "Synthetic project")
+        .unwrap();
+    seed_document(&host, &project);
+    let service = CommandService::new(&host, &project, permit);
+    let first = rename_request(
+        Environment::Development,
+        &project,
+        "first-edit",
+        1,
+        "First title",
+    )
+    .to_string();
+    let second = rename_request(
+        Environment::Development,
+        &project,
+        "second-edit",
+        2,
+        "Second title",
+    )
+    .to_string();
+    assert!(!service.execute(first.as_bytes()).unwrap().replayed);
+    assert!(!service.execute(second.as_bytes()).unwrap().replayed);
+
+    let operations = host
+        .run_bound_read(&project.registration_id, project.generation, |db, _| {
+            let mut statement = db
+                .prepare(
+                    "SELECT o.sequence_no, o.operation_data_json, o.inverse_data_json, o.source
+             FROM edit_operations o JOIN command_receipts r ON r.operation_id=o.id
+             WHERE o.session_id='editor' AND o.command_id=r.command_id
+             ORDER BY o.sequence_no",
+                )
+                .code(SQL)?;
+            let rows = statement
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                })
+                .code(SQL)?;
+            rows.collect::<rusqlite::Result<Vec<_>>>().code(SQL)
+        })
+        .unwrap();
+    assert_eq!(
+        operations,
+        vec![
+            (
+                1,
+                json!({"title":"First title"}).to_string(),
+                json!({"title":"Old title"}).to_string(),
+                "user".into()
+            ),
+            (
+                2,
+                json!({"title":"Second title"}).to_string(),
+                json!({"title":"First title"}).to_string(),
+                "user".into()
+            ),
+        ]
+    );
+    assert_eq!(
+        document_state(&host, &project),
+        ("Second title".into(), 3, 2, 2)
+    );
+}
+
+#[test]
+fn missing_primary_operation_rolls_back_the_entire_command() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(
+            &new_operation_id().unwrap(),
+            "missing-primary",
+            "Synthetic project",
+        )
+        .unwrap();
+    seed_document(&host, &project);
+    super::super::command::EDIT_OPERATION_FAULT
+        .with(|fault| fault.set(Some(super::super::command::EditOperationFault::OmitPrimary)));
+
+    let request = rename_request(
+        Environment::Development,
+        &project,
+        "missing-primary",
+        1,
+        "New title",
+    )
+    .to_string();
+    let service = CommandService::new(&host, &project, permit);
+    assert_eq!(
+        service.execute(request.as_bytes()).unwrap_err().code,
+        ErrorCode::MigrationFkCheckFailed
+    );
+    assert_eq!(service.recover_receipt(request.as_bytes()).unwrap(), None);
+    assert_eq!(
+        document_state(&host, &project),
+        ("Old title".into(), 1, 0, 0)
+    );
+}
+
+#[test]
+fn another_valid_session_needs_its_own_authorization() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(
+            &new_operation_id().unwrap(),
+            "session-auth",
+            "Synthetic project",
+        )
+        .unwrap();
+    seed_document(&host, &project);
+    host.test_d09_batch(&project.registration_id, project.generation, |tx| {
+        tx.execute(
+            "INSERT INTO edit_sessions (id, environment_id, project_id, editor_type, document_id,
+                 started_at, last_activity_at)
+             VALUES ('second-editor','development',?1,'novel','doc',1,1)",
+            [&project.project_id],
+        )
+        .code(SQL)?;
+        Ok(())
+    })
+    .unwrap();
+
+    let service = CommandService::new(&host, &project, |access: CommandAccess<'_>| {
+        match access.target {
+            super::super::command::CommandTarget::RenameDocument {
+                session_id: "editor",
+                ..
+            } => permit(access),
+            _ => None,
+        }
+    });
+    let mut request = rename_request(
+        Environment::Development,
+        &project,
+        "restricted",
+        1,
+        "Changed",
+    );
+    let authorized = service.execute(request.to_string().as_bytes()).unwrap();
+    request["payload"]["session_id"] = json!("second-editor");
+    let encoded = request.to_string();
+    assert_eq!(
+        service.execute(encoded.as_bytes()).unwrap_err().code,
+        ErrorCode::CommandPermissionDenied
+    );
+    assert_eq!(
+        service
+            .recover_receipt(encoded.as_bytes())
+            .unwrap_err()
+            .code,
+        ErrorCode::CommandPermissionDenied
+    );
+    assert_eq!(document_state(&host, &project), ("Changed".into(), 2, 1, 1));
+    request["payload"]["session_id"] = json!("editor");
+    let replay = service
+        .recover_receipt(request.to_string().as_bytes())
+        .unwrap()
+        .unwrap();
+    assert_eq!(replay.result_json, authorized.result_json);
+}
+
+#[test]
+fn dual_target_session_rejects_a_variant_that_became_inactive() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(
+            &new_operation_id().unwrap(),
+            "variant-session",
+            "Synthetic project",
+        )
+        .unwrap();
+    seed_document(&host, &project);
+    host.test_d09_batch(&project.registration_id, project.generation, |tx| {
+        tx.execute(
+            "INSERT INTO structure_templates(id,project_id,name,created_at,updated_at)
+             VALUES('template',?1,'Synthetic template',1,1)",
+            [&project.project_id],
+        ).code(SQL)?;
+        tx.execute_batch(
+            "INSERT INTO structure_levels(id,template_id,level_index,level_name,created_at,updated_at)
+               VALUES('level','template',0,'Synthetic level',1,1);
+             INSERT INTO story_nodes(id,work_id,template_id,level_id,title,created_at,updated_at)
+               VALUES('node','work','template','level','Synthetic node',1,1);
+             INSERT INTO content_variants(id,node_id,name,created_at,updated_at)
+               VALUES('variant','node','Synthetic variant',1,1);
+             UPDATE edit_sessions SET variant_id='variant' WHERE id='editor';",
+        ).code(SQL)?;
+        Ok(())
+    }).unwrap();
+    let service = CommandService::new(&host, &project, permit);
+    let first = rename_request(
+        Environment::Development,
+        &project,
+        "before-delete",
+        1,
+        "Before deletion",
+    )
+    .to_string();
+    assert!(!service.execute(first.as_bytes()).unwrap().replayed);
+    host.test_d09_batch(&project.registration_id, project.generation, |tx| {
+        tx.execute(
+            "UPDATE content_variants SET deleted_at=2 WHERE id='variant'",
+            [],
+        )
+        .code(SQL)?;
+        Ok(())
+    })
+    .unwrap();
+
+    let blocked = rename_request(
+        Environment::Development,
+        &project,
+        "after-delete",
+        2,
+        "Should not apply",
+    )
+    .to_string();
+    assert_eq!(
+        service.execute(blocked.as_bytes()).unwrap_err().code,
+        ErrorCode::SessionNotOpen
+    );
+    assert_eq!(service.recover_receipt(blocked.as_bytes()).unwrap(), None);
+    assert_eq!(
+        document_state(&host, &project),
+        ("Before deletion".into(), 2, 1, 1)
+    );
+}
