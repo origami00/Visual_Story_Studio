@@ -1,9 +1,9 @@
-name: Dashboard replay candidate full-volume Release and Edge evidence
+name: Dashboard first-view pairing and full-volume Release evidence
 
 on:
   push:
     branches:
-      - codex/ddp09-replay-cache-cloud-20261122
+      - codex/ddp09-first-view-cloud-20261122
 
 permissions:
   contents: read

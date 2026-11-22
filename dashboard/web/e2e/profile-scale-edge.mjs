@@ -38,7 +38,7 @@ function summarize(readings, target) {
   return {
     sample_count: sorted.length, first_ms: readings[0], p50_ms: percentile(0.50),
     p95_ms: percentile(0.95), p99_ms: percentile(0.99), max_ms: sorted.at(-1),
-    target_ms: target, over_target: sorted.filter(ms => ms > target).length,
+    ...(target === undefined ? {} : { target_ms: target, over_target: sorted.filter(ms => ms > target).length }),
     readings_ms: readings,
   };
 }
@@ -74,7 +74,7 @@ async function run() {
   const dist = join(packageRoot, 'dist');
   const executableSha256 = createHash('sha256').update(await readFile(executable)).digest('hex');
   const indexSha256 = createHash('sha256').update(await readFile(join(dist, 'index.html'))).digest('hex');
-  const startup = [], firstView = [], snapshot = [];
+  const startup = [], firstView = [], snapshot = [], claims = [];
   let browser;
   let service;
   try {
@@ -103,10 +103,18 @@ async function run() {
         await expectCommitted(viewer.page, String(expected.historical_events));
         const timing = await viewer.page.evaluate(() => {
           const entry = performance.getEntriesByName(location.origin + '/api/v1/project/overview?snapshot=full')[0];
-          return entry?.requestStart ? entry.responseEnd - entry.requestStart : null;
+          const responses = performance.getEntriesByName(location.origin + '/api/v1/auth/pairing/claim');
+          return {
+            snapshot: entry?.requestStart ? entry.responseEnd - entry.requestStart : null,
+            claim: responses.at(-1)?.responseEnd ?? null,
+          };
         });
-        assert.ok(Number.isFinite(timing) && timing > 0, 'browser measured the full authenticated snapshot response');
-        snapshot.push(timing);
+        assert.ok(Number.isFinite(timing.snapshot) && timing.snapshot > 0,
+          'browser measured the full authenticated snapshot response');
+        assert.ok(Number.isFinite(timing.claim) && timing.claim > 0,
+          'browser measured the successful pairing claim');
+        snapshot.push(timing.snapshot);
+        claims.push(timing.claim);
       } finally {
         await context.close();
       }
@@ -124,6 +132,7 @@ async function run() {
       attempted: sampleCount, completed: sampleCount, errors: 0,
       release_to_authenticated_status_ms: summarize(startup, 5000),
       navigation_to_task_interaction_ms: summarize(firstView, 2000),
+      navigation_to_successful_pairing_claim_ms: summarize(claims),
       full_snapshot_browser_request_ms: summarize(snapshot, 500),
     }));
   } finally {
