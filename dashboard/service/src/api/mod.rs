@@ -49,6 +49,7 @@ struct HttpState {
     project_id: Option<String>,
     store: StoreSlot,
     replay_reader: Option<StoreSlot>,
+    stream_reader: Option<StoreSlot>,
     auth: Mutex<AuthState>,
     adapter: Option<Arc<ingest::Credential>>,
     event_writes: Option<mpsc::Sender<ingest::PendingWrite>>,
@@ -61,6 +62,12 @@ struct HttpState {
 impl HttpState {
     fn replay_store(&self) -> &StoreSlot {
         self.replay_reader.as_ref().unwrap_or(&self.store)
+    }
+
+    fn stream_store(&self) -> &StoreSlot {
+        self.stream_reader
+            .as_ref()
+            .unwrap_or_else(|| self.replay_store())
     }
 }
 
@@ -125,6 +132,7 @@ pub(crate) fn router(
     mut options: RouterOptions,
     store: StoreSlot,
     replay_reader: Option<StoreSlot>,
+    stream_reader: Option<StoreSlot>,
 ) -> (Router, ingest::EventWriter) {
     let auth = AuthState::new(&options.bootstrap, Instant::now());
     options.bootstrap.fill(0);
@@ -140,6 +148,7 @@ pub(crate) fn router(
         project_id: options.project_id,
         store,
         replay_reader,
+        stream_reader,
         auth: Mutex::new(auth),
         browser: options.browser,
         adapter: options

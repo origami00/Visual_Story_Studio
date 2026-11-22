@@ -67,13 +67,33 @@ impl RoundStore {
     }
 
     #[cfg(windows)]
-    pub(crate) async fn open_replay_reader(
+    async fn open_replay_reader(
         path: &std::path::Path,
         identity: &StoreIdentity,
     ) -> Result<Self, DatabaseError> {
         Ok(Self::from_connection(
             database::open_replay_reader(path, identity).await?,
         ))
+    }
+
+    /// Open both read paths on the same bound database. The second connection
+    /// can start from the initial receipt summary without rescanning history.
+    #[cfg(windows)]
+    pub(crate) async fn open_replay_readers(
+        path: &std::path::Path,
+        identity: &StoreIdentity,
+        project: &str,
+    ) -> Result<(Self, Option<Self>), DatabaseError> {
+        let mut snapshot = Self::open_replay_reader(path, identity).await?;
+        snapshot.prepare_receipt_window(project).await;
+        let stream = Self::open_replay_reader(path, identity)
+            .await
+            .ok()
+            .map(|mut reader| {
+                reader.receipt_window.clone_from(&snapshot.receipt_window);
+                reader
+            });
+        Ok((snapshot, stream))
     }
 
     pub async fn backup(
