@@ -57,10 +57,14 @@ export class Viewer {
       const { data } = await (await post("request")).json();
       if (typeof data?.code !== "string" || !data.code) throw new Error();
       this.show({status:"等待终端确认",pairing:true,code:data.code});
+      let claimDelay = 100;
       for (;;) {
-        await delay(1000,this.signal);
+        await delay(claimDelay,this.signal);
         const response = await post("claim");
-        if (response.status === 202) continue;
+        if (response.status === 202) {
+          claimDelay = Math.min(claimDelay * 2, 1000);
+          continue;
+        }
         const { data: claim } = await response.json();
         if (typeof claim?.token !== "string" || !claim.token) throw new Error();
         this.token = claim.token;
