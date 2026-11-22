@@ -196,93 +196,102 @@ impl RoundStore {
         let payload = event.validated_payload()?;
         let mut tx = self.connection.begin_with("BEGIN IMMEDIATE").await?;
 
-        let base_time = &event.occurred_at[..19];
-        let parsed_time: Option<String> =
-            sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%S', ?)")
-                .bind(base_time)
-                .fetch_one(&mut *tx)
-                .await?;
-        if parsed_time.as_deref() != Some(base_time) {
-            return Err(EventWriteError::InvalidEnvelope(
-                "invalid UTC calendar date or time",
-            ));
-        }
-
-        let source_kind: String = sqlx::query_scalar(
-            "SELECT source_kind FROM event_sources
-             WHERE project_id = ? AND source_id = ? AND principal_id = ? AND enabled = 1",
-        )
-        .bind(scope.project_id)
-        .bind(scope.source_id)
-        .bind(scope.principal_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(EventWriteError::Forbidden)?;
-        authorize_subject(&mut tx, scope, event, &source_kind).await?;
-
-        let hash = event.canonical(scope, &source_kind, &payload)?;
-        if let Some(receipt) = replay_receipt(&mut tx, scope, event, &hash).await? {
-            tx.commit().await?;
-            return Ok(receipt);
-        }
-
-        let task_version = new_task_version(&mut tx, scope, event).await?;
-        let sequence: i64 = sqlx::query_scalar(
-            "INSERT INTO development_events(
-                event_id, project_id, source_id, principal_id, event_type, schema_version,
-                idempotency_key, canonical_hash, task_uuid, development_session_id,
-                agent_session_id, agent_uuid, occurred_at, correlation_id, source_epoch,
-                source_sequence, payload_json, expected_version, result_task_version
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             RETURNING sequence_number",
-        )
-        .bind(event.event_id)
-        .bind(scope.project_id)
-        .bind(scope.source_id)
-        .bind(scope.principal_id)
-        .bind(event.kind.as_str())
-        .bind(event.schema_version)
-        .bind(event.idempotency_key)
-        .bind(hash.as_slice())
-        .bind(event.task_uuid)
-        .bind(event.development_session_id)
-        .bind(event.agent.map(|agent| agent.agent_session_id))
-        .bind(event.agent.map(|agent| agent.agent_uuid))
-        .bind(event.occurred_at)
-        .bind(event.correlation_id)
-        .bind(event.source_epoch)
-        .bind(event.source_sequence)
-        .bind(serde_json::to_string(&payload)?)
-        .bind(event.expected_version)
-        .bind(task_version)
-        .fetch_one(&mut *tx)
-        .await?;
-
-        if let Some(task_version) = task_version {
-            let changed = sqlx::query(
-                "UPDATE task_projection
-                 SET status = 'in_progress', row_version = ?, last_event_sequence = ?
-                 WHERE project_id = ? AND task_uuid = ? AND row_version = ? AND status = 'ready'",
-            )
-            .bind(task_version)
-            .bind(sequence)
-            .bind(scope.project_id)
-            .bind(event.task_uuid)
-            .bind(event.expected_version)
-            .execute(&mut *tx)
-            .await?;
-            if changed.rows_affected() != 1 {
-                return Err(EventWriteError::VersionConflict);
-            }
-        }
-
+        let receipt = append_in_transaction(&mut tx, scope, event, &payload).await?;
         tx.commit().await?;
-        Ok(EventReceipt {
-            sequence,
-            task_version,
-            replayed: false,
-        })
+        Ok(receipt)
     }
+}
+
+/// Stage the bound event and its projection in the caller's active write transaction.
+async fn append_in_transaction(
+    db: &mut SqliteConnection,
+    scope: EventScope<'_>,
+    event: EventInput<'_>,
+    payload: &Value,
+) -> Result<EventReceipt, EventWriteError> {
+    let base_time = &event.occurred_at[..19];
+    let parsed_time: Option<String> = sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%S', ?)")
+        .bind(base_time)
+        .fetch_one(&mut *db)
+        .await?;
+    if parsed_time.as_deref() != Some(base_time) {
+        return Err(EventWriteError::InvalidEnvelope(
+            "invalid UTC calendar date or time",
+        ));
+    }
+
+    let source_kind: String = sqlx::query_scalar(
+        "SELECT source_kind FROM event_sources
+         WHERE project_id = ? AND source_id = ? AND principal_id = ? AND enabled = 1",
+    )
+    .bind(scope.project_id)
+    .bind(scope.source_id)
+    .bind(scope.principal_id)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(EventWriteError::Forbidden)?;
+    authorize_subject(db, scope, event, &source_kind).await?;
+
+    let hash = event.canonical(scope, &source_kind, payload)?;
+    if let Some(receipt) = replay_receipt(db, scope, event, &hash).await? {
+        return Ok(receipt);
+    }
+
+    let task_version = new_task_version(db, scope, event).await?;
+    let sequence: i64 = sqlx::query_scalar(
+        "INSERT INTO development_events(
+            event_id, project_id, source_id, principal_id, event_type, schema_version,
+            idempotency_key, canonical_hash, task_uuid, development_session_id,
+            agent_session_id, agent_uuid, occurred_at, correlation_id, source_epoch,
+            source_sequence, payload_json, expected_version, result_task_version
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         RETURNING sequence_number",
+    )
+    .bind(event.event_id)
+    .bind(scope.project_id)
+    .bind(scope.source_id)
+    .bind(scope.principal_id)
+    .bind(event.kind.as_str())
+    .bind(event.schema_version)
+    .bind(event.idempotency_key)
+    .bind(hash.as_slice())
+    .bind(event.task_uuid)
+    .bind(event.development_session_id)
+    .bind(event.agent.map(|agent| agent.agent_session_id))
+    .bind(event.agent.map(|agent| agent.agent_uuid))
+    .bind(event.occurred_at)
+    .bind(event.correlation_id)
+    .bind(event.source_epoch)
+    .bind(event.source_sequence)
+    .bind(serde_json::to_string(payload)?)
+    .bind(event.expected_version)
+    .bind(task_version)
+    .fetch_one(&mut *db)
+    .await?;
+
+    if let Some(task_version) = task_version {
+        let changed = sqlx::query(
+            "UPDATE task_projection
+             SET status = 'in_progress', row_version = ?, last_event_sequence = ?
+             WHERE project_id = ? AND task_uuid = ? AND row_version = ? AND status = 'ready'",
+        )
+        .bind(task_version)
+        .bind(sequence)
+        .bind(scope.project_id)
+        .bind(event.task_uuid)
+        .bind(event.expected_version)
+        .execute(&mut *db)
+        .await?;
+        if changed.rows_affected() != 1 {
+            return Err(EventWriteError::VersionConflict);
+        }
+    }
+
+    Ok(EventReceipt {
+        sequence,
+        task_version,
+        replayed: false,
+    })
 }
 
 async fn authorize_subject(
@@ -440,4 +449,180 @@ fn is_utc_time(value: &str) -> bool {
             13 | 16 => *byte == b':',
             _ => byte.is_ascii_digit(),
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{
+        EventSourceKind, InitialTaskStatus, NewDevelopmentSession, NewEventSource, NewProject,
+        NewTask,
+    };
+    use sqlx::{
+        Acquire,
+        sqlite::{SqliteConnectOptions, SqliteJournalMode},
+    };
+
+    const PROJECT: &str = "10000000-0000-4000-8000-000000000001";
+    const SESSION: &str = "30000000-0000-4000-8000-000000000001";
+    const FIRST_TASK: &str = "50000000-0000-4000-8000-000000000001";
+    const FAILING_TASK: &str = "50000000-0000-4000-8000-000000000002";
+    const LAST_TASK: &str = "50000000-0000-4000-8000-000000000003";
+    const SCOPE: EventScope<'static> = EventScope {
+        project_id: PROJECT,
+        source_id: "operator-source",
+        principal_id: "operator-principal",
+    };
+
+    fn task_event(event_id: &'static str, task: &'static str) -> EventInput<'static> {
+        EventInput {
+            schema_version: 1,
+            event_id,
+            kind: EventKind::TaskStarted,
+            idempotency_key: event_id,
+            development_session_id: SESSION,
+            task_uuid: Some(task),
+            agent: None,
+            occurred_at: "2026-11-22T07:00:00Z",
+            correlation_id: None,
+            source_epoch: None,
+            source_sequence: None,
+            expected_version: Some(0),
+            payload_json: "{}",
+        }
+    }
+
+    async fn count(db: &mut SqliteConnection) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM development_events")
+            .fetch_one(db)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn savepoints_isolate_a_partial_projection_failure_until_durable_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let options = SqliteConnectOptions::new()
+            .filename(dir.path().join("savepoints.sqlite"))
+            .create_if_missing(true)
+            .foreign_keys(true)
+            .journal_mode(SqliteJournalMode::Wal);
+        let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0001_round.sql"))
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        let mut store = RoundStore::from_connection(connection);
+        store
+            .register_project(NewProject {
+                project_id: PROJECT,
+                repository_id: "scope",
+                name: "Synthetic",
+            })
+            .await
+            .unwrap();
+        store
+            .register_development_session(NewDevelopmentSession {
+                project_id: PROJECT,
+                session_id: SESSION,
+                session_number: 1,
+                initiator: SCOPE.principal_id,
+            })
+            .await
+            .unwrap();
+        store
+            .register_event_source(NewEventSource {
+                project_id: PROJECT,
+                source_id: SCOPE.source_id,
+                principal_id: SCOPE.principal_id,
+                source_kind: EventSourceKind::Operator,
+            })
+            .await
+            .unwrap();
+        for task in [FIRST_TASK, FAILING_TASK, LAST_TASK] {
+            store
+                .register_task(NewTask {
+                    project_id: PROJECT,
+                    task_uuid: task,
+                    task_id: task,
+                    title: task,
+                    initial_status: InitialTaskStatus::Ready,
+                })
+                .await
+                .unwrap();
+            store
+                .assign_development_session_task(PROJECT, SESSION, task)
+                .await
+                .unwrap();
+        }
+        sqlx::query(
+            "CREATE TRIGGER fail_projection BEFORE UPDATE OF status ON task_projection
+             WHEN OLD.task_uuid = '50000000-0000-4000-8000-000000000002'
+             BEGIN SELECT RAISE(ABORT, 'synthetic projection failure'); END",
+        )
+        .execute(&mut store.connection)
+        .await
+        .unwrap();
+
+        let mut observer = SqliteConnection::connect_with(&options.read_only(true))
+            .await
+            .unwrap();
+        let mut transaction = store
+            .connection
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .unwrap();
+        let first = task_event("60000000-0000-4000-8000-000000000001", FIRST_TASK);
+        for replayed in [false, true] {
+            let mut item = transaction.begin().await.unwrap();
+            let receipt =
+                append_in_transaction(&mut item, SCOPE, first, &first.validated_payload().unwrap())
+                    .await
+                    .unwrap();
+            assert_eq!(
+                receipt,
+                EventReceipt {
+                    sequence: 1,
+                    task_version: Some(1),
+                    replayed
+                }
+            );
+            item.commit().await.unwrap();
+        }
+
+        let failure = task_event("60000000-0000-4000-8000-000000000002", FAILING_TASK);
+        let mut item = transaction.begin().await.unwrap();
+        let error = append_in_transaction(
+            &mut item,
+            SCOPE,
+            failure,
+            &failure.validated_payload().unwrap(),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(error, EventWriteError::Sql(_)));
+        assert_eq!(count(&mut item).await, 2);
+        item.rollback().await.unwrap();
+        assert_eq!(count(&mut transaction).await, 1);
+
+        let last = task_event("60000000-0000-4000-8000-000000000003", LAST_TASK);
+        let mut item = transaction.begin().await.unwrap();
+        let receipt =
+            append_in_transaction(&mut item, SCOPE, last, &last.validated_payload().unwrap())
+                .await
+                .unwrap();
+        assert_eq!(receipt.sequence, 2);
+        item.commit().await.unwrap();
+        assert_eq!(count(&mut observer).await, 0);
+        transaction.commit().await.unwrap();
+
+        assert_eq!(count(&mut observer).await, 2);
+        let version: i64 =
+            sqlx::query_scalar("SELECT row_version FROM task_projection WHERE task_uuid = ?")
+                .bind(FAILING_TASK)
+                .fetch_one(&mut observer)
+                .await
+                .unwrap();
+        assert_eq!(version, 0);
+    }
 }
