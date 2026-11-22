@@ -11,6 +11,7 @@ use serde_json::json;
 
 mod load;
 
+const ROOT_ENV: &str = "VSS_DDP09_SCALE_ROOT";
 const SOURCE: &str = "scale-history-source";
 const PRINCIPAL: &str = "scale-history-principal";
 const AGENTS: usize = 30;
@@ -27,6 +28,20 @@ fn launch_options(scoped: bool) -> LaunchOptions {
         project_id: scoped.then(|| ALPHA.to_owned()),
         bootstrap: NONCE,
     }
+}
+
+fn profile_root() -> PathBuf {
+    let requested = std::env::var_os(ROOT_ENV).expect("seeded scale fixture directory required");
+    let root = std::fs::canonicalize(requested).unwrap();
+    let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    assert_eq!(root.parent(), Some(temp.as_path()));
+    assert!(
+        root.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("vss-ddp09-scale-")
+    );
+    root
 }
 
 fn milliseconds(at: Instant) -> f64 {
@@ -198,4 +213,60 @@ async fn seed_scale_fixture(base: &Path, tasks: usize, events: usize) -> SeededS
         sqlite,
         database_bytes: std::fs::metadata(database).unwrap().len(),
     }
+}
+
+#[tokio::test]
+#[ignore = "prepares a disposable full-volume store for the native Release package"]
+async fn prepare_release_store() {
+    let root = profile_root();
+    let (tasks, events) = profile_size();
+    let started = Instant::now();
+    let seed = seed_scale_fixture(&root, tasks, events).await;
+    println!(
+        "VSS_SCALE_FIXTURE_READY {}",
+        json!({
+            "instance_id": seed.ready.instance_id,
+            "data_generation": seed.ready.data_generation,
+            "sqlite": seed.sqlite,
+            "database_bytes": seed.database_bytes,
+            "seed_ms": milliseconds(started),
+            "dataset": fixture_size(tasks, events),
+        })
+    );
+}
+
+#[tokio::test]
+async fn relocated_scale_fixture_preserves_the_managed_profile() {
+    let source = tempfile::tempdir().unwrap();
+    let target = tempfile::tempdir().unwrap();
+    let seed = seed_scale_fixture(source.path(), 2, 16).await;
+    let dashboard = target.path().join("VisualStoryStudio").join("Dashboard");
+    std::fs::create_dir_all(&dashboard).unwrap();
+    let error = Runtime::start_in(target.path(), launch_options(true), 0)
+        .await
+        .err()
+        .expect("a default Windows directory is not a private Dashboard root");
+    assert!(matches!(
+        error,
+        RuntimeError::Path(PathError::UnsafePath(_))
+    ));
+    std::fs::remove_dir(&dashboard).unwrap();
+    std::fs::remove_dir(dashboard.parent().unwrap()).unwrap();
+
+    std::fs::rename(
+        source.path().join("VisualStoryStudio"),
+        target.path().join("VisualStoryStudio"),
+    )
+    .unwrap();
+    let runtime = Runtime::start_in(target.path(), launch_options(true), 0)
+        .await
+        .unwrap();
+    let ready = runtime.ready();
+    assert_eq!(ready.instance_id, seed.ready.instance_id);
+    assert_eq!(ready.data_generation, seed.ready.data_generation);
+    assert_eq!(ready.project_id.as_deref(), Some(ALPHA));
+    runtime
+        .run_verified(future::ready(()), |_| Ok(()))
+        .await
+        .unwrap();
 }

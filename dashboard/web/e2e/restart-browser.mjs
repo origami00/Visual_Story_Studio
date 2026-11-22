@@ -26,7 +26,7 @@ const tasks = snapshot => snapshot.data.tasks;
 const replayTask = snapshot => tasks(snapshot).find(task => task.task_id === 'DDP-03');
 const elapsedMs = start => Math.round((performance.now() - start) * 10) / 10;
 
-async function requirePlainDirectory(path) {
+export async function requirePlainDirectory(path) {
   const item = await lstat(path);
   const resolved = await realpath(path);
   assert.ok(item.isDirectory() && !item.isSymbolicLink() && resolved.toLowerCase() === path.toLowerCase(),
@@ -61,24 +61,36 @@ function summarizeStartup(readings) {
   };
 }
 
-export async function pair(context, fixture) {
+export async function pair(context, fixture, timing) {
+  let previous = performance.now();
+  const mark = stage => {
+    if (!timing) return;
+    const now = performance.now();
+    timing[stage] = now - previous;
+    previous = now;
+  };
   const page = await context.newPage();
+  mark('edge_page_creation_ms');
   page.setDefaultTimeout(15000);
   const navigationStarted = performance.now();
   await page.goto(fixture.ready.origin, { timeout: 15000 });
   const startPairing = page.getByRole('button', { name: '开始配对', exact: true });
   await startPairing.waitFor();
   assert.equal(await page.locator('#tasks').count(), 0);
+  mark('page_created_to_pairing_button_ms');
   await startPairing.click();
   const code = await page.getByTestId('pair-code').innerText();
   assert.ok(/^[A-Z0-9]{8}$/.test(code.trim()), 'fixture pairing code shape');
+  mark('pairing_button_to_code_ms');
   const [overview] = await Promise.all([
     page.waitForResponse(response => response.status() === 200 && new URL(response.url()).pathname === overviewPath),
     fixture.command('pair ' + code.trim(), 'VSS_PAIR_ACCEPTED'),
   ]);
+  mark('pairing_code_to_overview_headers_ms');
   const authorization = await overview.request().headerValue('authorization');
   assert.ok(authorization?.startsWith('Bearer '), 'paired request has a read bearer');
   await page.locator('#tasks').waitFor();
+  mark('overview_headers_to_task_list_ms');
   return { page, authorization, origin: fixture.ready.origin, dashboardMs: elapsedMs(navigationStarted) };
 }
 

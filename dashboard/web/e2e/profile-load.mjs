@@ -127,6 +127,7 @@ async function openViewer(browser, fixture) {
   try {
     await context.addInitScript(() => {
       const commits = [];
+      performance.setResourceTimingBufferSize(8192);
       Object.defineProperty(window, 'vssLoadCursorReceipts', { value: commits });
       const put = IDBObjectStore.prototype.put;
       IDBObjectStore.prototype.put = function(record, key) {
@@ -150,11 +151,24 @@ async function openViewer(browser, fixture) {
   }
 }
 
-async function readCursors(viewer) {
-  const records = await viewer.page.evaluate(() => window.vssLoadCursorReceipts);
-  assert.ok(records.length && records.every(([n, ms]) => Number.isSafeInteger(n) && Number.isSafeInteger(ms)),
+async function collectViewerEvidence(viewer, state) {
+  const readings = await viewer.page.evaluate(() => {
+    const overviewUrl = location.origin + '/api/v1/project/overview?snapshot=full';
+    const overviews = performance.getEntriesByName(overviewUrl, 'resource')
+      .filter(entry => entry.requestStart > 0 && entry.responseStart >= entry.requestStart)
+      .map(entry => ({
+        requestedAt: performance.timeOrigin + entry.requestStart,
+        headerWait: entry.responseStart - entry.requestStart,
+        total: entry.responseEnd - entry.requestStart,
+        server: Object.fromEntries(entry.serverTiming.map(item => [item.name, item.duration])),
+      }));
+    return { cursors: window.vssLoadCursorReceipts, overviews };
+  });
+  assert.ok(readings.cursors.length &&
+    readings.cursors.every(([n, ms]) => Number.isSafeInteger(n) && Number.isSafeInteger(ms)),
     'Edge must record transactions committing project cursors');
-  return records;
+  state.cursorSets.push(readings.cursors);
+  state.overviewTimings.push(...readings.overviews);
 }
 
 async function rotateAt(offsets, started, signal, browser, fixture, state) {
@@ -174,7 +188,7 @@ async function rotateAt(offsets, started, signal, browser, fixture, state) {
       state.viewer = next;
       rotation.viewer_ms = round(performance.now() - started);
       try {
-        state.cursorSets.push(await readCursors(previous));
+        await collectViewerEvidence(previous, state);
       } finally {
         await previous.context.close();
       }
@@ -222,7 +236,7 @@ function timeAtSequence(checkpoints, sequence) {
   return checkpoints[start]?.[1];
 }
 
-function phaseReceipt(phase, receipts, checkpoints) {
+function phaseReceipt(phase, receipts, checkpoints, overviewTimings) {
   const accepted = receipts.filter(x => x.sequence !== undefined);
   const delays = [];
   let negativeClock = 0;
@@ -239,6 +253,8 @@ function phaseReceipt(phase, receipts, checkpoints) {
   }
   const inWindow = time => time >= phase.start && time < phase.start + phase.seconds * 1000;
   const traffic = Array(phase.seconds).fill(0);
+  const overviews = overviewTimings.filter(item => inWindow(item.requestedAt - performance.timeOrigin));
+  const serverTimings = name => rateSummary(overviews.flatMap(item => item.server[name] ?? []), 500);
   const eventsByBatchSize = {};
   for (const { batchSize } of accepted) {
     eventsByBatchSize[batchSize] = (eventsByBatchSize[batchSize] ?? 0) + 1;
@@ -268,6 +284,13 @@ function phaseReceipt(phase, receipts, checkpoints) {
     batch_to_sqlite_commit_ms: rateSummary(accepted.map(x => x.transactionMs), 500),
     accepted_events_by_batch_size: eventsByBatchSize,
     sqlite_commit_to_edge_cursor_ms: rateSummary(delays, 1000),
+    overview_requests: {
+      browser_headers_ms: rateSummary(overviews.map(item => item.headerWait), 500),
+      browser_response_ms: rateSummary(overviews.map(item => item.total), 500),
+      reader_wait_ms: serverTimings('vss_lock'),
+      database_ms: serverTimings('vss_db'),
+      encoding_ms: serverTimings('vss_json'),
+    },
     missing_sse_timing: accepted.length - delays.length - negativeClock,
     negative_clock_deltas: negativeClock,
   };
@@ -289,7 +312,7 @@ async function run(smoke) {
   let browser;
   const agent = new Agent({ keepAlive: true, maxSockets: socketCapacity, maxFreeSockets: 16 });
   const signal = new AbortController();
-  const state = { rotations: [], cursorSets: [], peakPending: 0 };
+  const state = { rotations: [], cursorSets: [], overviewTimings: [], peakPending: 0 };
   let rotation;
   try {
     const configured = new URL(fixture.ready.origin);
@@ -341,7 +364,7 @@ async function run(smoke) {
     } catch (error) {
       finalCursorError = error instanceof Error ? error.message.split('\n')[0] : 'cursor verification';
     }
-    state.cursorSets.push(await readCursors(state.viewer));
+    await collectViewerEvidence(state.viewer, state);
 
     const all = counts.flatMap(x => x[1]);
     const accepted = all.filter(x => x.sequence !== undefined);
@@ -353,7 +376,7 @@ async function run(smoke) {
       audit.sorted_event_id_sha256 === eventIdDigest(all.map(receipt => receipt.id)) &&
       audit.last_sequence === history + accepted.length;
     const checkpoints = sseMilestones(state.cursorSets, history);
-    const phases = counts.map(([phase, receipts]) => phaseReceipt(phase, receipts, checkpoints));
+    const phases = counts.map(([phase, receipts]) => phaseReceipt(phase, receipts, checkpoints, state.overviewTimings));
     const functional = integrity && finalCursor && tailCheckpoint &&
       state.rotations.every(item => !item.writer_error && !item.viewer_error);
     const sentAllInWindow = phases.every(phase => phase.sent_in_window === phase.intended_events);

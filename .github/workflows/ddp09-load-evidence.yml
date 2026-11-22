@@ -1,9 +1,9 @@
-name: Dashboard batching and durable cursor evidence
+name: Dashboard read isolation and full-load Edge evidence
 
 on:
   push:
     branches:
-      - codex/ddp09-cursor-verification-20261122
+      - codex/ddp09-stream-read-cloud-20261122
 
 permissions:
   contents: read

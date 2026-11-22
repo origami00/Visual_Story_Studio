@@ -71,8 +71,16 @@ pub(super) async fn overview(
     if uri.query() != Some("snapshot=full") {
         return invalid(&context);
     }
+    #[cfg(test)]
+    let requested = Instant::now();
+    #[cfg(test)]
+    let acquired;
     let snapshot = {
         let mut slot = state.replay_store().lock().await;
+        #[cfg(test)]
+        {
+            acquired = Instant::now();
+        }
         let Some(store) = slot.as_mut() else {
             return unavailable(&context);
         };
@@ -82,11 +90,15 @@ pub(super) async fn overview(
             Err(_) => return unavailable(&context),
         }
     };
+    #[cfg(test)]
+    let database_ms = acquired.elapsed().as_secs_f64() * 1000.0;
     if !authenticated(&state, &headers) {
         return unauthorized(&context);
     }
+    #[cfg(test)]
+    let encode_started = Instant::now();
     let head = snapshot.bounds.head.to_string();
-    envelope(
+    let response = envelope(
         &state,
         &context,
         snapshot.observed_at,
@@ -109,7 +121,22 @@ pub(super) async fn overview(
             "evidence": snapshot.evidence,
             "github_pull_requests": snapshot.github_pull_requests,
         }),
-    )
+    );
+    #[cfg(test)]
+    let response = {
+        let lock_ms = acquired.duration_since(requested).as_secs_f64() * 1000.0;
+        let encode_ms = encode_started.elapsed().as_secs_f64() * 1000.0;
+        let timing = format!(
+            "vss_lock;dur={lock_ms:.3}, vss_db;dur={database_ms:.3}, vss_json;dur={encode_ms:.3}"
+        );
+        let mut response = response;
+        response.headers_mut().insert(
+            "server-timing",
+            axum::http::HeaderValue::from_str(&timing).expect("numeric snapshot timings"),
+        );
+        response
+    };
+    response
 }
 
 pub(super) async fn pull_requests(
