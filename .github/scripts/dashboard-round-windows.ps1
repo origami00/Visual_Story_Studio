@@ -20,6 +20,18 @@ function Invoke-RecordedCheck([string]$Name, [scriptblock]$Check) {
     }
 }
 
+function Measure-StartupSamples([double[]]$Samples) {
+    $sorted = @($Samples | Sort-Object)
+    $count = $sorted.Count
+    [ordered]@{
+        p50 = $sorted[[int][Math]::Ceiling($count * 0.50) - 1]
+        p95 = $sorted[[int][Math]::Ceiling($count * 0.95) - 1]
+        p99 = $sorted[[int][Math]::Ceiling($count * 0.99) - 1]
+        max = $sorted[-1]
+        over_5000_ms = @($sorted | Where-Object { $_ -gt 5000 }).Count
+    }
+}
+
 if ($AsTestUser) {
     $test = [Console]::In.ReadToEnd() | ConvertFrom-Json
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -58,12 +70,70 @@ if ($AsTestUser) {
     }
 
     Invoke-RecordedCheck 'release-launcher' {
-        $first = ./scripts/dashboard/start-dashboard.ps1 -Environment Development -VerifyOnly
-        $second = ./scripts/dashboard/start-dashboard.ps1 -Environment Development -VerifyOnly
+        if ($identity.Name -cnotmatch '\\VssCi[0-9a-f]{12}\z') { throw 'Startup profiling needs the disposable CI profile.' }
+        $shared = Join-Path $localAppData 'VisualStoryStudio'
+        $dashboard = Join-Path $shared 'Dashboard'
+        $development = Join-Path $dashboard 'Development'
+        if (Test-Path -LiteralPath $development) { throw 'Release startup profiling needs a fresh Development store.' }
+        $sampleCount = 20
+        $fresh = [Collections.Generic.List[double]]::new()
+        $reopened = [Collections.Generic.List[double]]::new()
+        $instances = [Collections.Generic.HashSet[string]]::new()
+
+        for ($sample = 1; $sample -le $sampleCount; $sample++) {
+            $first = ./scripts/dashboard/start-dashboard.ps1 -Environment Development -VerifyOnly -MeasureStartup
+            $second = ./scripts/dashboard/start-dashboard.ps1 -Environment Development -VerifyOnly -MeasureStartup
+            if (-not $first.Instance -or $first.Instance -cne $second.Instance -or -not $instances.Add($first.Instance)) {
+                throw "Release startup sample $sample did not create and then reopen a distinct instance."
+            }
+            foreach ($reading in @($first.StartupMilliseconds, $second.StartupMilliseconds)) {
+                if ($null -eq $reading -or -not [double]::IsFinite($reading) -or $reading -le 0) {
+                    throw "Release startup sample $sample did not report a valid authenticated readiness duration."
+                }
+            }
+            $fresh.Add($first.StartupMilliseconds)
+            $reopened.Add($second.StartupMilliseconds)
+
+            # Preserve only the synthetic store that this sample created in the disposable profile.
+            foreach ($path in @($localAppData, $shared, $dashboard, $development)) {
+                $directory = Get-Item -LiteralPath $path -Force
+                $resolved = (Resolve-Path -LiteralPath $path).ProviderPath
+                if (-not $directory.PSIsContainer -or
+                    ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                    $resolved -ine [IO.Path]::GetFullPath($path)) {
+                    throw 'The disposable Dashboard directory does not resolve directly inside the profile.'
+                }
+            }
+            $archive = "Development-startup-$sample"
+            if (Test-Path -LiteralPath (Join-Path $dashboard $archive)) { throw 'The synthetic archive already exists.' }
+            Rename-Item -LiteralPath $development -NewName $archive
+            if (Test-Path -LiteralPath $development) { throw 'The synthetic store was not archived.' }
+        }
+
         $staging = ./scripts/dashboard/start-dashboard.ps1 -Environment Staging -VerifyOnly
-        if (-not $first.Instance -or $first.Instance -cne $second.Instance) { throw 'Development instance changed after shutdown.' }
-        if (-not $staging.Instance -or $staging.Instance -ceq $first.Instance) { throw 'Staging must have a distinct instance.' }
+        if (-not $staging.Instance -or $instances.Contains($staging.Instance)) { throw 'Staging must have a distinct instance.' }
+        $freshStats = Measure-StartupSamples $fresh.ToArray()
+        $reopenedStats = Measure-StartupSamples $reopened.ToArray()
+        [ordered]@{
+            profile = 'release-authenticated-startup'
+            environment = $first.Environment
+            os_version = [Environment]::OSVersion.Version.ToString()
+            powershell_version = $PSVersionTable.PSVersion.ToString()
+            project_count = 0
+            sample_pairs = $sampleCount
+            failed_pairs = 0
+            fresh_store_ms = $freshStats
+            reopened_store_ms = $reopenedStats
+            readings_ms = @{ fresh = $fresh.ToArray(); reopened = $reopened.ToArray() }
+        } | ConvertTo-Json -Depth 5 -Compress
+        if ($freshStats.over_5000_ms -or $reopenedStats.over_5000_ms) {
+            Write-Warning 'At least one authenticated release startup exceeded 5 seconds. See readings_ms.'
+        }
         $first, $second, $staging | Select-Object Origin,Environment,Instance | ConvertTo-Json -Compress
+    }
+
+    Invoke-RecordedCheck 'release-project' {
+        Invoke-NativeCheck $test.node @('dashboard/web/e2e/restart-browser.mjs', '--release-project', $localAppData)
     }
 
     if ($test.github_token) {
@@ -191,13 +261,14 @@ try {
         $stderr = $process.StandardError.ReadToEndAsync()
         $process.StandardInput.WriteLine($inputJson)
         $process.StandardInput.Close()
-        if (-not $process.WaitForExit(900000)) {
+        $timedOut = -not $process.WaitForExit(900000)
+        if ($timedOut) {
             $process.Kill($true)
-            [void]$process.WaitForExit(5000)
-            throw 'Standard-user Dashboard validation timed out.'
+            if (-not $process.WaitForExit(5000)) { throw 'Timed-out Dashboard validation process did not terminate.' }
         }
         [Console]::Out.Write($stdout.WaitAsync([TimeSpan]::FromSeconds(5)).GetAwaiter().GetResult())
         [Console]::Error.Write($stderr.WaitAsync([TimeSpan]::FromSeconds(5)).GetAwaiter().GetResult())
+        if ($timedOut) { throw 'Standard-user Dashboard validation timed out.' }
         if ($process.ExitCode -ne 0) { throw "Standard-user validation exited with code $($process.ExitCode)." }
     } finally {
         if (-not $process.HasExited) {

@@ -957,11 +957,25 @@ async fn browser_fixture() {
         .unwrap_or_else(|_| "0".to_owned())
         .parse::<u16>()
         .expect("fixture port must be a u16");
-    assert_eq!(
-        reopen,
-        port != 0,
-        "a reopened fixture uses the original port"
-    );
+    let prepare_release =
+        std::env::var_os("VSS_DASHBOARD_FIXTURE_PREPARE_RELEASE").is_some_and(|value| value == "1");
+    if prepare_release {
+        assert!(
+            !reopen
+                && shared_root.is_some()
+                && live_reports
+                && !live_github
+                && live_git.is_none()
+                && port == port_for_environment(Environment::Development),
+            "Release preparation requires a fresh isolated report fixture on the Development origin"
+        );
+    } else {
+        assert_eq!(
+            reopen,
+            port != 0,
+            "a reopened fixture uses the original port"
+        );
+    }
     let local_root = shared_root.is_none().then(|| tempfile::tempdir().unwrap());
     let base = shared_root
         .as_deref()
