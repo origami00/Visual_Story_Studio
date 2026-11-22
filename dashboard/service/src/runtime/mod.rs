@@ -107,6 +107,7 @@ pub struct Runtime {
     identity: StoreIdentity,
     options: LaunchOptions,
     store: RoundStore,
+    replay_reader: Option<RoundStore>,
     lease: Arc<Lease>,
     adapter: Option<AdapterOptions>,
     #[cfg(test)]
@@ -164,6 +165,7 @@ impl Runtime {
 
         let (identity, mut store) =
             open_bound_store(&root, &files, state, options.environment).await?;
+        let mut replay_reader = None;
         if let Some(project) = options.project_id.as_deref() {
             match store.observe_scope(project).await {
                 Ok(Some(_)) => {}
@@ -175,7 +177,13 @@ impl Runtime {
                     });
                 }
             }
-            store.prepare_receipt_window(project).await;
+            match RoundStore::open_replay_reader(&files.database, &identity).await {
+                Ok(mut reader) => {
+                    reader.prepare_receipt_window(project).await;
+                    replay_reader = Some(reader);
+                }
+                Err(_) => store.prepare_receipt_window(project).await,
+            }
         }
 
         Ok(Self {
@@ -184,6 +192,7 @@ impl Runtime {
             identity,
             options,
             store,
+            replay_reader,
             adapter: None,
             #[cfg(test)]
             load_probe: None,
@@ -328,6 +337,7 @@ impl Runtime {
             identity,
             options,
             store,
+            replay_reader,
             lease,
             adapter,
             #[cfg(test)]
@@ -336,6 +346,7 @@ impl Runtime {
             browser,
         } = self;
         let store = Arc::new(Mutex::new(Some(store)));
+        let replay_reader = replay_reader.map(|reader| Arc::new(Mutex::new(Some(reader))));
         let (close_streams, closing) = watch::channel(false);
         let app = api::router(
             api::RouterOptions {
@@ -349,6 +360,7 @@ impl Runtime {
                 closing,
             },
             Arc::clone(&store),
+            replay_reader.clone(),
         )
         .layer(Extension(Arc::clone(&lease)));
         #[cfg(test)]
@@ -380,11 +392,16 @@ impl Runtime {
         // is still draining or the server returned an error. Keep the lease
         // throughout the explicit SQLite close in every branch.
         close_streams.send_replace(true);
-        let database = store.lock().await.take();
-        let closed = match database {
-            Some(database) => database.close().await.map_err(RuntimeError::Storage),
-            None => Ok(()),
+        let reader = match replay_reader {
+            Some(slot) => slot.lock().await.take(),
+            None => None,
         };
+        let writer = store.lock().await.take();
+        let mut closed = Ok(());
+        for database in [reader, writer].into_iter().flatten() {
+            let result = database.close().await.map_err(RuntimeError::Storage);
+            closed = closed.and(result);
+        }
         drop(lease);
         draining.and(closed)
     }
