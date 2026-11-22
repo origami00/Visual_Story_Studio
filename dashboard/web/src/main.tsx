@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Viewer, type View } from "./client";
 import { RoundReports } from "./round-report";
@@ -71,6 +71,25 @@ function TaskDetail({task,pulls,live}:{task:Task|undefined;pulls:PullRequest[];l
         <PullDetail key={row.repository + "/" + row.pull_number} row={row} live={live}/>) : <p>尚无关联 PR 记录。</p>}
     </> : <p className="muted">暂无可查看的任务。</p>}</aside>;
 }
+type SelectTask = (taskUuid:string) => void;
+
+const TaskButton = memo(function TaskButton({
+  task_uuid, task_id, title, status, selected, select,
+}: Pick<Task, "task_uuid" | "task_id" | "title" | "status"> & {selected:boolean;select:SelectTask}) {
+  return <button aria-pressed={selected} aria-controls="task-detail" onClick={() => select(task_uuid)}>
+    <span><small>{task_id}</small><strong>{title}</strong></span><Status value={status}/>
+  </button>;
+});
+
+const TaskList = memo(function TaskList({tasks,selected,select}: {
+  tasks:Task[]; selected:string|undefined; select:SelectTask;
+}) {
+  return <div className="task-list">{tasks.length ? tasks.map(task =>
+    <TaskButton key={task.task_uuid} task_uuid={task.task_uuid} task_id={task.task_id} title={task.title}
+      status={task.status} selected={selected === task.task_uuid} select={select}/>) :
+    <p className="empty">项目尚无任务记录。</p>}</div>;
+});
+
 export function latestOpen(sessions:Session[]) {
   return sessions.reduce<Session|undefined>((current,s) =>
     s.session_status !== "done" && (!current || BigInt(s.session_number) > BigInt(current.session_number)) ? s : current,undefined);
@@ -112,10 +131,8 @@ function App() {
       <h2>{current ? "第 " + current.session_number + " 轮" : "当前没有进行中的轮次"}</h2></div>
       {current && <div><Status value={current.session_status}/><p>开始于 <Time value={current.started_at}/></p></div>}</section>
       <section id="tasks"><div className="section-head"><h2>项目任务</h2><span>{data.tasks.length} 项</span></div>
-      <div className="task-grid"><div className="task-list">{data.tasks.length ? data.tasks.map(t =>
-        <button key={t.task_uuid} aria-pressed={task?.task_uuid === t.task_uuid} aria-controls="task-detail" onClick={() => select(t.task_uuid)}>
-          <span><small>{t.task_id}</small><strong>{t.title}</strong></span><Status value={t.status}/>
-        </button>) : <p className="empty">项目尚无任务记录。</p>}</div><TaskDetail task={task} live={view.status === "实时连接"}
+      <div className="task-grid"><TaskList tasks={data.tasks} selected={task?.task_uuid} select={select}/>
+        <TaskDetail task={task} live={view.status === "实时连接"}
           pulls={(data.github_pull_requests ?? []).filter(row => row.task_uuid === task?.task_uuid && row.development_session_id === current?.session_id)}/></div></section>
       <section id="sessions"><div className="section-head"><h2>会话历史</h2><span>{data.sessions.length} 次</span></div>
       {data.sessions.length ? <ol className="records">{[...data.sessions].reverse().map(s => <li key={s.session_id}>
