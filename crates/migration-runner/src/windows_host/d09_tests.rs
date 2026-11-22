@@ -1,5 +1,6 @@
 use std::os::windows::fs::OpenOptionsExt;
 
+use super::restore_tests::{active_binding, cross_volume_target};
 use super::*;
 use crate::{MigrationRunner, lineage};
 
@@ -70,6 +71,46 @@ fn d09_schema5_captures_two_assets_and_restores_with_fault_source_sealed() {
     let fixture = Fixture::new(Environment::Staging);
     let (host, project, source) = setup_assets(&fixture);
     let archived = capture(&host, &project);
+    assert_d09_restore(&host, &project, &source, &archived, &fixture.packages());
+}
+
+#[test]
+#[ignore = "requires Windows Temp and the crate's Cargo target on distinct NTFS volumes"]
+fn d09_cross_volume_restore_preserves_assets_and_confirms_activation() {
+    for environment in [Environment::Development, Environment::Staging] {
+        let fixture = Fixture::new(environment);
+        let (host, project, source) = setup_assets(&fixture);
+        let archived = capture(&host, &project);
+        let target = cross_volume_target(&fixture, &host, &archived)
+            .expect("D09 cross-volume RESTORE requires two distinct NTFS volumes");
+        let archive = fixture
+            .projects()
+            .join(format!("capture-{}", archived.capture_id))
+            .canonicalize()
+            .unwrap();
+        let archive_before = snapshot_fixture(&archive);
+        for path in [asset_path(&archive), archive.join("assets/retired.txt")] {
+            let asset = Pin::offline_file(&path, &host.owner).unwrap();
+            assert_eq!(asset.id.volume_serial, target.capture_serial);
+        }
+
+        assert_d09_restore(&host, &project, &source, &archived, target.directory.path());
+
+        assert_eq!(snapshot_fixture(&archive), archive_before);
+    }
+}
+
+fn assert_d09_restore(
+    host: &WindowsProjectHost,
+    project: &ActivationReceipt,
+    source: &Path,
+    archived: &CaptureReceipt,
+    destination_parent: &Path,
+) {
+    let destination_volume = {
+        let (_, pins) = native_files::pin_known_parent(destination_parent, &host.owner).unwrap();
+        pins.last().unwrap().id.volume_serial
+    };
     let db = source.join(DATABASE);
     let checkpoint = crate::connect(&db, true).unwrap();
     assert_eq!(
@@ -89,10 +130,7 @@ fn d09_schema5_captures_two_assets_and_restores_with_fault_source_sealed() {
         lineage::D09_LABEL,
     );
     checkpoint.close().unwrap();
-    let old = {
-        let registry = Registry::open(&host).unwrap();
-        registry.binding(&project.registration_id).unwrap()
-    };
+    let old = active_binding(host, &project.registration_id);
     let ctx = host.project_context(&old.descriptor, &old.root_path);
     let original_db = fs::read(&db).unwrap();
     assert_eq!(
@@ -108,7 +146,7 @@ fn d09_schema5_captures_two_assets_and_restores_with_fault_source_sealed() {
         files.push(sidecar);
     }
     fs::remove_file(source.join(PROJECT_LOCK)).unwrap();
-    let fault = snapshot_fixture(&source);
+    let fault = snapshot_fixture(source);
     let exclusive = files
         .iter()
         .map(|file| {
@@ -120,6 +158,8 @@ fn d09_schema5_captures_two_assets_and_restores_with_fault_source_sealed() {
                 .unwrap()
         })
         .collect::<Vec<_>>();
+    assert!(files.iter().all(|path| fs::File::open(path).is_err()));
+
     let operation = new_operation_id().unwrap();
     let receipt = host
         .restore_offline(
@@ -127,26 +167,46 @@ fn d09_schema5_captures_two_assets_and_restores_with_fault_source_sealed() {
             &project.registration_id,
             &archived.capture_id,
             1,
-            &fixture.packages(),
+            destination_parent,
             "offline",
         )
         .unwrap();
-    {
-        let registry = Registry::open(&host).unwrap();
-        assert_eq!(registry.binding(&project.registration_id).unwrap(), old);
-    }
+    assert_eq!(active_binding(host, &project.registration_id), old);
     assert!(
         host.recover_restore_activation(&receipt.activation_operation_id)
             .unwrap()
             .is_none()
     );
-    assert_eq!(fs::read(asset_path(&receipt.final_root)).unwrap(), FIRST);
+    let restored = &receipt.final_root;
     assert_eq!(
-        fs::read(receipt.final_root.join("assets").join("retired.txt")).unwrap(),
-        DELETED
+        *restored,
+        destination_parent.join("offline").canonicalize().unwrap()
     );
-    let target_asset = asset_path(&receipt.final_root);
-    let held = fixture.scope.path().join("retained-asset");
+    let restored_db = restored.join(DATABASE);
+    let published_ids = [
+        Pin::dir(restored, &host.owner).unwrap().id,
+        Pin::file(&restored_db, &host.owner).unwrap().id,
+        Pin::file(&restored.join(PROJECT_LOCK), &host.owner)
+            .unwrap()
+            .id,
+    ];
+    assert!(
+        published_ids
+            .iter()
+            .all(|id| id.volume_serial == destination_volume),
+        "the restored package, database and lock must all be on the destination volume"
+    );
+    let target_asset = asset_path(restored);
+    for (path, bytes) in [
+        (target_asset.clone(), FIRST),
+        (restored.join("assets/retired.txt"), DELETED),
+    ] {
+        let id = Pin::file(&path, &host.owner).unwrap().id;
+        assert_eq!(id.volume_serial, destination_volume);
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+
+    let held = destination_parent.join("retained-asset");
     fs::rename(&target_asset, &held).unwrap();
     assert!(host.activate_restored_project(&receipt, 1).is_err());
     fs::copy(&held, &target_asset).unwrap();
@@ -155,8 +215,21 @@ fn d09_schema5_captures_two_assets_and_restores_with_fault_source_sealed() {
     assert!(host.activate_restored_project(&receipt, 1).is_err());
     fs::remove_file(&target_asset).unwrap();
     fs::rename(held, target_asset).unwrap();
+    assert_eq!(active_binding(host, &project.registration_id), old);
+    assert!(
+        host.activate_restored_project(&receipt, receipt.target_generation)
+            .is_err()
+    );
+    assert_eq!(active_binding(host, &project.registration_id), old);
     let active = host.activate_restored_project(&receipt, 1).unwrap();
     assert_eq!(active.generation, 2);
+    let confirmed = active_binding(host, &project.registration_id);
+    assert_eq!(&confirmed.root_path, restored);
+    assert_eq!(confirmed.descriptor.generation, active.generation);
+    assert_eq!(
+        [confirmed.root, confirmed.database, confirmed.lock],
+        published_ids
+    );
     assert_eq!(
         host.recover_restore_activation(&active.operation_id)
             .unwrap(),
@@ -167,11 +240,7 @@ fn d09_schema5_captures_two_assets_and_restores_with_fault_source_sealed() {
         host.read_project(&project.registration_id, 2).unwrap().name,
         "D09 preview"
     );
-    let target = crate::connect(
-        &receipt.final_root.join("data").join("project.sqlite3"),
-        true,
-    )
-    .unwrap();
+    let target = crate::connect(&restored_db, true).unwrap();
     assert_eq!(
         target
             .query_row("SELECT count(*) FROM assets", [], |r| r.get::<_, i64>(0))
@@ -185,18 +254,17 @@ fn d09_schema5_captures_two_assets_and_restores_with_fault_source_sealed() {
             .unwrap(),
         12
     );
-    let registry = Registry::open(&host).unwrap();
-    assert_eq!(
-        registry
-            .db
-            .query_row("SELECT count(*) FROM active_binding", [], |r| r
-                .get::<_, i64>(0))
-            .unwrap(),
-        1
-    );
     drop(exclusive);
-    assert_eq!(snapshot_fixture(&source), fault);
+    assert_eq!(snapshot_fixture(source), fault);
     assert!(!source.join(PROJECT_LOCK).exists());
+    eprintln!(
+        "D09 {} published the package, DB, lock and two assets on NTFS {destination_volume:#018x}. \
+         The fault package and its three sidecars were byte-identical, and confirmation changed \
+         the sole active binding from generation {} to {}.",
+        host.application.environment.id(),
+        old.descriptor.generation,
+        active.generation
+    );
 }
 
 #[test]

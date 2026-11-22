@@ -32,3 +32,9 @@ jobs:
 
       - name: Run migration, subprocess, backup and offline restore tests
         run: cargo +1.100.0 test --locked --target x86_64-pc-windows-msvc
+
+      - name: Verify nonempty D09 restore across two NTFS volumes
+        run: >-
+          cargo +1.100.0 test --locked --target x86_64-pc-windows-msvc --lib
+          windows_host::tests::d09_tests::d09_cross_volume_restore_preserves_assets_and_confirms_activation
+          -- --exact --ignored --nocapture
