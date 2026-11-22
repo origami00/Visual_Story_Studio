@@ -1,5 +1,5 @@
 import { arch, cpus, release, totalmem } from 'node:os';
-import { launchRoundBrowser, runRound } from './restart-browser.mjs';
+import { closePlaywright, launchRoundBrowser, runRound } from './restart-browser.mjs';
 
 const sampleCount = Number(process.argv[2] ?? '20');
 if (process.argv.length > 3 || !Number.isSafeInteger(sampleCount) || sampleCount < 1) {
@@ -38,7 +38,7 @@ try {
     }
   }
 } finally {
-  await browser.close();
+  await closePlaywright(browser, 'Edge profile process');
 }
 
 function summarize(values) {

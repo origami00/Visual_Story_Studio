@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { lstat, mkdtemp, realpath, rename, rm } from 'node:fs/promises';
+import { get as httpGet } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir, userInfo } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -146,65 +147,106 @@ async function expectCommitted(page, cursor) {
   }, cursor, { polling: 50 });
 }
 
-async function replay(viewer, before, cursor, afterTask, watermark) {
-  const stop = new AbortController();
-  const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(12000)]);
-  const sequences = [];
+function replay(viewer, before, cursor, afterTask, watermark) {
   const expected = [
     { id: taskEventId, type: 'task.updated', sequence: afterTask.last_event_sequence },
     { id: agentEventId, type: 'agent.task_started', sequence: watermark },
   ];
-  let quiet;
-  try {
-    const response = await fetch(viewer.origin + '/api/v1/events/stream', {
-      headers: {
-        Authorization: viewer.authorization,
-        Accept: 'text/event-stream',
-        'Last-Event-ID': cursor,
-        'X-VSS-Data-Generation': before.data_generation,
-        'X-VSS-Scope-Binding': before.data.scope_binding,
-      },
-      redirect: 'error',
-      signal,
-    });
-    assert.equal(response.status, 200);
-    assert.match(response.headers.get('content-type'), /^text\/event-stream/);
+
+  return new Promise((resolve, reject) => {
+    let request;
+    let response;
+    let finished = false;
     let buffer = '';
-    for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    let quiet;
+    const sequences = [];
+    const deadline = setTimeout(() => finish(new Error('SSE replay did not verify within twelve seconds')), 12000);
+
+    function finish(error) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(deadline);
+      clearTimeout(quiet);
+      response?.destroy();
+      request?.destroy();
+      if (error) reject(error);
+      else resolve(sequences);
+    }
+
+    function onChunk(chunk) {
+      if (finished) return;
       buffer = (buffer + chunk).replaceAll('\r\n', '\n');
-      let end;
-      while ((end = buffer.indexOf('\n\n')) !== -1) {
-        const lines = buffer.slice(0, end).split('\n');
-        buffer = buffer.slice(end + 2);
-        const dataLine = lines.find(line => line.startsWith('data: '));
-        if (!dataLine) continue;
-        const event = expected[sequences.length];
-        assert.ok(event, 'unexpected extra replay frame');
-        const frame = JSON.parse(dataLine.slice(6));
-        assert.ok(lines.includes('event: ' + event.type), 'ordered SSE event type');
-        assert.ok(lines.includes('id: ' + event.sequence), 'persisted SSE sequence');
-        assert.equal(frame.sequence_number, event.sequence);
-        assert.equal(frame.event_id, event.id);
-        if (event.type === 'task.updated') {
-          assert.equal(frame.entity_id, afterTask.task_uuid);
-          assert.equal(frame.row_version, afterTask.row_version);
-          assert.equal(frame.projection_delta.last_event_sequence, afterTask.last_event_sequence);
-        } else {
-          assert.equal(frame.task_uuid, afterTask.task_uuid);
+      try {
+        let end;
+        while ((end = buffer.indexOf('\n\n')) !== -1) {
+          const lines = buffer.slice(0, end).split('\n');
+          buffer = buffer.slice(end + 2);
+          const dataLine = lines.find(line => line.startsWith('data: '));
+          if (!dataLine) continue;
+          const event = expected[sequences.length];
+          assert.ok(event, 'unexpected extra replay frame');
+          const frame = JSON.parse(dataLine.slice(6));
+          assert.ok(lines.includes('event: ' + event.type), 'ordered SSE event type');
+          assert.ok(lines.includes('id: ' + event.sequence), 'persisted SSE sequence');
+          assert.equal(frame.sequence_number, event.sequence);
+          assert.equal(frame.event_id, event.id);
+          if (event.type === 'task.updated') {
+            assert.equal(frame.entity_id, afterTask.task_uuid);
+            assert.equal(frame.row_version, afterTask.row_version);
+            assert.equal(frame.projection_delta.last_event_sequence, afterTask.last_event_sequence);
+          } else {
+            assert.equal(frame.task_uuid, afterTask.task_uuid);
+          }
+          sequences.push(frame.sequence_number);
+          // Keep reading through one replay poll. Any extra data frame fails.
+          if (sequences.length === expected.length) quiet = setTimeout(() => finish(), 1250);
         }
-        sequences.push(frame.sequence_number);
-        // Keep the stream open through a one-second replay poll to catch duplicates.
-        if (sequences.length === expected.length) quiet = setTimeout(() => stop.abort(), 1250);
+      } catch (error) {
+        finish(error);
       }
     }
-  } catch (error) {
-    if (!stop.signal.aborted || error?.name !== 'AbortError') throw error;
+
+    try {
+      request = httpGet(new URL('/api/v1/events/stream', viewer.origin), {
+        agent: false,
+        headers: {
+          Authorization: viewer.authorization,
+          Accept: 'text/event-stream',
+          'Last-Event-ID': cursor,
+          'X-VSS-Data-Generation': before.data_generation,
+          'X-VSS-Scope-Binding': before.data.scope_binding,
+        },
+      }, incoming => {
+        response = incoming;
+        response.once('error', finish);
+        try {
+          assert.equal(response.statusCode, 200);
+          assert.match(response.headers['content-type'] ?? '', /^text\/event-stream/);
+          response.setEncoding('utf8');
+          response.on('data', onChunk);
+          response.once('end', () => finish(new Error('SSE stream ended before replay verification')));
+          response.once('aborted', () => finish(new Error('SSE stream aborted before replay verification')));
+        } catch (error) {
+          finish(error);
+        }
+      });
+      request.once('error', finish);
+    } catch (error) {
+      finish(error);
+    }
+  });
+}
+
+export async function closePlaywright(resource, label) {
+  if (!resource) return;
+  let timer;
+  try {
+    await Promise.race([resource.close(), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(label + ' shutdown timed out')), 15000);
+    })]);
   } finally {
-    clearTimeout(quiet);
-    stop.abort();
+    clearTimeout(timer);
   }
-  assert.deepEqual(sequences, expected.map(event => event.sequence));
-  return sequences;
 }
 
 export function launchRoundBrowser() {
@@ -339,12 +381,13 @@ export async function runRound({
     assert.deepEqual(tasks(after), tasks(independentlyObserved));
     assert.deepEqual(await history(second), saved);
     check('second process rejects the old bearer, then Edge reopens both unchanged revisions with a new pairing');
+    check('native SSE replay started after the historical report check');
     const replayed = await replay(second, before, cursor, missed, watermark);
     check('Last-Event-ID replays both committed frames in order without duplicates');
 
     const reportTask = tasks(after).find(task => task.task_uuid === saved.detail.task_uuids[0]);
     assert.ok(reportTask && reportTask.status === 'ready', 'report task must retain its state');
-    await context.close();
+    await closePlaywright(context, 'Edge context');
     context = undefined;
     await fixture.close(true);
     fixture = undefined;
@@ -373,8 +416,8 @@ export async function runRound({
     };
   } finally {
     try {
-      if (providedBrowser) await context?.close();
-      else await browser?.close();
+      if (providedBrowser) await closePlaywright(context, 'Edge context');
+      else await closePlaywright(browser, 'Edge process');
     } finally {
       try {
         await fixture?.close();
