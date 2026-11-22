@@ -58,3 +58,32 @@ it.each([401,403])("cancels navigation and simultaneous reads on report authoriz
   await following;
   expect(JSON.stringify(updates)).not.toContain("memory-only");
 });
+
+it("polls promptly, backs off while awaiting approval, and stops on disposal", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("window", new EventTarget());
+  const began = Date.now();
+  const claims: number[] = [];
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path.endsWith("pairing/request")) return Response.json({ data: { code: "local-code" } });
+    if (!path.endsWith("pairing/claim")) throw new Error("Unexpected request before approval");
+    claims.push(Date.now() - began);
+    return new Response(null, { status: 202 });
+  });
+
+  const viewer = new Viewer(() => {});
+  const pairing = viewer.pair();
+  try {
+    await vi.advanceTimersByTimeAsync(99);
+    expect(claims).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(claims).toEqual([100]);
+    await vi.advanceTimersByTimeAsync(2400);
+    expect(claims).toEqual([100, 300, 700, 1500, 2500]);
+  } finally {
+    viewer.dispose();
+    await pairing;
+  }
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(claims).toHaveLength(5);
+});
