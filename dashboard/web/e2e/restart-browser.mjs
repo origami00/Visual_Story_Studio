@@ -226,7 +226,7 @@ try {
   const eventStarted = performance.now();
   await fixture.command('event', 'VSS_FIXTURE_EVENT_ACCEPTED');
   const eventRoundTripMs = elapsedMs(eventStarted);
-  await fixture.command('event-observation', 'VSS_FIXTURE_EVENT_ACCEPTED');
+  await fixture.command('observe-task', 'VSS_FIXTURE_EVENT_ACCEPTED');
   const independentlyObserved = await read(first, snapshotPath);
   const watermark = independentlyObserved.data.watermark;
   const missed = replayTask(independentlyObserved);

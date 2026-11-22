@@ -1150,7 +1150,7 @@ async fn browser_fixture() {
                         while let Ok(Some(frame)) = control::read_control_frame(&mut input) {
                             let command = match frame.as_slice() {
                                 b"event" => Some(FixtureCommand::Event { observation: false }),
-                                b"event-observation" => Some(FixtureCommand::Event { observation: true }),
+                                b"observe-task" => Some(FixtureCommand::Event { observation: true }),
                                 b"import" => Some(FixtureCommand::Import { known_coverage: true }),
                                 b"import-unknown" => Some(FixtureCommand::Import { known_coverage: false }),
                                 b"github-success" => Some(FixtureCommand::SyncGitHub { pull_number: GITHUB_SUCCESS }),
