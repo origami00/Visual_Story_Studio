@@ -4,6 +4,7 @@ import { get as httpGet } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir, userInfo } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { startFixture, startRelease } from './fixture.mjs';
 
 const root = resolve(import.meta.dirname, '../../..');
@@ -123,28 +124,37 @@ async function history(viewer) {
   return { detail, revisions };
 }
 
-// Read the cursor the first Edge viewer actually committed to IndexedDB.
-async function expectCommitted(page, cursor) {
-  await page.waitForFunction(async expected => {
-    const entry = (await indexedDB.databases()).find(db => db.name?.startsWith('vss-round-'));
-    if (!entry) return false;
-    const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open(entry.name);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    try {
-      if (!db.objectStoreNames.contains('projection')) return false;
-      const record = await new Promise((resolve, reject) => {
-        const request = db.transaction('projection').objectStore('projection').get('current');
+// Read the projection through a separate IndexedDB transaction. Playwright
+// waitForFunction treats a returned Promise as truthy before its value settles.
+async function expectCommitted(page, cursor, timeout = 15_000) {
+  const deadline = performance.now() + timeout;
+  let actual;
+  do {
+    actual = await page.evaluate(async () => {
+      const entry = (await indexedDB.databases()).find(db => db.name?.startsWith('vss-round-'));
+      if (!entry) return null;
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open(entry.name);
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
-      return record?.cursor === expected;
-    } finally {
-      db.close();
-    }
-  }, cursor, { polling: 50 });
+      try {
+        if (!db.objectStoreNames.contains('projection')) return null;
+        const record = await new Promise((resolve, reject) => {
+          const request = db.transaction('projection').objectStore('projection').get('current');
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        return record?.cursor ?? null;
+      } finally {
+        db.close();
+      }
+    });
+    if (actual === cursor) return;
+    const remaining = deadline - performance.now();
+    if (remaining > 0) await delay(Math.min(50, remaining));
+  } while (performance.now() < deadline);
+  throw new Error('Expected committed cursor ' + cursor + ', last read ' + (actual ?? 'none'));
 }
 
 function replay(viewer, before, cursor, afterTask, watermark) {
@@ -316,6 +326,9 @@ export async function runRound({
     assert.equal(cursor, before.data.watermark);
     await expectCommitted(first.page, cursor);
     const revisionToCommittedCursorMs = elapsedMs(revisionStarted);
+    // The fixture will not append again until the next explicit control command.
+    await assert.rejects(expectCommitted(first.page, (BigInt(cursor) + 1n).toString(), 300),
+      /Expected committed cursor/);
     const saved = await history(first);
     assert.equal(replayTask(before).status, 'ready');
     check('Edge committed the first process cursor with two sealed A–G revisions available');
@@ -378,6 +391,7 @@ export async function runRound({
     }
     assert.ok(after.data.scope_binding === before.data.scope_binding, 'same persisted project binding');
     assert.equal(after.data.watermark, watermark);
+    await expectCommitted(second.page, watermark);
     assert.deepEqual(tasks(after), tasks(independentlyObserved));
     assert.deepEqual(await history(second), saved);
     check('second process rejects the old bearer, then Edge reopens both unchanged revisions with a new pairing');
