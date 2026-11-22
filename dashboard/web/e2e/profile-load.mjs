@@ -306,7 +306,12 @@ async function run(smoke) {
     console.log('Prepared the synthetic load fixture with ' + history + ' historical events.');
     browser = await launchRoundBrowser();
     state.viewer = await openViewer(browser, fixture);
-    await expectCommitted(state.viewer.page, String(history));
+    await expectCommitted(state.viewer.page, String(history), requestDeadline);
+    if (smoke) {
+      // The writer has not started. The real projection cannot have advanced.
+      await assert.rejects(expectCommitted(state.viewer.page, String(history + 1), 300),
+        /Expected committed cursor/);
+    }
     state.grant = await nextWriter(fixture);
 
     const started = performance.now() + 100;
@@ -323,11 +328,18 @@ async function run(smoke) {
     await Promise.all(pending);
     await rotation;
     const audit = await fixture.command('audit', 'VSS_LOAD_AUDIT ', JSON.parse);
-    let finalCursor = true;
+    let finalCursor = false;
+    let tailCheckpoint = false;
+    let finalCursorError;
     try {
-      await expectCommitted(state.viewer.page, String(audit.last_sequence));
-    } catch {
-      finalCursor = false;
+      const viewerPage = state.viewer.page;
+      await expectCommitted(viewerPage, String(audit.last_sequence), requestDeadline);
+      finalCursor = true;
+      await viewerPage.waitForFunction(expected => window.vssLoadCursorReceipts.at(-1)?.[0] === expected,
+        audit.last_sequence, { polling: 50, timeout: requestDeadline });
+      tailCheckpoint = true;
+    } catch (error) {
+      finalCursorError = error instanceof Error ? error.message.split('\n')[0] : 'cursor verification';
     }
     state.cursorSets.push(await readCursors(state.viewer));
 
@@ -342,21 +354,24 @@ async function run(smoke) {
       audit.last_sequence === history + accepted.length;
     const checkpoints = sseMilestones(state.cursorSets, history);
     const phases = counts.map(([phase, receipts]) => phaseReceipt(phase, receipts, checkpoints));
-    const functional = integrity && finalCursor &&
+    const functional = integrity && finalCursor && tailCheckpoint &&
       state.rotations.every(item => !item.writer_error && !item.viewer_error);
+    const sentAllInWindow = phases.every(phase => phase.sent_in_window === phase.intended_events);
+    const timedAllCursors = phases.every(phase => phase.missing_sse_timing === 0 && phase.negative_clock_deltas === 0);
     console.log(JSON.stringify({
       profile: 'ddp09-native-http-and-edge-load', smoke, synthetic: true,
       platform: process.platform, arch: arch(), os_release: release(), node: process.version,
       cpu: cpus()[0]?.model, logical_cpus: cpus().length, memory_bytes: totalmem(), edge: browser.version(),
       dataset: fixture.ready.dataset, sqlite: fixture.ready.sqlite, database_bytes_before_load: fixture.ready.database_bytes,
       seed_ms: round(fixture.ready.seed_ms), workload_event: 'agent.started', peak_pending: state.peakPending,
-      rotations: state.rotations, audit, integrity, final_cursor_verified: finalCursor, functional,
+      rotations: state.rotations, audit, integrity, final_cursor_verified: finalCursor,
+      final_cursor_transaction_recorded: tailCheckpoint, final_cursor_error: finalCursorError, functional,
       attempted_all_scheduled: phases.every(phase => phase.requests === phase.intended_events),
-      sent_all_in_scheduled_windows: phases.every(phase => phase.sent_in_window === phase.intended_events),
+      sent_all_in_scheduled_windows: sentAllInWindow, timed_all_cursors: timedAllCursors,
       acknowledged_ids_match_store: acknowledgedIdsMatchStore, socket_capacity: socketCapacity,
       phases,
     }));
-    if (!functional) process.exitCode = 1;
+    if (!functional || !sentAllInWindow || !timedAllCursors) process.exitCode = 1;
   } finally {
     signal.abort();
     try {

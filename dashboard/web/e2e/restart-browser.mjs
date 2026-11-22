@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { lstat, mkdtemp, realpath, rename, rm } from 'node:fs/promises';
 import { get as httpGet } from 'node:http';
@@ -123,28 +124,37 @@ async function history(viewer) {
   return { detail, revisions };
 }
 
-// Read the cursor the first Edge viewer actually committed to IndexedDB.
-export async function expectCommitted(page, cursor) {
-  await page.waitForFunction(async expected => {
-    const entry = (await indexedDB.databases()).find(db => db.name?.startsWith('vss-round-'));
-    if (!entry) return false;
-    const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open(entry.name);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    try {
-      if (!db.objectStoreNames.contains('projection')) return false;
-      const record = await new Promise((resolve, reject) => {
-        const request = db.transaction('projection').objectStore('projection').get('current');
+// Read the projection through a separate IndexedDB transaction. Playwright
+// waitForFunction treats a returned Promise as truthy before its value settles.
+export async function expectCommitted(page, cursor, timeout = 15_000) {
+  const deadline = performance.now() + timeout;
+  let actual;
+  do {
+    actual = await page.evaluate(async () => {
+      const entry = (await indexedDB.databases()).find(db => db.name?.startsWith('vss-round-'));
+      if (!entry) return null;
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open(entry.name);
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
-      return record?.cursor === expected;
-    } finally {
-      db.close();
-    }
-  }, cursor, { polling: 50 });
+      try {
+        if (!db.objectStoreNames.contains('projection')) return null;
+        const record = await new Promise((resolve, reject) => {
+          const request = db.transaction('projection').objectStore('projection').get('current');
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        return record?.cursor ?? null;
+      } finally {
+        db.close();
+      }
+    });
+    if (actual === cursor) return;
+    const remaining = deadline - performance.now();
+    if (remaining > 0) await delay(Math.min(50, remaining));
+  } while (performance.now() < deadline);
+  throw new Error('Expected committed cursor ' + cursor + ', last read ' + (actual ?? 'none'));
 }
 
 function replay(viewer, before, cursor, afterTask, watermark) {

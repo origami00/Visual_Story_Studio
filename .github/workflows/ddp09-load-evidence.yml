@@ -1,9 +1,9 @@
-name: Dashboard event batching load evidence
+name: Dashboard batching and durable cursor evidence
 
 on:
   push:
     branches:
-      - codex/ddp09-event-transaction-cloud-20261122
+      - codex/ddp09-cursor-verification-20261122
 
 permissions:
   contents: read
