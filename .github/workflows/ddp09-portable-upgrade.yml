@@ -1,0 +1,86 @@
+name: Dashboard portable Release upgrade and rollback evidence
+
+on:
+  push:
+    branches:
+      - codex/ddp09-portable-upgrade-20261122
+
+permissions:
+  contents: read
+
+jobs:
+  portable-upgrade-rollback:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_BUILD_JOBS: '2'
+      EXPECTED_SHA: ${{ github.sha }}
+      BASELINE_SHA: 4a9d83f6a5aa6dc1459bb7962bb42634c17d787c
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: '11.7.0'
+          run_install: false
+      - name: Pin both revisions and the audited toolchain
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $env:EXPECTED_SHA) { throw 'Unexpected checkout.' }
+          git merge-base --is-ancestor $env:BASELINE_SHA $actual
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host "Tested candidate $actual from baseline $env:BASELINE_SHA"
+          git diff --quiet $env:BASELINE_SHA $actual -- dashboard/web/src dashboard/web/index.html dashboard/web/package.json dashboard/web/vite.config.ts dashboard/web/pnpm-lock.yaml
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline and candidate require separate browser assets.' }
+          git diff --quiet $env:BASELINE_SHA $actual -- dashboard/service/migrations dashboard/service/Cargo.toml dashboard/service/Cargo.lock
+          if ($LASTEXITCODE -ne 0) { throw 'The portable rollback fixture requires the same schema and toolchain inputs.' }
+          rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc --component rustfmt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc +1.100.0 --version
+          cargo +1.100.0 fmt --manifest-path dashboard/service/Cargo.toml -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --check dashboard/web/e2e/portable-upgrade.mjs
+      - name: Build the locked production web assets
+        working-directory: dashboard/web
+        run: |
+          pnpm install --frozen-lockfile --config.package-import-method=copy --registry=https://registry.npmjs.org
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm build
+      - name: Package the actual Releases and verify the upgrade and rollback
+        run: |
+          $repo = (Get-Location).Path
+          $target = Join-Path $repo 'dashboard/service/target'
+          [void](New-Item -ItemType Directory -Path $target -Force)
+          $baselineSource = Join-Path $env:RUNNER_TEMP 'vss-ddp09-baseline-source'
+          $baselineArchive = Join-Path $env:RUNNER_TEMP 'vss-ddp09-baseline-source.zip'
+          git archive --format=zip --output=$baselineArchive $env:BASELINE_SHA dashboard/service
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          [IO.Compression.ZipFile]::ExtractToDirectory($baselineArchive, $baselineSource)
+
+          $buildArgs = @('--locked', '--release', '--target', 'x86_64-pc-windows-msvc',
+              '--target-dir', $target, '--bin', 'vss-dashboard')
+          $binary = Join-Path $target 'x86_64-pc-windows-msvc/release/vss-dashboard.exe'
+          foreach ($version in @(
+              @{name='before'; manifest=(Join-Path $baselineSource 'dashboard/service/Cargo.toml')},
+              @{name='candidate'; manifest=(Join-Path $repo 'dashboard/service/Cargo.toml')}
+          )) {
+              cargo +1.100.0 build --manifest-path $version.manifest @buildArgs
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              $stage = Join-Path $target ('vss-upgrade-' + $version.name)
+              [void](New-Item -ItemType Directory -Path $stage)
+              Copy-Item -LiteralPath $binary -Destination $stage
+              Copy-Item -LiteralPath 'dashboard/web/dist' -Destination $stage -Recurse
+              $package = Join-Path $target ($version.name + '.zip')
+              [IO.Compression.ZipFile]::CreateFromDirectory($stage, $package)
+              Get-FileHash -LiteralPath $package
+          }
+          ./.github/scripts/dashboard-round-windows.ps1 -UpgradeBaseline (Join-Path $target 'before.zip') -UpgradeCandidate (Join-Path $target 'candidate.zip')

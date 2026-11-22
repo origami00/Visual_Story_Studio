@@ -1,7 +1,16 @@
 [CmdletBinding()]
-param([switch]$AsTestUser, [string]$ScaleEdgePackage, [switch]$LoadEvidence)
+param(
+    [switch]$AsTestUser,
+    [string]$ScaleEdgePackage,
+    [switch]$LoadEvidence,
+    [string]$UpgradeBaseline,
+    [string]$UpgradeCandidate
+)
 
-if ($ScaleEdgePackage -and $LoadEvidence) {
+if ([bool]$UpgradeBaseline -ne [bool]$UpgradeCandidate) {
+    throw 'Specify both portable upgrade packages.'
+}
+if (@($ScaleEdgePackage, $LoadEvidence, $UpgradeBaseline).Where({ $_ }).Count -gt 1) {
     throw 'Select one Dashboard validation profile.'
 }
 
@@ -51,6 +60,16 @@ if ($AsTestUser) {
     $env:TMP = $testTemp
     $env:Path = "$($test.rust_bin);$($test.git_bin);$PSHOME;$env:Path"
     $env:VSS_FIXTURE_EXE = $test.fixture
+    if ($test.upgrade_baseline) {
+        Set-Location -LiteralPath $test.workspace
+        $deployRoot = Join-Path $testTemp ('vss-ddp09-upgrade-' + [Guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $deployRoot)
+        [IO.Compression.ZipFile]::ExtractToDirectory($test.upgrade_baseline, (Join-Path $deployRoot 'before'))
+        [IO.Compression.ZipFile]::ExtractToDirectory($test.upgrade_candidate, (Join-Path $deployRoot 'candidate'))
+        Write-Output 'Checking both portable packages with the disposable standard Windows user.'
+        Invoke-NativeCheck $test.node @('dashboard/web/e2e/portable-upgrade.mjs', $localAppData, $deployRoot)
+        return
+    }
     if ($test.load_evidence) {
         Set-Location -LiteralPath $test.workspace
         $env:VSS_DASHBOARD_FIXTURE_DIST = Join-Path $test.workspace 'dashboard/web/dist'
@@ -209,7 +228,9 @@ if ($env:VSS_CI_READ_PRIVATE -ceq 'true') {
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 Set-Location -LiteralPath $repo
 $package = if ($ScaleEdgePackage) { (Resolve-Path -LiteralPath $ScaleEdgePackage).Path }
-$testProfile = if ($package -or $LoadEvidence) { @('--release', '--lib') } else { @() }
+$baselinePackage = if ($UpgradeBaseline) { (Resolve-Path -LiteralPath $UpgradeBaseline).Path }
+$candidatePackage = if ($UpgradeCandidate) { (Resolve-Path -LiteralPath $UpgradeCandidate).Path }
+$testProfile = if ($package -or $LoadEvidence -or $baselinePackage) { @('--release', '--lib') } else { @() }
 $messages = cargo +1.100.0 test --locked --manifest-path dashboard/service/Cargo.toml --target x86_64-pc-windows-msvc --no-run --message-format=json @testProfile
 if ($LASTEXITCODE -ne 0) {
     $messages | ForEach-Object {
@@ -260,6 +281,8 @@ try {
         node = (Get-Command node.exe).Source
         scale_edge_package = $package
         load_evidence = [bool]$LoadEvidence
+        upgrade_baseline = $baselinePackage
+        upgrade_candidate = $candidatePackage
         repository = $env:GITHUB_REPOSITORY
         repository_id = $env:GITHUB_REPOSITORY_ID
         pull_number = $env:VSS_CI_PULL_NUMBER

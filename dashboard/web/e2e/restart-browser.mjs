@@ -432,6 +432,8 @@ export async function runRound({
   }
 }
 
+export { get, history, projectId, read, replay, sessionPath, snapshotPath };
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const forceStop = args.length === 1 && args[0] === '--force-stop';
