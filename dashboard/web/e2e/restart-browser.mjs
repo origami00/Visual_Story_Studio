@@ -5,19 +5,11 @@ import { tmpdir, userInfo } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { startFixture, startRelease } from './fixture.mjs';
 
-const args = process.argv.slice(2);
-const forceStop = args.length === 1 && args[0] === '--force-stop';
-const releaseLocalData = args.length === 2 && args[0] === '--release-project' ? resolve(args[1]) : undefined;
-if (args.length !== 0 && !forceStop && !releaseLocalData) {
-  throw new Error('usage: restart-browser.mjs [--force-stop | --release-project <disposable LocalAppData>]');
-}
-
 const root = resolve(import.meta.dirname, '../../..');
 const web = resolve(root, 'dashboard/web');
 const require = createRequire(resolve(process.env.VSS_PLAYWRIGHT_ROOT || web, 'package.json'));
 const { chromium } = require('playwright');
 const executable = process.env.VSS_FIXTURE_EXE;
-if (!executable) throw new Error('Set VSS_FIXTURE_EXE to the prebuilt Windows libtest executable');
 
 const projectId = '10000000-0000-4000-8000-000000000001';
 const sessionId = '30000000-0000-4000-8000-000000000071';
@@ -30,7 +22,6 @@ const releasePort = 4310;
 const releaseSamples = 20;
 const tasks = snapshot => snapshot.data.tasks;
 const replayTask = snapshot => tasks(snapshot).find(task => task.task_id === 'DDP-03');
-const check = detail => console.log('PASS ' + detail);
 const elapsedMs = start => Math.round((performance.now() - start) * 10) / 10;
 
 async function requirePlainDirectory(path) {
@@ -216,169 +207,199 @@ async function replay(viewer, before, cursor, afterTask, watermark) {
   return sequences;
 }
 
-const tempRoot = await realpath(tmpdir());
-let releaseDashboard;
-if (releaseLocalData) {
-  assert.ok(process.platform === 'win32' && /^VssCi[0-9a-f]{12}$/.test(userInfo().username),
-    'project-scoped Release verification requires the disposable Windows CI user');
-  assert.ok(tempRoot.toLowerCase() === join(releaseLocalData, 'Temp').toLowerCase(),
-    'the fixture temp directory must be inside the disposable LocalAppData');
-  const releaseShared = join(releaseLocalData, 'VisualStoryStudio');
-  releaseDashboard = join(releaseShared, 'Dashboard');
-  for (const path of [releaseLocalData, tempRoot, releaseShared, releaseDashboard]) {
-    await requirePlainDirectory(path);
-  }
-  await assert.rejects(lstat(join(releaseDashboard, 'Development')), { code: 'ENOENT' });
-}
-const databaseRoot = await mkdtemp(join(tempRoot, 'vss-round-restart-'));
-const options = {
-  root, executable, databaseRoot, reports: true,
-  dist: resolve(process.env.VSS_DASHBOARD_FIXTURE_DIST || resolve(web, 'dist')),
-};
-let browser;
-let fixture;
-try {
-  browser = await chromium.launch({
+export function launchRoundBrowser() {
+  return chromium.launch({
     executablePath: process.env.VSS_EDGE_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
     headless: true,
     timeout: 25000,
   });
-  const browserVersion = browser.version();
-  const context = await browser.newContext();
+}
 
-  const freshStart = performance.now();
-  fixture = await startFixture(releaseDashboard ? { ...options, port: releasePort, prepareRelease: true } : options);
-  const freshFixtureMs = elapsedMs(freshStart);
-  const firstPid = fixture.pid;
-  const origin = new URL(fixture.ready.origin);
-  assert.equal(origin.protocol, 'http:');
-  assert.equal(origin.hostname, '127.0.0.1');
-  const port = Number(origin.port);
-  assert.ok(Number.isInteger(port) && port > 0 && port <= 65535);
-  const first = await pair(context, fixture);
-  for (const command of ['report-create', 'report-seal']) {
-    await fixture.command(command, 'VSS_FIXTURE_REPORT_ACCEPTED');
+export async function runRound({
+  browser: providedBrowser,
+  forceStop = false,
+  releaseLocalData,
+  check = detail => console.log('PASS ' + detail),
+} = {}) {
+  if (!executable) throw new Error('Set VSS_FIXTURE_EXE to the prebuilt Windows libtest executable');
+  const tempRoot = await realpath(tmpdir());
+  let releaseDashboard;
+  if (releaseLocalData) {
+    assert.ok(process.platform === 'win32' && /^VssCi[0-9a-f]{12}$/.test(userInfo().username),
+      'project-scoped Release verification requires the disposable Windows CI user');
+    assert.ok(tempRoot.toLowerCase() === join(releaseLocalData, 'Temp').toLowerCase(),
+      'the fixture temp directory must be inside the disposable LocalAppData');
+    const releaseShared = join(releaseLocalData, 'VisualStoryStudio');
+    releaseDashboard = join(releaseShared, 'Dashboard');
+    for (const path of [releaseLocalData, tempRoot, releaseShared, releaseDashboard]) {
+      await requirePlainDirectory(path);
+    }
+    await assert.rejects(lstat(join(releaseDashboard, 'Development')), { code: 'ENOENT' });
   }
-  const revisionStarted = performance.now();
-  await fixture.command('report-revise', 'VSS_FIXTURE_REPORT_ACCEPTED');
-  const queryStarted = performance.now();
-  const before = await read(first, snapshotPath);
-  const queryRoundTripMs = elapsedMs(queryStarted);
-  assert.equal(before.project_id, projectId);
-  assert.equal(before.environment, 'development');
-  assert.ok(before.instance_id && before.data_generation && before.data.scope_binding, 'complete persisted identity');
-  const cursor = before.data.initial_cursor;
-  assert.equal(cursor, before.data.watermark);
-  await expectCommitted(first.page, cursor);
-  const revisionToCommittedCursorMs = elapsedMs(revisionStarted);
-  const saved = await history(first);
-  assert.equal(replayTask(before).status, 'ready');
-  check('Edge committed the first process cursor with two sealed A–G revisions available');
+  const databaseRoot = await mkdtemp(join(tempRoot, 'vss-round-restart-'));
+  const options = {
+    root, executable, databaseRoot, reports: true,
+    dist: resolve(process.env.VSS_DASHBOARD_FIXTURE_DIST || resolve(web, 'dist')),
+  };
+  let browser = providedBrowser;
+  let context;
+  let fixture;
+  try {
+    browser ??= await launchRoundBrowser();
+    const browserVersion = browser.version();
+    context = await browser.newContext();
 
-  await first.page.close();
-  const eventStarted = performance.now();
-  await fixture.command('event', 'VSS_FIXTURE_EVENT_ACCEPTED');
-  const eventRoundTripMs = elapsedMs(eventStarted);
-  await fixture.command('observe-task', 'VSS_FIXTURE_EVENT_ACCEPTED');
-  const independentlyObserved = await read(first, snapshotPath);
-  const watermark = independentlyObserved.data.watermark;
-  const missed = replayTask(independentlyObserved);
-  assert.equal(missed.status, 'in_progress');
-  assert.equal(BigInt(missed.last_event_sequence), BigInt(cursor) + 1n);
-  assert.equal(BigInt(watermark), BigInt(missed.last_event_sequence) + 1n);
-  assert.equal(BigInt(missed.row_version), BigInt(replayTask(before).row_version) + 1n);
-  let firstSignal = null;
-  if (forceStop) {
-    firstSignal = await fixture.terminate();
-    check('first native process was forcibly stopped after both disconnected events committed');
-  } else {
-    await fixture.close(true);
-    check('first native process stopped with exit zero after committing both disconnected events');
-  }
-  fixture = undefined;
+    const freshStart = performance.now();
+    fixture = await startFixture(releaseDashboard ? { ...options, port: releasePort, prepareRelease: true } : options);
+    const freshFixtureMs = elapsedMs(freshStart);
+    const firstPid = fixture.pid;
+    const origin = new URL(fixture.ready.origin);
+    assert.equal(origin.protocol, 'http:');
+    assert.equal(origin.hostname, '127.0.0.1');
+    const port = Number(origin.port);
+    assert.ok(Number.isInteger(port) && port > 0 && port <= 65535);
+    const first = await pair(context, fixture);
+    for (const command of ['report-create', 'report-seal']) {
+      await fixture.command(command, 'VSS_FIXTURE_REPORT_ACCEPTED');
+    }
+    const revisionStarted = performance.now();
+    await fixture.command('report-revise', 'VSS_FIXTURE_REPORT_ACCEPTED');
+    const queryStarted = performance.now();
+    const before = await read(first, snapshotPath);
+    const queryRoundTripMs = elapsedMs(queryStarted);
+    assert.equal(before.project_id, projectId);
+    assert.equal(before.environment, 'development');
+    assert.ok(before.instance_id && before.data_generation && before.data.scope_binding, 'complete persisted identity');
+    const cursor = before.data.initial_cursor;
+    assert.equal(cursor, before.data.watermark);
+    await expectCommitted(first.page, cursor);
+    const revisionToCommittedCursorMs = elapsedMs(revisionStarted);
+    const saved = await history(first);
+    assert.equal(replayTask(before).status, 'ready');
+    check('Edge committed the first process cursor with two sealed A–G revisions available');
 
-  const reopenStarted = performance.now();
-  const releaseReadings = [];
-  if (releaseDashboard) {
-    await installSyntheticStore(databaseRoot, releaseDashboard);
-    const binary = join(root, 'dashboard/service/target/x86_64-pc-windows-msvc/release/vss-dashboard.exe');
-    for (let sample = 1; sample <= releaseSamples; sample++) {
-      fixture = await startRelease({ root, dist: options.dist, executable: binary, projectId });
-      assert.equal(fixture.ready.origin, origin.origin);
-      for (const key of ['project_id', 'instance_id', 'environment', 'data_generation']) {
-        assert.equal(fixture.ready[key], before[key], 'authenticated Release scope: ' + key);
+    await first.page.close();
+    const eventStarted = performance.now();
+    await fixture.command('event', 'VSS_FIXTURE_EVENT_ACCEPTED');
+    const eventRoundTripMs = elapsedMs(eventStarted);
+    await fixture.command('observe-task', 'VSS_FIXTURE_EVENT_ACCEPTED');
+    const independentlyObserved = await read(first, snapshotPath);
+    const watermark = independentlyObserved.data.watermark;
+    const missed = replayTask(independentlyObserved);
+    assert.equal(missed.status, 'in_progress');
+    assert.equal(BigInt(missed.last_event_sequence), BigInt(cursor) + 1n);
+    assert.equal(BigInt(watermark), BigInt(missed.last_event_sequence) + 1n);
+    assert.equal(BigInt(missed.row_version), BigInt(replayTask(before).row_version) + 1n);
+    let firstSignal = null;
+    if (forceStop) {
+      firstSignal = await fixture.terminate();
+      check('first native process was forcibly stopped after both disconnected events committed');
+    } else {
+      await fixture.close(true);
+      check('first native process stopped with exit zero after committing both disconnected events');
+    }
+    fixture = undefined;
+
+    const reopenStarted = performance.now();
+    const releaseReadings = [];
+    if (releaseDashboard) {
+      await installSyntheticStore(databaseRoot, releaseDashboard);
+      const binary = join(root, 'dashboard/service/target/x86_64-pc-windows-msvc/release/vss-dashboard.exe');
+      for (let sample = 1; sample <= releaseSamples; sample++) {
+        fixture = await startRelease({ root, dist: options.dist, executable: binary, projectId });
+        assert.equal(fixture.ready.origin, origin.origin);
+        for (const key of ['project_id', 'instance_id', 'environment', 'data_generation']) {
+          assert.equal(fixture.ready[key], before[key], 'authenticated Release scope: ' + key);
+        }
+        assert.ok(Number.isFinite(fixture.startupMs) && fixture.startupMs > 0, 'valid Release readiness duration');
+        releaseReadings.push(fixture.startupMs);
+        if (sample < releaseSamples) {
+          await fixture.close(true);
+          fixture = undefined;
+        }
       }
-      assert.ok(Number.isFinite(fixture.startupMs) && fixture.startupMs > 0, 'valid Release readiness duration');
-      releaseReadings.push(fixture.startupMs);
-      if (sample < releaseSamples) {
-        await fixture.close(true);
-        fixture = undefined;
+      check('twenty native Release processes reopened the populated project and reported authenticated readiness');
+    } else {
+      fixture = await startFixture({ ...options, reopen: true, port });
+    }
+    const reopenedFixtureMs = releaseDashboard ? fixture.startupMs : elapsedMs(reopenStarted);
+    const secondPid = fixture.pid;
+    assert.notEqual(secondPid, firstPid);
+    assert.equal(fixture.ready.origin, origin.origin);
+    const staleResponse = await get({ ...first, origin: fixture.ready.origin }, sessionPath);
+    assert.equal(staleResponse.status, 401);
+    await staleResponse.body?.cancel();
+    const second = await pair(context, fixture);
+    const after = await read(second, snapshotPath);
+    for (const key of ['project_id', 'instance_id', 'environment', 'data_generation']) {
+      assert.equal(after[key], before[key], key);
+    }
+    assert.ok(after.data.scope_binding === before.data.scope_binding, 'same persisted project binding');
+    assert.equal(after.data.watermark, watermark);
+    assert.deepEqual(tasks(after), tasks(independentlyObserved));
+    assert.deepEqual(await history(second), saved);
+    check('second process rejects the old bearer, then Edge reopens both unchanged revisions with a new pairing');
+    const replayed = await replay(second, before, cursor, missed, watermark);
+    check('Last-Event-ID replays both committed frames in order without duplicates');
+
+    const reportTask = tasks(after).find(task => task.task_uuid === saved.detail.task_uuids[0]);
+    assert.ok(reportTask && reportTask.status === 'ready', 'report task must retain its state');
+    await context.close();
+    context = undefined;
+    await fixture.close(true);
+    fixture = undefined;
+    check('second native process stopped with exit zero');
+    return {
+      status: 'validation', synthetic: true, browser: browserVersion,
+      shutdown: forceStop ? 'forced' : 'graceful',
+      process_ids: [firstPid, secondPid], exit_codes: [forceStop ? null : 0, 0],
+      first_exit_signal: firstSignal,
+      loopback_origin: origin.origin,
+      fixture_size: { tasks: before.data.tasks.length, sessions: before.data.sessions.length, evidence: before.data.evidence.length },
+      elapsed_ms: {
+        fresh_fixture: freshFixtureMs,
+        reopened_fixture: reopenedFixtureMs,
+        first_dashboard: first.dashboardMs,
+        reopened_dashboard: second.dashboardMs,
+        event_round_trip: eventRoundTripMs,
+        revision_to_committed_cursor: revisionToCommittedCursorMs,
+        snapshot_round_trip: queryRoundTripMs,
+      },
+      instance_id: after.instance_id, data_generation: after.data_generation, cursor, replayed,
+      task: { task_id: reportTask.task_id, status: reportTask.status, row_version: reportTask.row_version },
+      revisions: saved.revisions.map(({ report: { report_id, revision, cutoff_sequence, content_hash } }) =>
+        ({ report_id, revision, cutoff_sequence, content_hash })),
+      ...(releaseDashboard ? { release_project_startup: summarizeStartup(releaseReadings) } : {}),
+    };
+  } finally {
+    try {
+      if (providedBrowser) await context?.close();
+      else await browser?.close();
+    } finally {
+      try {
+        await fixture?.close();
+      } finally {
+        const cleanupRoot = await realpath(databaseRoot);
+        assert.equal(cleanupRoot, databaseRoot);
+        assert.equal(dirname(cleanupRoot), tempRoot);
+        assert.ok(basename(cleanupRoot).startsWith('vss-round-restart-'));
+        await rm(cleanupRoot, { recursive: true, force: true });
       }
     }
-    check('twenty native Release processes reopened the populated project and reported authenticated readiness');
-  } else {
-    fixture = await startFixture({ ...options, reopen: true, port });
   }
-  const reopenedFixtureMs = releaseDashboard ? fixture.startupMs : elapsedMs(reopenStarted);
-  const secondPid = fixture.pid;
-  assert.notEqual(secondPid, firstPid);
-  assert.equal(fixture.ready.origin, origin.origin);
-  const staleResponse = await get({ ...first, origin: fixture.ready.origin }, sessionPath);
-  assert.equal(staleResponse.status, 401);
-  await staleResponse.body?.cancel();
-  const second = await pair(context, fixture);
-  const after = await read(second, snapshotPath);
-  for (const key of ['project_id', 'instance_id', 'environment', 'data_generation']) {
-    assert.equal(after[key], before[key], key);
-  }
-  assert.ok(after.data.scope_binding === before.data.scope_binding, 'same persisted project binding');
-  assert.equal(after.data.watermark, watermark);
-  assert.deepEqual(tasks(after), tasks(independentlyObserved));
-  assert.deepEqual(await history(second), saved);
-  check('second process rejects the old bearer, then Edge reopens both unchanged revisions with a new pairing');
-  const replayed = await replay(second, before, cursor, missed, watermark);
-  check('Last-Event-ID replays both committed frames in order without duplicates');
+}
 
-  const reportTask = tasks(after).find(task => task.task_uuid === saved.detail.task_uuids[0]);
-  assert.ok(reportTask && reportTask.status === 'ready', 'report task must retain its state');
-  await second.page.context().close();
-  await fixture.close(true);
-  fixture = undefined;
-  check('second native process stopped with exit zero');
-  console.log(JSON.stringify({
-    status: 'validation', synthetic: true, browser: browserVersion,
-    shutdown: forceStop ? 'forced' : 'graceful',
-    process_ids: [firstPid, secondPid], exit_codes: [forceStop ? null : 0, 0],
-    first_exit_signal: firstSignal,
-    loopback_origin: origin.origin,
-    fixture_size: { tasks: before.data.tasks.length, sessions: before.data.sessions.length, evidence: before.data.evidence.length },
-    elapsed_ms: {
-      fresh_fixture: freshFixtureMs,
-      reopened_fixture: reopenedFixtureMs,
-      first_dashboard: first.dashboardMs,
-      reopened_dashboard: second.dashboardMs,
-      event_round_trip: eventRoundTripMs,
-      revision_to_committed_cursor: revisionToCommittedCursorMs,
-      snapshot_round_trip: queryRoundTripMs,
-    },
-    instance_id: after.instance_id, data_generation: after.data_generation, cursor, replayed,
-    task: { task_id: reportTask.task_id, status: reportTask.status, row_version: reportTask.row_version },
-    revisions: saved.revisions.map(({ report: { report_id, revision, cutoff_sequence, content_hash } }) =>
-      ({ report_id, revision, cutoff_sequence, content_hash })),
-    ...(releaseDashboard ? { release_project_startup: summarizeStartup(releaseReadings) } : {}),
-  }));
-} catch (error) {
-  console.error('FAIL ' + (error instanceof Error ? error.message.split('\n')[0] : 'restart verification'));
-  process.exitCode = 1;
-} finally {
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const forceStop = args.length === 1 && args[0] === '--force-stop';
+  const releaseLocalData = args.length === 2 && args[0] === '--release-project' ? resolve(args[1]) : undefined;
+  if (args.length !== 0 && !forceStop && !releaseLocalData) {
+    throw new Error('usage: restart-browser.mjs [--force-stop | --release-project <disposable LocalAppData>]');
+  }
   try {
-    await browser?.close();
-  } finally {
-    await fixture?.close();
-    const cleanupRoot = await realpath(databaseRoot);
-    assert.equal(cleanupRoot, databaseRoot);
-    assert.equal(dirname(cleanupRoot), tempRoot);
-    assert.ok(basename(cleanupRoot).startsWith('vss-round-restart-'));
-    await rm(cleanupRoot, { recursive: true, force: true });
+    console.log(JSON.stringify(await runRound({ forceStop, releaseLocalData })));
+  } catch (error) {
+    console.error('FAIL ' + (error instanceof Error ? error.message.split('\n')[0] : 'restart verification'));
+    process.exitCode = 1;
   }
 }
