@@ -455,6 +455,7 @@ mod tests {
             replay_reader: None,
             auth: std::sync::Mutex::new(auth),
             adapter: None,
+            event_writes: None,
             browser: None,
             commit_watch: watch::channel(0).0,
             closing: watch::channel(false).1,

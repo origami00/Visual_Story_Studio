@@ -8,6 +8,8 @@ pub(crate) use canonical::parse_payload;
 mod database;
 mod events;
 #[cfg(windows)]
+pub(crate) use events::{QueuedEvent, QueuedWriteError};
+#[cfg(windows)]
 mod observation;
 mod projection;
 mod registry;

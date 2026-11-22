@@ -544,6 +544,7 @@ mod tests {
             replay_reader: None,
             auth: std::sync::Mutex::new(auth),
             adapter: None,
+            event_writes: None,
             report_writer: Some(writer),
             browser: None,
             commit_watch: tokio::sync::watch::channel(0).0,

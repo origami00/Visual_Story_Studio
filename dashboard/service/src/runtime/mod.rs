@@ -342,7 +342,7 @@ impl Runtime {
         let store = Arc::new(Mutex::new(Some(store)));
         let replay_reader = replay_reader.map(|reader| Arc::new(Mutex::new(Some(reader))));
         let (close_streams, closing) = watch::channel(false);
-        let app = api::router(
+        let (app, event_writer) = api::router(
             api::RouterOptions {
                 authority: address.to_string(),
                 identity,
@@ -355,8 +355,14 @@ impl Runtime {
             },
             Arc::clone(&store),
             replay_reader.clone(),
-        )
-        .layer(Extension(Arc::clone(&lease)));
+        );
+        let app = app.layer(Extension(Arc::clone(&lease)));
+        let (writer_stop, stop_writer) = oneshot::channel();
+        let writer_lease = Arc::clone(&lease);
+        let writer_task = tokio::spawn(async move {
+            event_writer.run(stop_writer).await;
+            drop(writer_lease);
+        });
         let (begin_drain, drain_signal) = oneshot::channel();
         let draining = {
             let service = axum::serve(listener, app)
@@ -381,6 +387,8 @@ impl Runtime {
         // is still draining or the server returned an error. Keep the lease
         // throughout the explicit SQLite close in every branch.
         close_streams.send_replace(true);
+        let _ = writer_stop.send(());
+        let writer_finished = writer_task.await.map_err(|_| RuntimeError::ServiceTask);
         let reader = match replay_reader {
             Some(slot) => slot.lock().await.take(),
             None => None,
@@ -392,7 +400,7 @@ impl Runtime {
             closed = closed.and(result);
         }
         drop(lease);
-        draining.and(closed)
+        draining.and(writer_finished).and(closed)
     }
 }
 

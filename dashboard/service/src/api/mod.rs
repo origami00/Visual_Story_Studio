@@ -20,7 +20,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 const BOOTSTRAP_LIFETIME: Duration = Duration::from_secs(60);
 const TOKEN_LIFETIME: Duration = Duration::from_secs(300);
@@ -50,7 +50,8 @@ struct HttpState {
     store: StoreSlot,
     replay_reader: Option<StoreSlot>,
     auth: Mutex<AuthState>,
-    adapter: Option<ingest::Credential>,
+    adapter: Option<Arc<ingest::Credential>>,
+    event_writes: Option<mpsc::Sender<ingest::PendingWrite>>,
     report_writer: Option<reports::Credential>,
     browser: Option<Arc<browser::Browser>>,
     commit_watch: watch::Sender<u64>,
@@ -124,12 +125,14 @@ pub(crate) fn router(
     mut options: RouterOptions,
     store: StoreSlot,
     replay_reader: Option<StoreSlot>,
-) -> Router {
+) -> (Router, ingest::EventWriter) {
     let auth = AuthState::new(&options.bootstrap, Instant::now());
     options.bootstrap.fill(0);
     let report_writer = options.report_writer.map(|writer| {
         reports::Credential::from_options(writer, &options.identity, options.project_id.as_deref())
     });
+    let commit_watch = watch::channel(0).0;
+    let (event_writes, writer) = ingest::EventWriter::new(Arc::clone(&store), commit_watch.clone());
     let state = Arc::new(HttpState {
         origin: format!("http://{}", options.authority),
         authority: options.authority,
@@ -139,13 +142,16 @@ pub(crate) fn router(
         replay_reader,
         auth: Mutex::new(auth),
         browser: options.browser,
-        adapter: options.adapter.map(ingest::Credential::from_options),
+        adapter: options
+            .adapter
+            .map(|options| Arc::new(ingest::Credential::from_options(options))),
+        event_writes: Some(event_writes),
         report_writer,
-        commit_watch: watch::channel(0).0,
+        commit_watch,
         closing: options.closing,
     });
 
-    routes(state)
+    (routes(state), writer)
 }
 
 fn routes(state: Arc<HttpState>) -> Router {

@@ -202,6 +202,63 @@ impl RoundStore {
     }
 }
 
+#[cfg(windows)]
+pub(crate) struct QueuedEvent<'a> {
+    pub scope: EventScope<'a>,
+    pub event: EventInput<'a>,
+    pub expires_at: std::time::Instant,
+}
+
+#[cfg(windows)]
+pub(crate) enum QueuedWriteError {
+    Expired,
+    Unavailable,
+    Event(EventWriteError),
+}
+
+#[cfg(windows)]
+impl RoundStore {
+    /// Return individual results only after the shared transaction is durable.
+    pub(crate) async fn append_event_batch(
+        &mut self,
+        entries: &[QueuedEvent<'_>],
+    ) -> Result<Vec<Result<EventReceipt, QueuedWriteError>>, sqlx::Error> {
+        use sqlx::Acquire;
+        let payloads = entries
+            .iter()
+            .map(|entry| entry.event.validated_payload())
+            .collect::<Vec<_>>();
+        let mut transaction = self.connection.begin_with("BEGIN IMMEDIATE").await?;
+        let mut receipts = Vec::with_capacity(entries.len());
+        for (item, payload) in entries.iter().zip(payloads) {
+            if std::time::Instant::now() >= item.expires_at {
+                receipts.push(Err(QueuedWriteError::Expired));
+                continue;
+            }
+            let payload = match payload {
+                Ok(payload) => payload,
+                Err(error) => {
+                    receipts.push(Err(QueuedWriteError::Event(error)));
+                    continue;
+                }
+            };
+            let mut entry = transaction.begin().await?;
+            match append_in_transaction(&mut entry, item.scope, item.event, &payload).await {
+                Ok(receipt) => {
+                    entry.commit().await?;
+                    receipts.push(Ok(receipt));
+                }
+                Err(error) => {
+                    entry.rollback().await?;
+                    receipts.push(Err(QueuedWriteError::Event(error)));
+                }
+            }
+        }
+        transaction.commit().await?;
+        Ok(receipts)
+    }
+}
+
 /// Stage the bound event and its projection in the caller's active write transaction.
 async fn append_in_transaction(
     db: &mut SqliteConnection,
@@ -624,5 +681,62 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(version, 0);
+
+        #[cfg(windows)]
+        {
+            let now = std::time::Instant::now();
+            let deadline = now + std::time::Duration::from_secs(60);
+            let item = |event, expires_at| QueuedEvent {
+                scope: SCOPE,
+                event,
+                expires_at,
+            };
+            let results = store
+                .append_event_batch(&[
+                    item(first, deadline),
+                    item(failure, deadline),
+                    item(last, now),
+                ])
+                .await
+                .unwrap();
+            assert!(matches!(
+                results.as_slice(),
+                [
+                    Ok(EventReceipt {
+                        sequence: 1,
+                        replayed: true,
+                        ..
+                    }),
+                    Err(QueuedWriteError::Event(EventWriteError::Sql(_))),
+                    Err(QueuedWriteError::Expired),
+                ]
+            ));
+            assert_eq!(count(&mut observer).await, 2);
+
+            sqlx::query("DROP TRIGGER fail_projection")
+                .execute(&mut store.connection)
+                .await
+                .unwrap();
+            let results = store
+                .append_event_batch(&[item(failure, deadline), item(failure, deadline)])
+                .await
+                .unwrap();
+            assert!(matches!(
+                results.as_slice(),
+                [
+                    Ok(EventReceipt {
+                        sequence: 3,
+                        replayed: false,
+                        ..
+                    }),
+                    Ok(EventReceipt {
+                        sequence: 3,
+                        replayed: true,
+                        ..
+                    }),
+                ]
+            ));
+            assert_eq!(count(&mut observer).await, 3);
+        }
     }
 }
