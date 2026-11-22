@@ -72,6 +72,33 @@ impl Credential {
     }
 }
 
+/// Test-only control for a sustained run with overlapping, normally expiring grants.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct LoadProbe {
+    grants: std::sync::RwLock<[Option<Arc<Credential>>; 2]>,
+}
+
+#[cfg(test)]
+impl LoadProbe {
+    pub(crate) fn install(&self, options: AdapterOptions) {
+        let mut grants = self.grants.write().expect("load grant lock");
+        let previous = grants[0].take();
+        grants[1] = previous;
+        grants[0] = Some(Arc::new(Credential::from_options(options)));
+    }
+
+    fn credential(&self, headers: &HeaderMap) -> Option<Arc<Credential>> {
+        self.grants
+            .read()
+            .expect("load grant lock")
+            .iter()
+            .flatten()
+            .find(|grant| grant.accepts_bearer(headers))
+            .cloned()
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AppendRequest {
@@ -91,6 +118,7 @@ pub(super) async fn append(
     State(state): State<Arc<HttpState>>,
     Extension(context): Extension<RequestContext>,
     path: Result<Path<String>, PathRejection>,
+    #[cfg(test)] probe: Option<Extension<Arc<LoadProbe>>>,
     request: Request,
 ) -> Response {
     let forbidden = || error(StatusCode::FORBIDDEN, "FORBIDDEN", &context.request_id);
@@ -105,7 +133,12 @@ pub(super) async fn append(
     if !valid_origin(headers, &state.origin, true) {
         return forbidden();
     }
-    let Some(credential) = state.adapter.as_ref() else {
+    let credential = state.adapter.as_ref();
+    #[cfg(test)]
+    let load_grant = probe.as_ref().and_then(|probe| probe.credential(headers));
+    #[cfg(test)]
+    let credential = load_grant.as_deref().or(credential);
+    let Some(credential) = credential else {
         return unauthorized(&context);
     };
     if !credential.accepts_bearer(headers) {
@@ -159,6 +192,8 @@ pub(super) async fn append(
         }
         Err(_) => return unauthorized(&context),
     };
+    #[cfg(test)]
+    let load_start = load_grant.is_some().then(Instant::now);
     // Serde structs may also deserialize from arrays. This endpoint takes one object.
     let first = bytes.iter().find(|byte| !byte.is_ascii_whitespace());
     let body: AppendRequest = match serde_json::from_slice(&bytes) {
@@ -228,6 +263,16 @@ pub(super) async fn append(
             Err(cause) => return write_error(cause, &context),
         }
     };
+    // append_event returns after SQLite acknowledges COMMIT, before the SSE notification.
+    #[cfg(test)]
+    let timing = load_start.map(|start| {
+        let processing_us = start.elapsed().as_micros();
+        let committed_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("load host clock")
+            .as_millis();
+        (processing_us, committed_ms)
+    });
     let status = if receipt.replayed {
         StatusCode::OK
     } else {
@@ -249,6 +294,17 @@ pub(super) async fn append(
         }),
     );
     *response.status_mut() = status;
+    #[cfg(test)]
+    if let Some((processing_us, committed_ms)) = timing {
+        response.headers_mut().insert(
+            "x-vss-qa-processing-us",
+            processing_us.to_string().parse().unwrap(),
+        );
+        response.headers_mut().insert(
+            "x-vss-qa-committed-ms",
+            committed_ms.to_string().parse().unwrap(),
+        );
+    }
     response
 }
 

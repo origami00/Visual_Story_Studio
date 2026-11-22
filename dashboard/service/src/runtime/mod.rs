@@ -109,6 +109,8 @@ pub struct Runtime {
     store: RoundStore,
     lease: Arc<Lease>,
     adapter: Option<AdapterOptions>,
+    #[cfg(test)]
+    load_probe: Option<Arc<api::ingest::LoadProbe>>,
     report_writer: Option<ReportWriterOptions>,
     browser: Option<Arc<api::browser::Browser>>,
 }
@@ -182,6 +184,8 @@ impl Runtime {
             options,
             store,
             adapter: None,
+            #[cfg(test)]
+            load_probe: None,
             report_writer: None,
             browser: None,
             lease: Arc::new(Lease {
@@ -325,6 +329,8 @@ impl Runtime {
             store,
             lease,
             adapter,
+            #[cfg(test)]
+            load_probe,
             report_writer,
             browser,
         } = self;
@@ -344,6 +350,11 @@ impl Runtime {
             Arc::clone(&store),
         )
         .layer(Extension(Arc::clone(&lease)));
+        #[cfg(test)]
+        let app = match load_probe {
+            Some(probe) => app.layer(Extension(probe)),
+            None => app,
+        };
         let (begin_drain, drain_signal) = oneshot::channel();
         let draining = {
             let service = axum::serve(listener, app)

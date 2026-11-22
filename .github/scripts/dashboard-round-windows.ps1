@@ -1,5 +1,9 @@
 [CmdletBinding()]
-param([switch]$AsTestUser, [string]$ScaleEdgePackage)
+param([switch]$AsTestUser, [string]$ScaleEdgePackage, [switch]$LoadEvidence)
+
+if ($ScaleEdgePackage -and $LoadEvidence) {
+    throw 'Select one Dashboard validation profile.'
+}
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -47,6 +51,15 @@ if ($AsTestUser) {
     $env:TMP = $testTemp
     $env:Path = "$($test.rust_bin);$($test.git_bin);$PSHOME;$env:Path"
     $env:VSS_FIXTURE_EXE = $test.fixture
+    if ($test.load_evidence) {
+        Set-Location -LiteralPath $test.workspace
+        $env:VSS_DASHBOARD_FIXTURE_DIST = Join-Path $test.workspace 'dashboard/web/dist'
+        Write-Output 'Running the native load fixture as the disposable standard Windows user.'
+        Invoke-NativeCheck $test.fixture @('runtime::tests::scoped_ingest_and_sse_replay_survive_client_disconnect', '--exact')
+        Invoke-NativeCheck $test.node @('dashboard/web/e2e/profile-load.mjs', '--smoke')
+        Invoke-NativeCheck $test.node @('dashboard/web/e2e/profile-load.mjs')
+        return
+    }
     if ($test.scale_edge_package) {
         Remove-Item Env:VSS_DDP09_SCALE_SMOKE -ErrorAction SilentlyContinue
         $packageParent = Join-Path $testTemp ('vss-ddp09-package-' + [Guid]::NewGuid().ToString('N'))
@@ -196,7 +209,7 @@ if ($env:VSS_CI_READ_PRIVATE -ceq 'true') {
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 Set-Location -LiteralPath $repo
 $package = if ($ScaleEdgePackage) { (Resolve-Path -LiteralPath $ScaleEdgePackage).Path }
-$testProfile = if ($package) { @('--release', '--lib') } else { @() }
+$testProfile = if ($package -or $LoadEvidence) { @('--release', '--lib') } else { @() }
 $messages = cargo +1.100.0 test --locked --manifest-path dashboard/service/Cargo.toml --target x86_64-pc-windows-msvc --no-run --message-format=json @testProfile
 if ($LASTEXITCODE -ne 0) {
     $messages | ForEach-Object {
@@ -246,6 +259,7 @@ try {
         git_bin = Split-Path -Parent $gitEntry
         node = (Get-Command node.exe).Source
         scale_edge_package = $package
+        load_evidence = [bool]$LoadEvidence
         repository = $env:GITHUB_REPOSITORY
         repository_id = $env:GITHUB_REPOSITORY_ID
         pull_number = $env:VSS_CI_PULL_NUMBER
@@ -276,7 +290,8 @@ try {
         $stderr = $process.StandardError.ReadToEndAsync()
         $process.StandardInput.WriteLine($inputJson)
         $process.StandardInput.Close()
-        $timedOut = -not $process.WaitForExit(900000)
+        $timeLimitMs = if ($LoadEvidence) { 1200000 } else { 900000 }
+        $timedOut = -not $process.WaitForExit($timeLimitMs)
         if ($timedOut) {
             $process.Kill($true)
             if (-not $process.WaitForExit(5000)) { throw 'Timed-out Dashboard validation process did not terminate.' }

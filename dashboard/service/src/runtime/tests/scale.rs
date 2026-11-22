@@ -12,6 +12,8 @@ use crate::{
 };
 use serde_json::json;
 
+mod load;
+
 const ROOT_ENV: &str = "VSS_DDP09_SCALE_ROOT";
 const READY: &str = "VSS_SCALE_AUTHENTICATED_READY";
 const SOURCE: &str = "scale-history-source";

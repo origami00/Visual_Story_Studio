@@ -1,0 +1,55 @@
+name: Dashboard sustained and burst load evidence
+
+on:
+  push:
+    branches:
+      - codex/ddp09-load-20261122
+
+permissions:
+  contents: read
+
+jobs:
+  native-edge-load:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_BUILD_JOBS: '2'
+      EXPECTED_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: '11.7.0'
+          run_install: false
+      - name: Pin the checkout and validate formatting
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $env:EXPECTED_SHA) { throw 'Unexpected checkout.' }
+          Write-Host "Tested commit $actual"
+          rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc --component rustfmt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc +1.100.0 --version
+          node --version
+          pnpm --version
+          Get-FileHash dashboard/service/Cargo.lock,dashboard/web/pnpm-lock.yaml
+          Get-PSDrive -Name ([IO.Path]::GetPathRoot($env:RUNNER_TEMP).Substring(0,1))
+          cargo +1.100.0 fmt --manifest-path dashboard/service/Cargo.toml -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --check dashboard/web/e2e/profile-load.mjs
+      - name: Build the locked production web assets
+        working-directory: dashboard/web
+        run: |
+          pnpm install --frozen-lockfile --config.package-import-method=copy --registry=https://registry.npmjs.org
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm build
+      - name: Exercise the native API and Edge under steady and burst traffic
+        run: ./.github/scripts/dashboard-round-windows.ps1 -LoadEvidence
