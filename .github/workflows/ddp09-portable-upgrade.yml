@@ -1,0 +1,113 @@
+name: Dashboard portable Release upgrade and rollback evidence
+
+on:
+  push:
+    branches:
+      - codex/ddp09-upgrade-pr52-20261122
+
+permissions:
+  contents: read
+
+jobs:
+  portable-upgrade-rollback:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_BUILD_JOBS: '2'
+      EXPECTED_SHA: ${{ github.sha }}
+      BASELINE_SHA: 4a9d83f6a5aa6dc1459bb7962bb42634c17d787c
+      CANDIDATE_SHA: 1871eb15fc7758e2b66113f2a9583626f2e64679
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: '11.7.0'
+          run_install: false
+      - name: Pin both revisions and the audited toolchain
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $env:EXPECTED_SHA) { throw 'Unexpected checkout.' }
+          git merge-base --is-ancestor $env:BASELINE_SHA $env:CANDIDATE_SHA
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git merge-base --is-ancestor $env:CANDIDATE_SHA $actual
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $changed = git diff --name-only $env:CANDIDATE_SHA $actual
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $harness = @('.github/scripts/dashboard-round-windows.ps1', '.github/workflows/ddp09-portable-upgrade.yml',
+              'dashboard/web/e2e/restart-browser.mjs', 'dashboard/web/e2e/portable-upgrade.mjs')
+          if (@($changed | Where-Object { $_ -cnotin $harness }).Count -ne 0) {
+              throw 'Compared product sources must match the pinned candidate.'
+          }
+          Write-Host "Baseline source $env:BASELINE_SHA, candidate source $env:CANDIDATE_SHA, harness $actual"
+          git diff --quiet $env:BASELINE_SHA $env:CANDIDATE_SHA -- dashboard/service/migrations dashboard/service/Cargo.toml dashboard/service/Cargo.lock
+          if ($LASTEXITCODE -ne 0) { throw 'The portable rollback fixture requires the same schema and toolchain inputs.' }
+          rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc --component rustfmt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc +1.100.0 --version
+          cargo +1.100.0 fmt --manifest-path dashboard/service/Cargo.toml -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --check dashboard/web/e2e/portable-upgrade.mjs
+      - name: Build both pinned Releases and validate upgrade and rollback
+        run: |
+          $repo = (Get-Location).Path
+          $target = Join-Path $repo 'dashboard/service/target'
+          [void](New-Item -ItemType Directory -Path $target -Force)
+          $baselineSource = Join-Path $env:RUNNER_TEMP 'vss-ddp09-baseline-source'
+          $baselineArchive = Join-Path $env:RUNNER_TEMP 'vss-ddp09-baseline-source.zip'
+          git archive --format=zip --output=$baselineArchive $env:BASELINE_SHA dashboard/service dashboard/web
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          [IO.Compression.ZipFile]::ExtractToDirectory($baselineArchive, $baselineSource)
+          $baselineTarget = Join-Path $env:RUNNER_TEMP 'vss-ddp09-baseline-target'
+
+          foreach ($version in @(
+              @{name='before'; source=$baselineSource; target=$baselineTarget},
+              @{name='candidate'; source=$repo; target=$target}
+          )) {
+              $web = Join-Path $version.source 'dashboard/web'
+              Push-Location -LiteralPath $web
+              try {
+                  pnpm install --frozen-lockfile --config.package-import-method=copy --registry=https://registry.npmjs.org
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  pnpm build
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              } finally {
+                  Pop-Location
+              }
+              $manifest = Join-Path $version.source 'dashboard/service/Cargo.toml'
+              cargo +1.100.0 build --manifest-path $manifest --target-dir $version.target --locked --release --target x86_64-pc-windows-msvc --bin vss-dashboard
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              $binary = Join-Path $version.target 'x86_64-pc-windows-msvc/release/vss-dashboard.exe'
+              $dist = Join-Path $web 'dist'
+              $stage = Join-Path $target ('vss-upgrade-' + $version.name)
+              [void](New-Item -ItemType Directory -Path $stage)
+              Copy-Item -LiteralPath $binary -Destination $stage
+              Copy-Item -LiteralPath $dist -Destination $stage -Recurse
+              $package = Join-Path $target ($version.name + '.zip')
+              [IO.Compression.ZipFile]::CreateFromDirectory($stage, $package)
+              Write-Host "Release $($version.name) package inputs"
+              Get-FileHash -LiteralPath $binary,(Join-Path $dist 'assets/app.js'),(Join-Path $dist 'assets/app.css'),$package
+          }
+
+          $baselineManifest = Join-Path $baselineSource 'dashboard/service/Cargo.toml'
+          $messages = cargo +1.100.0 test --manifest-path $baselineManifest --target-dir $baselineTarget --locked --release --target x86_64-pc-windows-msvc --lib --no-run --message-format=json
+          if ($LASTEXITCODE -ne 0) {
+              $messages | ForEach-Object { ($_ | ConvertFrom-Json).message.rendered }
+              throw 'Cannot build the baseline synthetic fixture.'
+          }
+          $fixtures = @($messages | ForEach-Object { ConvertFrom-Json -InputObject $_ } |
+              Where-Object { $_.reason -eq 'compiler-artifact' -and $_.profile.test -and $_.executable -and $_.target.kind -contains 'lib' } |
+              Select-Object -ExpandProperty executable)
+          if ($fixtures.Count -ne 1) { throw 'The baseline libtest executable did not resolve uniquely.' }
+          $baselineFixture = Join-Path $target 'vss-upgrade-baseline-fixture.exe'
+          Copy-Item -LiteralPath $fixtures[0] -Destination $baselineFixture
+          ./.github/scripts/dashboard-round-windows.ps1 -UpgradeBaseline (Join-Path $target 'before.zip') -UpgradeCandidate (Join-Path $target 'candidate.zip') -UpgradeBaselineFixture $baselineFixture

@@ -1,5 +1,15 @@
 [CmdletBinding()]
-param([switch]$AsTestUser)
+param(
+    [switch]$AsTestUser,
+    [string]$UpgradeBaseline,
+    [string]$UpgradeCandidate,
+    [string]$UpgradeBaselineFixture
+)
+
+$upgradeInputCount = @(@($UpgradeBaseline, $UpgradeCandidate, $UpgradeBaselineFixture) | Where-Object { $_ }).Count
+if ($upgradeInputCount -notin 0, 3) {
+    throw 'Specify both portable upgrade packages and the baseline fixture.'
+}
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -47,6 +57,16 @@ if ($AsTestUser) {
     $env:TMP = $testTemp
     $env:Path = "$($test.rust_bin);$($test.git_bin);$PSHOME;$env:Path"
     $env:VSS_FIXTURE_EXE = $test.fixture
+    if ($test.upgrade_baseline) {
+        Set-Location -LiteralPath $test.workspace
+        $deployRoot = Join-Path $testTemp ('vss-ddp09-upgrade-' + [Guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $deployRoot)
+        [IO.Compression.ZipFile]::ExtractToDirectory($test.upgrade_baseline, (Join-Path $deployRoot 'before'))
+        [IO.Compression.ZipFile]::ExtractToDirectory($test.upgrade_candidate, (Join-Path $deployRoot 'candidate'))
+        Write-Output 'Checking both pinned portable packages with the disposable standard Windows user.'
+        Invoke-NativeCheck $test.node @('dashboard/web/e2e/portable-upgrade.mjs', $localAppData, $deployRoot)
+        return
+    }
     $env:VSS_DASHBOARD_FIXTURE_REPORTS = '1'
     $failedChecks = [Collections.Generic.List[string]]::new()
     Write-Output 'Dashboard checks are running as a standard Windows user with a separate profile.'
@@ -183,18 +203,25 @@ if ($env:VSS_CI_READ_PRIVATE -ceq 'true') {
 }
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 Set-Location -LiteralPath $repo
-$messages = cargo +1.100.0 test --locked --manifest-path dashboard/service/Cargo.toml --target x86_64-pc-windows-msvc --no-run --message-format=json
-if ($LASTEXITCODE -ne 0) {
-    $messages | ForEach-Object {
-        $message = $_ | ConvertFrom-Json
-        if ($message.message.rendered) { Write-Output $message.message.rendered }
+$baselinePackage = if ($UpgradeBaseline) { (Resolve-Path -LiteralPath $UpgradeBaseline).Path }
+$candidatePackage = if ($UpgradeCandidate) { (Resolve-Path -LiteralPath $UpgradeCandidate).Path }
+if ($baselinePackage) {
+    $fixtures = @((Resolve-Path -LiteralPath $UpgradeBaselineFixture).Path)
+    $artifacts = @()
+} else {
+    $messages = cargo +1.100.0 test --locked --manifest-path dashboard/service/Cargo.toml --target x86_64-pc-windows-msvc --no-run --message-format=json
+    if ($LASTEXITCODE -ne 0) {
+        $messages | ForEach-Object {
+            $message = $_ | ConvertFrom-Json
+            if ($message.message.rendered) { Write-Output $message.message.rendered }
+        }
+        throw 'Cannot build the native Dashboard test binaries.'
     }
-    throw 'Cannot build the native Dashboard test binaries.'
+    $artifacts = @($messages | ForEach-Object { ConvertFrom-Json -InputObject $_ } |
+        Where-Object { $_.reason -eq 'compiler-artifact' -and $_.profile.test -and $_.executable })
+    $fixtures = @($artifacts | Where-Object { $_.target.kind -contains 'lib' } | Select-Object -ExpandProperty executable)
+    if ($fixtures.Count -ne 1) { throw 'The Dashboard libtest executable did not resolve uniquely.' }
 }
-$artifacts = @($messages | ForEach-Object { ConvertFrom-Json -InputObject $_ } |
-    Where-Object { $_.reason -eq 'compiler-artifact' -and $_.profile.test -and $_.executable })
-$fixtures = @($artifacts | Where-Object { $_.target.kind -contains 'lib' } | Select-Object -ExpandProperty executable)
-if ($fixtures.Count -ne 1) { throw 'The Dashboard libtest executable did not resolve uniquely.' }
 $rustRoot = rustc +1.100.0 --print sysroot
 if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the audited Rust toolchain.' }
 $rustRoot = ($rustRoot | Select-Object -Last 1).Trim()
@@ -231,6 +258,8 @@ try {
         rust_bin = Join-Path $rustRoot 'bin'
         git_bin = Split-Path -Parent $gitEntry
         node = (Get-Command node.exe).Source
+        upgrade_baseline = $baselinePackage
+        upgrade_candidate = $candidatePackage
         repository = $env:GITHUB_REPOSITORY
         repository_id = $env:GITHUB_REPOSITORY_ID
         pull_number = $env:VSS_CI_PULL_NUMBER

@@ -13,20 +13,20 @@ const require = createRequire(resolve(process.env.VSS_PLAYWRIGHT_ROOT || web, 'p
 const { chromium } = require('playwright');
 const executable = process.env.VSS_FIXTURE_EXE;
 
-const projectId = '10000000-0000-4000-8000-000000000001';
+export const projectId = '10000000-0000-4000-8000-000000000001';
 const sessionId = '30000000-0000-4000-8000-000000000071';
 const taskEventId = '60000000-0000-4000-8000-000000000011';
 const agentEventId = '60000000-0000-4000-8000-000000000012';
 const overviewPath = '/api/v1/project/overview';
-const snapshotPath = overviewPath + '?snapshot=full';
-const sessionPath = '/api/v1/sessions/' + sessionId;
+export const snapshotPath = overviewPath + '?snapshot=full';
+export const sessionPath = '/api/v1/sessions/' + sessionId;
 const releasePort = 4310;
 const releaseSamples = 20;
 const tasks = snapshot => snapshot.data.tasks;
 const replayTask = snapshot => tasks(snapshot).find(task => task.task_id === 'DDP-03');
 const elapsedMs = start => Math.round((performance.now() - start) * 10) / 10;
 
-async function requirePlainDirectory(path) {
+export async function requirePlainDirectory(path) {
   const item = await lstat(path);
   const resolved = await realpath(path);
   assert.ok(item.isDirectory() && !item.isSymbolicLink() && resolved.toLowerCase() === path.toLowerCase(),
@@ -61,7 +61,7 @@ function summarizeStartup(readings) {
   };
 }
 
-async function pair(context, fixture) {
+export async function pair(context, fixture) {
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const navigationStarted = performance.now();
@@ -82,7 +82,7 @@ async function pair(context, fixture) {
   return { page, authorization, origin: fixture.ready.origin, dashboardMs: elapsedMs(navigationStarted) };
 }
 
-function get(viewer, path) {
+export function get(viewer, path) {
   return fetch(viewer.origin + path, {
     headers: { Authorization: viewer.authorization, Connection: 'close' },
     redirect: 'error',
@@ -90,13 +90,13 @@ function get(viewer, path) {
   });
 }
 
-async function read(viewer, path) {
+export async function read(viewer, path) {
   const response = await get(viewer, path);
   assert.equal(response.status, 200, path);
   return response.json();
 }
 
-async function history(viewer) {
+export async function history(viewer) {
   const { page } = viewer;
   const detail = (await read(viewer, sessionPath)).data.session;
   assert.deepEqual(detail.revisions.map(item => item.revision).sort(), [1, 2]);
@@ -126,7 +126,7 @@ async function history(viewer) {
 
 // Read the projection through a separate IndexedDB transaction. Playwright
 // waitForFunction treats a returned Promise as truthy before its value settles.
-async function expectCommitted(page, cursor, timeout = 15_000) {
+export async function expectCommitted(page, cursor, timeout = 15_000) {
   const deadline = performance.now() + timeout;
   let actual;
   do {
@@ -157,7 +157,7 @@ async function expectCommitted(page, cursor, timeout = 15_000) {
   throw new Error('Expected committed cursor ' + cursor + ', last read ' + (actual ?? 'none'));
 }
 
-function replay(viewer, before, cursor, afterTask, watermark) {
+export function replay(viewer, before, cursor, afterTask, watermark) {
   const expected = [
     { id: taskEventId, type: 'task.updated', sequence: afterTask.last_event_sequence },
     { id: agentEventId, type: 'agent.task_started', sequence: watermark },
