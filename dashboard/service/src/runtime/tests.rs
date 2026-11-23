@@ -118,6 +118,14 @@ async fn staging_registration_reuses_matching_project_without_overwriting_it() {
         store.project_registration("42").await.unwrap(),
         Some((first.project_id.clone(), "Example repository".into(), None))
     );
+    store
+        .register_project(NewProject {
+            project_id: "legacy-project",
+            repository_id: "43",
+            name: "Legacy repository",
+        })
+        .await
+        .unwrap();
     sqlx::query("UPDATE projects SET archived_at = '2026-11-23' WHERE project_id = ?")
         .bind(&first.project_id)
         .execute(&mut store.connection)
@@ -127,6 +135,11 @@ async fn staging_registration_reuses_matching_project_without_overwriting_it() {
 
     assert!(
         register_staging_project_in(temp.path(), "42", "Example repository")
+            .await
+            .is_err()
+    );
+    assert!(
+        register_staging_project_in(temp.path(), "43", "Legacy repository")
             .await
             .is_err()
     );

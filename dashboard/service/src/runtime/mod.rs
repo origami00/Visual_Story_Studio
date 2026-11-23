@@ -614,6 +614,9 @@ async fn register_staging_project_in(
                 "The repository already has a different or archived Staging project.".into(),
             );
         }
+        if !crate::store::is_uuid(&project_id) {
+            return Err("The registered Staging project has an invalid project identifier.".into());
+        }
         Ok(StagingProjectRegistration {
             project_id,
             created: false,
