@@ -11,7 +11,7 @@ vi.mock("./cache",() => ({
 }));
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-it.each([401,403])("cancels navigation and simultaneous reads on report authorization error %s",async status => {
+async function pairedReportReader() {
   vi.useFakeTimers();
   vi.stubGlobal("window",new EventTarget());
   vi.stubGlobal("navigator",{onLine:true});
@@ -33,7 +33,33 @@ it.each([401,403])("cancels navigation and simultaneous reads on report authoriz
   const following = viewer.pair();
   await vi.advanceTimersByTimeAsync(1001);
   expect(updates.at(-1)?.status).toBe("实时连接");
+  return {scope,reports,updates,viewer,following};
+}
 
+it("discards a late successful registration response after switching rounds",async () => {
+  const {scope,reports,viewer,following} = await pairedReportReader();
+  const registered = {agent_session_id:"20000000-0000-4000-8000-000000000001",agent_id:"B01"};
+  const reply = (id:string,agent_sessions:typeof registered[]) => Response.json({...scope,data:{session:{
+    session:{session_id:id,session_number:"1",session_status:"done",started_at:"2026-11-18",latest_revision:0},
+    task_uuids:[],revisions:[],agent_sessions,
+  }}});
+  try {
+    const previous = new AbortController();
+    const old = viewer.sessionDetail("old",previous.signal).catch(error => error);
+    previous.abort();
+    const selected = viewer.sessionDetail("new",new AbortController().signal);
+    reports[1].resolve(reply("new",[]));
+    expect((await selected).agent_sessions).toEqual([]);
+    reports[0].resolve(reply("old",[registered]));
+    expect(await old).toHaveProperty("name","AbortError");
+  } finally {
+    viewer.dispose();
+    await following;
+  }
+});
+
+it.each([401,403])("cancels navigation and simultaneous reads on report authorization error %s",async status => {
+  const {reports,updates,viewer,following} = await pairedReportReader();
   const oldNavigation = new AbortController();
   const oldResult = viewer.sessionDetail("old",oldNavigation.signal).catch(e => e);
   oldNavigation.abort();
