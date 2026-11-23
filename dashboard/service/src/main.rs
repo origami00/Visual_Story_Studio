@@ -30,7 +30,8 @@ mod windows_main {
         },
         runtime::{
             ControlCommand, LaunchOptions, ReportWriterOptions, RoundRequest, Runtime,
-            collect_local, read_control_command, register_github, report_round, sync_github,
+            collect_local, read_control_command, register_github, register_staging_project,
+            report_round, sync_github,
         },
     };
 
@@ -39,8 +40,10 @@ mod windows_main {
         let first_arg = arguments.next();
         let github = first_arg.as_deref() == Some("collect-github");
         let reporting = first_arg.as_deref() == Some("report-round");
-        let collecting = reporting || github || first_arg.as_deref() == Some("collect-local");
-        let environment_arg = if collecting {
+        let registering = first_arg.as_deref() == Some("register-project");
+        let native_command =
+            registering || reporting || github || first_arg.as_deref() == Some("collect-local");
+        let environment_arg = if native_command {
             arguments.next()
         } else {
             first_arg
@@ -51,14 +54,28 @@ mod windows_main {
             Some("production") => Environment::Production,
             _ => return Err("Expected environment development, staging or production.".into()),
         };
-        if collecting {
+        if native_command {
             if arguments.next().is_some() {
-                return Err("Expected only the environment after the collector name.".into());
+                return Err("Expected only the environment after the command name.".into());
+            }
+            if registering && environment != Environment::Staging {
+                return Err("Project registration requires the Staging environment.".into());
             }
             require_launcher_pipe()?;
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
+            if registering {
+                let request: ProjectRegistrationRequest = read_frame(io::stdin().lock())?;
+                let result = runtime
+                    .block_on(register_staging_project(
+                        &request.repository_id,
+                        &request.name,
+                    ))
+                    .map_err(|error| -> Box<dyn std::error::Error> { error })?;
+                writeln!(io::stdout().lock(), "{}", serde_json::to_string(&result)?)?;
+                return Ok(());
+            }
             if reporting {
                 let request: RoundRequest =
                     read_bounded_frame(io::stdin().lock(), 6 * 1024 * 1024 + 64 * 1024)?;
@@ -215,6 +232,13 @@ mod windows_main {
             previous = Some(view);
             tokio::time::sleep(Duration::from_secs(wait)).await;
         }
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct ProjectRegistrationRequest {
+        repository_id: String,
+        name: String,
     }
 
     fn read_frame<T: serde::de::DeserializeOwned>(reader: impl Read) -> io::Result<T> {

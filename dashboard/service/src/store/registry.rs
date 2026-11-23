@@ -94,6 +94,16 @@ impl RoundStore {
         Ok(())
     }
 
+    pub(crate) async fn project_registration(
+        &mut self,
+        repository_id: &str,
+    ) -> Result<Option<(String, String, Option<String>)>, sqlx::Error> {
+        sqlx::query_as("SELECT project_id, name, archived_at FROM projects WHERE repository_id = ?")
+            .bind(repository_id)
+            .fetch_optional(&mut self.connection)
+            .await
+    }
+
     pub async fn register_agent(&mut self, agent: NewAgent<'_>) -> Result<(), sqlx::Error> {
         sqlx::query("INSERT INTO agents(agent_uuid, agent_id, role) VALUES (?, ?, ?)")
             .bind(agent.agent_uuid)

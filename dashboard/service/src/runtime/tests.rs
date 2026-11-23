@@ -60,6 +60,91 @@ fn options(environment: Environment) -> LaunchOptions {
     }
 }
 
+#[tokio::test]
+async fn staging_registration_reuses_matching_project_without_overwriting_it() {
+    let temp = tempfile::tempdir().unwrap();
+    assert!(
+        register_staging_project_in(temp.path(), "42", "Example repository")
+            .await
+            .is_err()
+    );
+    assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
+    let environment = Environment::Staging;
+    let root = windows::prepare_root(temp.path(), environment).unwrap();
+    let files = StoreFiles::in_root(&root);
+    let state = files.inspect(&root).unwrap();
+    let (_, store) = open_bound_store(&root, &files, state, environment)
+        .await
+        .unwrap();
+    store.close().await.unwrap();
+
+    for (repository_id, name) in [
+        ("0", "Example repository"),
+        ("042", "Example repository"),
+        ("42", " "),
+        ("42", "Example\nrepository"),
+    ] {
+        assert!(
+            register_staging_project_in(temp.path(), repository_id, name)
+                .await
+                .is_err()
+        );
+    }
+
+    let (first, concurrent) = tokio::join!(
+        register_staging_project_in(temp.path(), "42", "Example repository"),
+        register_staging_project_in(temp.path(), "42", "Example repository"),
+    );
+    let first = first.unwrap();
+    let concurrent = concurrent.unwrap();
+    assert_ne!(first.created, concurrent.created);
+    assert_eq!(first.project_id, concurrent.project_id);
+    let repeated = register_staging_project_in(temp.path(), "42", "Example repository")
+        .await
+        .unwrap();
+    assert!(!repeated.created);
+    assert_eq!(first.project_id, repeated.project_id);
+    assert!(crate::store::is_uuid(&first.project_id));
+    assert!(
+        register_staging_project_in(temp.path(), "42", "Different repository name")
+            .await
+            .is_err()
+    );
+
+    let (_, mut store) = open_collection_store(temp.path(), environment)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.project_registration("42").await.unwrap(),
+        Some((first.project_id.clone(), "Example repository".into(), None))
+    );
+    store
+        .register_project(NewProject {
+            project_id: "legacy-project",
+            repository_id: "43",
+            name: "Legacy repository",
+        })
+        .await
+        .unwrap();
+    sqlx::query("UPDATE projects SET archived_at = '2026-11-23' WHERE project_id = ?")
+        .bind(&first.project_id)
+        .execute(&mut store.connection)
+        .await
+        .unwrap();
+    store.close().await.unwrap();
+
+    assert!(
+        register_staging_project_in(temp.path(), "42", "Example repository")
+            .await
+            .is_err()
+    );
+    assert!(
+        register_staging_project_in(temp.path(), "43", "Legacy repository")
+            .await
+            .is_err()
+    );
+}
+
 struct Running {
     address: SocketAddrV4,
     ready: ReadyStatus,
