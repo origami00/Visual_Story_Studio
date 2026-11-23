@@ -132,6 +132,35 @@ if ($AsTestUser) {
         $first, $second, $staging | Select-Object Origin,Environment,Instance | ConvertTo-Json -Compress
     }
 
+    Invoke-RecordedCheck 'staging-project-registration' {
+        $dashboardExe = './dashboard/service/target/x86_64-pc-windows-msvc/release/vss-dashboard.exe'
+        $request = @{ repository_id = '42'; name = 'Synthetic Staging repository' } | ConvertTo-Json -Compress
+        foreach ($environment in @('development', 'production')) {
+            $denial = $request | & $dashboardExe register-project $environment 2>&1
+            if ($LASTEXITCODE -eq 0 -or
+                ($denial | Out-String) -notmatch 'Project registration requires the Staging environment') {
+                throw "Project registration did not reject the $environment environment."
+            }
+        }
+
+        $created = $request | & $dashboardExe register-project staging
+        if ($LASTEXITCODE -ne 0) { throw 'Staging project registration failed.' }
+        $created = $created | ConvertFrom-Json
+        $replayed = $request | & $dashboardExe register-project staging
+        if ($LASTEXITCODE -ne 0) { throw 'Staging project registration replay failed.' }
+        $replayed = $replayed | ConvertFrom-Json
+        if ($created.created -ne $true -or $replayed.created -ne $false -or
+            $created.project_id -cne $replayed.project_id) {
+            throw 'Repeated registration did not return the same Staging project.'
+        }
+
+        $bound = ./scripts/dashboard/start-dashboard.ps1 -Environment Staging -ProjectId $created.project_id -VerifyOnly
+        if ($bound.Project -cne $created.project_id -or $bound.Environment -cne 'staging') {
+            throw 'The launcher did not bind to the registered Staging project.'
+        }
+        Write-Output 'PASS Staging CLI registration, idempotent replay, environment rejection, and project-scoped launch'
+    }
+
     Invoke-RecordedCheck 'release-project' {
         Invoke-NativeCheck $test.node @('dashboard/web/e2e/restart-browser.mjs', '--release-project', $localAppData)
     }

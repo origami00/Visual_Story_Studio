@@ -84,6 +84,20 @@ Pop-Location
 cargo +1.100.0 build --locked --manifest-path dashboard/service/Cargo.toml --release --target x86_64-pc-windows-msvc -j 1
 ```
 
+首次登记 Staging 项目时，在仓库根目录启动并验证该环境。随后使用当前构建的本机程序登记项目。由操作者核对 GitHub 仓库的数字 ID（`$repositoryId`）和项目名称（`$projectName`）。
+
+```powershell
+./scripts/dashboard/start-dashboard.ps1 -Environment Staging -VerifyOnly
+$dashboardExe = './dashboard/service/target/x86_64-pc-windows-msvc/release/vss-dashboard.exe'
+$registration = @{ repository_id = [string]$repositoryId; name = $projectName } |
+    ConvertTo-Json -Compress | & $dashboardExe register-project staging
+if ($LASTEXITCODE -ne 0) { throw 'Staging project registration failed.' }
+$projectId = ($registration | ConvertFrom-Json).project_id
+./scripts/dashboard/start-dashboard.ps1 -Environment Staging -ProjectId $projectId
+```
+
+登记返回 `project_id` 和 `created`。同一有效仓库和名称重复登记时会返回原项目 UUID。已归档项目和仓库名称冲突会得到错误。命令使用当前 Windows 用户已初始化的 Staging 库。任务、会话和采集来源继续沿各自的受信流程登记。
+
 启动时为 `-ProjectId` 传入所选环境已登记的 Dashboard 研发项目 UUID。打开终端核验并打印的回环地址，在浏览器申请配对，再回同一终端输入 `pair CODE`。使用浏览器显示的八位大写十六进制码替换 `CODE`。终端隐藏键入内容，反馈配对结果。空行或 `stop` 关闭服务。无项目绑定的启动仍可用于原生实例状态检查。
 
 ```powershell

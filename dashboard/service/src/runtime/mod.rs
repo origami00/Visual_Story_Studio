@@ -26,7 +26,7 @@ use crate::collectors::{
     github::{self, Binding as GitHubBinding, GitHubHttps, GitHubView, Target as GitHubTarget},
     local::{self, CollectionResult, LocalAction, LocalBinding},
 };
-use crate::{DatabaseError, Environment, RoundStore, StoreIdentity, api};
+use crate::{DatabaseError, Environment, NewProject, RoundStore, StoreIdentity, api};
 use windows::SecureRoot;
 pub(crate) use windows::{check_collection_file, file_identity, pin_base, pin_executable};
 
@@ -552,6 +552,74 @@ async fn collect_local_in(
 ) -> CollectionResult<serde_json::Value> {
     let (_root, mut store) = open_collection_store(base, environment).await?;
     let result = local::execute(&mut store, binding, action).await;
+    store.close().await?;
+    result
+}
+
+#[derive(Debug, Serialize)]
+pub struct StagingProjectRegistration {
+    pub project_id: String,
+    pub created: bool,
+}
+
+/// Register a project through the trusted local Staging store.
+pub async fn register_staging_project(
+    repository_id: &str,
+    name: &str,
+) -> CollectionResult<StagingProjectRegistration> {
+    register_staging_project_in(&windows::local_app_data()?, repository_id, name).await
+}
+
+async fn register_staging_project_in(
+    base: &Path,
+    repository_id: &str,
+    name: &str,
+) -> CollectionResult<StagingProjectRegistration> {
+    if !repository_id
+        .parse::<u64>()
+        .is_ok_and(|id| id > 0 && id.to_string() == repository_id)
+        || name.is_empty()
+        || name.trim() != name
+        || name.chars().any(char::is_control)
+    {
+        return Err("Expected a canonical repository ID and a nonempty project name.".into());
+    }
+    let (_root, mut store) = open_collection_store(base, Environment::Staging).await?;
+    let result: CollectionResult<_> = async {
+        let project_id = random_uuid()?;
+        let project = NewProject {
+            project_id: &project_id,
+            repository_id,
+            name,
+        };
+        let Err(error) = store.register_project(project).await else {
+            return Ok(StagingProjectRegistration {
+                project_id,
+                created: true,
+            });
+        };
+        if !error
+            .as_database_error()
+            .is_some_and(|e| e.is_unique_violation())
+        {
+            return Err(error.into());
+        }
+        let Some((project_id, existing_name, archived_at)) =
+            store.project_registration(repository_id).await?
+        else {
+            return Err(error.into());
+        };
+        if archived_at.is_some() || existing_name != name {
+            return Err(
+                "The repository already has a different or archived Staging project.".into(),
+            );
+        }
+        Ok(StagingProjectRegistration {
+            project_id,
+            created: false,
+        })
+    }
+    .await;
     store.close().await?;
     result
 }
