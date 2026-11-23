@@ -1,6 +1,6 @@
 #![cfg(windows)]
 //! G03 independent native integration: public writers, actual fixture commands,
-//! synthetic Development databases and an in-process canned GitHub transport.
+//! synthetic Dashboard databases and an in-process canned GitHub transport.
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
@@ -68,7 +68,7 @@ struct Fixture {
     identity: StoreIdentity,
 }
 impl Fixture {
-    async fn new() -> (Self, RoundStore) {
+    async fn new(environment: Environment) -> (Self, RoundStore) {
         let root = tempfile::tempdir().unwrap();
         let base = root.path().join("合成仓库");
         let tree = root.path().join("中文工作树");
@@ -93,12 +93,12 @@ impl Fixture {
             &["worktree", "add", "-b", "qa-round", tree.to_str().unwrap()],
         );
         let identity = StoreIdentity {
-            app_identity: "vss.dashboard.development".into(),
-            environment: Environment::Development,
+            app_identity: format!("vss.dashboard.{}", environment.as_str()),
+            environment,
             instance_id: id(90),
             data_generation: id(91),
         };
-        let db = root.path().join("development.sqlite");
+        let db = root.path().join("dashboard.sqlite");
         let mut store = RoundStore::create(&db, &identity).await.unwrap();
         for p in [PROJECT, FOREIGN] {
             store
@@ -237,7 +237,7 @@ impl Fixture {
         argv.extend(args);
         let log = [out.stdout, out.stderr].concat();
         fs::write(self.inbox.join(format!("{}.log", id(n))), &log).unwrap();
-        let mut receipt = json!({"schema_version":1,"run_id":id(n),"kind":kind,"project_id":b.project_id,"worktree_id":b.worktree_id,"source_id":b.source_id,"development_session_id":b.development_session_id,"task_uuid":b.task_uuid,"source_sha":self.head(),"environment":"development","command":argv,"started_at":started,"finished_at":finished,"exit_code":out.status.code().unwrap(),"log_sha256":hex::encode(Sha256::digest(&log))});
+        let mut receipt = json!({"schema_version":1,"run_id":id(n),"kind":kind,"project_id":b.project_id,"worktree_id":b.worktree_id,"source_id":b.source_id,"development_session_id":b.development_session_id,"task_uuid":b.task_uuid,"source_sha":self.head(),"environment":self.identity.environment.as_str(),"command":argv,"started_at":started,"finished_at":finished,"exit_code":out.status.code().unwrap(),"log_sha256":hex::encode(Sha256::digest(&log))});
         if test.is_some() {
             receipt["total_count"] = json!(1);
             receipt["failed_count"] = json!(if out.status.success() { 0 } else { 1 });
@@ -432,8 +432,60 @@ fn report_shape(report: &Sealed) {
 }
 
 #[tokio::test]
+async fn staging_sealing_automatically_includes_test_and_build_receipts_and_logs() {
+    let (fixture, mut store) = Fixture::new(Environment::Staging).await;
+    fixture
+        .create(&mut store, PROJECT, SESSION, "create-staging")
+        .await;
+
+    let local = fixture.local_binding(PROJECT, SESSION, "native-staging");
+    fixture.register_local(&mut store, &local).await;
+    fixture.scan(&mut store, &local, 1).await;
+    fixture.run(&mut store, &local, 2, None).await;
+    fixture.run(&mut store, &local, 3, Some("passes")).await;
+
+    reports::finalize(
+        &mut store,
+        &fixture.binding(PROJECT),
+        SESSION,
+        "finalize-staging",
+        &finalize_input(0, Vec::new()),
+    )
+    .await
+    .unwrap();
+    let report = reports::report(&mut store, PROJECT, SESSION, Some(1))
+        .await
+        .unwrap();
+    report_shape(&report);
+
+    let quality = &report
+        .sections
+        .iter()
+        .find(|section| section.code == "D")
+        .unwrap()
+        .entries;
+    for (run, description) in [(2, "本地构建（预发布环境）"), (3, "本地测试（预发布环境）")]
+    {
+        let receipt = format!("evidence:{}", id(run));
+        let log = format!("{receipt}:log");
+        for evidence in [&receipt, &log] {
+            assert!(
+                report.sources.iter().any(|source| &source.id == evidence),
+                "Staging must automatically seal source {evidence}"
+            );
+        }
+        assert!(
+            quality.iter().any(|entry| entry.text.contains(description)
+                && entry.source_ids.contains(&receipt)
+                && entry.source_ids.contains(&log)),
+            "quality section must label {description} and link its receipt and log"
+        );
+    }
+}
+
+#[tokio::test]
 async fn native_create_collect_finalize_read_and_explicit_late_revision_are_immutable() {
-    let (f, mut store) = Fixture::new().await;
+    let (f, mut store) = Fixture::new(Environment::Development).await;
     let b = f.binding(PROJECT);
     f.create(&mut store, PROJECT, SESSION, "create-native")
         .await;
@@ -659,7 +711,7 @@ async fn native_create_collect_finalize_read_and_explicit_late_revision_are_immu
 
 #[tokio::test]
 async fn cross_session_and_project_evidence_never_enter_current_report() {
-    let (f, mut store) = Fixture::new().await;
+    let (f, mut store) = Fixture::new(Environment::Development).await;
     f.create(&mut store, PROJECT, SESSION, "create-current")
         .await;
     f.create(&mut store, PROJECT, OTHER_SESSION, "create-other-session")
@@ -729,7 +781,7 @@ async fn cross_session_and_project_evidence_never_enter_current_report() {
 
 #[tokio::test]
 async fn old_sha_tests_builds_and_remote_success_are_not_current_quality_facts() {
-    let (f, mut store) = Fixture::new().await;
+    let (f, mut store) = Fixture::new(Environment::Development).await;
     f.create(&mut store, PROJECT, SESSION, "create-old-sha")
         .await;
     let local = f.local_binding(PROJECT, SESSION, "native-main");

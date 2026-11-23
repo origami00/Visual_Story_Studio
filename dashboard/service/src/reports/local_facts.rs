@@ -69,7 +69,7 @@ const RUN_SQL: &str = "
          AND r.build_run_id = e.event_id
         WHERE e.event_type IN ('build.succeeded', 'build.failed')
     )
-    SELECT r.event_id, r.event_type, r.task_uuid, w.worktree_id, r.is_test, r.source_sha,
+    SELECT r.event_id, r.event_type, r.task_uuid, w.worktree_id, r.is_test, r.source_sha, r.environment,
            r.started_at, r.finished_at, r.exit_code, r.total_count, r.failed_count, r.skipped_count,
            c.evidence_id AS receipt_id, l.evidence_id AS log_id,
            CASE WHEN length(json_extract(c.command_arguments_json, '$[0]')) <= 4096
@@ -91,7 +91,8 @@ const RUN_SQL: &str = "
      AND l.source_id = r.source_id AND l.principal_id = r.principal_id
      AND l.captured_at = r.finished_at AND c.evidence_id IS NOT NULL
      AND l.controlled_locator IS c.controlled_locator
-    WHERE r.environment = 'development' AND r.occurred_at = r.finished_at
+    WHERE r.environment = (SELECT environment FROM main.storage_identity WHERE singleton = 1)
+      AND r.occurred_at = r.finished_at
       AND json_extract(r.payload_json, '$.environment') = r.environment
       AND json_extract(r.payload_json, '$.source_sha') = r.source_sha
       AND json_extract(r.payload_json, '$.exit_code') = r.exit_code
@@ -600,6 +601,7 @@ struct Run {
     worktree_id: String,
     is_test: bool,
     source_sha: String,
+    environment_label: &'static str,
     started_at: String,
     finished_at: String,
     exit_code: i64,
@@ -620,6 +622,12 @@ impl Run {
             worktree_id: row.try_get("worktree_id")?,
             is_test: row.try_get("is_test")?,
             source_sha: row.try_get("source_sha")?,
+            environment_label: match row.try_get::<&str, _>("environment")? {
+                "development" => "开发环境",
+                "staging" => "预发布环境",
+                "production" => "生产环境",
+                _ => return Err(ReportError::Database),
+            },
             started_at: row.try_get("started_at")?,
             finished_at: row.try_get("finished_at")?,
             exit_code: row.try_get("exit_code")?,
@@ -787,6 +795,7 @@ fn add_run(
     let task = task_label(&run.task_uuid);
     let kind = run.kind();
     let command = run.command;
+    let environment_label = run.environment_label;
     let counts = if run.is_test {
         format!(
             "回执计数为总数 {}、失败 {}、跳过 {}。",
@@ -799,7 +808,7 @@ fn add_run(
     };
     fragment.line(
         "D", EntryKind::Declaration,
-        format!("{task}在工作树 {worktree} 的本地{kind}（开发环境）。源码 SHA 为 {sha}。回执记录的命令类别为 {command}，退出码为 {}，运行时段为 {} 至 {}。回执显示{result}。{log}{counts}{relation}", run.exit_code, display_time(Some(&run.started_at)), display_time(Some(&run.finished_at))),
+        format!("{task}在工作树 {worktree} 的本地{kind}（{environment_label}）。源码 SHA 为 {sha}。回执记录的命令类别为 {command}，退出码为 {}，运行时段为 {} 至 {}。回执显示{result}。{log}{counts}{relation}", run.exit_code, display_time(Some(&run.started_at)), display_time(Some(&run.finished_at))),
         sources.clone(), cutoff,
     );
     if let Some(reason) = result_gap {
@@ -855,6 +864,7 @@ mod tests {
             .unwrap();
         sqlx::raw_sql("
             PRAGMA foreign_keys=ON;
+            INSERT INTO storage_identity VALUES (1,'vss.dashboard.development','development','instance','generation');
             INSERT INTO projects(project_id,repository_id,name) VALUES ('p','repo','Synthetic');
             INSERT INTO event_sources(project_id,source_id,principal_id,source_kind)
                 VALUES ('p','source','operator','operator');
@@ -928,7 +938,13 @@ mod tests {
         })).await
     }
 
-    async fn test_run(db: &mut SqliteConnection, n: u8, worktree: &str, measured: bool) -> i64 {
+    async fn test_run(
+        db: &mut SqliteConnection,
+        n: u8,
+        worktree: &str,
+        environment: &str,
+        measured: bool,
+    ) -> i64 {
         let run_id = id(n);
         let log_id = format!("{run_id}:log");
         sqlx::query("INSERT INTO evidence (project_id,evidence_id,kind,source_id,principal_id,trust_level,content_hash,captured_at,command_arguments_json,exit_code)
@@ -938,24 +954,23 @@ mod tests {
         sqlx::query("INSERT INTO evidence (project_id,evidence_id,kind,source_id,principal_id,trust_level,content_hash,captured_at)
                       VALUES ('p',?,'run_log','source','operator','hash_verified',zeroblob(32),?)")
             .bind(&log_id).bind(NOW).execute(&mut *db).await.unwrap();
-        sqlx::query(
-            "INSERT INTO test_runs VALUES ('p',?,?, 'round',?,'development',?,?,?,0,?,?,?,?,'1')",
-        )
-        .bind(&run_id)
-        .bind(TASK)
-        .bind(OLD)
-        .bind(NOW)
-        .bind(NOW)
-        .bind(&run_id)
-        .bind(&log_id)
-        .bind(measured.then_some(3))
-        .bind(measured.then_some(0))
-        .bind(measured.then_some(1))
-        .execute(&mut *db)
-        .await
-        .unwrap();
+        sqlx::query("INSERT INTO test_runs VALUES ('p',?,?, 'round',?,?,?,?,?,0,?,?,?,?,'1')")
+            .bind(&run_id)
+            .bind(TASK)
+            .bind(OLD)
+            .bind(environment)
+            .bind(NOW)
+            .bind(NOW)
+            .bind(&run_id)
+            .bind(&log_id)
+            .bind(measured.then_some(3))
+            .bind(measured.then_some(0))
+            .bind(measured.then_some(1))
+            .execute(&mut *db)
+            .await
+            .unwrap();
         event(db, &run_id, "round", if measured { "test.succeeded" } else { "project.updated" }, json!({
-            "run_id": run_id, "worktree_id": worktree, "source_sha": OLD, "environment": "development", "exit_code": 0,
+            "run_id": run_id, "worktree_id": worktree, "source_sha": OLD, "environment": environment, "exit_code": 0,
         })).await
     }
 
@@ -972,9 +987,9 @@ mod tests {
         )
         .await;
         git(&mut db, 2, "round", "w2", OLD, &[]).await;
-        test_run(&mut db, 3, "w1", true).await;
-        test_run(&mut db, 4, "w2", true).await;
-        let first_cutoff = test_run(&mut db, 5, "w2", false).await;
+        test_run(&mut db, 3, "w1", "development", true).await;
+        test_run(&mut db, 4, "w2", "development", true).await;
+        let first_cutoff = test_run(&mut db, 5, "w2", "development", false).await;
         git(
             &mut db,
             6,
@@ -984,6 +999,7 @@ mod tests {
             &[("src/lib.rs", "MM"), (r"C:\private\hidden.txt", "??")],
         )
         .await;
+        test_run(&mut db, 8, "w2", "staging", true).await;
         let second_cutoff = git(&mut db, 7, "other", "w2", NEW, &[]).await;
 
         let first = collect(&mut db, "p", "round", first_cutoff).await.unwrap();
@@ -1017,6 +1033,7 @@ mod tests {
         assert!(run_text(&second, 4).contains("最新观测 HEAD 一致"));
         assert!(run_text(&second, 4).contains("总数 3、失败 0、跳过 1"));
         assert!(run_text(&second, 4).contains("cargo test"));
+        assert!(run_text(&second, 4).contains("本地测试（开发环境）"));
         assert!(run_text(&second, 5).contains("回执显示结果未知"));
         assert!(run_text(&second, 5).contains("总数 未知、失败 未知、跳过 未知"));
         assert!(second.entries.iter().any(|(section, entry)| {
@@ -1027,6 +1044,8 @@ mod tests {
         }));
         assert!(!first.evidence_ids.contains(&id(6)));
         assert!(!second.evidence_ids.contains(&id(7)));
+        assert!(!second.evidence_ids.contains(&id(8)));
+        assert!(!second.evidence_ids.contains(&format!("{}:log", id(8))));
         assert!(second.evidence_ids.contains(&format!("{}:log", id(3))));
 
         let all_text = second
