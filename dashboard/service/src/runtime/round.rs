@@ -32,6 +32,10 @@ pub enum RoundAction {
         session_id: String,
         package_json: String,
     },
+    Read {
+        session_id: String,
+        revision: Option<u32>,
+    },
 }
 
 pub async fn report_round(
@@ -62,6 +66,12 @@ pub(super) async fn report_round_in(
             session_id,
             package_json,
         } => reports::import_bridge(&mut store, b, &session_id, package_json.as_bytes())
+            .await
+            .map(serde_json::to_value),
+        RoundAction::Read {
+            session_id,
+            revision,
+        } => reports::operator_report(&mut store, b, &session_id, revision)
             .await
             .map(serde_json::to_value),
     };
