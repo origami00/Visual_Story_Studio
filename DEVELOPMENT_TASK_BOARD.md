@@ -32,7 +32,8 @@ FND-005 已按验收包所列 Windows x64 Foundation 范围验收。11 月 15 �
 | P0-01 | A | A02 | G01 | accepted | 已冻结 | 不修改冻结规范 |
 | P0-02 | A | B01 | G02 | in_progress | 固定 SQL、迁移与工具链 | 五个源归档按版本核验，D10 V0.3 的 33+25+9 项测试和 Windows 驱动探针通过。[源码证据](docs/development/reports/2026-11-16-g1-acceptance-development-report.md#p0-02-源码证据) |
 | P0-02-RUNNER | A | B03 | G02 | review | G1、固定 001/002/003、Windows 驱动兼容 | [PR #24](https://github.com/origami00/Visual_Story_Studio/pull/24) 固定 head `72d8a552dc54698a38ed8b295a537c8fa574b7c7`。已绑定并登记的合成项目库通过 G02 的 MR-01..14。生产绑定及无身份历史库接纳待决定。 |
-| P0-02-COMMAND | A | C03 | G03 | blocked | P0-02-RUNNER | 路径待分配；JCS/hash replay/mismatch/事务 |
+| P0-02-COMMAND | A | C03 | G03 | in_progress | P0-02-RUNNER | [PR #49](https://github.com/origami00/Visual_Story_Studio/pull/49) 已合入。Development/Staging 已有受信 `CommandService` 合成预览，保留 ADR-009 回放、事务及权限约束。正式调用者身份和 Tauri/CLI 入口仍按后续任务推进。 |
+| P0-02-COMMAND-RECOVERY | A | B03 | G02 | review | P0-02-COMMAND 合成预览与固定迁移 | [PR #55](https://github.com/origami00/Visual_Story_Studio/pull/55) 补验写回执、主操作和文档状态在离线数据库恢复后的完整性。候选 `5d33eafcfe3c170aeab95379db00c7e8fbfeb9cb`，适用范围为未激活的合成库。 |
 | P0-02-INTERFACES | A | C04 | G03 | blocked | P0-02-COMMAND | Tauri/CLI 统一服务与授权 |
 | P0-02-RECOVERY | A | B03 | G02 | blocked | P0-02-RUNNER | 合成旧版夹具先行；真实项目副本须另行授权 |
 | P0-02-GLOBAL | A | B02 | G02 | blocked | FND-011、物理模型审查 | D04–D09 全量 DDL、迁移、ER、跨域测试 |
@@ -57,7 +58,9 @@ P1-01..08 按原路线图保留 proposed；高级 P2 为 deferred。没有冻结
 
 FND-005 后续证据见 docs/development/reports/2026-11-15-fnd005-development-report.md；子任务 PATH/LINK/DEPS/SQLITE/TAURI 均提交 review，独立 G01 复核与 PR #3 交接。FND-005-R1 保留为前轮历史记录，FND-011 不因此解除。
 
-## 首版每轮开发面板 · 2026-11-21
+## 首版每轮开发面板
+
+当前状态核对日期为 2026-11-23。 [本轮 A–G](https://chatgpt.com/space/page_429f11e4efa88191b28480aec42bb238)
 
 下表跟踪首版 ROUND 子集。DDP-07-ROUND 的 [PR #45](https://github.com/origami00/Visual_Story_Studio/pull/45) 已按所有者授权合入。[主干 Foundation](https://github.com/origami00/Visual_Story_Studio/actions/runs/44750722486/job/136337598250) 已通过。
 
@@ -67,4 +70,5 @@ FND-005 后续证据见 docs/development/reports/2026-11-15-fnd005-development-r
 | DDP-05-ROUND | E03 | G03、F02、G04 | validation | 两处合成工作树、确定源码版本的运行回执、失败诊断及真实 Edge 证据刷新已验证。 [A–G](docs/development/reports/2026-11-18-ddp05-round-development-report.md) |
 | DDP-06-ROUND | F01 | G01、G03、G04 | validation | PR 与同 head 检查、分页、限流、离线补偿和 Edge 过期显示已验证。 [A–G](docs/development/reports/2026-11-18-ddp06-round-development-report.md) |
 | DDP-07-ROUND | C02 | G03、G02、G04、G01、F02 | validation | 创建会话、真实来源 A–G、幂等收尾、晚到修订和历史回看已验证。 [A–G](docs/development/reports/2026-11-18-ddp07-round-development-report.md) |
-| DDP-09-ROUND | G05 | G01、所有者 | in_progress | 首项验证同一合成数据库跨原生进程重启、Edge 历史回看和 SSE 续传。正式启用还需首版安全、恢复、性能基线及所有者验收。 [Windows 验证说明](dashboard/web/e2e/README.md) · [DDP-09 A–G](docs/development/reports/2026-11-21-ddp09-round-development-report.md) · [准入记录](docs/development/dashboard/DDP-00-ROUND-ADMISSION.md) |
+| DDP-09-ROUND | G05 | G01、所有者 | accepted | 所有者于 2026-11-22 验收首版，批准后续轮次采用面板。固定主干 `b23fd75479cf88ffbc4e89bd7624f4a523df66a4`。完整 DDP-09 按其原有综合验收推进。 [首版验收及本机实装](https://chatgpt.com/space/page_c4430866dfbc8191ac0b5e5b007ed552) |
+| DDP-09-STG-PROJECT-REGISTRATION | C02 | G01、G05 | review | [PR #54](https://github.com/origami00/Visual_Story_Studio/pull/54) 将首项目登记并入可发布程序的候选构建。Windows 标准账户验证登记、重试和正式启动器绑定。候选 `ca97ae5fde1f7250461a95fdd02712438b6615b8`。 |

@@ -1,5 +1,17 @@
 # Visual Story Studio 项目状态
 
+## 三条主线 · 2026-11-23
+
+本轮基线为 `main` 的 `74ab45b98b2ad484752a68dcece099ce95c87cc8`。[PR #53](https://github.com/origami00/Visual_Story_Studio/pull/53) 的合并提交通过 [Foundation](https://github.com/origami00/Visual_Story_Studio/actions/runs/45112134455) 和 [Dashboard Windows](https://github.com/origami00/Visual_Story_Studio/actions/runs/45112100309)。
+
+| 主线 | 当前状态 |
+|---|---|
+| A 主应用 | P0-02-COMMAND 为 `in_progress`。[PR #49](https://github.com/origami00/Visual_Story_Studio/pull/49) 的合成预览已在主干。[PR #55](https://github.com/origami00/Visual_Story_Studio/pull/55) 补验写回执、主操作和文档修订在离线恢复后的一致性。 |
+| B 开发驾驶舱 | DDP-09-ROUND 首版于 2026-11-22 验收为 `accepted`。本机 Staging 实装版本为 `0.1.0-staging+74ab45b9`，已验证项目绑定。[PR #54](https://github.com/origami00/Visual_Story_Studio/pull/54) 审查首项目登记的产品入口。 |
+| C 多智能体研发 | [PR #36](https://github.com/origami00/Visual_Story_Studio/pull/36) 和 [PR #37](https://github.com/origami00/Visual_Story_Studio/pull/37) 已合入。当前 CLI 回读候选工作树有效并发 12。本轮完成 G01 和 G02 两项独立复核，历史 12 路实测见[部署接续](https://chatgpt.com/space/page_6af946e235c0819195a5a8a7781ce857)。 |
+
+[统一任务板](DEVELOPMENT_TASK_BOARD.md) · [本轮接续](PROJECT_HANDOVER.md) · [A–G 开发报告](https://chatgpt.com/space/page_429f11e4efa88191b28480aec42bb238)
+
 ## 开发驾驶舱 · 2026-11-21
 
 DDP-07-ROUND 随 [PR #45](https://github.com/origami00/Visual_Story_Studio/pull/45) 合入主干 `787240c4ceb3fd485923988183c4baa8cad60218`。[主干 Foundation](https://github.com/origami00/Visual_Story_Studio/actions/runs/44750722486/job/136337598250) 已通过，阶段处于 `validation`。A–G 报告包含封存来源、截止序号、修订和可追溯证据。 [DDP-07 A–G](docs/development/reports/2026-11-18-ddp07-round-development-report.md)

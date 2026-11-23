@@ -1,5 +1,13 @@
 # Visual Story Studio 接续入口
 
+## 本轮接续 · 2026-11-23
+
+[PR #53](https://github.com/origami00/Visual_Story_Studio/pull/53) 已合入 `74ab45b98b2ad484752a68dcece099ce95c87cc8`。本机 Staging 使用该版本，已验证安装负载、认证就绪和项目绑定。DDP-09-ROUND 首版保留 2026-11-22 的所有者验收。本机面板已封存第 2 轮修订 1，A–G 与验证边界见[开发接续与云端复验](https://chatgpt.com/space/page_429f11e4efa88191b28480aec42bb238)。 [首版验收与实装](https://chatgpt.com/space/page_c4430866dfbc8191ac0b5e5b007ed552)
+
+- **DDP-09-STG-PROJECT-REGISTRATION，C02。** [PR #54](https://github.com/origami00/Visual_Story_Studio/pull/54) 的送审提交为 `ca97ae5fde1f7250461a95fdd02712438b6615b8`。独立复核为 G01。[同提交 Windows 验证](https://github.com/origami00/Visual_Story_Studio/actions/runs/45118420893)
+- **P0-02-COMMAND-RECOVERY，B03。** [PR #55](https://github.com/origami00/Visual_Story_Studio/pull/55) 的送审提交为 `5d33eafcfe3c170aeab95379db00c7e8fbfeb9cb`。独立复核为 G02。[同提交 Windows 验证](https://github.com/origami00/Visual_Story_Studio/actions/runs/45118586321)
+- **接续依赖。** PR 合入按当前 head 和项目仓库治理执行。下一次 Staging 候选打包使用实际合并提交及其检查结果。主应用的正式身份和整包恢复继续按 P0-02 任务契约推进。 [Git 与 PR 流程](docs/development/GIT_WORKFLOW.md) · [P0-02 接续](https://chatgpt.com/space/page_82b82645ff5c8191bbf6902a393295b7)
+
 ## DDP-09-ROUND 接续 · 2026-11-21
 
 基线 `787240c4ceb3fd485923988183c4baa8cad60218` 为所有者已授权的 [PR #45](https://github.com/origami00/Visual_Story_Studio/pull/45) 合并提交。已核对父提交、文件树和主干 `validate-foundation`。DDP-07-ROUND 处于 `validation`。 [主干 Foundation](https://github.com/origami00/Visual_Story_Studio/actions/runs/44750722486/job/136337598250) · [A–G 证据](docs/development/reports/2026-11-18-ddp07-round-development-report.md)
