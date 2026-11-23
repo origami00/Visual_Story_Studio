@@ -56,6 +56,15 @@ fn summary_replays_the_sealed_result_after_reopening() {
 
 #[test]
 fn inline_receipt_survives_database_restore_while_package_capture_is_rejected() {
+    assert_inline_receipt_survives_database_restore(None);
+}
+
+#[test]
+fn rename_receipt_survives_database_restore_with_the_primary_edit_operation() {
+    assert_inline_receipt_survives_database_restore(Some("Recovered title"));
+}
+
+fn assert_inline_receipt_survives_database_restore(rename_title: Option<&str>) {
     fn receipt_row(db: &rusqlite::Connection) -> Vec<SqlValue> {
         let mut statement = db
             .prepare(
@@ -66,7 +75,7 @@ fn inline_receipt_survives_database_restore_while_package_capture_is_rejected() 
             .unwrap();
         let columns = statement.column_count();
         let mut rows = statement.query([]).unwrap();
-        let row = rows.next().unwrap().expect("one summary receipt");
+        let row = rows.next().unwrap().expect("one command receipt");
         let fields = (0..columns)
             .map(|column| row.get(column).unwrap())
             .collect();
@@ -82,18 +91,29 @@ fn inline_receipt_survives_database_restore_while_package_capture_is_rejected() 
     let project = host
         .new_project(
             &new_operation_id().unwrap(),
-            "summary-source",
-            "Synthetic summary",
+            "command-receipt-source",
+            "Synthetic project",
         )
         .unwrap();
-    let envelope = json!({
-        "schema_version": 1,
-        "environment_id": "development",
-        "project_id": project.project_id,
-        "command_id": "summary-before-backup",
-        "command_type": "project.summary",
-        "payload": {},
-    });
+    let envelope = if let Some(title) = rename_title {
+        seed_document(&host, &project);
+        rename_request(
+            Environment::Development,
+            &project,
+            "rename-before-backup",
+            1,
+            title,
+        )
+    } else {
+        json!({
+            "schema_version": 1,
+            "environment_id": "development",
+            "project_id": project.project_id,
+            "command_id": "summary-before-backup",
+            "command_type": "project.summary",
+            "payload": {},
+        })
+    };
     let request = serde_json::to_vec(&envelope).unwrap();
     let reply = CommandService::new(&host, &project, permit)
         .execute(&request)
@@ -103,7 +123,7 @@ fn inline_receipt_survives_database_restore_while_package_capture_is_rejected() 
     canonical_request["actor"] = json!({"id": "synthetic-user", "source": "user"});
     let request_hash = crate::lineage::sha256(&serde_jcs::to_vec(&canonical_request).unwrap());
 
-    let source = fixture.packages().join("summary-source");
+    let source = fixture.packages().join("command-receipt-source");
     let source_db = source.join(DATABASE);
     let registry_db = fixture.projects().join(REGISTRY);
     let originals = [
@@ -145,7 +165,7 @@ fn inline_receipt_survives_database_restore_while_package_capture_is_rejected() 
 
     // The database pair and restored file stay outside the registered package.
     let scratch = Builder::new()
-        .prefix("summary-recovery-")
+        .prefix("command-receipt-recovery-")
         .tempdir_in(fixture.scope.path())
         .unwrap();
     let scratch_root = crate::paths::canonical_plain(scratch.path(), true).unwrap();
@@ -163,8 +183,12 @@ fn inline_receipt_survives_database_restore_while_package_capture_is_rejected() 
         assert_eq!(receipt[5], SqlValue::Text(request_hash));
         assert_eq!(receipt[6], SqlValue::Text(reply.result_json));
         assert_eq!(receipt[7], SqlValue::Integer(reply.result_schema_version));
-        for field in [3, 9, 10] {
-            assert_eq!(receipt[field], SqlValue::Null);
+        if let Some(title) = rename_title {
+            assert_rename_recovery_state(&db, title);
+        } else {
+            for field in [3, 9, 10] {
+                assert_eq!(receipt[field], SqlValue::Null);
+            }
         }
         let backup = crate::backup::create(&pair_root, &db, &scratch_context, SCHEMA).unwrap();
         (backup, receipt)
@@ -176,6 +200,9 @@ fn inline_receipt_survives_database_restore_while_package_capture_is_rejected() 
     assert_eq!(restored, offline);
     let db = crate::connect(&restored, true).unwrap();
     assert_eq!(receipt_row(&db), original_receipt);
+    if let Some(title) = rename_title {
+        assert_rename_recovery_state(&db, title);
+    }
     assert_eq!(
         crate::checks::verify(&db, &scratch_context, SCHEMA)
             .unwrap()
@@ -196,6 +223,49 @@ fn inline_receipt_survives_database_restore_while_package_capture_is_rejected() 
     }
     native_files::require_no_sidecars(&source_db).unwrap();
     native_files::require_no_sidecars(&registry_db).unwrap();
+}
+
+fn assert_rename_recovery_state(db: &rusqlite::Connection, title: &str) {
+    let (document_title, revision, sequence, forward, inverse, source, result_json) = db
+        .query_row(
+            "SELECT d.title, d.revision, o.sequence_no, o.operation_data_json,
+                    o.inverse_data_json, o.source, r.result_json
+               FROM command_receipts r
+               JOIN edit_operations o ON o.id = r.operation_id
+                AND o.environment_id = r.environment_id
+                AND o.project_id = r.project_id
+                AND o.command_id = r.command_id
+                AND o.session_id = r.session_id
+                AND o.transaction_id = r.transaction_id
+                AND o.operation_group_id = r.operation_group_id
+                AND o.operation_type = r.command_type
+               JOIN documents d ON d.id = o.target_id
+              WHERE r.command_type = 'document.rename'
+                AND r.session_id = 'editor' AND o.target_type = 'document' AND d.id = 'doc'",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, String>(6)?,
+                ))
+            },
+        )
+        .expect("the rename receipt must match its primary edit operation and document");
+    assert_eq!(document_title, title);
+    assert_eq!(revision, 2);
+    assert_eq!(sequence, 1);
+    assert_eq!(forward, json!({"title": title}).to_string());
+    assert_eq!(inverse, json!({"title": "Old title"}).to_string());
+    assert_eq!(source, "user");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&result_json).unwrap(),
+        json!({"document_id": "doc", "title": title, "revision": revision})
+    );
 }
 
 fn seed_document(host: &WindowsProjectHost, project: &ActivationReceipt) {
