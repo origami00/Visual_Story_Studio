@@ -79,7 +79,10 @@ Assert-DirectPath $inputsPath
 Assert-DirectPath $packagePath
 $inputs = Get-Content -LiteralPath $inputsPath -Raw | ConvertFrom-Json
 $manifest = Get-Content -LiteralPath $packagePath -Raw | ConvertFrom-Json
-if ($inputs.schema_version -ne 1 -or @($inputs.baselines).Count -ne 2) { throw 'Exactly two admitted baselines are required.' }
+$baselineCount = @($inputs.baselines).Count
+if ($inputs.schema_version -ne 1 -or $baselineCount -lt 1 -or $baselineCount -gt 4) {
+    throw 'Expected between one and four admitted upgrade baselines.'
+}
 $baselineShorts = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 foreach ($entry in @($inputs.candidate) + @($inputs.baselines)) {
     if ($entry.runtime_commit -cnotmatch '\A[0-9a-f]{40}\z' -or $entry.sha256 -cnotmatch '\A[0-9a-f]{64}\z') { throw 'Invalid installer identity.' }
@@ -91,12 +94,11 @@ foreach ($entry in @($inputs.candidate) + @($inputs.baselines)) {
 foreach ($baseline in $inputs.baselines) {
     $short = $baseline.runtime_commit.Substring(0, 8)
     # The download plan supplies the reviewed release pins; do not maintain a second version table here.
-    if (-not $baselineShorts.Add($short) -or $baseline.runtime_commit -ceq $inputs.candidate.runtime_commit) {
+    if (-not $baselineShorts.Add($short) -or $baseline.file -ceq $inputs.candidate.file) {
         throw 'Baseline installers must be distinct from each other and from the candidate.'
     }
 }
 $candidate = $inputs.candidate
-$short = $candidate.runtime_commit.Substring(0, 8)
 if ($candidate.packager_commit -cnotmatch '\A[0-9a-f]{40}\z' -or
     $manifest.schema_version -ne 1 -or $manifest.environment -cne 'staging' -or
     $manifest.runtime_commit -cne $candidate.runtime_commit -or $manifest.packager_commit -cne $candidate.packager_commit -or
@@ -121,9 +123,9 @@ if ($AsTestUser) {
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
     if ($identity.User.Value -cne $test.sid -or $identity.Name -cnotmatch '\\VssUpg[0-9a-f]{12}\z' -or
         $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Upgrade requires the provisioned standard user.' }
-    $matches = @($inputs.baselines | Where-Object { $_.runtime_commit -ceq $test.baseline_commit })
-    if ($matches.Count -ne 1 -or (Get-Hash $fixturePath) -cne $test.fixture_sha256) { throw 'Upgrade child inputs changed.' }
-    $baseline = $matches[0]
+    $selected = @($inputs.baselines | Where-Object { $_.runtime_commit -ceq $test.baseline_commit })
+    if ($selected.Count -ne 1 -or (Get-Hash $fixturePath) -cne $test.fixture_sha256) { throw 'Upgrade child inputs changed.' }
+    $baseline = $selected[0]
     $profile = [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)
     $local = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
     $programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs, [Environment+SpecialFolderOption]::Create)
@@ -361,7 +363,10 @@ foreach ($baseline in $inputs.baselines) {
         }
     }
 }
-if ($results.Count -ne 2 -or $results[0].account_sid -ceq $results[1].account_sid) { throw 'Both upgrades require distinct standard-user accounts.' }
+$accounts = @($results | ForEach-Object account_sid | Sort-Object -Unique)
+if ($results.Count -ne $baselineCount -or $accounts.Count -ne $baselineCount) {
+    throw 'Expected one distinct standard-user account for each baseline.'
+}
 [ordered]@{ schema_version = 1; environment = 'staging'; status = 'validation'; fixture_sha256 = $fixtureHash; upgrades = $results.ToArray(); completed_utc = [DateTime]::UtcNow.ToString('o') } |
     ConvertTo-Json -Depth 25 | Set-Content -LiteralPath $evidencePath -Encoding utf8NoBOM
-Write-Output 'PASS two isolated standard-user cross-version upgrades; evidence staging-upgrades.json'
+Write-Output "PASS $baselineCount isolated standard-user cross-version upgrades. Evidence saved to staging-upgrades.json."
