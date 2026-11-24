@@ -2307,3 +2307,5 @@ async fn publish_fixture_event(address: SocketAddrV4, bearer: &str, csrf: &str, 
         "{status}: {body}"
     );
 }
+
+mod staging_upgrade;
