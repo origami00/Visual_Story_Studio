@@ -32,7 +32,8 @@ function Assert-File([string]$Path, $Expected) {
         (Get-Hash $Path) -cne $Expected.sha256) { throw "File mismatch: $Path" }
 }
 
-function Invoke-Bounded([string]$Executable, [string[]]$Arguments, [string]$InputText = '', [switch]$Fixture) {
+function Invoke-Bounded([string]$Executable, [string[]]$Arguments, [string]$InputText = '', [switch]$Fixture,
+                        [string]$UninstallDirectory) {
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = $Executable
     $info.UseShellExecute = $false
@@ -46,7 +47,13 @@ function Invoke-Bounded([string]$Executable, [string[]]$Arguments, [string]$Inpu
     # The parent account process receives only system variables, never the runner's token.
     [void]$info.Environment.Remove('VSS_STAGING_UPGRADE_FIXTURE')
     if ($Fixture) { $info.Environment['VSS_STAGING_UPGRADE_FIXTURE'] = '1' }
-    foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
+    if ($UninstallDirectory) {
+        # NSIS needs an unquoted final _?= value even when the path contains spaces.
+        $info.WorkingDirectory = Split-Path -Parent $Executable
+        $info.Arguments = '/S _?=' + [IO.Path]::GetFullPath($UninstallDirectory)
+    } else {
+        foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
+    }
     $process = [Diagnostics.Process]::Start($info)
     try {
         $stdout = $process.StandardOutput.ReadToEndAsync()
@@ -254,12 +261,24 @@ if ($AsTestUser) {
     Assert-Report $readSecond $second
     $beforeUninstall = @(Get-StoreSnapshot)
     $uninstaller = Join-Path $install 'Uninstall.exe'
-    Assert-DirectPath $uninstaller
-    [void](Invoke-Bounded $uninstaller @('/S'))
-    $deadline = [DateTime]::UtcNow.AddSeconds(90)
-    while ((Test-Path -LiteralPath $install) -or (Test-Path -LiteralPath $registry) -or (Test-Path -LiteralPath $link)) {
-        if ([DateTime]::UtcNow -ge $deadline) { throw 'NSIS uninstall did not remove program, HKCU registration and shortcut within 90 seconds.' }
-        Start-Sleep -Milliseconds 250
+    $uninstallerHash = Get-Hash $uninstaller
+    Assert-DirectPath $env:TEMP
+    # Run the actual uninstaller outside the install directory and wait for its work to finish.
+    $uninstallerCopy = Join-Path $env:TEMP ('vss-staging-uninstall-' + [guid]::NewGuid().ToString('N') + '.exe')
+    try {
+        Copy-Item -LiteralPath $uninstaller -Destination $uninstallerCopy
+        if ((Get-Hash $uninstallerCopy) -cne $uninstallerHash) { throw 'Copied Staging uninstaller SHA-256 differs.' }
+        [void](Invoke-Bounded -Executable $uninstallerCopy -UninstallDirectory $install)
+    } finally {
+        if (Test-Path -LiteralPath $uninstallerCopy) { Remove-Item -LiteralPath $uninstallerCopy -Force }
+    }
+    $remaining = @(
+        if (Test-Path -LiteralPath $install) { 'program directory' }
+        if (Test-Path -LiteralPath $registry) { 'HKCU registration' }
+        if (Test-Path -LiteralPath $link) { 'Start menu shortcut' }
+    )
+    if ($remaining.Count) {
+        throw "Staging upgrade from $($baseline.version) to $($candidate.version) left after uninstall: $($remaining -join ', ')."
     }
     Assert-Snapshot $beforeUninstall
     if (Test-Path -LiteralPath $production) { throw 'Staging upgrade unexpectedly created a Production store.' }
