@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "repository": "origami00/Visual_Story_Studio",
+  "candidate": {
+    "run_id": 45328309848,
+    "artifact_id": 14891056321,
+    "archive_sha256": "ccba11e03cc16d51e377c29e4f899a45e675f5b5531abfebd571f64e32f1af2b",
+    "file": "VSS-Dashboard-Staging-2bf33a65-Setup.exe",
+    "sha256": "7a29b82b9a42d4b7bc500672955f464db131090d9ad08e6578ad75ceffdd0697",
+    "version": "0.1.0-staging+2bf33a65",
+    "runtime_commit": "2bf33a65840ce0a1d95745106212f953169bb6e4",
+    "packager_commit": "1b99a301ea06d44f48a724adb2643529f5d56674"
+  },
+  "baselines": [
+    {
+      "tag": "dashboard-staging-4a9d83f6",
+      "asset_id": 779211737,
+      "file": "VSS-Dashboard-Staging-4a9d83f6-Setup.exe",
+      "sha256": "531f1d9d53e38a9f8e8e18edab4be2c7bcdbf4df3e33be2e5f35e3b133e3aeaa",
+      "version": "0.1.0-staging+4a9d83f6",
+      "runtime_commit": "4a9d83f6a5aa6dc1459bb7962bb42634c17d787c"
+    },
+    {
+      "tag": "dashboard-staging-1871eb15",
+      "asset_id": 779158730,
+      "file": "VSS-Dashboard-Staging-1871eb15-Setup.exe",
+      "sha256": "b5c994dab45ee4db01d4dbcb36e45f1ed3c8bf9e2d0697c4079fcc6c8cf59b25",
+      "version": "0.1.0-staging+1871eb15",
+      "runtime_commit": "1871eb15fc7758e2b66113f2a9583626f2e64679"
+    }
+  ]
+}
