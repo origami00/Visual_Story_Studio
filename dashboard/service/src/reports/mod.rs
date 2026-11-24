@@ -13,7 +13,7 @@ use sqlx::SqliteConnection;
 use thiserror::Error;
 
 pub use bridge::import as import_bridge;
-pub(crate) use history::safe_id as history_id;
+pub(crate) use history::{operator_report, safe_id as history_id};
 pub use history::{report, session, sessions};
 pub use write::{create, finalize};
 

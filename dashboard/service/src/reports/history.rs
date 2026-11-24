@@ -10,8 +10,8 @@
 use sqlx::{Connection, Row, SqliteConnection};
 
 use super::{
-    AgentSessionRef, CoverageIndex, ReportError, RevisionRef, Sealed, Section, SessionDetail,
-    SessionRow,
+    AgentSessionRef, Binding, CoverageIndex, ReportError, RevisionRef, Sealed, Section,
+    SessionDetail, SessionRow,
 };
 use crate::RoundStore;
 
@@ -288,15 +288,36 @@ pub async fn report(
     session_id: &str,
     revision: Option<u32>,
 ) -> Result<Sealed, ReportError> {
-    identity(project, Some(session_id))?;
-    if revision == Some(0) {
-        return Err(ReportError::Invalid);
-    }
+    report_query(project, session_id, revision)?;
     let mut tx = store.connection.begin().await?;
     project_exists(&mut tx, project).await?;
     let sealed = sealed_in(&mut tx, project, session_id, revision).await?;
     tx.commit().await?;
     Ok(sealed)
+}
+
+/// Return the same public revision available in history, scoped to the current
+/// native operator grant. Authorize and load the revision in one read snapshot.
+pub(crate) async fn operator_report(
+    store: &mut RoundStore,
+    binding: &Binding,
+    session_id: &str,
+    revision: Option<u32>,
+) -> Result<Sealed, ReportError> {
+    report_query(&binding.project_id, session_id, revision)?;
+    let mut tx = store.connection.begin().await?;
+    super::authorized_session(&mut tx, binding, session_id).await?;
+    let sealed = sealed_in(&mut tx, &binding.project_id, session_id, revision).await?;
+    tx.commit().await?;
+    Ok(sealed)
+}
+
+fn report_query(project: &str, session_id: &str, revision: Option<u32>) -> Result<(), ReportError> {
+    identity(project, Some(session_id))?;
+    if revision == Some(0) {
+        return Err(ReportError::Invalid);
+    }
+    Ok(())
 }
 
 // Both historical reads and the next revision verify the same immutable predecessor.

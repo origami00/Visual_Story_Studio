@@ -232,6 +232,20 @@ $first = Invoke-ReportRound @{
 
 丢失响应时沿用原键、会话和请求内容。即使已发布下一版，重试仍返回原来的业务结果。相同键用于不同内容会返回冲突。迟到的测试或 GitHub 观察随原采集入口写入后，需要以新键、`revise = $true` 和上个 `session_version` 再次收尾才会封存新修订。证据 ID 必须属于本会话和任务范围。原始 Git/测试/构建及远端观察会自动归集，`evidence_ids` 用于明确引用其中的记录。`summary` 是供整个项目阅读的声明，受控原始参数、路径和凭据不宜写入。报告同时保留事实、声明、缺口与建议的类别。任务状态由既有任务流程维护。
 
+**本机读回封存修订。** 使用同一操作员绑定读取已封存的报告。提供 `revision` 读取指定修订，省略时读取最新修订。服务在同一 SQLite 读取事务中核对来源授权、会话归属和任务范围，并验证正文、证据链接与内容哈希。此操作仅返回已封存的公开报告数据。
+
+~~~powershell
+$sealedReport = Invoke-ReportRound @{
+    operation = 'read'
+    session_id = $sessionId
+    revision = $first.revision
+}
+if ($sealedReport.report_id -cne $first.report_id -or
+    $sealedReport.content_hash -cne $first.content_hash) {
+    throw 'The sealed report does not match its receipt.'
+}
+~~~
+
 **导入 INT-002 v0.1。** 对既有导出包，创建会话时沿用包中的 `sessionId`，并使用受信登记的真实任务映射。私有管道提交原始 UTF-8 文本；以下代码保留 UTF-8 字节对应的字符、空白和换行。
 
 ~~~powershell

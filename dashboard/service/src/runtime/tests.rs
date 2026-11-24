@@ -1507,6 +1507,161 @@ async fn register_report_fixture(store: &mut RoundStore) {
     .unwrap();
 }
 
+#[tokio::test]
+async fn native_report_read_uses_current_operator_scope_and_sealed_revision() {
+    use crate::{EventSourceKind, NewEventSource, reports::ReportError};
+    use serde_json::json;
+
+    async fn counts(store: &mut RoundStore) -> (i64, i64) {
+        sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM development_events),
+                    (SELECT COUNT(*) FROM development_reports)",
+        )
+        .fetch_one(&mut store.connection)
+        .await
+        .unwrap()
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let env = Environment::Staging;
+    let root = windows::prepare_root(temp.path(), env).unwrap();
+    let files = StoreFiles::in_root(&root);
+    let state = files.inspect(&root).unwrap();
+    let (_, mut store) = open_bound_store(&root, &files, state, env).await.unwrap();
+    for id in [ALPHA, BETA] {
+        store
+            .register_project(NewProject {
+                project_id: id,
+                repository_id: id,
+                name: "Synthetic project",
+            })
+            .await
+            .unwrap();
+    }
+    register_report_fixture(&mut store).await;
+    let binding = report_fixture_binding(ALPHA);
+    let different_source = crate::reports::Binding {
+        source_id: "another-operator-source".into(),
+        ..binding.clone()
+    };
+    store
+        .register_event_source(NewEventSource {
+            project_id: ALPHA,
+            source_id: &different_source.source_id,
+            principal_id: &different_source.principal_id,
+            source_kind: EventSourceKind::Operator,
+        })
+        .await
+        .unwrap();
+    store.close().await.unwrap();
+
+    let invoke = |b: &crate::reports::Binding, action: Value| {
+        let request = serde_json::from_value(json!({"binding": b, "action": action})).unwrap();
+        round::report_round_in(temp.path(), env, request)
+    };
+
+    invoke(
+        &binding,
+        json!({
+            "operation": "create", "key": "start-native-reader",
+            "request": {
+                "session_id": REPORT_SESSION, "task_uuids": [REPORT_TASK],
+                "goal": "Synthetic native report readback"
+            }
+        }),
+    )
+    .await
+    .unwrap();
+
+    let seal = |key: &str, version: u32, summary: &str, revise: bool| {
+        invoke(
+            &binding,
+            json!({
+                "operation": "finalize", "key": key, "session_id": REPORT_SESSION,
+                "request": {
+                    "expected_session_version": version, "summary": summary,
+                    "evidence_ids": [], "revise": revise
+                }
+            }),
+        )
+    };
+    let first = seal("seal-native-reader", 0, REPORT_SUMMARY, false)
+        .await
+        .unwrap();
+    let latest = seal("revise-native-reader", 1, REPORT_REVISED_SUMMARY, true)
+        .await
+        .unwrap();
+
+    let (_, mut store) = open_collection_store(temp.path(), env).await.unwrap();
+    let before_reads = counts(&mut store).await;
+    store.close().await.unwrap();
+
+    let read = || json!({"operation": "read", "session_id": REPORT_SESSION});
+    let previous = invoke(
+        &binding,
+        json!({"operation": "read", "session_id": REPORT_SESSION, "revision": 1}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(previous["revision"], 1);
+    assert_eq!(previous["report_id"], first["report_id"]);
+    assert_eq!(previous["content_hash"], first["content_hash"]);
+    let sections = previous["sections"].as_array().unwrap();
+    assert_eq!(
+        sections
+            .iter()
+            .map(|section| section["code"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["A", "B", "C", "D", "E", "F", "G"]
+    );
+
+    let current = invoke(&binding, read()).await.unwrap();
+    assert_eq!(current["revision"], 2);
+    assert_eq!(current["report_id"], latest["report_id"]);
+    assert_eq!(current["content_hash"], latest["content_hash"]);
+    assert_ne!(current["content_hash"], previous["content_hash"]);
+
+    let outside_tasks = crate::reports::Binding {
+        task_uuids: vec![REPORT_FOREIGN_TASK.into()],
+        ..binding.clone()
+    };
+    let wrong_principal = crate::reports::Binding {
+        principal_id: "another-principal".into(),
+        ..binding.clone()
+    };
+    for (b, session_id) in [
+        (&different_source, REPORT_SESSION),
+        (&outside_tasks, REPORT_SESSION),
+        (&wrong_principal, REPORT_SESSION),
+        (&binding, REPORT_FOREIGN),
+    ] {
+        let denied = invoke(b, json!({"operation": "read", "session_id": session_id}))
+            .await
+            .unwrap_err();
+        assert_eq!(denied.downcast_ref(), Some(&ReportError::Forbidden));
+    }
+    for (revision, error) in [(0, ReportError::Invalid), (3, ReportError::NotFound)] {
+        let result = invoke(
+            &binding,
+            json!({"operation": "read", "session_id": REPORT_SESSION, "revision": revision}),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(result.downcast_ref(), Some(&error));
+    }
+
+    let (_, mut store) = open_collection_store(temp.path(), env).await.unwrap();
+    assert_eq!(counts(&mut store).await, before_reads);
+    store
+        .revoke_event_source(ALPHA, &binding.source_id)
+        .await
+        .unwrap();
+    store.close().await.unwrap();
+
+    let revoked = invoke(&binding, read()).await.unwrap_err();
+    assert_eq!(revoked.downcast_ref(), Some(&ReportError::Forbidden));
+}
+
 #[derive(Clone, Copy)]
 enum ReportFixtureCommand {
     Create,
