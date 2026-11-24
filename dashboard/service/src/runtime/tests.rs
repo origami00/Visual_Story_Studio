@@ -1429,6 +1429,8 @@ const REPORT_SESSION: &str = "30000000-0000-4000-8000-000000000071";
 const REPORT_NEXT: &str = "30000000-0000-4000-8000-000000000072";
 const REPORT_FOREIGN: &str = "30000000-0000-4000-8000-000000000073";
 const REPORT_TASK: &str = "50000000-0000-4000-8000-000000000071";
+const REPORT_AGENT: &str = "20000000-0000-4000-8000-000000000071";
+const REPORT_AGENT_SESSION: &str = "40000000-0000-4000-8000-000000000071";
 const REPORT_FOREIGN_TASK: &str = "50000000-0000-4000-8000-000000000073";
 const REPORT_FIRST_RUN: &str = "70000000-0000-4000-8000-000000000071";
 const REPORT_LATE_RUN: &str = "70000000-0000-4000-8000-000000000072";
@@ -1725,6 +1727,40 @@ impl ReportFixture {
                     input["goal"] = json!("Synthetic changed request");
                     let (status, _) = self.write(&mut client, path, key, &input).await;
                     assert_eq!(status, StatusCode::CONFLICT);
+
+                    let mut writer = RoundStore::open(database, identity).await.unwrap();
+                    writer
+                        .register_agent(crate::NewAgent {
+                            agent_uuid: REPORT_AGENT,
+                            agent_id: "G03",
+                            role: "Synthetic backend reviewer",
+                        })
+                        .await
+                        .unwrap();
+                    writer
+                        .assign_project_agent(ALPHA, REPORT_AGENT)
+                        .await
+                        .unwrap();
+                    writer
+                        .register_agent_session(crate::NewAgentSession {
+                            project_id: ALPHA,
+                            agent_session_id: REPORT_AGENT_SESSION,
+                            agent_uuid: REPORT_AGENT,
+                            development_session_id: REPORT_SESSION,
+                            principal_id: "synthetic-agent-principal",
+                        })
+                        .await
+                        .unwrap();
+                    writer
+                        .assign_agent_session_task(
+                            ALPHA,
+                            REPORT_AGENT_SESSION,
+                            REPORT_SESSION,
+                            REPORT_TASK,
+                        )
+                        .await
+                        .unwrap();
+                    writer.close().await.unwrap();
                 }
             }
             ReportFixtureCommand::Seal | ReportFixtureCommand::Revise => {

@@ -243,6 +243,7 @@ try {
 async function checkReports({ page, context, pair, streams, overviewRequest }) {
   const firstSession = '30000000-0000-4000-8000-000000000071';
   const nextSession = '30000000-0000-4000-8000-000000000072';
+  const agentSession = '40000000-0000-4000-8000-000000000071';
   const foreignSession = '30000000-0000-4000-8000-000000000073';
   const taskUuid = '50000000-0000-4000-8000-000000000071';
   const firstSource = 'evidence:70000000-0000-4000-8000-000000000071';
@@ -299,6 +300,7 @@ async function checkReports({ page, context, pair, streams, overviewRequest }) {
   await selector.locator('option[value="' + firstSession + '"]').waitFor({ state: 'attached' });
   const opened = (await read('/' + firstSession)).session;
   assert.deepEqual(opened.task_uuids, [taskUuid]);
+  assert.deepEqual(opened.agent_sessions, [{ agent_session_id: agentSession, agent_id: 'G03' }]);
   assert.deepEqual(opened.revisions, []);
   assert.notEqual(opened.session.session_status, 'done');
   assert.match(await page.getByTestId('current-round').innerText(), new RegExp('第 ' + opened.session.session_number + ' 轮'));
@@ -312,6 +314,11 @@ async function checkReports({ page, context, pair, streams, overviewRequest }) {
   await report.and(page.locator('[data-revision="1"]')).waitFor();
   const original = (await read('/' + firstSession + '/report?revision=1')).report;
   const originalText = await report.innerText();
+  const roundMeta = panel.locator('.report-meta');
+  await roundMeta.getByText('本轮执行会话登记', { exact: true }).waitFor();
+  await roundMeta.getByText('G03', { exact: true }).waitFor();
+  await roundMeta.getByText(agentSession, { exact: true }).waitFor();
+  pass('the selected round shows the registered agent session returned by the native service');
   const sourceIndex = new Map(original.sources.map(source => [source.id, source]));
   const section = code => report.locator('[data-section="' + code + '"]');
   assert.deepEqual(await report.locator('[data-section]').evaluateAll(nodes => nodes.map(node => node.dataset.section)), ['A', 'B', 'C', 'D', 'E', 'F', 'G']);
@@ -366,10 +373,15 @@ async function checkReports({ page, context, pair, streams, overviewRequest }) {
   await reopened.goto(fixture.ready.origin);
   await pair(reopened);
   const current = (await read('/' + nextSession)).session;
+  assert.deepEqual(current.agent_sessions, []);
+  const reopenedMeta = reopened.locator('#round-report .report-meta');
+  await reopenedMeta.getByText('本轮尚无执行会话登记记录。', { exact: true }).waitFor();
+  assert.equal(await reopenedMeta.getByText(agentSession, { exact: true }).count(), 0);
   assert.match(await reopened.getByTestId('current-round').innerText(), new RegExp('第 ' + current.session.session_number + ' 轮'));
   await reopened.locator('#round-report').getByText('本轮尚无已封存报告。', { exact: true }).waitFor();
   assert.equal(await reopened.getByTestId('sealed-report').count(), 0);
   await reopened.locator('#report-session').selectOption(firstSession);
+  await reopenedMeta.getByText(agentSession, { exact: true }).waitFor();
   await reopened.getByTestId('sealed-report').and(reopened.locator('[data-revision="2"]')).waitFor();
   await reopened.locator('#report-revision').selectOption('1');
   const reopenedOriginal = reopened.getByTestId('sealed-report').and(reopened.locator('[data-revision="1"]'));
