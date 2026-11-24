@@ -73,7 +73,8 @@ Assert-DirectPath $manifestPath
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 $short = if ($manifest.runtime_commit -cmatch '^[0-9a-f]{40}$') { $manifest.runtime_commit.Substring(0, 8) } else { throw 'Invalid runtime commit.' }
 if ($manifest.schema_version -ne 1 -or $manifest.environment -cne 'staging' -or
-    $manifest.version -cne "0.1.0-staging+$short" -or $manifest.packager_commit -cnotmatch '^[0-9a-f]{40}$' -or
+    $manifest.version -cnotmatch (('\A\d{1,5}\.\d{1,5}\.\d{1,5}-staging\+' + $short) + '\z') -or
+    $manifest.packager_commit -cnotmatch '\A[0-9a-f]{40}\z' -or
     $manifest.installer.file -cne "VSS-Dashboard-Staging-$short-Setup.exe" -or
     $manifest.installer.sha256 -cnotmatch '^[0-9a-f]{64}$' -or $manifest.installer.length -le 0) {
     throw 'Package metadata does not match the Staging contract.'
@@ -103,7 +104,7 @@ if ($AsTestUser) {
     }
     $profile = [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)
     $local = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
-    $programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
+    $programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs, [Environment+SpecialFolderOption]::Create)
     foreach ($path in @($profile, $local, $programs)) {
         if (-not $path -or -not ([IO.Path]::GetFullPath($path)).StartsWith($profile + '\', [StringComparison]::OrdinalIgnoreCase) -and $path -ine $profile) {
             throw 'Known Folders must belong to the disposable user profile.'
@@ -151,16 +152,12 @@ if ($AsTestUser) {
     $binary = Join-Path $install 'dashboard/service/target/x86_64-pc-windows-msvc/release/vss-dashboard.exe'
     $pwsh = Join-Path $PSHOME 'pwsh.exe'
     function Get-Readiness([string]$Project = '') {
-        # Use a fixed encoded command; only the installed path and validated synthetic UUID are embedded.
-        $quotedLauncher = $launcher.Replace("'", "''")
-        $command = "& '$quotedLauncher' -Environment Staging -VerifyOnly"
+        $parameters = @{ Environment = 'Staging'; VerifyOnly = $true }
         if ($Project) {
-            if ($Project -cnotmatch '^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$') { throw 'Invalid synthetic project UUID.' }
-            $command += " -ProjectId '$Project'"
+            if ($Project -cnotmatch '\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z') { throw 'Invalid synthetic project UUID.' }
+            $parameters.ProjectId = [guid]$Project
         }
-        $command += ' | ConvertTo-Json -Compress'
-        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
-        $ready = Invoke-Bounded $pwsh @('-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded) | ConvertFrom-Json
+        $ready = & $launcher @parameters
         if ($ready.Environment -cne 'staging' -or $ready.Origin -cne 'http://127.0.0.1:4311' -or -not $ready.Instance -or
             ($Project -and $ready.Project -cne $Project)) { throw 'Installed official launcher did not verify Staging readiness.' }
         return $ready
@@ -220,12 +217,16 @@ if (Test-Path -LiteralPath $evidencePath) { throw 'Use a fresh package directory
 $accountName = 'VssPkg' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
 $password = ConvertTo-SecureString ('Vss!' + [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))) -AsPlainText -Force
 $account = New-LocalUser -Name $accountName -Password $password -Description 'Disposable VSS Staging package smoke user'
+$harness = Join-Path $env:RUNNER_TEMP ('vss-staging-smoke-input-' + [guid]::NewGuid().ToString('N'))
+$script = Join-Path $harness 'dashboard-staging-install-smoke.ps1'
 try {
+    [void](New-Item -ItemType Directory -Path $harness)
+    Copy-Item -LiteralPath $PSCommandPath -Destination $script
     $users = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-545')
-    if (-not ((Get-LocalGroupMember -SID $users).SID.Value -contains $account.SID.Value)) {
+    if (-not @(Get-LocalGroupMember -SID $users | Where-Object { $_.SID.Value -ceq $account.SID.Value }).Count) {
         Add-LocalGroupMember -SID $users -Member $account
     }
-    foreach ($path in @($package, (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).ProviderPath)) {
+    foreach ($path in @($package, $harness)) {
         & icacls.exe $path /grant:r "*$($account.SID.Value):(OI)(CI)(RX)" | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Cannot grant disposable account read access to package inputs.' }
     }
@@ -244,7 +245,17 @@ try {
     $start.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
     $start.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
     $start.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
-    foreach ($argument in @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $PSCommandPath, '-PackageDirectory', $package, '-AsTestUser')) { $start.ArgumentList.Add($argument) }
+    # Give the disposable account the system paths it needs, without the runner's credentials.
+    $start.Environment.Clear()
+    foreach ($name in @('SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'COMPUTERNAME', 'OS',
+                        'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'PROCESSOR_ARCHITECTURE')) {
+        $value = [Environment]::GetEnvironmentVariable($name)
+        if ($value) { $start.Environment[$name] = $value }
+    }
+    $start.Environment['Path'] = "$PSHOME;$env:SystemRoot\System32;$env:SystemRoot"
+    $start.Environment['GITHUB_ACTIONS'] = 'true'
+    $start.Environment['RUNNER_ENVIRONMENT'] = 'github-hosted'
+    foreach ($argument in @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $script, '-PackageDirectory', $package, '-AsTestUser')) { $start.ArgumentList.Add($argument) }
     $process = [Diagnostics.Process]::Start($start)
     try {
         $stdout = $process.StandardOutput.ReadToEndAsync()
@@ -260,7 +271,11 @@ try {
         $errors = $stderr.WaitAsync([TimeSpan]::FromSeconds(5)).GetAwaiter().GetResult()
         if ($process.ExitCode -ne 0) { throw "Standard-user installation smoke exited $($process.ExitCode): $errors" }
         $evidence = $output | ConvertFrom-Json
-        if ($evidence.account_sid -cne $account.SID.Value -or $evidence.runtime_commit -cne $manifest.runtime_commit -or -not $evidence.standard_user) { throw 'Smoke evidence identity mismatch.' }
+        if ($evidence.account_sid -cne $account.SID.Value -or -not $evidence.standard_user -or
+            $evidence.runtime_commit -cne $manifest.runtime_commit -or $evidence.packager_commit -cne $manifest.packager_commit -or
+            $evidence.installer_sha256 -cne $manifest.installer.sha256 -or $evidence.version -cne $manifest.version) {
+            throw 'Smoke evidence identity mismatch.'
+        }
         $output | Set-Content -LiteralPath $evidencePath -Encoding utf8NoBOM
         Write-Output 'PASS isolated standard-user Staging installation, same-package reinstall and uninstall; evidence staging-install-smoke.json'
     } finally {
@@ -268,6 +283,13 @@ try {
         $process.Dispose()
     }
 } finally {
-    Remove-LocalUser -SID $account.SID
-    $password.Dispose()
+    try {
+        Remove-LocalUser -SID $account.SID
+    } finally {
+        $password.Dispose()
+        if (Test-Path -LiteralPath $script -PathType Leaf) { Remove-Item -LiteralPath $script }
+        if ((Test-Path -LiteralPath $harness -PathType Container) -and -not @(Get-ChildItem -LiteralPath $harness -Force).Count) {
+            Remove-Item -LiteralPath $harness
+        }
+    }
 }
