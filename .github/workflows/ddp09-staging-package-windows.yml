@@ -98,11 +98,11 @@ jobs:
           }
           if (-not $verified) { throw 'Unable to verify the official NSIS 3.13 archive.' }
           Expand-Archive -LiteralPath $archive -DestinationPath $tool
-          $compilers = @(Get-ChildItem -LiteralPath $tool -Recurse -File -Filter 'makensis.exe')
-          if ($compilers.Count -ne 1) { throw 'Expected a unique MakeNSIS compiler.' }
+          $compiler = Join-Path $tool 'nsis-3.13/makensis.exe'
+          if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'Expected the canonical MakeNSIS entry point.' }
           $runtime = Join-Path $env:GITHUB_WORKSPACE 'runtime-source'
           $output = Join-Path $env:RUNNER_TEMP 'vss-dashboard-staging-package'
-          ./packager/scripts/dashboard/packaging/New-StagingPackage.ps1 -RuntimeRoot $runtime -RuntimeCommit $env:RUNTIME_COMMIT -PackagerCommit $env:PACKAGER_COMMIT -MakeNsisPath $compilers[0].FullName -OutputDirectory $output
+          ./packager/scripts/dashboard/packaging/New-StagingPackage.ps1 -RuntimeRoot $runtime -RuntimeCommit $env:RUNTIME_COMMIT -PackagerCommit $env:PACKAGER_COMMIT -MakeNsisPath $compiler -OutputDirectory $output
           "directory=$output" >> $env:GITHUB_OUTPUT
           "runtime_short=$($env:RUNTIME_COMMIT.Substring(0, 8))" >> $env:GITHUB_OUTPUT
       - name: Verify install, reinstall and uninstall in a standard Windows profile
