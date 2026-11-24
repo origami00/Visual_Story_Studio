@@ -11,6 +11,7 @@ export interface SessionDetail {
   session: Session & { latest_revision: number };
   task_uuids: string[];
   revisions: RevisionRef[];
+  agent_sessions?: {agent_session_id:string; agent_id:string}[];
 }
 export const entryKinds = {fact:"事实", declaration:"声明", gap:"覆盖缺口", suggestion:"建议"} as const;
 export interface SealedReport extends RevisionRef {
@@ -54,6 +55,20 @@ export function reportData(value:unknown, scope:Snapshot) {
       envelope.data_generation !== scope.data_generation) invalid();
   return record(envelope.data);
 }
+function agentSessions(value:unknown) {
+  const rows = list(value);
+  if (rows.length > 1000) invalid();
+  const seen = new Set<string>();
+  return rows.map(item => {
+    const row = record(item);
+    const agent_session_id = text(row.agent_session_id), agent_id = text(row.agent_id);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(agent_session_id) ||
+        agent_id.length > 256 || agent_id === "." || agent_id === ".." || /[^A-Za-z0-9_.:-]/.test(agent_id) ||
+        seen.has(agent_session_id)) invalid();
+    seen.add(agent_session_id);
+    return {agent_session_id,agent_id};
+  });
+}
 export function sessionDetail(value:unknown, expectedId:string): SessionDetail {
   const detail = record(value), row = record(detail.session);
   const revisions = list(detail.revisions).map(item => ref(record(item))).sort((a,b) => b.revision - a.revision);
@@ -62,7 +77,8 @@ export function sessionDetail(value:unknown, expectedId:string): SessionDetail {
       new Set(revisions.map(r => r.revision)).size !== revisions.length) invalid();
   return {session:{session_id:expectedId,session_number:serial(row.session_number),
     session_status:text(row.session_status),started_at:text(row.started_at),latest_revision},
-    revisions,task_uuids:strings(detail.task_uuids)};
+    revisions,task_uuids:strings(detail.task_uuids),
+    agent_sessions:Object.hasOwn(detail,"agent_sessions") ? agentSessions(detail.agent_sessions) : undefined};
 }
 export function revisionNumber(input:string, latest:number):number|undefined {
   if (!/^[1-9][0-9]{0,9}$/.test(input)) return;

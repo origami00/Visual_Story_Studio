@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "./protocol";
 import { reportData, revisionNumber, sealedReport, sessionDetail, UnsupportedReport } from "./reports";
-import { ReportContent } from "./round-report";
+import { AgentSessionRegistrations, ReportContent } from "./round-report";
 
 const reference = {report_id:"sealed-1",revision:1,cutoff_sequence:"9007199254740993",content_hash:"a".repeat(64)};
 const sourceId = "evidence:receipt-1";
@@ -15,6 +15,38 @@ const report = {
   })),
 };
 const session = {session_id:"session-1",started_at:"2026-11-18T00:00:00Z",session_number:"2",session_status:"done",latest_revision:2};
+describe("round agent session registrations",() => {
+  const detail = {session:{...session,latest_revision:0},task_uuids:[],revisions:[]};
+  const first = {agent_session_id:"20000000-0000-4000-8000-000000000001",agent_id:"B01"};
+  const second = {...first,agent_session_id:"20000000-0000-4000-8000-000000000002"};
+
+  it("renders each registered execution for a role and binds the list to the requested round",() => {
+    const response = {...detail,agent_sessions:[first,second]};
+    const selected = sessionDetail(response,session.session_id);
+    expect(selected.agent_sessions).toEqual([first,second]);
+    const html = renderToStaticMarkup(<AgentSessionRegistrations sessions={selected.agent_sessions}/>);
+    for (const row of [first,second])
+      expect(html).toContain(`<li>岗位 <code>${row.agent_id}</code> · 执行会话 ID <code>${row.agent_session_id}</code></li>`);
+    expect(() => sessionDetail(response,"other-round")).toThrow(UnsupportedReport);
+  });
+
+  it("distinguishes an empty registration list from a legacy response without the field",() => {
+    const empty = sessionDetail({...detail,agent_sessions:[]},session.session_id);
+    const legacy = sessionDetail(detail,session.session_id);
+    expect(empty.agent_sessions).toEqual([]);
+    expect(legacy.agent_sessions).toBeUndefined();
+    expect(renderToStaticMarkup(<AgentSessionRegistrations sessions={empty.agent_sessions}/>)).toContain("本轮尚无执行会话登记记录");
+    expect(renderToStaticMarkup(<AgentSessionRegistrations sessions={legacy.agent_sessions}/>)).toContain("服务未提供本轮的执行会话登记信息");
+  });
+
+  it("rejects malformed references and duplicate execution IDs even across roles",() => {
+    for (const agent_sessions of [null,{},[null],[{agent_id:"B01"}],[{...first,agent_session_id:"unknown"}],
+      [{...first,agent_id:""}],[{...first,agent_id:".."}],[{...first,agent_id:"B01\n"}],[{...first,agent_id:"B/01"}],
+      [first,first],[first,{...first,agent_id:"D01"}]])
+      expect(() => sessionDetail({...detail,agent_sessions},session.session_id)).toThrow(UnsupportedReport);
+  });
+});
+
 describe("immutable report history",() => {
   it("binds the response to the authenticated overview",() => {
     const scope = {instance_id:"instance",environment:"development",project_id:"project",data_generation:"g1"} as Snapshot;

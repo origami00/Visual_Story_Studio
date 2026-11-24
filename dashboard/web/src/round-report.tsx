@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Viewer } from "./client";
 import { HttpError, type Session, type Task } from "./protocol";
-import { entryKinds, revisionNumber, sameRevision, UnsupportedReport, type SealedReport, type RevisionRef } from "./reports";
+import { entryKinds, revisionNumber, sameRevision, UnsupportedReport, type SealedReport, type RevisionRef, type SessionDetail } from "./reports";
 
 type Reader<T> = (signal:AbortSignal) => Promise<T>;
 function useRead<T>(load:Reader<T>, live:boolean, refresh?:string) {
@@ -50,6 +50,14 @@ export function ReportContent({report}:{report:SealedReport}) {
           <strong>{source.label}</strong>{source.kind} · <code>{source.id}</code>
         </li>)}</ul> : <p>本修订没有来源记录。</p>}</section>
   </article>;
+}
+
+export function AgentSessionRegistrations({sessions}:{sessions:SessionDetail["agent_sessions"]}) {
+  if (!sessions) return <>服务未提供本轮的执行会话登记信息。</>;
+  if (!sessions.length) return <>本轮尚无执行会话登记记录。</>;
+  return <ul>{sessions.map(({agent_session_id,agent_id}) =>
+    <li key={agent_session_id}>岗位 <code>{agent_id}</code> · 执行会话 ID <code>{agent_session_id}</code></li>
+  )}</ul>;
 }
 
 function ReadMessage({error,retry}:{error?:string;retry:()=>void}) {
@@ -113,6 +121,7 @@ function SessionReport({viewer,live,watermark,tasks,selectTask,sessionId,pinSess
         const task = taskMap.get(id);
         return <li key={id}>{task ? <a href="#task-detail" onClick={() => selectTask(id)}>{task.task_id} · {task.title}</a> : <code>{id}</code>}</li>;
       })}</ul> : "未记录关联任务"}</dd></div>
+      <div><dt>本轮执行会话登记</dt><dd><AgentSessionRegistrations sessions={detail.agent_sessions}/></dd></div>
     </dl>
     {detail.revisions.length ? <>
       <label htmlFor="report-revision">报告修订</label>
