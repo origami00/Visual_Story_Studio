@@ -1,0 +1,130 @@
+name: Dashboard Staging Package Windows
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'scripts/dashboard/packaging/**'
+      - '.github/scripts/dashboard-staging-install-smoke.ps1'
+      - '.github/workflows/ddp09-staging-package-windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dashboard-staging-package:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_BUILD_JOBS: '2'
+      RUNTIME_COMMIT: ${{ github.event.pull_request.base.sha || github.sha }}
+      PACKAGER_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      NSIS_SHA256: ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8
+    steps:
+      - name: Check out the Staging packaging implementation
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.PACKAGER_COMMIT }}
+          path: packager
+          persist-credentials: false
+      - name: Check out the protected main runtime at the recorded commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.RUNTIME_COMMIT }}
+          path: runtime-source
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: '11.7.0'
+          run_install: false
+      - name: Verify the source and install the audited Rust toolchain
+        run: |
+          $sourceHead = git -C runtime-source rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $sourceHead -cne $env:RUNTIME_COMMIT) { throw 'Unexpected runtime checkout.' }
+          $packagerHead = git -C packager rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $packagerHead -cne $env:PACKAGER_COMMIT) { throw 'Unexpected package tooling checkout.' }
+          Write-Host "Runtime checkout $sourceHead"
+          Write-Host "Packager checkout $packagerHead"
+          rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc +1.100.0 --version
+      - name: Build the Staging runtime from the protected source
+        working-directory: runtime-source
+        run: |
+          cargo +1.100.0 build --locked --release --manifest-path dashboard/service/Cargo.toml --target x86_64-pc-windows-msvc --target-dir dashboard/service/target --bin vss-dashboard
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location dashboard/web
+          try {
+            pnpm install --frozen-lockfile --config.package-import-method=copy --registry=https://registry.npmjs.org
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            pnpm build
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+      - name: Build the private Staging installation candidate
+        id: package
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $archive = Join-Path $env:RUNNER_TEMP 'vss-nsis-3.13.zip'
+          $tool = Join-Path $env:RUNNER_TEMP 'vss-nsis-3.13'
+          $verified = $false
+          $archives = @(
+            'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip',
+            'https://master.dl.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip'
+          )
+          foreach ($url in $archives) {
+            curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 45 --output $archive $url
+            if ($LASTEXITCODE -eq 0 -and (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ieq $env:NSIS_SHA256) {
+              $verified = $true
+              break
+            }
+          }
+          if (-not $verified) { throw 'Unable to verify the official NSIS 3.13 archive.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $tool
+          $compilers = @(Get-ChildItem -LiteralPath $tool -Recurse -File -Filter 'makensis.exe')
+          if ($compilers.Count -ne 1) { throw 'Expected a unique MakeNSIS compiler.' }
+          $runtime = Join-Path $env:GITHUB_WORKSPACE 'runtime-source'
+          $output = Join-Path $env:RUNNER_TEMP 'vss-dashboard-staging-package'
+          ./packager/scripts/dashboard/packaging/New-StagingPackage.ps1 -RuntimeRoot $runtime -RuntimeCommit $env:RUNTIME_COMMIT -PackagerCommit $env:PACKAGER_COMMIT -MakeNsisPath $compilers[0].FullName -OutputDirectory $output
+          "directory=$output" >> $env:GITHUB_OUTPUT
+          "runtime_short=$($env:RUNTIME_COMMIT.Substring(0, 8))" >> $env:GITHUB_OUTPUT
+      - name: Verify install, reinstall and uninstall in a standard Windows profile
+        env:
+          VSS_STAGING_PACKAGE_DIR: ${{ steps.package.outputs.directory }}
+        run: ./packager/.github/scripts/dashboard-staging-install-smoke.ps1 -PackageDirectory $env:VSS_STAGING_PACKAGE_DIR
+      - name: Verify the exact artifact set
+        env:
+          VSS_STAGING_PACKAGE_DIR: ${{ steps.package.outputs.directory }}
+        run: |
+          $manifest = Get-Content -Raw -LiteralPath (Join-Path $env:VSS_STAGING_PACKAGE_DIR 'staging-package.json') | ConvertFrom-Json
+          $smoke = Test-Path -LiteralPath (Join-Path $env:VSS_STAGING_PACKAGE_DIR 'staging-install-smoke.json') -PathType Leaf
+          $expected = @($manifest.installer.file, 'staging-package.json', 'staging-install-smoke.json')
+          $entries = @(Get-ChildItem -LiteralPath $env:VSS_STAGING_PACKAGE_DIR -Force)
+          if (-not $smoke -or $manifest.runtime_commit -cne $env:RUNTIME_COMMIT -or $manifest.packager_commit -cne $env:PACKAGER_COMMIT -or
+              @($entries | Where-Object PSIsContainer).Count -ne 0 -or @(Compare-Object $expected @($entries.Name)).Count -ne 0) {
+            throw 'Staging artifact scope, provenance or smoke evidence changed.'
+          }
+      - name: Upload the private setup and evidence
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: dashboard-staging-${{ steps.package.outputs.runtime_short }}-${{ github.run_id }}
+          path: ${{ steps.package.outputs.directory }}
+          if-no-files-found: error
+          retention-days: 14
