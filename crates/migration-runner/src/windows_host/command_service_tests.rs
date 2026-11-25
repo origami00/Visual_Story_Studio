@@ -64,28 +64,28 @@ fn rename_receipt_survives_database_restore_with_the_primary_edit_operation() {
     assert_inline_receipt_survives_database_restore(Some("Recovered title"));
 }
 
-fn assert_inline_receipt_survives_database_restore(rename_title: Option<&str>) {
-    fn receipt_row(db: &rusqlite::Connection) -> Vec<SqlValue> {
-        let mut statement = db
-            .prepare(
-                "SELECT environment_id, project_id, command_id, session_id, command_type,
+fn receipt_row(db: &rusqlite::Connection) -> Vec<SqlValue> {
+    let mut statement = db
+        .prepare(
+            "SELECT environment_id, project_id, command_id, session_id, command_type,
                         request_hash, result_json, result_schema_version, transaction_id,
                         operation_group_id, operation_id, completed_at FROM command_receipts",
-            )
-            .unwrap();
-        let columns = statement.column_count();
-        let mut rows = statement.query([]).unwrap();
-        let row = rows.next().unwrap().expect("one command receipt");
-        let fields = (0..columns)
-            .map(|column| row.get(column).unwrap())
-            .collect();
-        assert!(
-            rows.next().unwrap().is_none(),
-            "only one receipt is present"
-        );
-        fields
-    }
+        )
+        .unwrap();
+    let columns = statement.column_count();
+    let mut rows = statement.query([]).unwrap();
+    let row = rows.next().unwrap().expect("one command receipt");
+    let fields = (0..columns)
+        .map(|column| row.get(column).unwrap())
+        .collect();
+    assert!(
+        rows.next().unwrap().is_none(),
+        "only one receipt is present"
+    );
+    fields
+}
 
+fn assert_inline_receipt_survives_database_restore(rename_title: Option<&str>) {
     let fixture = Fixture::new(Environment::Development);
     let host = fixture.initialize();
     let project = host
@@ -309,6 +309,253 @@ fn rename_request(
         "command_type": "document.rename",
         "payload": { "document_id": "doc", "session_id": "editor", "expected_revision": revision, "title": title },
     })
+}
+
+#[test]
+fn inline_rename_package_restores_offline_then_activates_with_its_sealed_receipt() {
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize().with_inline_rename_recovery().unwrap();
+    let source = host
+        .new_project(
+            &new_operation_id().unwrap(),
+            "command-package",
+            "Synthetic project",
+        )
+        .unwrap();
+    seed_document(&host, &source);
+    let title = "Chapter / 春";
+    let request = serde_json::to_vec(&rename_request(
+        Environment::Development,
+        &source,
+        "rename-before-capture",
+        1,
+        title,
+    ))
+    .unwrap();
+    let reply = CommandService::new(&host, &source, permit)
+        .execute(&request)
+        .unwrap();
+    let before = host
+        .run_bound_read(&source.registration_id, source.generation, |db, _| {
+            assert_rename_recovery_state(db, title);
+            Ok(receipt_row(db))
+        })
+        .unwrap();
+    let id = &source.registration_id;
+    let previous = Registry::open(&host).unwrap().binding(id).unwrap();
+    let captured = host
+        .capture_project(&new_operation_id().unwrap(), id, source.generation)
+        .unwrap();
+    assert_eq!(captured.captured_generation, source.generation);
+
+    // After the verified capture, even an old source with sidecars must be left alone.
+    let source_root = fixture.packages().join("command-package");
+    let database = source_root.join(DATABASE);
+    let mut source_files = vec![
+        database.clone(),
+        source_root.join(DESCRIPTOR),
+        source_root.join(PROJECT_LOCK),
+    ];
+    for suffix in ["-journal", "-wal", "-shm"] {
+        let path = database.with_file_name(format!("project.sqlite3{suffix}"));
+        fs::write(&path, suffix.as_bytes()).unwrap();
+        source_files.push(path);
+    }
+    let originals: Vec<_> = source_files
+        .into_iter()
+        .map(|path| {
+            let bytes = fs::read(&path).unwrap();
+            (path, bytes)
+        })
+        .collect();
+    drop(host);
+    let host = fixture.host().with_inline_rename_recovery().unwrap();
+    let offline = host
+        .restore_offline(
+            &new_operation_id().unwrap(),
+            id,
+            &captured.capture_id,
+            source.generation,
+            &fixture.packages(),
+            "command-recovered",
+        )
+        .unwrap();
+    assert_eq!(
+        Registry::open(&host).unwrap().binding(id).unwrap(),
+        previous
+    );
+    assert_eq!(offline.captured_generation, source.generation);
+    assert_eq!(offline.expected_active_generation, source.generation);
+    assert_eq!(offline.target_generation, source.generation + 1);
+    assert!(
+        host.recover_restore_activation(&offline.activation_operation_id)
+            .unwrap()
+            .is_none()
+    );
+    assert!(host.read_project(id, offline.target_generation).is_err());
+    let recovered_database = offline.final_root.join(DATABASE);
+    let db = crate::connect(&recovered_database, true).unwrap();
+    assert_eq!(receipt_row(&db), before);
+    assert_rename_recovery_state(&db, title);
+    db.close().unwrap();
+    native_files::require_no_sidecars(&recovered_database).unwrap();
+
+    let activated = host
+        .activate_restored_project(&offline, source.generation)
+        .unwrap();
+    assert_eq!(activated.registration_id, source.registration_id);
+    assert_eq!(activated.project_id, source.project_id);
+    assert_eq!(activated.generation, offline.target_generation);
+    let binding = Registry::open(&host).unwrap().binding(id).unwrap();
+    assert_eq!(binding.descriptor.generation, activated.generation);
+    assert_eq!(binding.root_path, offline.final_root);
+    let replay = CommandService::new(&host, &activated, permit)
+        .execute(&request)
+        .unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.result_json, reply.result_json);
+    assert_eq!(replay.result_schema_version, reply.result_schema_version);
+    host.run_bound_read(id, activated.generation, |db, _| {
+        assert_eq!(receipt_row(db), before);
+        assert_rename_recovery_state(db, title);
+        Ok(())
+    })
+    .unwrap();
+    assert!(host.validate_write_batch(id, source.generation).is_err());
+    for (path, bytes) in originals {
+        assert_eq!(fs::read(&path).unwrap(), bytes, "changed original {path:?}");
+    }
+}
+
+#[test]
+fn inline_rename_package_rejects_unrecognized_history_and_preserves_move_policy() {
+    let fixture = Fixture::new(Environment::Staging);
+    let host = fixture.initialize().with_inline_rename_recovery().unwrap();
+    let source = host
+        .new_project(&new_operation_id().unwrap(), "source", "Project")
+        .unwrap();
+    seed_document(&host, &source);
+    let id = &source.registration_id;
+    // The old document title is persisted data, independent of the new-title input rules.
+    host.test_d09_batch(id, source.generation, |tx| {
+        tx.execute_batch(
+            "UPDATE documents SET title='' WHERE id='doc';
+             UPDATE edit_sessions SET editor_type='screenplay', lease_token='fixture-lease',
+                    lease_expires_at=9223372036854775807 WHERE id='editor';",
+        )
+        .code(SQL)
+    })
+    .unwrap();
+    let request = serde_json::to_vec(&rename_request(
+        Environment::Staging,
+        &source,
+        "rename",
+        1,
+        "New",
+    ))
+    .unwrap();
+    CommandService::new(&host, &source, permit)
+        .execute(&request)
+        .unwrap();
+    host.capture_project(&new_operation_id().unwrap(), id, source.generation)
+        .unwrap();
+    assert!(
+        host.move_project(
+            &new_operation_id().unwrap(),
+            id,
+            source.generation,
+            &fixture.packages(),
+            "moved"
+        )
+        .unwrap_err()
+        .detail
+        .contains("cannot prove absence of external references")
+    );
+    let try_capture = || {
+        let capture_id = new_operation_id().unwrap();
+        let failure = host
+            .capture_project(&capture_id, id, source.generation)
+            .unwrap_err();
+        assert_eq!(failure.code, ErrorCode::DatabaseIdentityMismatch);
+        assert!(
+            failure.detail.contains("inline document.rename"),
+            "{failure:?}"
+        );
+        assert!(host.recover_capture(&capture_id, false).is_err());
+        assert!(
+            !fixture
+                .projects()
+                .join(format!("capture-{capture_id}"))
+                .exists()
+        );
+    };
+    for invalid in [
+        r#"{"title":"Old title","asset_ref":"assets/file"}"#,
+        r#"{"title":"Old title","title":"duplicate"}"#,
+        r#"["Old title"]"#,
+    ] {
+        host.test_d09_batch(id, source.generation, |tx| {
+            tx.execute("UPDATE edit_operations SET inverse_data_json=?1", [invalid])
+                .code(SQL)?;
+            Ok(())
+        })
+        .unwrap();
+        try_capture();
+    }
+    host.test_d09_batch(id, source.generation, |tx| {
+        tx.execute(
+            "UPDATE edit_operations SET inverse_data_json=?1",
+            [r#"{"title":""}"#],
+        )
+        .code(SQL)?;
+        tx.execute(
+            "UPDATE edit_sessions SET metadata_json=?1",
+            [r#"{"payload_ref":"outside"}"#],
+        )
+        .code(SQL)?;
+        Ok(())
+    })
+    .unwrap();
+    try_capture();
+    host.test_d09_batch(id, source.generation, |tx| {
+        tx.execute("UPDATE edit_sessions SET metadata_json='{}'", [])
+            .code(SQL)?;
+        tx.execute(
+            "UPDATE documents SET title='contradictory title' WHERE id='doc'",
+            [],
+        )
+        .code(SQL)?;
+        Ok(())
+    })
+    .unwrap();
+    try_capture();
+    host.test_d09_batch(id, source.generation, |tx| {
+        tx.execute("UPDATE documents SET title='New' WHERE id='doc'", [])
+            .code(SQL)?;
+        Ok(())
+    })
+    .unwrap();
+    let other = json!({"schema_version":1, "environment_id":"staging","project_id":source.project_id,
+                       "command_id":"unknown-to-rename-inventory","command_type":"project.summary","payload":{}});
+    CommandService::new(&host, &source, permit)
+        .execute(&serde_json::to_vec(&other).unwrap())
+        .unwrap();
+    try_capture();
+    assert_eq!(
+        Registry::open(&host)
+            .unwrap()
+            .binding(id)
+            .unwrap()
+            .descriptor
+            .generation,
+        source.generation
+    );
+    assert!(
+        Fixture::new(Environment::Production)
+            .host()
+            .with_inline_rename_recovery()
+            .is_err()
+    );
 }
 
 #[test]
