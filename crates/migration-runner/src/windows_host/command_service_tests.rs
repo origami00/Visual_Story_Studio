@@ -561,12 +561,6 @@ fn inline_rename_package_rejects_unrecognized_history_and_preserves_move_policy(
             .generation,
         source.generation
     );
-    assert!(
-        Fixture::new(Environment::Production)
-            .host()
-            .with_inline_rename_recovery()
-            .is_err()
-    );
 }
 
 #[test]
@@ -1133,7 +1127,7 @@ fn codex_writes_and_production_commands_are_rejected() {
             .code,
         ErrorCode::CommandPermissionDenied
     );
-    drop(host);
+    assert!(host.with_inline_rename_recovery().is_err());
     drop(production);
 
     let development = Fixture::new(Environment::Development);
