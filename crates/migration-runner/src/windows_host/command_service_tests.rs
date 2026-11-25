@@ -34,15 +34,22 @@ fn documented_native_rename_example_matches_the_private_command_service() {
     let request = serde_json::to_vec(&envelope).unwrap();
     let service = CommandService::new(&host, &project, permit);
 
-    let mut oversized = envelope.clone();
-    oversized["payload"]["title"] = json!("字".repeat(1366));
-    assert_eq!(
-        service
-            .execute(&serde_json::to_vec(&oversized).unwrap())
-            .unwrap_err()
-            .code,
-        ErrorCode::CommandInvalid
-    );
+    for (field, value) in [
+        ("/payload/expected_revision", json!(1.0)),
+        ("/payload/title", json!("   ")),
+        ("/payload/title", json!("字".repeat(1366))),
+    ] {
+        let mut invalid = envelope.clone();
+        *invalid.pointer_mut(field).expect("documented field") = value;
+        assert_eq!(
+            service
+                .execute(&serde_json::to_vec(&invalid).unwrap())
+                .unwrap_err()
+                .code,
+            ErrorCode::CommandInvalid,
+            "{field} must pass the raw native checks"
+        );
+    }
     assert_eq!(service.recover_receipt(&request).unwrap(), None);
     let first = service.execute(&request).unwrap();
     assert!(!first.replayed);

@@ -6,7 +6,7 @@
 
 | 数据 | 可信来源与使用方式 |
 |---|---|
-| 环境、项目与活动代次 | 原生宿主取得环境身份。用户选择已登记项目后，组合层持有 `ActivationReceipt`。每次调用均以 `registration_id` 和 `generation` 重新校验注册、项目与锁，再比对信封中的 `environment_id` 和 `project_id`。 |
+| 环境、项目与活动代次 | 原生宿主取得环境身份。用户选择已登记项目后，组合层持有 `ActivationReceipt`。每次调用先解析业务信封、核对宿主环境，再以 `registration_id` 和 `generation` 查验现行注册与锁，并按已验证绑定比对信封中的 `project_id` 与 schema。 |
 | 当前操作者与授权 | 组合层先独立认证当前业务操作者。授权策略接收 `CommandAccess` 中的环境、项目、注册、代次、命令 ID 和类型化目标，核对该主体对目标文档及请求中编辑会话的当前操作权限，返回受信 `CommandPrincipal { id, source }` 或拒绝。普通改名预览只接纳 `User` 来源。 |
 | 文档、编辑会话与修改 | 调用者提交 `document_id`、`session_id`、`expected_revision` 和 `title`。首次执行由业务服务检查文档所属 Work、项目、会话状态与修订。`session_id` 标识业务会话，其本身不授予操作权限。 |
 
@@ -45,7 +45,7 @@ Windows 当前用户、受控目录 ACL 和包文件身份用于宿主与数据�
 }
 ```
 
-样例中的 `selected-project` 在契约测试中替换为真实合成宿主激活的项目 ID。输入上限为 64 KiB。原始字节直接交给严格解析器，以便识别重复成员和原生整数类型。标识符沿用 `identifier` 规则。标题按 UTF-8 字节数校验，上限 4096，去除首尾空白后须非空，并拒绝 NUL。JSON Schema 的字符串长度按字符计算，结构检查成功后仍须执行这些原生校验。信封各层均限定字段，允许的 `transport.timestamp_ms` 和 `transport.retry_count` 只用于传输。 [JSON Schema 字符串约束](https://json-schema.org/draft/2020-12/json-schema-validation#name-maxlength)
+样例中的 `selected-project` 在契约测试中替换为真实合成宿主激活的项目 ID。输入上限为 64 KiB。原始字节直接交给严格解析器，以便拒绝重复成员和整数位置上的浮点写法，例如 1.0。普通 JSON 解析器把重复键折叠成一个值后，结构校验已无法识别原始重复。标识符沿用 `identifier` 规则。标题按 UTF-8 字节数校验，上限 4096，去除首尾空白后须非空，并拒绝 NUL。JSON Schema 的字符串长度按字符计算，结构检查成功后仍须执行这些原生校验，例如三个空格组成的标题和总长 4098 字节的 1366 个汉字均应拒绝。信封各层均限定字段，允许的 `transport.timestamp_ms` 和 `transport.retry_count` 只用于传输。 [JSON Schema 字符串约束](https://json-schema.org/draft/2020-12/json-schema-validation#name-maxlength)
 
 ## 执行、重试与恢复
 
