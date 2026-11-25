@@ -4,7 +4,7 @@ Visual Story Studio：一款面向故事创作者的本地可视化创作工作�
 
 ## Project status
 
-The repository is currently in the Foundation engineering setup phase. Business application scaffolding and implementation have not yet been established in this repository.
+主应用正在推进 P0-02 命令与项目包恢复。自 2026-11-25 起，主线 B 通过文字报告交付每轮研发进度。任务、验证结果和下一步见[文字开发面板](PROJECT_STATUS.md)。
 
 ## Engineering baseline
 
@@ -22,7 +22,6 @@ The repository is currently in the Foundation engineering setup phase. Business 
 - [Windows native toolchain validation](docs/development/FND005_NATIVE_VALIDATION.md)
 - [FND-005 execution report](docs/development/reports/2026-11-15-fnd005-development-report.md)
 
-- [Current project status](PROJECT_STATUS.md)
 - [Unified development task board](DEVELOPMENT_TASK_BOARD.md)
 - [Project handover](PROJECT_HANDOVER.md)
 - [Three-track architecture and implementation roadmap V1.0](docs/development/UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md)
@@ -37,7 +36,3 @@ The repository is currently in the Foundation engineering setup phase. Business 
 - [Windows environment audit](docs/development/WINDOWS_ENVIRONMENT_AUDIT.md)
 - [Git workflow](docs/development/GIT_WORKFLOW.md)
 - [Environment isolation](docs/development/ENVIRONMENT_ISOLATION.md)
-
-## Current stage
-
-See [Foundation Task Board](docs/development/FOUNDATION_TASK_BOARD.md). Do not treat planned or unexecuted checks as passed.

@@ -9,6 +9,7 @@
 ## Project decisions
 - Development model: single-owner development with Codex-assisted execution across cloud and local Windows.
 - Repository: origami00/Visual_Story_Studio.
+- On 2026-11-25 the owner adopted the eight-field text development panel for each round. Standalone Dashboard development, builds, signing, installers and cross-version validation are retired. The creative application follows its Windows x64 roadmap. [Text development panel](PROJECT_STATUS.md)
 - Container policy: Docker and Docker Compose are not required or permitted as baseline development dependencies.
 - Target desktop platform: Windows x64 first.
 - Expected stack: Tauri 2, React, TypeScript, Rust, SQLite. Do not scaffold or upgrade versions until a compatibility/toolchain audit is recorded.

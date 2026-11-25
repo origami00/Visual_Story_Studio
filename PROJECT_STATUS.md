@@ -1,4 +1,25 @@
-# Visual Story Studio 项目状态
+# Visual Story Studio 文字开发面板
+
+## 当前轮次 · 2026-11-25
+
+所有者于 2026-11-25 决定，主线 B 每轮只交付文字面板。按原设计附录 A 的八项内容记录研发事实，并关联当轮 A–G 开发报告。[资料空间文字开发面板](https://chatgpt.com/space/page_bedd2f2b71d08191a7c36201b23fab43) · [面板规范附录 A](https://chatgpt.com/space/page_6af8c6bf787881918c1ea0a78cca0d43)
+
+| 栏目 | 本轮记录 |
+|---|---|
+| 项目与阶段 | A 主应用推进 P0-02 命令恢复与 P0-03 项目包契约。B 维护文字开发面板。C 本轮由 G02 核对恢复验收范围，B03 实施，F01 更新仓库交付入口。 |
+| 任务状态 | `P0-02-COMMAND-RECOVERY` 为 `in_progress`。主线 B 的实装版本开发、打包、签名、安装及跨版本验收已从排期移除，未交付的实装范围记为 `deferred`。 |
+| 本轮交付 | F01 更新文字面板、统一任务板、路线图和接续入口，并从 `.github/workflows/` 撤下四个驾驶舱专属定义。主应用 Windows x64、环境隔离及 Foundation 按各自任务执行。 |
+| 验证证据 | 本轮本机 Foundation、会话证据导出器和 Agent 配置三项检查均通过（退出码 0）。执行命令为 `pwsh -NoProfile -File scripts/validate-foundation.ps1`、`pwsh -NoProfile -File tests/development/test-session-evidence.ps1`、`python -B tests/development/test-codex-agent-config.py`。主应用此前已验证离线 SQLite 写回执与双 NTFS 卷的合成恢复。 [写回执验证](https://github.com/origami00/Visual_Story_Studio/actions/runs/45121792213) · [双卷 D09 恢复](https://github.com/origami00/Visual_Story_Studio/pull/35) |
+| Git / PR / CI | 本轮分支 `codex/text-development-panel-20261125` 的主干基线为 [`225a54f`](https://github.com/origami00/Visual_Story_Studio/commit/225a54fdc5a3c1690175b1982a65d27c76cecad8)。旧实装优先计划 #34 和跨版本卸载工作 #61 均已关闭。十项驾驶舱专属工作流已停用。`validate-foundation` 为合入必需检查。 [PR #34](https://github.com/origami00/Visual_Story_Studio/pull/34) · [PR #61](https://github.com/origami00/Visual_Story_Studio/pull/61) |
+| 风险与阻塞 | 含 `document.rename` 收据的项目整包仍待验证捕获、离线恢复及独立激活。未知或外部 D10 载荷沿用准入限制。 |
+| 待决策事项 | 本轮无新增待决策事项。 |
+| 下一步 | B03 在受信合成宿主执行 `document.rename`，核对恢复后回执、主操作、正文修订和激活代次。G02 对应固定提交复核。 [P0-02 正式接续](https://chatgpt.com/space/page_82b82645ff5c8191bbf6902a393295b7) |
+
+[统一开发任务板](DEVELOPMENT_TASK_BOARD.md) · [接续入口](PROJECT_HANDOVER.md)
+
+## 历史快照 · 2026-11-23 及以前
+
+以下记录按当时的提交、验收范围与日期保存。
 
 ## 三条主线 · 2026-11-23
 

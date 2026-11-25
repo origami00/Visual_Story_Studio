@@ -16,7 +16,7 @@
 
 本任务以 Rust 1.100.0 MSVC x64，在独立 Cargo 解析图中验证 Axum 0.8.9、Tokio 1.54.1、Serde 1.0.229、SQLx 0.9.1 与 bundled SQLite 3.54.1。按 RUSTSEC-2026-0459 更新候选锁图到 `libsqlite3-sys 0.40.0`，Windows Debug 和 Release 各运行 5 项并通过。[公告](https://rustsec.org/advisories/RUSTSEC-2026-0459.html)版本、启用的 feature、源文件及 Cargo.lock 可从[复现说明](../audits/ddp00-round-probe/README.md)回读。依赖图未引入主应用的 rusqlite。合成数据库存放在进程内存或每用例独立临时目录，Axum 只使用 IPv4 回环动态端口。
 
-T01 原始探针使用 Serde 1.0.228，在本机 Debug 和 Release 各通过 1 项。T02 原始探针使用独立锁文件，本机锁定重放通过 3 项。共同解析图使用 Serde 1.0.229，增加 Axum 处理器内的 SQLx 查询、两项目约束试验和 WAL 目标冲突的字节对账。首次组合探针使用 SQLx 0.9.0，复跑记录已按锁版本分别保存。可用性说明限于探针所执行的路径。远端复现使用 `.github/workflows/ddp00-round-compatibility-windows.yml`，只在涉及探针的 PR 上执行一个 Windows x64 作业，继续使用现有 `validate-foundation` 作为主干必需门禁。
+T01 原始探针使用 Serde 1.0.228，在本机 Debug 和 Release 各通过 1 项。T02 原始探针使用独立锁文件，本机锁定重放通过 3 项。共同解析图使用 Serde 1.0.229，增加 Axum 处理器内的 SQLx 查询、两项目约束试验和 WAL 目标冲突的字节对账。首次组合探针使用 SQLx 0.9.0，复跑记录已按锁版本分别保存。可用性说明限于探针所执行的路径。历史远端复现使用[原 Windows 兼容性工作流](https://github.com/origami00/Visual_Story_Studio/blob/225a54fdc5a3c1690175b1982a65d27c76cecad8/.github/workflows/ddp00-round-compatibility-windows.yml)。该专项已于 2026-11-25 退出调度。
 
 ## ROUND 消费顺序
 
