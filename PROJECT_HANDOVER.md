@@ -4,7 +4,7 @@
 
 从[文字开发面板](PROJECT_STATUS.md)读取本轮八项记录，再按[统一开发任务板](DEVELOPMENT_TASK_BOARD.md)领取依赖已满足的任务。每轮在资料空间归档含固定提交、实际命令、测试和 PR/CI 来源的 A–G 报告。 [资料空间文字开发面板](https://chatgpt.com/space/page_bedd2f2b71d08191a7c36201b23fab43)
 
-主应用接续 `P0-02-COMMAND-RECOVERY`。[PR #55](https://github.com/origami00/Visual_Story_Studio/pull/55) 已验证写收据、操作和文档修订在离线数据库文件中的恢复。[PR #35](https://github.com/origami00/Visual_Story_Studio/pull/35) 已验证合成 D09 资产的双 NTFS 卷恢复与激活。当前任务在受信合成项目包中执行 `document.rename`，经 `restore_offline` 复查旧绑定，再独立确认目标激活与代次。主应用 Windows 云端验收按实际提交记录。 [P0-02 正式接续](https://chatgpt.com/space/page_82b82645ff5c8191bbf6902a393295b7)
+主应用接续 `P0-02-COMMAND-RECOVERY`。#55 已验证离线数据库文件中的写回执，#35 已验证双 NTFS 卷 D09 合成资产恢复。#63 的 schema-4 `test + command-preview` 切片已在受信宿主验证内联 `document.rename` 的整包捕获、离线恢复、重开回读与独立激活。固定提交 `764b9ce74742725693b90fae1366940363c0e215` 的云端命令预览通过 21 项，默认 Runner 通过 91 项，D09 双 NTFS 专项另行通过 1 项。正式调用者身份和真实项目恢复仍按独立契约验收。 [主应用 PR #63](https://github.com/origami00/Visual_Story_Studio/pull/63) · [Windows 验证](https://github.com/origami00/Visual_Story_Studio/actions/runs/45548031418) · [P0-02 正式接续](https://chatgpt.com/space/page_82b82645ff5c8191bbf6902a393295b7)
 
 ## 历史接续 · 2026-11-23
 

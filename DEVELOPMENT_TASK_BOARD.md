@@ -2,7 +2,7 @@
 
 ## 当前派发 · 2026-11-25
 
-从[文字开发面板](PROJECT_STATUS.md)读取每轮交付、Git/CI 证据和接续条件。P0-02-COMMAND-RECOVERY 当前验证命令写入后的合成项目整包捕获、离线恢复与独立激活。主线 B 采用文字交付，实装部分退出派发。
+从[文字开发面板](PROJECT_STATUS.md)读取本轮固定提交、工作区和 PR/CI 证据。P0-02-COMMAND-RECOVERY 已在受信合成宿主验证内联 `document.rename` 的包捕获、离线恢复与独立激活。主线 B 采用文字交付，实装部分退出派发。
 
 ## 任务与验收记录
 
@@ -39,7 +39,7 @@ FND-005 已按验收包所列 Windows x64 Foundation 范围验收。11 月 15 �
 | P0-02 | A | B01 | G02 | in_progress | 固定 SQL、迁移与工具链 | 五个源归档按版本核验，D10 V0.3 的 33+25+9 项测试和 Windows 驱动探针通过。[源码证据](docs/development/reports/2026-11-16-g1-acceptance-development-report.md#p0-02-源码证据) |
 | P0-02-RUNNER | A | B03 | G02 | review | G1、固定 001/002/003、Windows 驱动兼容 | [PR #24](https://github.com/origami00/Visual_Story_Studio/pull/24) 固定 head `72d8a552dc54698a38ed8b295a537c8fa574b7c7`。已绑定并登记的合成项目库通过 G02 的 MR-01..14。生产绑定及无身份历史库接纳待决定。 |
 | P0-02-COMMAND | A | C03 | G03 | in_progress | P0-02-RUNNER | [PR #49](https://github.com/origami00/Visual_Story_Studio/pull/49) 已合入。Development/Staging 已有受信 `CommandService` 合成预览，保留 ADR-009 回放、事务及权限约束。正式调用者身份和 Tauri/CLI 入口仍按后续任务推进。 |
-| P0-02-COMMAND-RECOVERY | A | B03 | G02 | in_progress | 受信合成命令预览与已批准的 P0-03 项目包契约 | [#55 写回执离线库](https://github.com/origami00/Visual_Story_Studio/pull/55) 与 [#35 双卷 D09](https://github.com/origami00/Visual_Story_Studio/pull/35) 已合入。当前以 `document.rename` 验证整包捕获、离线恢复与独立激活。 [P0-02 正式接续](https://chatgpt.com/space/page_82b82645ff5c8191bbf6902a393295b7) |
+| P0-02-COMMAND-RECOVERY | A | B03 | G02/G03 | in_progress | 受信合成命令预览与已批准的 P0-03 项目包契约 | [#55 写回执离线库](https://github.com/origami00/Visual_Story_Studio/pull/55) 和 [#35 双卷 D09](https://github.com/origami00/Visual_Story_Studio/pull/35) 已合入。[#63 整包切片](https://github.com/origami00/Visual_Story_Studio/pull/63) 的合成改名回执在包捕获、离线恢复与独立激活后可回读。 [固定提交的云端命令验证](https://github.com/origami00/Visual_Story_Studio/actions/runs/45548031418/job/138982230782) |
 | P0-02-INTERFACES | A | C04 | G03 | blocked | P0-02-COMMAND | Tauri/CLI 统一服务与授权 |
 | P0-02-RECOVERY | A | B03 | G02 | blocked | P0-02-RUNNER | 合成旧版夹具先行；真实项目副本须另行授权 |
 | P0-02-GLOBAL | A | B02 | G02 | blocked | FND-011、物理模型审查 | D04–D09 全量 DDL、迁移、ER、跨域测试 |
