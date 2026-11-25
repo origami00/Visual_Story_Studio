@@ -2,6 +2,8 @@
 
 任务为 P0-02-COMMAND，C03 主责，G03 独立复核。本文提出合成项目的实施与验收范围，状态为 `proposed`。采用基线 `787240c4ceb3fd485923988183c4baa8cad60218` 的冻结逻辑和固定迁移。 [统一路线图](UNIFIED_DEVELOPMENT_ARCHITECTURE_V1.md) · [ADR-009](https://chatgpt.com/space/page_81d238e552fc8191a0ac0739dca244c0) · [D10 V0.3](https://chatgpt.com/space/page_34d7321f3a308191a304ae1377d8d868)
 
+2026-11-25 接续。已合入的合成 Windows 预览支持 `project.summary` 与用户 `document.rename`。进入主应用正常调用路径前，需把当前操作者、项目绑定和编辑会话授权接到受信原生宿主。当前提案与可运行的信封样例见 [P0-05 首条原生业务调用契约](P0-05-NATIVE-COMMAND-CONTRACT.md)。下列准入事实与矩阵保留制定时的范围。
+
 ## 准入事实
 
 - PR #24 将真实 Windows MigrationRunner 合入主干，范围为可信绑定的合成项目 001–003，已有 MR-01 至 MR-14 的独立证据。PR #26 合入固定 004 和三环境预检，PR #29 合入固定 001 的离线合成接纳。 [PR #24](https://github.com/origami00/Visual_Story_Studio/pull/24) · [PR #26](https://github.com/origami00/Visual_Story_Studio/pull/26) · [PR #29](https://github.com/origami00/Visual_Story_Studio/pull/29)
