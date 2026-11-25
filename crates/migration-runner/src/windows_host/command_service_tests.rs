@@ -1248,17 +1248,22 @@ fn repeated_edits_preserve_session_sequence_and_the_inverse_titles_through_packa
         );
     }
 
-    // Read in operation order and snapshot every sealed receipt field,
-    // including the original operation ID and request hash.
-    let history = |db: &rusqlite::Connection| -> Result<Vec<Vec<SqlValue>>> {
+    // Read the document, both full-table counts and every sealed receipt
+    // alongside its primary edit in one query at each observation point.
+    let snapshot = |db: &rusqlite::Connection| -> Result<Vec<Vec<SqlValue>>> {
         let mut query = db
             .prepare(
-                "SELECT r.*, o.sequence_no, o.operation_data_json, o.inverse_data_json
+                "SELECT r.*, o.*, r.command_id AS sealed_command_id,
+                    d.title AS document_title, d.revision AS document_revision,
+                    d.updated_at AS document_updated_at,
+                    (SELECT count(*) FROM command_receipts) AS receipt_count,
+                    (SELECT count(*) FROM edit_operations) AS operation_count
                FROM command_receipts r JOIN edit_operations o
                  ON o.id=r.operation_id AND o.command_id=r.command_id
                 AND o.environment_id=r.environment_id AND o.project_id=r.project_id
                 AND o.session_id=r.session_id AND o.transaction_id=r.transaction_id
                 AND o.operation_group_id=r.operation_group_id AND o.operation_type=r.command_type
+               JOIN documents d ON d.id=o.target_id
               WHERE o.session_id='editor' AND o.source='user' AND o.target_type='document'
                 AND o.target_id='doc' AND o.operation_type='document.rename'
               ORDER BY o.sequence_no",
@@ -1266,14 +1271,14 @@ fn repeated_edits_preserve_session_sequence_and_the_inverse_titles_through_packa
             .code(SQL)?;
         let columns = query.column_count();
         let mut rows = query.query([]).code(SQL)?;
-        let mut snapshot = Vec::new();
+        let mut records = Vec::new();
         let mut primary_ids = std::collections::HashSet::new();
         for (id, sequence, old_title, new_title, reply) in expected {
             let row = rows
                 .next()
                 .code(SQL)?
                 .expect("missing primary edit and receipt");
-            assert_eq!(row.get::<_, String>("command_id").unwrap(), id);
+            assert_eq!(row.get::<_, String>("sealed_command_id").unwrap(), id);
             assert!(primary_ids.insert(row.get::<_, String>("operation_id").unwrap()));
             assert_eq!(
                 row.get::<_, String>("result_json").unwrap(),
@@ -1292,7 +1297,7 @@ fn repeated_edits_preserve_session_sequence_and_the_inverse_titles_through_packa
                 row.get::<_, String>("inverse_data_json").unwrap(),
                 json!({"title":old_title}).to_string()
             );
-            snapshot.push(
+            records.push(
                 (0..columns)
                     .map(|column| row.get(column))
                     .collect::<rusqlite::Result<Vec<_>>>()
@@ -1300,14 +1305,16 @@ fn repeated_edits_preserve_session_sequence_and_the_inverse_titles_through_packa
             );
         }
         assert!(rows.next().code(SQL)?.is_none());
-        Ok(snapshot)
+        Ok(records)
     };
     let registration = &project.registration_id;
     let before = host
-        .run_bound_read(registration, project.generation, |db, _| history(db))
+        .run_bound_read(registration, project.generation, |db, _| snapshot(db))
         .unwrap();
-    let final_state = ("Second title".into(), 3, 2, 2);
-    assert_eq!(document_state(&host, &project), final_state);
+    assert_eq!(
+        document_state(&host, &project),
+        ("Second title".into(), 3, 2, 2)
+    );
     let source_binding = Registry::open(&host)
         .unwrap()
         .binding(registration)
@@ -1353,7 +1360,7 @@ fn repeated_edits_preserve_session_sequence_and_the_inverse_titles_through_packa
             .is_none()
     );
     let db = crate::connect(&ready.final_root.join(DATABASE), true).unwrap();
-    assert_eq!(history(&db).unwrap(), before);
+    assert_eq!(snapshot(&db).unwrap(), before);
     db.close().unwrap();
 
     let restored = host
@@ -1370,10 +1377,18 @@ fn repeated_edits_preserve_session_sequence_and_the_inverse_titles_through_packa
             .root_path,
         ready.final_root
     );
-    assert_eq!(document_state(&host, &restored), final_state);
+    let assert_unchanged = |point: &str| {
+        let actual = host
+            .run_bound_read(registration, restored.generation, |db, _| snapshot(db))
+            .unwrap();
+        assert_eq!(actual, before, "{point}");
+    };
+    assert_unchanged("before the first receipt recovery on the activated package");
     let service = CommandService::new(&host, &restored, permit);
     let latest = service.recover_receipt(second.as_bytes()).unwrap().unwrap();
+    assert_unchanged("after recovering the second receipt");
     let earlier = service.recover_receipt(first.as_bytes()).unwrap().unwrap();
+    assert_unchanged("after recovering the first receipt");
     for (recovered, sealed) in [(&latest, &second_reply), (&earlier, &first_reply)] {
         assert!(recovered.replayed);
         assert_eq!(recovered.result_json, sealed.result_json);
@@ -1382,15 +1397,10 @@ fn repeated_edits_preserve_session_sequence_and_the_inverse_titles_through_packa
             sealed.result_schema_version
         );
     }
-    assert_eq!(document_state(&host, &restored), final_state);
     assert_eq!(service.execute(first.as_bytes()).unwrap(), earlier);
+    assert_unchanged("after retrying the first command");
     assert_eq!(service.execute(second.as_bytes()).unwrap(), latest);
-    assert_eq!(document_state(&host, &restored), final_state);
-    assert_eq!(
-        host.run_bound_read(registration, restored.generation, |db, _| history(db))
-            .unwrap(),
-        before
-    );
+    assert_unchanged("after retrying the second command");
 }
 
 #[test]
