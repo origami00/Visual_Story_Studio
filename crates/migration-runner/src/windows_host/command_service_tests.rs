@@ -380,6 +380,16 @@ fn inline_rename_package_restores_offline_then_activates_with_its_sealed_receipt
             "command-recovered",
         )
         .unwrap();
+    drop(host);
+    let host = fixture.host().with_inline_rename_recovery().unwrap();
+    let OfflineRecovery::Ready(recorded) = host
+        .recover_offline_restore(&offline.operation_id, false)
+        .unwrap()
+    else {
+        panic!("reopened host did not recover the published offline package");
+    };
+    assert_eq!(*recorded, offline);
+    let offline = *recorded;
     assert_eq!(
         Registry::open(&host).unwrap().binding(id).unwrap(),
         previous
@@ -482,12 +492,13 @@ fn inline_rename_package_rejects_unrecognized_history_and_preserves_move_policy(
             "{failure:?}"
         );
         assert!(host.recover_capture(&capture_id, false).is_err());
-        assert!(
-            !fixture
-                .projects()
-                .join(format!("capture-{capture_id}"))
-                .exists()
-        );
+        for prefix in [".capture-stage-", "capture-"] {
+            let path = fixture.projects().join(format!("{prefix}{capture_id}"));
+            assert!(
+                native_files::absent(&path).unwrap(),
+                "unexpected capture path {path:?}"
+            );
+        }
     };
     for invalid in [
         r#"{"title":"Old title","asset_ref":"assets/file"}"#,
