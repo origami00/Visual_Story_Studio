@@ -11,6 +11,70 @@ fn permit(_: CommandAccess<'_>) -> Option<CommandPrincipal> {
 }
 
 #[test]
+fn documented_native_rename_example_matches_the_private_command_service() {
+    let contract: serde_json::Value = serde_json::from_str(include_str!(
+        "../../contracts/document-rename-v1.schema.json"
+    ))
+    .unwrap();
+    let mut envelope = contract["examples"][0].clone();
+    let expected_result = &contract["$defs"]["renameResult"]["examples"][0];
+    let fixture = Fixture::new(Environment::Development);
+    let host = fixture.initialize();
+    let project = host
+        .new_project(
+            &new_operation_id().unwrap(),
+            "native-contract",
+            "Synthetic project",
+        )
+        .unwrap();
+    seed_document(&host, &project);
+    *envelope
+        .get_mut("project_id")
+        .expect("documented project ID") = json!(project.project_id);
+    let request = serde_json::to_vec(&envelope).unwrap();
+    let service = CommandService::new(&host, &project, permit);
+
+    for (field, value) in [
+        ("/payload/expected_revision", json!(1.0)),
+        ("/payload/title", json!("   ")),
+        ("/payload/title", json!("字".repeat(1366))),
+    ] {
+        let mut invalid = envelope.clone();
+        *invalid.pointer_mut(field).expect("documented field") = value;
+        assert_eq!(
+            service
+                .execute(&serde_json::to_vec(&invalid).unwrap())
+                .unwrap_err()
+                .code,
+            ErrorCode::CommandInvalid,
+            "{field} must pass the raw native checks"
+        );
+    }
+    assert_eq!(service.recover_receipt(&request).unwrap(), None);
+    let first = service.execute(&request).unwrap();
+    assert!(!first.replayed);
+    assert_eq!(first.result_schema_version, 1);
+    assert_eq!(
+        &serde_json::from_str::<serde_json::Value>(&first.result_json).unwrap(),
+        expected_result
+    );
+
+    envelope["transport"] = json!({"retry_count": 1});
+    let retry = serde_json::to_vec(&envelope).unwrap();
+    let recovered = service.recover_receipt(&retry).unwrap().unwrap();
+    assert!(recovered.replayed);
+    assert_eq!(recovered.result_schema_version, first.result_schema_version);
+    assert_eq!(recovered.result_json, first.result_json);
+    assert_eq!(service.execute(&retry).unwrap(), recovered);
+
+    let denied = CommandService::new(&host, &project, |_| None);
+    assert_eq!(
+        denied.recover_receipt(&retry).unwrap_err().code,
+        ErrorCode::CommandPermissionDenied
+    );
+}
+
+#[test]
 fn summary_replays_the_sealed_result_after_reopening() {
     let fixture = Fixture::new(Environment::Development);
     let host = fixture.initialize();

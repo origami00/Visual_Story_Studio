@@ -1,0 +1,193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "P0-05 document.rename v1 native command contract proposal",
+  "description": "结构校验用于提案中的单一业务命令。原始请求字节、原生宿主绑定和当前授权按配套契约复核。",
+  "$ref": "#/$defs/request",
+  "examples": [
+    {
+      "schema_version": 1,
+      "environment_id": "development",
+      "project_id": "selected-project",
+      "command_id": "rename-example-001",
+      "command_type": "document.rename",
+      "payload": {
+        "document_id": "doc",
+        "session_id": "editor",
+        "expected_revision": 1,
+        "title": "第二稿"
+      }
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "原生 identifier 还要求首尾无空白且不含控制字符。"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "not": {
+        "pattern": "\\u0000"
+      },
+      "description": "原生校验按 UTF-8 至多 4096 字节，且去除首尾空白后非空。"
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "environment_id",
+        "project_id",
+        "command_id",
+        "command_type",
+        "payload"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "environment_id": {
+          "$ref": "#/$defs/id"
+        },
+        "project_id": {
+          "$ref": "#/$defs/id"
+        },
+        "command_id": {
+          "$ref": "#/$defs/id"
+        },
+        "command_type": {
+          "const": "document.rename"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "document_id",
+            "session_id",
+            "expected_revision",
+            "title"
+          ],
+          "properties": {
+            "document_id": {
+              "$ref": "#/$defs/id"
+            },
+            "session_id": {
+              "$ref": "#/$defs/id"
+            },
+            "expected_revision": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "title": {
+              "$ref": "#/$defs/title"
+            }
+          }
+        },
+        "transport": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "timestamp_ms": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            "retry_count": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          }
+        }
+      }
+    },
+    "renameResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "document_id",
+        "title",
+        "revision"
+      ],
+      "properties": {
+        "document_id": {
+          "$ref": "#/$defs/id"
+        },
+        "title": {
+          "$ref": "#/$defs/title"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 9007199254740991
+        }
+      },
+      "examples": [
+        {
+          "document_id": "doc",
+          "title": "第二稿",
+          "revision": 2
+        }
+      ]
+    },
+    "reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "result_json",
+        "result_schema_version",
+        "replayed"
+      ],
+      "properties": {
+        "result_json": {
+          "type": "string",
+          "contentMediaType": "application/json",
+          "contentSchema": {
+            "$ref": "#/$defs/renameResult"
+          }
+        },
+        "result_schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "replayed": {
+          "type": "boolean"
+        }
+      }
+    },
+    "recovery": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/reply"
+            },
+            {
+              "properties": {
+                "replayed": {
+                  "const": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
