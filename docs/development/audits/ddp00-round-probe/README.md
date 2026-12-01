@@ -36,4 +36,4 @@ cargo +1.100.0 test --locked --release --target x86_64-pc-windows-msvc -j 1 -- -
 
 探针的交付范围到端口生命周期和合成库约束。后续验收覆盖应用级身份授权、进程重启、在途请求排空、原子发布、异常终止与正式迁移恢复。快照用例对应 `VACUUM INTO`，SQLite Online Backup API 由后续选定的备份机制决定验证范围。
 
-远端复现范围为 [.github/workflows/ddp00-round-compatibility-windows.yml](../../../../.github/workflows/ddp00-round-compatibility-windows.yml)。该作业在涉及探针文件的 PR 上运行相同锁文件和测试，不发布产物或使用创作数据。
+历史 Windows 兼容性验证由[当时的工作流定义](https://github.com/origami00/Visual_Story_Studio/blob/225a54fdc5a3c1690175b1982a65d27c76cecad8/.github/workflows/ddp00-round-compatibility-windows.yml)运行。主线 B 已于 2026-11-25 转为文字交付。

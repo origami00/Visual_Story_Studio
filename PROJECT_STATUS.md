@@ -1,4 +1,25 @@
-# Visual Story Studio 项目状态
+# Visual Story Studio 文字开发面板
+
+## 当前轮次 · 2026-11-25
+
+所有者于 2026-11-25 决定，主线 B 每轮只交付文字面板。按原设计附录 A 的八项内容记录研发事实，并关联当轮 A–G 开发报告。 [本轮 A–G](https://chatgpt.com/space/page_f97afa60eeb881918154f662a34f78a1) · [资料空间文字开发面板](https://chatgpt.com/space/page_bedd2f2b71d08191a7c36201b23fab43) · [面板规范附录 A](https://chatgpt.com/space/page_6af8c6bf787881918c1ea0a78cca0d43)
+
+| 栏目 | 本轮记录 |
+|---|---|
+| 项目与阶段 | 单人开发，仓库所有者决策，Codex 在云端与本机 Windows 执行。A 主应用推进 P0-02 命令恢复与 P0-03 项目包契约。B 按轮交付文字面板。C 本轮由 B03 实施、G02/G03 复核主应用切片，F01 维护仓库交付入口。 |
+| 任务状态 | `P0-02-COMMAND-RECOVERY` 为 `in_progress`。#63 已进入审查，含内联 `document.rename` 收据的合成整包已完成捕获、离线恢复、重开回读和显式激活验证。主线 B 的实装开发、打包、签名、安装与跨版本验收已终止，原未交付范围记为 `deferred`。 |
+| 本轮交付 | #62 建立文字面板入口，撤下四个驾驶舱工作流定义。GitHub 已停用十项驾驶舱专属工作流，旧 #34 和 #61 均已关闭。#63 在 schema-4 的受信合成 Windows 宿主中校验内联改名历史，覆盖 12 个收据字段、主操作正逆数据、标题与修订、激活代次和原包文件保全。 [文档差异](https://github.com/origami00/Visual_Story_Studio/pull/62/files) · [主应用差异](https://github.com/origami00/Visual_Story_Studio/pull/63/files) |
+| 验证证据 | #62 本机 `scripts/validate-foundation.ps1`、`tests/development/test-session-evidence.ps1`、`python -B tests/development/test-codex-agent-config.py` 均退出 0。#63 固定提交本机命令预览 21/21、固定 SQL 67/67，云端命令预览 21/21，Staging 和 Production 分别编译通过。默认 Runner 91 项通过，默认轮忽略的 D09 双 NTFS 专项随后单独运行并通过 1 项。 [云端命令专项](https://github.com/origami00/Visual_Story_Studio/actions/runs/45548031418/job/138982230782) · [Runner 与双卷](https://github.com/origami00/Visual_Story_Studio/actions/runs/45548031418/job/138982230607) |
+| Git / PR / CI | 2026-11-25 12:47（北京时间）回读两个开放 PR，主干基线 `225a54f`。文档分支 `codex/text-development-panel-20261125` 的 #62 初始提交为 `8ce1d0fb0df894c1254a3938335db97805131a74`，主应用分支 `codex/p0-command-package-recovery-20261125` 的 #63 在 `764b9ce74742725693b90fae1366940363c0e215`。两棵本机工作树在上述提交后回读均干净。这两个提交的必需检查 `validate-foundation` 均通过。后续提交按 PR 检查页回读。 [#62 检查](https://github.com/origami00/Visual_Story_Studio/pull/62/checks) · [#62 初始 Foundation](https://github.com/origami00/Visual_Story_Studio/actions/runs/45546837412) · [#63 检查](https://github.com/origami00/Visual_Story_Studio/pull/63/checks) · [#63 Foundation](https://github.com/origami00/Visual_Story_Studio/actions/runs/45548031425) |
+| 风险与阻塞 | #63 的整包预览限于 schema-4、`test + command-preview` 和可证明完全内联的改名历史。默认捕获、MOVE、Production 以及未知或外部 D10 载荷沿用原准入限制。正式调用者身份和真实项目恢复仍待单独验收。 |
+| 待决策事项 | 本轮无新增待决策事项。 |
+| 下一步 | 按 #62 后续文档提交回读必需 CI，按 #63 固定提交复核合成恢复证据。两项 PR 合入后核对实际主干提交及对应 CI，再更新本面板。 [P0-02 正式接续](https://chatgpt.com/space/page_82b82645ff5c8191bbf6902a393295b7) |
+
+[统一开发任务板](DEVELOPMENT_TASK_BOARD.md) · [接续入口](PROJECT_HANDOVER.md)
+
+## 历史快照 · 2026-11-23 及以前
+
+以下记录按当时的提交、验收范围与日期保存。
 
 ## 三条主线 · 2026-11-23
 
