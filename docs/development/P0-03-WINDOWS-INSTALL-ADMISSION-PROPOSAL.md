@@ -8,7 +8,7 @@ Owner 已批准 P0-03-01 至 P0-03-05。项目包使用固定布局、按 Window
 
 现有 Rust 宿主从编译环境和内置发布记录做能力预检，设置并读回进程 AppUserModelID，通过 `FOLDERID_LocalAppData` 取得当前用户根，固定目录和 `identity.json` 的身份并检查 owner/DACL，拒绝可执行程序目录和数据根重叠。`WindowsProjectHost::open` 不创建持久对象。显式调用 `initialize_registry_from_setup` 才会消费已匹配的首次设置凭据并建立注册库。项目打开时还须核验已完成的注册声明和当前活动绑定。适配器的签发方、首次安装来源和启动入口由本提案交接。 [Windows 宿主](../../crates/migration-runner/src/windows_host/mod.rs) · [Windows 注册凭据读写](../../crates/migration-runner/src/windows_host/setup.rs) · [注册库验证](../../crates/migration-runner/src/windows_host/registry.rs)
 
-Windows Runner 已有合成项目和子进程中断证据。历史 PR #55 的 Windows 作业记录默认 Runner 91 项通过、1 项忽略，另跑双 NTFS 卷恢复；命令预览 19 项通过，Staging 预览及 Production 构建检查通过。宿主单测使用合成凭据后端与 Windows Temp，原生句柄、ACL、锁和 SQLite 运行在 Windows。真实主应用安装、覆盖安装、业务用户的 LocalAppData/HKCU、实际同步提供程序与 NTFS 断电仍需专门证据。驾驶舱 Staging 登记属另一交付。 [Runner 验证说明](../../crates/migration-runner/README.md) · [Windows 工作流](../../.github/workflows/migration-runner-windows.yml) · [PR #55 Windows 证据](https://github.com/origami00/Visual_Story_Studio/actions/runs/45118586321) · [驾驶舱登记范围](https://github.com/origami00/Visual_Story_Studio/pull/54)
+Windows Runner 已有合成项目和子进程中断证据。历史 PR #55 的 Windows 作业记录默认 Runner 91 项通过、1 项忽略，另跑双 NTFS 卷恢复。命令预览 19 项通过，Staging 预览及 Production 构建检查通过。宿主单测使用合成凭据后端与 Windows Temp，原生句柄、ACL、锁和 SQLite 运行在 Windows。真实主应用安装、覆盖安装、业务用户的 LocalAppData/HKCU、实际同步提供程序与 NTFS 断电仍需专门证据。驾驶舱 Staging 登记属另一交付。 [Runner 验证说明](../../crates/migration-runner/README.md) · [Windows 工作流](../../.github/workflows/migration-runner-windows.yml) · [PR #55 Windows 证据](https://github.com/origami00/Visual_Story_Studio/actions/runs/45118586321) · [驾驶舱登记范围](https://github.com/origami00/Visual_Story_Studio/pull/54)
 
 ## 环境与路径
 
@@ -18,7 +18,7 @@ Windows Runner 已有合成项目和子进程中断证据。历史 PR #55 的 Wi
 | Staging（`staging-host`） | `com.visualstorystudio.desktop.staging` | `0x56535353` |
 | Production（`production-host`） | `com.visualstorystudio.desktop.production` | `0x56535350` |
 
-每环境的程序目录、快捷方式、升级标识和发布渠道分别核验。每用户的持久根为 `LocalAppData/VisualStoryStudio/<AppUserModelID>/`，包含本环境的 `identity.json`、配置、日志、缓存和注册存储。注册库、锁及默认项目包父目录位于 `projects/`；已登记的 MOVE 包可能位于其他合规 NTFS 目录。HKCU 凭据也按同一 AppUserModelID 分开。工作目录、命令参数、环境变量或前端字段均无权切换编译环境或指派数据根。FND-009 的 fixture ID 仅适用于隔离夹具。P0-08 应核对安装包、渠道、展示版本与内置稳定能力记录。 [FND-009 环境隔离](ENVIRONMENT_ISOLATION.md) · [宿主发布记录](../../crates/migration-runner/README.md)
+每环境的程序目录、快捷方式、升级标识和发布渠道分别核验。每用户的持久根为 `LocalAppData/VisualStoryStudio/<AppUserModelID>/`，包含本环境的 `identity.json`、配置、日志、缓存和注册存储。注册库、锁及默认项目包父目录位于 `projects/`。已登记的 MOVE 包可能位于其他合规 NTFS 目录。HKCU 凭据也按同一 AppUserModelID 分开。工作目录、命令参数、环境变量或前端字段均无权切换编译环境或指派数据根。FND-009 的 fixture ID 仅适用于隔离夹具。P0-08 应核对安装包、渠道、展示版本与内置稳定能力记录。 [FND-009 环境隔离](ENVIRONMENT_ISOLATION.md) · [宿主发布记录](../../crates/migration-runner/README.md)
 
 ## 正常入口
 
@@ -30,8 +30,8 @@ Windows Runner 已有合成项目和子进程中断证据。历史 PR #55 的 Wi
 ## 覆盖安装与异常处理
 
 - 覆盖安装仅切换同环境程序文件、快捷方式和安装元数据。安装程序先确认旧进程已退出以及程序目录与持久根分离。保全 `identity.json`、HKCU 已完成声明、注册库、锁及文件身份、活动代次、已登记项目包及其数据库、sidecar、资产、备份、配置和日志。处于其他合规位置的已登记项目包也按原绑定保留。更新后由宿主验证旧绑定。安装过程本身不创建 Project 或自动执行业务数据迁移。 [环境隔离](ENVIRONMENT_ISOLATION.md) · [活动注册与代次](P0-03-PROJECT-PACKAGE-AND-ACTIVATION-PROPOSAL.md#3-本机可信注册和事务)
-- 发现旧安装、部分设置、未完成声明、归属与文件身份差异、注册库缺失或损坏、同步归属不可确认、恢复结果不明时，停止写入并保留程序安装记录、声明、记录中的文件身份与现场材料。已经持久化的未完成 `RegistryClaim` 进入人工诊断。若原设置已完整提交但回执丢失，重新走既有用户入口核验已完成声明与注册库；确认后使用原绑定。只剩环境根或首次凭据时，应保全原安装事务证据，具体续办流程待设计。诊断以稳定错误码和证据位置为主，避免披露项目内容。 [初始化与恢复限制](../../crates/migration-runner/README.md)
-- 覆盖安装失败时，仅在确认旧程序与现有注册库及项目谱系兼容后才考虑回退程序。未经确认时停止业务入口，保存原库、sidecar 和安装日志，按现有维护流程诊断。旧程序可能无法读取较新注册库格式，程序可启动也不代表项目可写。 [注册库格式及恢复边界](../../crates/migration-runner/README.md)
+- 发现旧安装、部分设置、未完成声明、归属与文件身份差异、注册库缺失或损坏、同步归属不可确认、恢复结果不明时，停止写入并保留程序安装记录、声明、记录中的文件身份与现场材料。已经持久化的未完成 `RegistryClaim` 进入人工诊断。若原设置已完整提交但回执丢失，重新走既有用户入口核验已完成声明与注册库，确认后使用原绑定。只剩环境根或首次凭据时，应保全原安装事务证据，具体续办流程待设计。诊断以稳定错误码和证据位置为主，避免披露项目内容。 [初始化与恢复限制](../../crates/migration-runner/README.md)
+- 覆盖安装失败时，仅在确认旧程序与现有注册库及项目谱系兼容后才考虑回退程序。未经确认时停止业务入口，保存原库、sidecar 和安装日志，按现有维护流程诊断。旧程序可能无法读取较新注册库格式。程序启动后仍须验证项目写入准入。 [注册库格式及恢复边界](../../crates/migration-runner/README.md)
 
 ## 独立 Windows 验收
 
@@ -41,10 +41,10 @@ Windows Runner 已有合成项目和子进程中断证据。历史 PR #55 的 Wi
 |---|---|
 | 三环境首装及首启 | 各自产生唯一匹配 SID/环境的已完成声明和注册库，凭据只消费一次。单独发起合成 NEW，再启动读得相同活动绑定。 |
 | 同用户三环境共存和第二用户登录 | 六个有方向的跨环境访问拒绝并保持文件摘要及活动代次。第二用户的 HKCU 与 LocalAppData 独立，提权交接应在目标用户签发。 |
-| 同环境覆盖安装 | 只更新指定环境程序与安装元数据。旧绑定、标记、声明、注册库和锁的身份保留；数据库、sidecar 和受管资产在首个明确业务写入前保持原字节。 |
+| 同环境覆盖安装 | 只更新指定环境程序与安装元数据。旧绑定、标记、声明、注册库和锁的身份保留。数据库、sidecar 和受管资产在首个明确业务写入前保持原字节。 |
 | 重装、修复和缺失证据 | 模拟已登记安装丢失注册库、声明或标记，以及错 SID、换文件、错环境、安装路径重叠，均停止准入且不重新签发。 |
-| 首装并发及中断 | 在凭据持久化后、声明创建后、初始化中和完成记录写入后中止。并发只允许一个声明；部分状态保留，已完成而丢回执可由正常入口确认，整个过程无第二次项目创建。 |
-| 预检拒绝和升级回退 | 不支持的发布能力在建立用户数据前被拒；覆盖失败验证既有数据保全。较旧程序接触不兼容注册格式时停止项目准入。 |
+| 首装并发及中断 | 在凭据持久化后、声明创建后、初始化中和完成记录写入后中止。并发时只允许一个声明。保留部分状态。已完成且回执丢失时，由正常入口确认。整个过程无第二次项目创建。 |
+| 预检拒绝和升级回退 | 不支持的发布能力在建立用户数据前被拒。覆盖失败时验证既有数据保全。较旧程序接触不兼容注册格式时停止项目准入。 |
 
 ## 待决定与交付边界
 
