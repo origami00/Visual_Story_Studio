@@ -1,0 +1,51 @@
+name: P0-06 Workspace Prototype Windows
+
+on:
+  pull_request:
+    paths:
+      - 'docs/development/prototypes/p0-06-workspace/**'
+      - '.github/workflows/p0-06-workspace-prototype-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workspace-browser:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: docs/development/prototypes/p0-06-workspace
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: '11.7.0'
+          run_install: false
+
+      - name: Install the frozen prototype toolchain
+        run: pnpm install --frozen-lockfile --registry=https://registry.npmjs.org
+
+      - name: Type-check the React prototype
+        run: pnpm typecheck
+
+      - name: Test workspace state transitions
+        run: pnpm test
+
+      - name: Build the prototype
+        run: pnpm build
+
+      - name: Verify the prototype in installed Edge
+        run: pnpm browser
