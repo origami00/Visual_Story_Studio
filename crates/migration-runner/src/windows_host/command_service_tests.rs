@@ -50,28 +50,39 @@ fn documented_native_rename_example_matches_the_private_command_service() {
             "{field} must pass the raw native checks"
         );
     }
-    assert_eq!(service.recover_receipt(&request).unwrap(), None);
+    let missing = service.recover_receipt(&request).unwrap();
+    assert_eq!(serde_json::to_string(&missing).unwrap(), "null");
+
     let first = service.execute(&request).unwrap();
-    assert!(!first.replayed);
-    assert_eq!(first.result_schema_version, 1);
     assert_eq!(
         &serde_json::from_str::<serde_json::Value>(&first.result_json).unwrap(),
         expected_result
     );
+    assert_eq!(
+        serde_json::to_value(&first).unwrap(),
+        json!({
+            "result_json": first.result_json,
+            "result_schema_version": 1,
+            "replayed": false,
+        })
+    );
 
     envelope["transport"] = json!({"retry_count": 1});
     let retry = serde_json::to_vec(&envelope).unwrap();
-    let recovered = service.recover_receipt(&retry).unwrap().unwrap();
-    assert!(recovered.replayed);
-    assert_eq!(recovered.result_schema_version, first.result_schema_version);
-    assert_eq!(recovered.result_json, first.result_json);
-    assert_eq!(service.execute(&retry).unwrap(), recovered);
+    let expected_replay = json!({
+        "result_json": first.result_json,
+        "result_schema_version": 1,
+        "replayed": true,
+    });
+    let recovered = service.recover_receipt(&retry).unwrap();
+    assert_eq!(serde_json::to_value(&recovered).unwrap(), expected_replay);
+    let replayed = service.execute(&retry).unwrap();
+    assert_eq!(serde_json::to_value(&replayed).unwrap(), expected_replay);
 
     let denied = CommandService::new(&host, &project, |_| None);
-    assert_eq!(
-        denied.recover_receipt(&retry).unwrap_err().code,
-        ErrorCode::CommandPermissionDenied
-    );
+    let error = denied.recover_receipt(&retry).unwrap_err();
+    assert_eq!(error.code, ErrorCode::CommandPermissionDenied);
+    assert_eq!(error.code.as_str(), "COMMAND_PERMISSION_DENIED");
 }
 
 #[test]
