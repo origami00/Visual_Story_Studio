@@ -390,6 +390,11 @@ fn restore_offline_conflicts_and_later_generation_do_not_activate_candidate() {
     );
     fs::remove_file(&candidate_db).unwrap();
     fs::rename(held, candidate_db).unwrap();
+    assert_eq!(
+        host.recover_offline_restore(&operation, false).unwrap(),
+        OfflineRecovery::Ready(Box::new(receipt.clone()))
+    );
+    let source = active_binding(&host, &project.registration_id);
     let moved = host
         .move_project(
             &new_operation_id().unwrap(),
@@ -400,6 +405,7 @@ fn restore_offline_conflicts_and_later_generation_do_not_activate_candidate() {
         )
         .unwrap();
     assert_eq!(moved.generation, receipt.target_generation + 1);
+    assert_stale_offline_recovery(&host, &source, &receipt);
     assert!(host.activate_restored_project(&receipt, 1).is_err());
     assert!(
         host.activate_restored_project(&receipt, moved.generation)
@@ -417,6 +423,45 @@ fn restore_offline_conflicts_and_later_generation_do_not_activate_candidate() {
             .name,
         "Captured title"
     );
+}
+
+fn assert_stale_offline_recovery(
+    host: &WindowsProjectHost,
+    source: &Binding,
+    receipt: &OfflineRestoreReceipt,
+) {
+    let registration = &source.descriptor.registration_id;
+    let current = active_binding(host, registration);
+    assert!(current.descriptor.generation > receipt.target_generation);
+
+    let packages = [&source.root_path, &current.root_path, &receipt.final_root];
+    let snapshot = |path: &Path| {
+        let id = Pin::dir(path, &host.owner).unwrap().id;
+        let files = snapshot_fixture(path)
+            .into_iter()
+            .map(|(relative, bytes)| {
+                let file_id = Pin::offline_file(&path.join(&relative), &host.owner)
+                    .unwrap()
+                    .id;
+                (relative, file_id, bytes)
+            })
+            .collect::<Vec<_>>();
+        (id, files)
+    };
+    let before = packages.map(|path| snapshot(path));
+    for resume in [false, true] {
+        let error = host
+            .recover_offline_restore(&receipt.operation_id, resume)
+            .unwrap_err();
+        assert_eq!(
+            error.detail,
+            "expected active generation changed after offline restore"
+        );
+    }
+    assert_eq!(active_binding(host, registration), current);
+    for (path, expected) in packages.into_iter().zip(before) {
+        assert_eq!(snapshot(path), expected, "{path:?}");
+    }
 }
 
 #[test]
@@ -900,6 +945,7 @@ fn cross_volume_restore_rejects_offline_receipt_after_real_move_of_active_genera
     let current = active_binding(&host, &created.registration_id);
     assert_ne!(before.root_path, current.root_path);
     assert_eq!(current.descriptor.operation_id, moved.operation_id);
+    assert_stale_offline_recovery(&host, &before, &offline);
     assert!(host.activate_restored_project(&offline, 1).is_err());
     assert!(
         host.activate_restored_project(&offline, moved.generation)
