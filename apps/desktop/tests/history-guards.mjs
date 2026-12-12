@@ -45,12 +45,16 @@ export async function run(ctx,chapterExe) {
     window.guardKeys=[]
     window.addEventListener('keydown',e=>{
       if(['F5','KeyR','KeyP','KeyW'].includes(e.code)) {
-        queueMicrotask(()=>window.guardKeys.push([e.code,e.defaultPrevented]))
+        // Retain the native event, then examine it after propagation. A
+        // microtask in the capture listener can run before later listeners.
+        window.guardKeys.push(e)
       }
     },true)
   })
   for(const shortcut of ['F5','Control+r','Control+p','Control+w']) await keys(shortcut)
-  assert.deepEqual(await ctx.page.evaluate(()=>window.guardKeys),[['F5',true],['KeyR',true],['KeyP',true],['KeyW',true]])
+  ctx.evidence.guardKeys=await ctx.page.evaluate(()=>window.guardKeys.map(e=>[e.code,e.defaultPrevented]))
+  console.log('Protected keys after dispatch:',JSON.stringify(ctx.evidence.guardKeys))
+  assert.deepEqual(ctx.evidence.guardKeys,[['F5',true],['KeyR',true],['KeyP',true],['KeyW',true]])
   await ctx.nativeControl('close').completed
   await ctx.page.getByText(/请先完成版本操作/).waitFor()
   assert.equal(await test('name-input').inputValue(),title)

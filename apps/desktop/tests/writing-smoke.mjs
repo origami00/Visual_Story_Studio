@@ -541,7 +541,7 @@ try {
   await persist()
   console.log('PASS',evidence.exits.length-crashes.length,'normal exits,',crashes.length,'verified exercise crashes, disk checks complete')
 } catch(error) {
-  evidence.failure=String(error.stack??error).split('\n').slice(0,9).join('\n').slice(0,1200)
+  evidence.failure=String(error.stack??error).split('\n').slice(0,32).join('\n').slice(0,1800)
   console.error(evidence.failure)
   if (page && !page.isClosed()) {
     await page.screenshot({path:join(root,'diagnostic.png'),timeout:5000}).catch(()=>{})
