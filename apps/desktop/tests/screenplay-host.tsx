@@ -1,9 +1,10 @@
 // Test-only host. No IPC, project files, browser storage or real manuscript.
-import { createElement } from 'react'
+import { createElement, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '../src/studio.css'
 import { ScreenplayStudio } from '../src/screenplay/ScreenplayStudio'
 import type { SaveRequest, SaveReceipt, ScriptHost, ScriptSnapshot } from '../src/screenplay/session'
+import type { ScriptGuard } from '../src/screenplay/useScriptDraft'
 
 if (!import.meta.env.DEV || location.hostname !== '127.0.0.1' ||
     location.pathname !== '/tests/screenplay-fixture.html') {
@@ -67,6 +68,47 @@ const host: ScriptHost = {
 
 const root = createRoot(document.getElementById('studio')!)
 let generation = 0
+let release: (() => void) | undefined
+let gate: Promise<void> | undefined
+let closeCount = 0
+let fileCount = 0
+let guard: ScriptGuard | undefined
+let route = saved
+const delayed: ScriptHost = {
+  async save(request) {
+    if (gate) await gate
+    return host.save(request)
+  },
+  checkReceipt: host.checkReceipt,
+}
+function GuardHarness({ initial }: { initial: ScriptSnapshot }) {
+  const [, report] = useState<ScriptGuard>()
+  return <ScreenplayStudio initial={initial} host={delayed} characters={characters}
+    files={{ write: async () => { fileCount++; return true } }}
+    onGuardChange={next => { guard = next; report(next) }} onClose={() => closeCount++}/>
+}
+function guards() {
+  loseReceipt = false
+  route = structuredClone(saved)
+  root.render(<GuardHarness key={++generation} initial={route}/>)
+}
+function changeProject() {
+  root.render(<GuardHarness key={generation} initial={{ ...route, projectId: 'test-other-project' }}/>)
+}
+function longPassages() {
+  const lines: ScriptSnapshot['lines'] = [
+    { key: 'head', kind: 'scene_heading', text: '甲板' },
+    { key: 'cjk', kind: 'action', text: '风声未停'.repeat(1000) },
+    { key: 'latin', kind: 'action', text: 'Watch'.repeat(1000) },
+    { key: 'cluster', kind: 'action', text: '𠮷野🪶e\u0301\r\n'.repeat(102) },
+    ...Array.from({length: 196}, (_, i) => ({
+      key: 'tail' + i, kind: 'action' as const, text: '第' + i + '条台本提示',
+    })),
+    { key: 'last', kind: 'scene_heading', text: '远岸' },
+  ]
+  root.render(<GuardHarness key={++generation} initial={{ ...saved, lines }}/>)
+  return lines.slice(1, 4)
+}
 function reopen() {
   root.render(createElement(ScreenplayStudio, {
     key: ++generation, initial: structuredClone(saved), host, characters, onClose: () => root.render(null),
@@ -76,6 +118,10 @@ function reopen() {
 Object.assign(window, {
   screenplayFixture: {
     reopen,
+    guards, changeProject, longPassages,
+    pause: () => { gate = new Promise<void>(done => { release = done }) },
+    resume: () => { release?.(); gate = undefined },
+    signals: () => structuredClone({ guard, closeCount, fileCount }),
     state: () => structuredClone({ saved, attempts, commits: commits.size }),
   },
 })

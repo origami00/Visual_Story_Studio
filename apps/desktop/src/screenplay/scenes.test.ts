@@ -24,7 +24,7 @@ it('keeps the preamble outside numbered scenes and closes even empty scenes at t
     ['p', '', 0, 2], ['a', '1', 2, 6], ['e', '5A', 6, 8], ['g', '3', 8, 9],
   ])
   expect(index[0]).toMatchObject({ preamble: true, title: '场前段落' })
-  expect(index[1]).toMatchObject({ preamble: false, title: '外景 · 江湾 · 清晨', manual: false })
+  expect(index[1]).toMatchObject({ preamble: false, title: '外景 · 江湾 · 清晨 · 进站', manual: false })
   expect(index[2].manual).toBe(true)
   expect(sample[6].scene?.number).toBe(' 5A ')
   expect(sceneIndex([heading('h'), heading('i')]).map(scene => scene.end)).toEqual([1, 2])
@@ -50,6 +50,7 @@ it('finds scene metadata, manual numbers and the first matching cue or speech in
   const index = sceneIndex(sample)
   expect(filterScenes(index, ' ').map(hit => hit.targetKey)).toEqual(['p', 'a', 'e', 'g'])
   expect(filterScenes(index, '江湾').map(hit => hit.targetKey)).toEqual(['a'])
+  expect(filterScenes(index, '进站').map(hit => hit.targetKey)).toEqual(['a'])
   expect(filterScenes(index, '清晨').map(hit => hit.targetKey)).toEqual(['a'])
   expect(filterScenes(index, '５ａ').map(hit => hit.targetKey)).toEqual(['e'])
   expect(index[1].speakers).toEqual([{ name: '林叔', key: 'b' }])

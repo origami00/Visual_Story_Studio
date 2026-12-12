@@ -1,0 +1,154 @@
+.sp-studio {
+  display: flex; flex: 1; flex-direction: column; height: 100%; width: 100%;
+  min-width: 0; min-height: 0; background: var(--wall); color: var(--ink);
+  container-type: inline-size; isolation: isolate;
+}
+.sp-top, .sp-title, .sp-top-actions, .sp-tabs, .sp-commands, .sp-status, .sp-confirm,
+.sp-exchange-top, .sp-exchange-actions {
+  display: flex; align-items: center; gap: 5px; flex: none; min-width: 0;
+}
+.sp-top {
+  justify-content: space-between; background: var(--top); padding: 6px 10px; gap: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.sp-title { flex: 1 1 14%; gap: 8px; padding-left: 3px }
+.sp-title .icon { color: var(--orange) }
+.sp-title strong { font-size: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.sp-tabs { gap: 2px; padding: 2px; background: var(--input); border-radius: 4px }
+.sp-top button, .sp-commands button, .sp-exchange button, .sp-confirm button, .sp-invalid button {
+  flex: none; min-height: 27px; padding: 3px 8px;
+}
+.sp-tabs button { color: var(--soft); padding: 3px 15px }
+.sp-tabs button[aria-pressed=true], .sp-tabs button[aria-pressed=true]:enabled:hover,
+.sp-commands button[aria-pressed=true] { color: var(--strong); background: var(--raised) }
+.sp-top-actions { justify-content: end; flex: 1 1 14%; min-width: max-content; gap: 1px }
+.sp-studio button.sp-primary { margin: 0 3px 0 5px; color: var(--on-blue); background: var(--blue); padding-inline: 11px }
+.sp-studio button.sp-primary:enabled:hover { background: var(--select) }
+.sp-commands {
+  flex-wrap: wrap; background: var(--panel); padding: 4px 9px; border-bottom: 1px solid var(--line);
+  gap: 4px;
+}
+.sp-commands select {
+  height: 27px; padding: 0 4px 0 6px; background: var(--input); color: var(--ink);
+  border: 1px solid var(--rule); border-radius: 3px;
+}
+.sp-commands select:disabled { opacity: .65 }
+.sp-commands i { height: 16px; width: 1px; background: var(--rule); margin-inline: 4px }
+.sp-commands button { padding: 4px 6px }
+.sp-hint { margin: 0 5px 0 auto; color: var(--soft); white-space: nowrap }
+.sp-commands .sp-side-toggle { display: none }
+.sp-desk {
+  position: relative; display: grid; grid-template-columns: clamp(200px, 18%, 268px) 1fr clamp(220px, 18%, 270px);
+  gap: 1px; grid-template-rows: minmax(0, 1fr);
+}
+.sp-desk, .sp-proof-wrap { min-height: 0; min-width: 0; flex: 1 }
+.sp-paper-well {
+  min-width: 0; min-height: 0; background: var(--canvas); overflow: auto;
+  overscroll-behavior: contain; scrollbar-gutter: stable;
+}
+.sp-page {
+  width: min(100%, 900px); padding: 24px clamp(12px, 2.6%, 36px) 42vh;
+  margin-inline: auto; font-size: 16px; line-height: 1.83;
+}
+.sp-paragraph {
+  padding: 5px 10px 5px 0; color: var(--copy); border-left: 2px solid transparent; border-radius: 1px;
+}
+.sp-paragraph label {
+  display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 18px; align-items: baseline; cursor: text;
+}
+.sp-paragraph[data-kind=scene_heading] {
+  margin: 24px 0 8px; border-bottom: 1px solid var(--rule); font-weight: 600; color: var(--strong);
+}
+.sp-paragraph[data-kind=scene_heading]:first-child { margin-top: 0 }
+.sp-paragraph[data-active=true] {
+  background: color-mix(in srgb, var(--ring) 8%, transparent);
+  border-left-color: var(--ring);
+}
+.sp-kind {
+  text-align: right; padding-left: 3px; color: var(--muted); font: 12px/1.55 "Microsoft YaHei UI", sans-serif;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.sp-paragraph:is([data-active=true], [data-kind=scene_heading]) .sp-kind { color: var(--ring) }
+.sp-writing { min-width: 0; display: block }
+.sp-annotation {
+  display: block; font-size: 12px; color: var(--soft); font-weight: 400; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.sp-writing textarea {
+  width: 100%; resize: none; display: block; border: 0; padding: 0; overflow-y: hidden; min-height: 1lh;
+  field-sizing: content; color: inherit; line-height: inherit; white-space: pre-wrap; overflow-wrap: anywhere;
+  text-align: inherit; caret-color: var(--ring); tab-size: 4; scroll-margin: 6vh;
+}
+.sp-writing textarea:focus-visible { outline: none }
+.sp-paragraph:focus-within { border-left-color: var(--ring) }
+.sp-writing textarea[readonly] { color: var(--soft) }
+.sp-writing textarea::placeholder { color: var(--muted); font-weight: 400 }
+.sp-paragraph[data-kind=character_cue] { padding-top: 14px; font-weight: 600 }
+.sp-paragraph[data-kind=character_cue] .sp-writing { text-align: center }
+.sp-paragraph:is([data-kind=dialogue], [data-kind=voice_over], [data-kind=off_screen_dialogue]) .sp-writing {
+  width: 74%; margin-inline: auto;
+}
+.sp-paragraph[data-kind=parenthetical] .sp-writing { color: var(--soft); width: 60%; margin-inline: auto }
+.sp-paragraph[data-kind=transition] .sp-writing { text-align: right }
+.sp-pager { display: flex; width: 100%; padding: 8px; color: var(--ring); background: var(--panel) }
+.sp-status {
+  min-height: 26px; border-top: 1px solid var(--line); background: var(--top); font-size: 12px; color: var(--soft);
+  justify-content: space-between; gap: 16px; padding: 3px 12px;
+}
+.sp-doc-status { color: var(--green) }
+.sp-doc-status[data-dirty=true] { color: var(--orange) }
+.sp-notice { flex: 1; overflow-wrap: anywhere }
+.sp-alert, .sp-confirm, .sp-invalid {
+  padding: 6px 12px; font-size: 13px; background: var(--panel); color: var(--negative);
+  border-bottom: 1px solid var(--line);
+}
+.sp-confirm { flex-wrap: wrap; color: var(--ink); gap: 8px }
+.sp-confirm button, .sp-exchange button { background: var(--raised) }
+.sp-exchange {
+  color: var(--ink); background: var(--panel); width: min(660px, calc(100% - 32px));
+  max-height: calc(100% - 32px); border: 1px solid var(--rule); border-radius: 6px; box-shadow: 0 6px 28px var(--shadow);
+  padding: 16px; overflow: auto;
+}
+.sp-exchange[open] { display: flex; flex-direction: column; gap: 11px }
+.sp-exchange::backdrop { background: #0007 }
+.sp-exchange-top { justify-content: space-between; font-size: 14px }
+.sp-exchange p { color: var(--soft); overflow-wrap: anywhere }
+.sp-exchange textarea {
+  flex: 1 0 auto; width: 100%; min-height: 106px; height: min(35vh, 280px); padding: 12px;
+  font: 14px/1.6 var(--mono); background: var(--input); color: var(--copy); resize: vertical; border: 1px solid var(--rule);
+}
+.sp-exchange-actions { justify-content: end; flex-wrap: wrap }
+.sp-exchange ul { margin: 0; padding-left: 18px; color: var(--orange); overflow-wrap: anywhere }
+.sp-import-summary { background: var(--input); padding: 10px; border-radius: 3px }
+.sp-import-summary p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+@container (max-width: 899px) {
+  .sp-desk { grid-template-columns: 1fr }
+  .sp-commands .sp-side-toggle { display: inline-flex }
+  .sp-side-toggle:last-child { margin-left: auto }
+  .sp-hint { display: none }
+  .sp-desk > :is(.sp-nav-panel, .sp-details-panel) {
+    position: absolute; z-index: 2; display: none; top: 0; width: min(265px, 85%); box-shadow: 0 2px 15px var(--shadow);
+  }
+  .sp-desk[data-side=scenes] > .sp-nav-panel { display: flex; left: 0 }
+  .sp-desk[data-side=details] > .sp-details-panel { display: block; right: 0 }
+  .sp-top-actions button:not(.sp-primary) span { display: none }
+  .sp-tabs button { padding-inline: 9px }
+  .sp-top { gap: 9px }
+}
+@container (max-width: 620px) {
+  .sp-top { flex-wrap: wrap; padding: 4px 6px; gap: 4px }
+  .sp-title { min-width: 60px; order: 0 }
+  .sp-tabs { order: 2; width: 100% }
+  .sp-tabs button { flex: 1 }
+  .sp-commands { padding-inline: 4px; gap: 1px }
+  .sp-commands button { padding-inline: 4px }
+  .sp-commands i { margin-inline: 2px }
+  .sp-page { padding: 12px 6px 24vh; font-size: 15px }
+  .sp-paragraph label { grid-template-columns: 56px minmax(0, 1fr); gap: 7px }
+  .sp-kind { font-size: 11px }
+  .sp-status { gap: 6px; padding-inline: 6px; flex-wrap: wrap }
+  .sp-status span:nth-child(2) { display: none }
+}
+@media print {
+  .sp-studio { display: block; height: auto; color-scheme: light; container-type: normal }
+  .sp-studio > :not(.sp-proof-wrap) { display: none }
+}

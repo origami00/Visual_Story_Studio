@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { createServer as createVite } from 'vite'
+import { exerciseGuards } from './screenplay-guards.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const fixture = 'tests/screenplay-fixture.html'
@@ -225,12 +226,13 @@ async function exercise(page) {
   pass('Fountain export hides IDs and import appends one undoable group without auto-linking names')
 }
 
+const server = createServer()
 const vite = await createVite({
   root, configFile: false, envFile: false, envDir: false, logLevel: 'error', appType: 'mpa',
   optimizeDeps: { entries: [fixture] },
-  server: { middlewareMode: true, watch: null, ws: false, hmr: false, cors: false },
+  server: { middlewareMode: true, watch: null, hmr: { server }, cors: false },
 })
-const server = createServer(vite.middlewares)
+server.on('request', vite.middlewares)
 let browser
 let page
 try {
@@ -241,6 +243,9 @@ try {
   page = await browser.newPage({ viewport: { width: 1400, height: 850 }, serviceWorkers: 'block' })
   page.setDefaultTimeout(20_000)
   page.on('pageerror', error => errors.push(error.message))
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).origin !== base.replace('http:', 'ws:')) errors.push('Off-origin WebSocket')
+  })
   await page.route('**/*', route => {
     if (new URL(route.request().url()).origin === base) return route.continue()
     errors.push('Blocked non-fixture request')
@@ -248,6 +253,7 @@ try {
   })
   await page.goto(base + '/' + fixture, { waitUntil: 'domcontentloaded', timeout: 60_000 })
   await exercise(page)
+  await exerciseGuards(page, pass)
   assert.deepEqual(errors, [])
   pass('Synthetic Edge flow completed without page errors or external requests')
 } catch (error) {
@@ -258,12 +264,12 @@ try {
   try {
     await browser?.close()
   } finally {
+    await vite.close()
     if (server.listening) {
       const closed = once(server, 'close')
       server.close()
       server.closeAllConnections()
       await closed
     }
-    await vite.close()
   }
 }
