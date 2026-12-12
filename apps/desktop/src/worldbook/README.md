@@ -23,6 +23,12 @@
 
 规则、属性、来源、提案和历史均为宿主投影，切勿把整个 UI 对象写回权威记录。规则的 `ruleSetId` 和 `conflictsWith` 表示明确的分组和冲突证据。无法从正式数据得到的值不能靠名称推断。操作范围不包含直接编辑规则或历法、物理删除、桌面注册和数据库迁移。
 
+## 与人物档案联查
+
+宿主使用人物组的 `worldbookCharacters(characterData)` 生成当前项目未归档的规范人物选项。只传入项目级 Character.id 和名称，不能用作品内称谓或作品关联 ID 替换。生成的角色选项不预设作品或世界。已有作品范围的使用记录由专用 Work 关联表达。
+
+`characterLoreReferences(worldbookData)` 返回可供人物组 `Reference[]` 读取的设定关联，沿用真实 usage.id 和角色身份。只从明确的项目级 character 使用记录生成，不根据同名、相同裸 ID 或工作区选择推断。宿主在同一次受控读取中合并引用并按关联身份去重，人物归档或改名后重新获取两方投影。人物和设定各自的快照独立，不能拿一方快照作为另一方的写入凭据。
+
 ## 本地验证
 
 从 `apps/desktop` 执行。交互测试在内存中打包合成夹具，不启动开发服务器、不加载用户项目。可通过 `VSS_WORLDBOOK_BROWSER` 指定已安装的 Chromium 可执行文件，通过 `VSS_WORLDBOOK_SHOTS` 指定截图目录。
@@ -32,3 +38,5 @@ node ./node_modules/typescript/bin/tsc --noEmit
 node ./node_modules/vitest/vitest.mjs run src/worldbook --maxWorkers=1 --no-file-parallelism
 node tests/worldbook-flow.mjs
 ```
+
+人物模块就绪后，可在同一工作树运行 `node tests/worldbook-characters.mjs`，或将另一工作树的 `apps/desktop/src/characters` 绝对路径作为首个参数传入。该测试从两侧源码加载真实的目录、投影和定位函数，只使用合成资料，核对重名、归档和多次引用。
