@@ -1,14 +1,14 @@
 use super::*;
 
-struct Fixture {
+pub(super) struct Fixture {
     _temp: tempfile::TempDir,
-    profile: PathBuf,
-    root: PathBuf,
-    destination: PathBuf,
+    pub(super) profile: PathBuf,
+    pub(super) root: PathBuf,
+    pub(super) destination: PathBuf,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let temp = tempfile::tempdir().unwrap();
         let profile = temp.path().join("profile");
         let root = temp.path().join("合成项目");
@@ -23,7 +23,7 @@ impl Fixture {
             destination,
         }
     }
-    fn project(&self) -> Project {
+    pub(super) fn project(&self) -> Project {
         Project::create(
             &self.profile,
             FolderGuard::open(&self.root).unwrap(),
@@ -31,7 +31,7 @@ impl Fixture {
         )
         .unwrap()
     }
-    fn destination(&self) -> FolderGuard {
+    pub(super) fn destination(&self) -> FolderGuard {
         FolderGuard::open(&self.destination).unwrap()
     }
 }

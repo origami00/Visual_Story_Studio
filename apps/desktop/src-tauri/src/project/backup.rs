@@ -1,5 +1,6 @@
 //! Read-only backup of an already activated Development project. This is a
 //! preservation bundle, never a portable registration or an adopted project.
+mod restore;
 use super::*;
 use sha2::{Digest, Sha256};
 use std::{
