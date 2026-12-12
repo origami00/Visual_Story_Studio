@@ -109,7 +109,7 @@ mod native {
         open_existing(&folder.path().join(filename))?.map(|mut f| digest(&mut f)).transpose()
     }
     fn stage_file(path: &Path, data: &[u8], cancelled: &AtomicBool) -> Result<Owned, String> {
-        let file = OpenOptions::new().access_mode(READ | WRITE | DELETE).share_mode(0)
+        let file = OpenOptions::new().read(true).write(true).access_mode(READ | WRITE | DELETE).share_mode(0)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).create_new(true).open(path).map_err(|_| IO)?;
         let mut owned = Owned { file, remove: true };
         inspect(&owned.file, false)?;
