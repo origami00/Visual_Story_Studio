@@ -29,6 +29,22 @@ export interface WorkSearchPage {
   nextOffset: number | null
   offset: number
 }
+export interface WorkSearchCount {
+  total: number
+  chapters: {chapterId: string; count: number}[]
+}
+
+export function countWorkSearch(snapshot: WorkSearchSnapshot): WorkSearchCount {
+  const chapters: WorkSearchCount['chapters'] = []
+  let total = 0
+  for (const hit of matches(snapshot, 0)) {
+    total++
+    const previous = chapters[chapters.length - 1]
+    if (previous?.chapterId === hit.chapterId) previous.count++
+    else chapters.push({chapterId: hit.chapterId, count: 1})
+  }
+  return {total, chapters}
+}
 
 export function createWorkSearch(work: Work, query: string): WorkSearchSnapshot {
   if (query.length > 4096) throw new Error('查找内容不能超过 4096 个字符。')

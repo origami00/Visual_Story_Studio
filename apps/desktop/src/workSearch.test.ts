@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Chapter, Work } from './native'
-import { createWorkSearch, isWorkSearchCurrent, previewWorkReplacement, resolveSearchHit, searchWorkPage } from './workSearch'
+import { countWorkSearch, createWorkSearch, isWorkSearchCurrent, previewWorkReplacement, resolveSearchHit, searchWorkPage } from './workSearch'
 
 function chapter(id: string, text: string, archived = false): Chapter {
   return {id, title: '同名章节', text, archived, updatedAt: 1}
@@ -19,6 +19,7 @@ it('searches active chapters in work order with deterministic non-overlapping pa
   expect(next.hits.map(h => [h.chapterId, h.start])).toEqual([['a', 0], ['a', 2]])
   expect(next.nextOffset).toBeNull()
   expect(searchWorkPage(snapshot, {offset: 999}).hits).toEqual([])
+  expect(countWorkSearch(snapshot)).toEqual({total: 3, chapters: [{chapterId: 'b', count: 1}, {chapterId: 'a', count: 2}]})
 })
 
 it('maps CRLF, lone CR, LF and supplementary Unicode into textarea UTF-16 coordinates', () => {
@@ -37,6 +38,7 @@ it('handles repeated-prefix patterns and never matches across chapter boundaries
   expect(searchWorkPage(createWorkSearch(work, 'ababac')).hits[0].start).toBe(2)
   expect(searchWorkPage(createWorkSearch(work, '尾头')).hits).toEqual([])
   expect(searchWorkPage(createWorkSearch(work, '')).hits).toEqual([])
+  expect(countWorkSearch(createWorkSearch(work, ''))).toEqual({total: 0, chapters: []})
 })
 
 it('previews literal replacement with bounded context and preserves source', () => {
