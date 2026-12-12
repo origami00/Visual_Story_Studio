@@ -1,4 +1,5 @@
 import { orderScenes } from './order'
+import { validateChapterLinks } from './catalog'
 import type { ChapterLink, SceneBoardData, SceneMove, SceneNode } from './types'
 
 // Structural subset of P0-06-STRUCTURE. A history snapshot may only be used for display.
@@ -48,6 +49,7 @@ export function fromStructure(projectId: string, view: StoryStructure, levelId: 
       characterIds: [], eventIds: [], documentIds: [],
     })
   }
+  validateChapterLinks(view.links)
   const chapterLinks = view.links.filter(link => {
     const target = byId.get(link.nodeId)
     if (!target || link.documentId !== documentId) throw new Error('章节关联与当前故事不符。')

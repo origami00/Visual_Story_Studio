@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
 import { fromStructure, toStructureMove } from './structure'
 import { moveScene, orderScenes } from './order'
+import { editScene } from './draft'
+import { clueCommand } from './clues'
 
 function work() {
   const node = (id: string, order: number) => ({
@@ -54,4 +56,33 @@ it('guards the active parent, depth, terminal and linked document boundaries', (
   expect(() => fromStructure('p', view, 'l2')).toThrow()
   chapter.levelId = 'l2'
   expect(() => fromStructure('p', view, 'l2')).toThrow()
+})
+
+it('never converts missing structure details into writes', () => {
+  const board = fromStructure('p', work(), 'l2')
+  expect(() => editScene(board, 'a', board.nodes[0])).toThrow(/骨架/)
+  expect(() => clueCommand(board, { kind: 'addClue', nodeId: 'a', text: '新疑点' })).toThrow(/骨架/)
+})
+
+it('fails closed on missing, duplicated or malformed chapter links', () => {
+  const view = work()
+  const link = view.links[0]
+  for (const bad of [{ ...link, chapterId: '' }, { ...link, id: ' ' },
+    { ...link, chapterArchived: null as unknown as boolean }]) {
+    expect(() => fromStructure('p', { ...view, links: [bad] }, 'l2')).toThrow(/章节/)
+  }
+  expect(() => fromStructure('p', { ...view, links: [link, link] }, 'l2')).toThrow(/章节/)
+})
+
+it('will not submit a clue with ambiguous ownership, invalid content or stale revisions', () => {
+  const base = fromStructure('p', work(), 'l2')
+  const board = { ...base, structureOnly: undefined }
+  const add = { kind: 'addClue' as const, nodeId: 'a', text: '照片被人换过' }
+  for (const broken of [{ ...board, nodes: [...board.nodes, board.nodes[0]] },
+    { ...board, snapshot: '' }, { ...board, nodes: board.nodes.map(n => ({ ...n, revision: 0 })) }]) {
+    expect(() => clueCommand(broken, add)).toThrow()
+  }
+  for (const text of ['abc\u0000尾', '错误\ud801']) {
+    expect(() => clueCommand(board, { ...add, text })).toThrow()
+  }
 })

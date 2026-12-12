@@ -133,7 +133,7 @@ function useCardDrag({ board, visible, view, onMove }: Props, movable: boolean) 
 
 export function SceneCards(props: Props) {
   const { board, scenes, visible, selectedId, view, onSelect, onMove, disabled, canMove } = props
-  const structureOnly = (board as SceneBoardData & { structureOnly?: true }).structureOnly
+  const structureOnly = board.structureOnly
   const movable = canMove && !disabled && visible.length > 1 && visible.length === scenes.length
   const sort = useCardDrag(props, movable)
   const numbers = useMemo(() => new Map(scenes.map((scene, i) => [scene.id, i + 1])), [scenes])

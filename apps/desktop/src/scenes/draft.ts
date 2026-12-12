@@ -53,6 +53,7 @@ export function draftProblem(board: SceneBoardData, fields: SceneFields, choices
 }
 
 export function editScene(board: SceneBoardData, id: string, fields: SceneFields): SceneEdit {
+  if (board.structureOnly) throw new Error('仅有故事骨架，无法修改场景详情。')
   const { projectId, workId, templateId, snapshot } = board
   const matches = board.nodes.filter(candidate => candidate.id === id)
   const node = matches[0]

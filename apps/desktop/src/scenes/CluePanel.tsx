@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { Icon } from '../Icons'
-import { clueCommand, type ClueRequest } from './clues'
+import { clueCommand, validClueText, type ClueRequest } from './clues'
 import type { ClueChange, SceneBoardData, SceneNode } from './types'
 import './clues.css'
 
@@ -24,7 +24,7 @@ export function CluePanel({ board, scenes, node, text, onTextChange, onSelect, o
   const open = useMemo(() => board.clues.filter(clue => clue.targetId === null), [board.clues])
   const rows = all ? board.clues : open
   const selection = choice?.snapshot === board.snapshot ? choice : undefined
-  const canAdd = !disabled && !!text.trim()
+  const canAdd = !disabled && validClueText(text)
   const locked = disabled || !!text
 
   function submit(request: ClueRequest) {
@@ -59,7 +59,7 @@ export function CluePanel({ board, scenes, node, text, onTextChange, onSelect, o
           }
         }} />
       <div className="sc-clue-submit">
-        {text && <small>先记录或清空内容，再切换场景。</small>}
+        {text && <small>{validClueText(text) ? '先记录或清空内容，再切换场景。' : '请输入有效的线索内容。'}</small>}
         <kbd>Ctrl + Enter</kbd>
         <button type="button" className="sc-clue-primary" disabled={!canAdd} onClick={add}>
           <Icon name="plus" size={14} />记录线索

@@ -1,4 +1,15 @@
-import type { SceneBoardData, SceneNode, SceneReference } from './types'
+import type { ChapterLink, SceneBoardData, SceneNode, SceneReference } from './types'
+
+export function validateChapterLinks(links: readonly ChapterLink[]) {
+  const ids = new Set<string>()
+  for (const link of links) {
+    if (![link.id, link.nodeId, link.documentId, link.chapterId, link.chapterTitle]
+      .every(v => typeof v === 'string' && v.trim()) ||
+        typeof link.chapterArchived !== 'boolean' || ids.has(link.id))
+      throw new Error('章节关联缺少有效字段或标识重复。')
+    ids.add(link.id)
+  }
+}
 
 function choices(items: readonly SceneReference[], board: SceneBoardData) {
   const names = new Map<string, string>()
@@ -33,6 +44,17 @@ export function indexScenes(board: SceneBoardData) {
   if (states.size !== board.statuses.length || board.statuses.some(s => !s.id.trim() || !s.name.trim()))
     throw new Error('场景状态的标识重复或名称为空。')
   const titles = new Map(board.nodes.map(n => [n.id, n.title]))
+  const chapters = new Map<string, string[]>()
+  if (board.chapterLinks) {
+    validateChapterLinks(board.chapterLinks)
+    for (const link of board.chapterLinks) {
+      if (!titles.has(link.nodeId)) throw new Error('章节关联缺少所属节点。')
+      if (link.chapterArchived) continue
+      const group = chapters.get(link.nodeId) ?? []
+      group.push(link.chapterTitle)
+      chapters.set(link.nodeId, group)
+    }
+  }
   const entries = new Map<string, string>()
   for (const node of board.nodes) {
     if (!node.isScene) continue
@@ -41,7 +63,7 @@ export function indexScenes(board: SceneBoardData) {
       throw new Error('场景进度应为 0 到 100 的整数。')
     const fields = [node.title, node.summary, node.time, node.place, node.goal, node.conflict, node.outcome,
       node.parentId ? titles.get(node.parentId) : '', ...linked(node.characterIds, characters),
-      ...linked(node.eventIds, events), ...linked(node.documentIds, documents)]
+      ...linked(node.eventIds, events), ...linked(node.documentIds, documents), ...(chapters.get(node.id) ?? [])]
     entries.set(node.id, normalize(fields.join('\n')))
   }
   return {
