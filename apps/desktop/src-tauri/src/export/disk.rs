@@ -1,0 +1,340 @@
+//! Publication never uses a path-based overwrite or recursive cleanup.
+//! A confirmed replacement moves the locked original to a recovery name first.
+//! There is a short absent-target window; a racing creator wins, never loses data.
+use std::{path::PathBuf, sync::atomic::{AtomicBool, Ordering}};
+
+const IO: &str = "无法安全写入导出文件，请检查权限或文件占用。";
+const CONFLICT: &str = "导出目标已存在或发生变化，请重新预览。";
+
+fn name(value: &str) -> Result<(), String> {
+    let stem = value.split('.').next().unwrap_or("").to_uppercase();
+    if value.is_empty() || value.encode_utf16().count() > 240
+        || value.ends_with(['.', ' ']) || value.chars().any(|c| c < ' ' || "\"*/:<>?\\|".contains(c))
+        || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && matches!(&stem[3..], "1"|"2"|"3"|"4"|"5"|"6"|"7"|"8"|"9"|"¹"|"²"|"³")
+    { return Err("导出文件名无效。".into()); }
+    Ok(())
+}
+
+fn check_cancel(cancelled: &AtomicBool) -> Result<(), String> {
+    if cancelled.load(Ordering::Acquire) { Err("导出已取消。".into()) } else { Ok(()) }
+}
+
+pub(crate) fn existing_digest(folder: &crate::folder::FolderGuard, filename: &str) -> Result<Option<String>, String> {
+    name(filename)?;
+    folder.verify()?;
+    #[cfg(windows)] { native::existing(folder, filename) }
+    #[cfg(not(windows))] { Err(IO.into()) }
+}
+
+pub(crate) fn publish(folder: &crate::folder::FolderGuard, files: &[(String, Vec<u8>)], group: Option<&str>, replace_digest: Option<&str>, cancelled: &AtomicBool) -> Result<PathBuf, String> {
+    if files.is_empty() || group.is_none() && files.len() != 1 || group.is_some() && replace_digest.is_some() {
+        return Err("导出文件组合无效。".into());
+    }
+    let mut names = std::collections::HashSet::new();
+    for (filename, _) in files {
+        name(filename)?;
+        if !names.insert(filename.to_uppercase()) { return Err("导出文件名重复。".into()); }
+    }
+    if let Some(group) = group { name(group)?; }
+    if let Some(digest) = replace_digest {
+        if digest.len() != 64 || !digest.bytes().all(|c| c.is_ascii_hexdigit()) { return Err(CONFLICT.into()); }
+    }
+    check_cancel(cancelled)?;
+    folder.verify()?;
+    folder.require_creation_access()?;
+    #[cfg(windows)] { native::publish(folder, files, group, replace_digest, cancelled) }
+    #[cfg(not(windows))] { Err(IO.into()) }
+}
+
+#[cfg(windows)]
+mod native {
+    use super::*;
+    use sha2::{Digest, Sha256};
+    use std::{ffi::c_void, fs::{File, OpenOptions}, io::{Read, Seek, SeekFrom, Write}, mem, os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::{AsRawHandle, FromRawHandle}}, path::Path, ptr};
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle, GetFileType, SetFileInformationByHandle, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_DEVICE, FILE_ATTRIBUTE_OFFLINE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TYPE_DISK};
+
+    const DELETE: u32 = 0x10000;
+    const SYNCHRONIZE: u32 = 0x100000;
+    const READ: u32 = 0x80000000;
+    const WRITE: u32 = 0x40000000;
+
+    // Own the *handle*, never infer ownership from the temporary filename.
+    struct Owned { file: File, remove: bool }
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            if self.remove {
+                let delete: u8 = 1;
+                // SAFETY: live owned handle; FILE_DISPOSITION_INFO contains one BOOLEAN.
+                unsafe { SetFileInformationByHandle(self.file.as_raw_handle(), 4, (&delete as *const u8).cast(), 1); }
+            }
+        }
+    }
+    fn nonce() -> Result<String, String> {
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes).map_err(|_| IO)?;
+        Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+    }
+    fn inspect(file: &File, directory: bool) -> Result<(), String> {
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        // SAFETY: output storage and file handle remain alive throughout the call.
+        if unsafe { GetFileType(file.as_raw_handle()) != FILE_TYPE_DISK || GetFileInformationByHandle(file.as_raw_handle(), &mut info) == 0 }
+            || info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE | FILE_ATTRIBUTE_OFFLINE) != 0
+            || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0) != directory
+            || !directory && info.nNumberOfLinks != 1
+        { return Err(CONFLICT.into()); }
+        Ok(())
+    }
+    fn digest(file: &mut File) -> Result<String, String> {
+        file.seek(SeekFrom::Start(0)).map_err(|_| IO)?;
+        let mut hasher = Sha256::new();
+        let mut buffer = [0; 64 * 1024];
+        loop {
+            let n = file.read(&mut buffer).map_err(|_| IO)?;
+            if n == 0 { break; }
+            hasher.update(&buffer[..n]);
+        }
+        Ok(format!("{:x}", hasher.finalize()))
+    }
+    fn open_existing(path: &Path) -> Result<Option<File>, String> {
+        match OpenOptions::new().access_mode(READ | DELETE).share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS).open(path) {
+            Ok(file) => { inspect(&file, false)?; Ok(Some(file)) },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(CONFLICT.into()),
+        }
+    }
+    pub(super) fn existing(folder: &crate::folder::FolderGuard, filename: &str) -> Result<Option<String>, String> {
+        open_existing(&folder.path().join(filename))?.map(|mut f| digest(&mut f)).transpose()
+    }
+    fn stage_file(path: &Path, data: &[u8], cancelled: &AtomicBool) -> Result<Owned, String> {
+        let file = OpenOptions::new().access_mode(READ | WRITE | DELETE).share_mode(0)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).create_new(true).open(path).map_err(|_| IO)?;
+        let mut owned = Owned { file, remove: true };
+        inspect(&owned.file, false)?;
+        for chunk in data.chunks(64 * 1024) {
+            check_cancel(cancelled)?;
+            owned.file.write_all(chunk).map_err(|_| IO)?;
+        }
+        owned.file.sync_all().map_err(|_| IO)?;
+        if digest(&mut owned.file)? != format!("{:x}", Sha256::digest(data)) { return Err("导出文件完整性校验失败。".into()); }
+        Ok(owned)
+    }
+    // FILE_RENAME_INFO has architecture-dependent alignment before RootDirectory.
+    // Allocate word-aligned backing storage and use the repr(C) header's offsets.
+    #[repr(C)]
+    struct Rename { replace: u32, root: *mut c_void, length: u32, filename: [u16; 1] }
+    fn rename(file: &File, destination: &Path) -> Result<(), String> {
+        let wide: Vec<u16> = destination.as_os_str().encode_wide().collect();
+        let offset = mem::offset_of!(Rename, filename);
+        let length = offset + wide.len() * 2;
+        let mut buffer = vec![0usize; length.div_ceil(mem::size_of::<usize>())];
+        let header = buffer.as_mut_ptr().cast::<Rename>();
+        // SAFETY: aligned buffer has capacity for header and exact UTF-16 payload.
+        unsafe {
+            (*header).length = (wide.len() * 2) as u32;
+            ptr::copy_nonoverlapping(wide.as_ptr(), buffer.as_mut_ptr().cast::<u8>().add(offset).cast(), wide.len());
+            if SetFileInformationByHandle(file.as_raw_handle(), 3, buffer.as_ptr().cast(), length as u32) == 0 { return Err(CONFLICT.into()); }
+        }
+        Ok(())
+    }
+
+    #[repr(C)] struct UnicodeString { length: u16, maximum: u16, buffer: *mut u16 }
+    #[repr(C)] struct ObjectAttributes { length: u32, root: *mut c_void, name: *mut UnicodeString, attributes: u32, security: *mut c_void, quality: *mut c_void }
+    #[repr(C)] struct IoStatus { status: usize, information: usize }
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtCreateFile(handle: *mut *mut c_void, access: u32, attributes: *mut ObjectAttributes, status: *mut IoStatus, allocation: *const i64, file_attributes: u32, sharing: u32, disposition: u32, options: u32, ea: *const c_void, ea_length: u32) -> i32;
+    }
+    fn stage_directory(folder: &crate::folder::FolderGuard, filename: &str) -> Result<Owned, String> {
+        let parent = OpenOptions::new().access_mode(0x81).share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).open(folder.path()).map_err(|_| IO)?;
+        let mut wide: Vec<u16> = filename.encode_utf16().collect();
+        let mut name = UnicodeString { length: (wide.len()*2) as u16, maximum: (wide.len()*2) as u16, buffer: wide.as_mut_ptr() };
+        let mut attributes = ObjectAttributes { length: mem::size_of::<ObjectAttributes>() as u32, root: parent.as_raw_handle(), name: &mut name, attributes: 0x40, security: ptr::null_mut(), quality: ptr::null_mut() };
+        let mut status = IoStatus { status: 0, information: 0 };
+        let mut handle = ptr::null_mut();
+        // FILE_CREATE + FILE_DIRECTORY_FILE create and acquire ownership atomically.
+        // FILE_OPEN_REPARSE_POINT, synchronous I/O; no delete sharing pins the name.
+        let result = unsafe { NtCreateFile(&mut handle, DELETE | SYNCHRONIZE | 0x009f, &mut attributes, &mut status, ptr::null(), 0x10, FILE_SHARE_READ | FILE_SHARE_WRITE, 2, 0x200021, ptr::null(), 0) };
+        if result < 0 { return Err(IO.into()); }
+        // SAFETY: successful NtCreateFile returns a new owned kernel file handle.
+        let owned = Owned { file: unsafe { File::from_raw_handle(handle) }, remove: true };
+        inspect(&owned.file, true)?;
+        Ok(owned)
+    }
+
+    pub(super) fn publish(folder: &crate::folder::FolderGuard, files: &[(String, Vec<u8>)], group: Option<&str>, confirmed: Option<&str>, cancelled: &AtomicBool) -> Result<PathBuf, String> {
+        publish_with_hook(folder, files, group, confirmed, cancelled, || {})
+    }
+
+    fn publish_with_hook(folder: &crate::folder::FolderGuard, files: &[(String, Vec<u8>)], group: Option<&str>, confirmed: Option<&str>, cancelled: &AtomicBool, before_commit: impl FnOnce()) -> Result<PathBuf, String> {
+        let target = folder.path().join(group.unwrap_or(&files[0].0));
+        let temporary = format!(".vss-export-{}.tmp", nonce()?);
+        if group.is_some() {
+            let mut directory = stage_directory(folder, &temporary)?;
+            // Children drop before the directory, including on partial write failures.
+            let mut children = Vec::new();
+            for (filename, data) in files { children.push(stage_file(&folder.path().join(&temporary).join(filename), data, cancelled)?); }
+            folder.verify()?;
+            check_cancel(cancelled)?;
+            before_commit();
+            check_cancel(cancelled)?;
+            rename(&directory.file, &target)?;
+            directory.remove = false;
+            for child in &mut children { child.remove = false; }
+            return Ok(target);
+        }
+        let mut staged = stage_file(&folder.path().join(&temporary), &files[0].1, cancelled)?;
+        folder.verify()?;
+        check_cancel(cancelled)?;
+        let Some(expected) = confirmed else {
+            before_commit();
+            check_cancel(cancelled)?;
+            rename(&staged.file, &target)?;
+            staged.remove = false;
+            return Ok(target);
+        };
+        let mut original = open_existing(&target)?.ok_or(CONFLICT)?;
+        if !digest(&mut original)?.eq_ignore_ascii_case(expected) { return Err(CONFLICT.into()); }
+        check_cancel(cancelled)?;
+        let backup_name = format!(".vss-export-recovery-{}.bak", nonce()?);
+        rename(&original, &folder.path().join(&backup_name))?;
+        // The original's handle denies writes/delete throughout. A crash leaves
+        // this recoverable original intact; we never remove it on failed publish.
+        before_commit();
+        let publication = check_cancel(cancelled).and_then(|()| rename(&staged.file, &target));
+        if let Err(error) = publication {
+            if rename(&original, &target).is_err() {
+                return Err(format!("{error} 原文件已保留，请在导出文件夹恢复：{backup_name}"));
+            }
+            return Err(error);
+        }
+        staged.remove = false;
+        // Retain recovery copy after successful replacement as well: deletion
+        // would destroy the only crash recovery evidence of the confirmed original.
+        Ok(target)
+    }
+
+    #[cfg(test)]
+    mod fault_tests {
+        use super::*;
+        #[test]
+        fn competing_creator_wins_without_being_overwritten() {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();
+            let target = dir.path().join("book.txt");
+            let result = publish_with_hook(&folder, &[("book.txt".into(), b"export".to_vec())], None, None, &AtomicBool::new(false), || {
+                std::fs::write(&target, b"concurrent creator").unwrap();
+            });
+            assert!(result.is_err());
+            assert_eq!(std::fs::read(&target).unwrap(), b"concurrent creator");
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+        #[test]
+        fn cancellation_after_original_move_restores_original() {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();
+            let target = dir.path().join("book.txt");
+            std::fs::write(&target, b"original").unwrap();
+            let hash = existing(&folder, "book.txt").unwrap().unwrap();
+            let cancelled = AtomicBool::new(false);
+            assert!(publish_with_hook(&folder, &[("book.txt".into(), b"export".to_vec())], None, Some(&hash), &cancelled, || {
+                cancelled.store(true, Ordering::Release);
+            }).is_err());
+            assert_eq!(std::fs::read(&target).unwrap(), b"original");
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+        #[test]
+        fn replacement_race_preserves_both_competitor_and_original() {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();
+            let target = dir.path().join("book.txt");
+            std::fs::write(&target, b"original").unwrap();
+            let hash = existing(&folder, "book.txt").unwrap().unwrap();
+            let error = publish_with_hook(&folder, &[("book.txt".into(), b"export".to_vec())], None, Some(&hash), &AtomicBool::new(false), || {
+                std::fs::write(&target, b"competitor").unwrap();
+            }).unwrap_err();
+            assert!(error.contains(".vss-export-recovery-"));
+            assert_eq!(std::fs::read(&target).unwrap(), b"competitor");
+            let recovery = std::fs::read_dir(dir.path()).unwrap().map(Result::unwrap).find(|e| e.file_name().to_string_lossy().starts_with(".vss-export-recovery-")).unwrap();
+            assert_eq!(std::fs::read(recovery.path()).unwrap(), b"original");
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+        }
+        #[test]
+        fn cancelled_staged_file_cleans_only_owned_handle() {
+            let dir = tempfile::tempdir().unwrap();
+            let untouched = dir.path().join("foreign");
+            std::fs::write(&untouched, b"untouched").unwrap();
+            assert!(stage_file(&dir.path().join("stage"), b"payload", &AtomicBool::new(true)).is_err());
+            assert_eq!(std::fs::read(&untouched).unwrap(), b"untouched");
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn validates_windows_components() {
+        for bad in ["", ".", "..", "../a", "a\\b", "a:b", "a.", "a ", "NUL.txt", "COM1", "LPT².txt", "CONIN$"] { assert!(name(bad).is_err(), "{bad}"); }
+        for good in ["小说.txt", "第 01 章.md", "comparison.txt"] { assert!(name(good).is_ok(), "{good}"); }
+    }
+    #[cfg(windows)]
+    mod windows {
+        use super::*;
+        fn data() -> Vec<(String, Vec<u8>)> { vec![("作品.txt".into(), b"new contents".to_vec())] }
+        #[test]
+        fn no_clobber_and_stale_confirmation_preserve_original() {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();
+            std::fs::write(dir.path().join("作品.txt"), b"old").unwrap();
+            let digest = existing_digest(&folder, "作品.txt").unwrap().unwrap();
+            assert!(publish(&folder, &data(), None, None, &AtomicBool::new(false)).is_err());
+            std::fs::write(dir.path().join("作品.txt"), b"changed").unwrap();
+            assert!(publish(&folder, &data(), None, Some(&digest), &AtomicBool::new(false)).is_err());
+            assert_eq!(std::fs::read(dir.path().join("作品.txt")).unwrap(), b"changed");
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+        #[test]
+        fn replacement_preserves_recovery_copy() {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();
+            std::fs::write(dir.path().join("作品.txt"), b"old").unwrap();
+            let digest = existing_digest(&folder, "作品.txt").unwrap().unwrap();
+            publish(&folder, &data(), None, Some(&digest), &AtomicBool::new(false)).unwrap();
+            assert_eq!(std::fs::read(dir.path().join("作品.txt")).unwrap(), b"new contents");
+            let backup = std::fs::read_dir(dir.path()).unwrap().map(Result::unwrap).find(|e| e.file_name().to_string_lossy().starts_with(".vss-export-recovery-")).unwrap();
+            assert_eq!(std::fs::read(backup.path()).unwrap(), b"old");
+        }
+        #[test]
+        fn cancelled_and_invalid_requests_leave_no_artifacts() {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();
+            assert!(publish(&folder, &data(), None, None, &AtomicBool::new(true)).is_err());
+            assert!(publish(&folder, &[("a.txt".into(), vec![]), ("A.txt".into(), vec![])], Some("书"), None, &AtomicBool::new(false)).is_err());
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        }
+        #[test]
+        fn group_is_atomic_and_never_merged() {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();
+            let files = vec![("甲.txt".into(), b"one".to_vec()), ("乙.txt".into(), b"two".to_vec())];
+            publish(&folder, &files, Some("章节"), None, &AtomicBool::new(false)).unwrap();
+            assert!(publish(&folder, &files, Some("章节"), None, &AtomicBool::new(false)).is_err());
+            assert_eq!(std::fs::read(dir.path().join("章节/甲.txt")).unwrap(), b"one");
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+        #[test]
+        fn hardlinks_are_rejected_without_touching_either_name() {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();
+            std::fs::write(dir.path().join("original"), b"old").unwrap();
+            std::fs::hard_link(dir.path().join("original"), dir.path().join("作品.txt")).unwrap();
+            assert!(existing_digest(&folder, "作品.txt").is_err());
+            assert_eq!(std::fs::read(dir.path().join("original")).unwrap(), b"old");
+        }
+    }
+}
