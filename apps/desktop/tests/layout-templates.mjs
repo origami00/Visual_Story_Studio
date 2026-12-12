@@ -1,0 +1,178 @@
+// P1-08-LAYOUT · Run from apps/desktop with node tests/layout-templates.mjs.
+// Replace only the Vite entry. The real workspace and controlled manuscript run
+// in an isolated browser context without Tauri, native storage or a user project.
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright'
+import { createServer, normalizePath } from 'vite'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const evidence = process.env.VSS_LAYOUT_EVIDENCE_DIR
+const edge = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
+const fixture = `
+  import { useRef, useState } from 'react'
+  import { createRoot } from 'react-dom/client'
+  import { Desk } from './Desk'
+  import { Manuscript } from './Manuscript'
+  import './studio.css'
+  const noop = () => {}
+  const history = { handled: noop, reportVisible: noop }
+  function Workspace() {
+    const [value, setValue] = useState('')
+    const field = useRef(null)
+    function render(kind, id, toolbar) {
+      if (toolbar) return null
+      if (kind !== 'script') return null
+      return <Manuscript id="synthetic" view={1} fontSize={16} value={value} field={field}
+        onChange={setValue} onComposition={noop} onCursor={noop} />
+    }
+    return <div className="studio">
+      <Desk focus={false} blocked={false} resetKey={0} history={history} render={render}/>
+    </div>
+  }
+  createRoot(document.getElementById('root')).render(<Workspace/>)
+`
+const server = await createServer({
+  root, configFile: false, logLevel: 'error',
+  server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
+  plugins: [{
+    name: 'layout-fixture', enforce: 'pre',
+    load(id) {
+      if (id === normalizePath(join(root, 'src/main.tsx'))) return fixture
+    },
+  }],
+})
+
+let browser
+try {
+  await server.listen()
+  browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.VSS_EDGE_PATH || (existsSync(edge) ? edge : undefined),
+  })
+  const wide = { width: 1280, height: 800 }
+  const page = await browser.newPage({ viewport: wide })
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.setDefaultTimeout(8000)
+  const role = (role, name) => page.getByRole(role, { name, exact: true })
+  const button = name => role('button', name)
+  const dialog = role('dialog', '布局模板')
+  const editor = role('textbox', '正文')
+  const divider = role('separator', '调整左右区域宽度').first()
+  const width = () => divider.getAttribute('aria-valuenow')
+  const saved = '我的分栏'
+  const draft = '潮声渐近，灯还亮着。\n\n这行字尚未保存。'
+  const standard = ['properties', 'script', 'tree']
+
+  async function snap(name) {
+    if (!evidence) return
+    await mkdir(evidence, { recursive: true })
+    await page.screenshot({ path: join(evidence, name + '.png') })
+  }
+  async function panes(expected) {
+    await page.waitForFunction(kinds => {
+      const visible = [...document.querySelectorAll('.desk-area:not([hidden])')]
+      return visible.map(node => node.dataset.kind).sort().join() === kinds
+    }, expected.join())
+  }
+  async function open(keyboard = false) {
+    if (keyboard) await editor.press('Shift+F10')
+    else await button('正文区域操作').click()
+    await role('menuitem', '布局模板').click()
+    await dialog.waitFor()
+  }
+  async function switchTo(name) {
+    await button(name).click()
+    await button('应用布局').click()
+    await button('确认切换').click()
+    await dialog.waitFor({ state: 'hidden' })
+  }
+  async function markDraft() {
+    await editor.fill(draft)
+    await editor.evaluate(area => area.setSelectionRange(2, 7, 'backward'))
+    const original = await editor.elementHandle()
+    return async () => {
+      const state = await editor.evaluate((area, before) => [
+        area === before, area.value, area.selectionStart, area.selectionEnd, area.selectionDirection,
+      ], original)
+      assert.deepEqual(state, [true, draft, 2, 7, 'backward'])
+      assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes('这行字尚未保存')), false)
+    }
+  }
+
+  await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+  await panes(standard)
+  const initialWidth = await width()
+  await divider.press('Shift+ArrowRight')
+  const adjustedWidth = await width()
+  assert.notEqual(adjustedWidth, initialWidth)
+  let verifyDraft = await markDraft()
+
+  // UI-AT-09: a named copy preserves the adjusted geometry without changing the preset.
+  await open(true)
+  await dialog.getByLabel('模板名称', { exact: true }).fill(saved)
+  await button('保存当前布局').click()
+  await button(saved).waitFor()
+  await button('对照写作').click()
+  await button('应用布局').click()
+  await button('确认切换').waitFor()
+  await snap('01-confirm')
+  await button('取消').click()
+  await button('应用布局').waitFor()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  await panes(standard)
+  assert.equal(await width(), adjustedWidth)
+  await verifyDraft()
+
+  // UI-AT-07: accepting removes side panes only. Undo restores the whole layout.
+  await open()
+  await switchTo('对照写作')
+  await panes(['preview', 'script'])
+  await verifyDraft()
+  await open()
+  await switchTo('上次布局')
+  await panes(standard)
+  assert.equal(await width(), adjustedWidth)
+  await verifyDraft()
+
+  await page.setViewportSize({ width: 580, height: 640 })
+  await panes(['script'])
+  await verifyDraft()
+  await open()
+  await snap('02-narrow')
+  await switchTo('版本回看')
+  await page.setViewportSize(wide)
+  await panes(['history', 'script'])
+  await verifyDraft()
+  await open()
+  await switchTo('标准写作')
+  await panes(standard)
+  assert.equal(await width(), initialWidth)
+  await verifyDraft()
+  await open()
+  await switchTo('对照写作')
+  await panes(['preview', 'script'])
+  await verifyDraft()
+
+  // Only layout settings survive reload. This fixture has no manuscript persistence.
+  await page.reload()
+  await panes(['preview', 'script'])
+  assert.equal(await editor.inputValue(), '')
+  verifyDraft = await markDraft()
+  await open()
+  await switchTo(saved)
+  await panes(standard)
+  assert.equal(await width(), adjustedWidth)
+  await verifyDraft()
+  await snap('03-restored')
+  assert.deepEqual(errors, [])
+  console.log('P1-08-LAYOUT · UI-AT-07/09 passed · synthetic Desk + Manuscript ·', browser.version())
+} finally {
+  await browser?.close()
+  await server.close()
+}
