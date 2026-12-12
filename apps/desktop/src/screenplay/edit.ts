@@ -58,6 +58,10 @@ function populated(fields?: object) {
 function retype(line: Element, kind: Kind): Element | null {
   if (!kinds.includes(kind) || line.kind === kind) return null
   if (populated(line.scene) || (populated(line.speech) && !hasSpeaker(kind))) return null
+  // A cue's text is its editable name. Adopting the profile name on a cue
+  // must never replace spoken words that already have a separate speaker.
+  if (kind === 'character_cue' && isDialogue(line.kind) && line.text &&
+      (line.speech?.characterId || line.speech?.characterNameSnapshot)) return null
   const { scene: _scene, speech, ...rest } = line
   return hasSpeaker(kind) && speech ? { ...rest, kind, speech } : { ...rest, kind }
 }
@@ -67,9 +71,9 @@ function retype(line: Element, kind: Kind): Element | null {
 function speaker(lines: Elements, i: number): Speech | undefined {
   while (i >= 0 && lines[i].kind === 'parenthetical') i--
   const source = lines[i]
-  if (!source || !hasSpeaker(source.kind)) return
+  if (!source || !hasSpeaker(source.kind) || source.speech?.dialogueType === 'anonymous') return
   const characterId = source.speech?.characterId
-  const name = source.speech?.characterNameSnapshot || speakerText(source)
+  const name = speakerText(source)
   if (!characterId && !name) return
   return { ...(characterId && { characterId }), ...(name && { characterNameSnapshot: name }) }
 }

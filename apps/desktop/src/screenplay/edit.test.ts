@@ -38,6 +38,8 @@ it('advances the format after each kind without modifying the original paragraph
 it('carries an explicit speaker through standalone directions, with no guessing across scenes', () => {
   const direction = row('d', 'parenthetical', '轻声')
   expect(run([cue], 0, enter)!.lines[1].speech).toEqual(bound)
+  expect(run([{ ...cue, text: '小贺' }], 0, enter)!.lines[1].speech)
+    .toEqual({ ...bound, characterNameSnapshot: '小贺' })
   expect(run([cue, direction, { ...direction, key: 'e' }], 2, enter)!.lines[3].speech).toEqual(bound)
   expect(run([cue, heading, direction], 2, enter)!.lines[3].speech).toBe(undefined)
   const typed = row('t', 'character_cue', '贺安')
@@ -136,6 +138,35 @@ it('cycles in both directions without dropping scene or character fields', () =>
   expect(run([start], 0, reverse)!.lines[0].kind).toBe('off_screen_dialogue')
   const changed = run([row('b')], 0, { type: 'kind', kind: 'transition' }, 0, 1)!
   expect(changed.selection).toEqual({ key: 'b', start: 0, end: 1 })
+})
+
+it('never treats spoken words as a linked cue name, even when cycling through V.O. and O.S.', () => {
+  const toCue = { type: 'kind', kind: 'character_cue' } as const
+  for (const kind of ['dialogue', 'voice_over', 'off_screen_dialogue'] as const) {
+    const line = row('d', kind, '再等一分钟。')
+    for (const speech of [bound, { characterId: 'actor-1' }, { characterNameSnapshot: '贺安' }]) {
+      const spoken = { ...line, speech }
+      expect(run([spoken], 0, toCue)).toBeNull()
+      for (const reverse of [true, false]) {
+        const changed = run([spoken], 0, { type: 'cycle', reverse })!.lines[0]
+        expect(changed.kind === 'character_cue').toBe(false)
+        expect(changed.text).toBe(spoken.text)
+        expect(changed.speech).toEqual(speech)
+      }
+    }
+    expect(run([line], 0, toCue)!.lines[0]).toEqual({ ...line, kind: 'character_cue' })
+  }
+  const blank = { ...row('d', 'dialogue', ''), speech: bound }
+  const toName = run([blank], 0, { type: 'cycle', reverse: true })!
+  expect(toName.lines[0]).toEqual({ ...blank, kind: 'character_cue' })
+  expect(run(toName.lines, 0, { type: 'cycle', reverse: false })!.lines[0]).toEqual(blank)
+})
+
+it('does not propagate a stale actor from an anonymous speech through a direction or explicit insertion', () => {
+  const hidden = { ...row('d', 'voice_over', '远处传来一个声音'), speech: { ...bound, dialogueType: 'anonymous' as const } }
+  expect(run([cue, hidden, row('m', 'parenthetical')], 2, enter)!.lines[3].speech).toBe(undefined)
+  expect(run([hidden], 0, { type: 'insert', kind: 'off_screen_dialogue' })!.lines[1].speech).toBe(undefined)
+  expect(hidden.speech.characterId).toBe('actor-1')
 })
 
 it('leaves native character deletion alone and joins only compatible paragraph boundaries', () => {
