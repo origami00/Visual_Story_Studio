@@ -18,8 +18,8 @@ assert.equal(process.platform, 'win32')
 await access(exe)
 const helper = fileURLToPath(new URL('./native-dialog.ps1', import.meta.url))
 const exercise = randomUUID()
-const editing = process.argv[4] === '--editing'
-assert.ok(!process.argv[4] || editing, 'Optional mode is --editing')
+const mode = (process.argv[4] || '--core').replace(/^--/, '')
+assert.ok(['core','editing','chapters','chapter-failure','chapter-legacy','chapter-layout'].includes(mode),'Unknown mode')
 const root = resolve(process.argv[3] || tmpdir(), 'vss-writing-' + exercise)
 const location = join(root,'中文测试 01')
 const existing = join(root,'已有内容')
@@ -29,7 +29,7 @@ for(const folder of [location, existing, exportsDir]) await mkdir(folder)
 await writeFile(join(existing,'unrelated.txt'),'must remain unchanged',{flag:'wx'})
 const receipts = []
 const errors = []
-const evidence = {exercise, mode:editing?'editing':'core', exeSha256:createHash('sha256').update(await readFile(exe)).digest('hex'),receipts, errors, exits:[], reads:[]}
+const evidence = {exercise, mode, exeSha256:createHash('sha256').update(await readFile(exe)).digest('hex'),receipts, errors, exits:[], reads:[]}
 console.log('Evidence:',root)
 let app, browser, page, hold, launchedAt
 const button = name => page.getByRole('button', {name, exact:true})
@@ -55,7 +55,9 @@ async function until(get, limit, label) {
   } while (Date.now()<end)
   throw Error('Timeout waiting for ' + label + (failure?' '+failure.message:''))
 }
-async function launch() {
+async function launch(program=exe) {
+  assert.equal(basename(program),'vss-desktop-dev.exe')
+  if (program!==exe) evidence.legacySha256=createHash('sha256').update(await readFile(program)).digest('hex')
   const server=createServer()
   server.listen(0,'127.0.0.1')
   await once(server,'listening')
@@ -66,7 +68,7 @@ async function launch() {
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-address=127.0.0.1 --remote-debugging-port='+port,
     WEBVIEW2_USER_DATA_FOLDER:join(root,'isolated-webview')}
   launchedAt=Date.now()
-  app=spawn(exe,['--exercise='+exercise],{env,stdio:'ignore',cwd:root})
+  app=spawn(program,['--exercise='+exercise],{env,stdio:'ignore',cwd:root})
   app.once('exit',code=>evidence.exits.push({pid:app.pid,code,at:new Date().toISOString()}))
   console.log('Launched own process',app.pid)
   const conn = await until(async()=>{
@@ -78,7 +80,7 @@ async function launch() {
   browser=await chromium.connectOverCDP(conn,{timeout:60000})
   page=await until(()=>browser.contexts().flatMap(cx=>cx.pages()).find(p=>/^https?:\/\/tauri\.localhost(?:\/|$)/.test(p.url())),60000,'vss')
   page.on('pageerror', e=>errors.push(e.message))
-  page.setDefaultTimeout(30000)
+  page.setDefaultTimeout(35000)
   await page.getByRole('button',{name:/^新建项目/}).first().waitFor({state:'visible'})
   await page.waitForFunction(()=>!document.querySelector('.launch')?.disabled)
   await page.evaluate(()=>Promise.all([...document.images].map(img=>img.decode())))
@@ -264,6 +266,7 @@ async function editingChecks() {
   assert.ok(await draft().inputValue()===two)
   evidence.nextInputAndReadMs=Date.now()-nextInput
   console.log('WebView2 long text insertion',evidence.longInputMs,'ms, next input and read',evidence.nextInputAndReadMs,'ms')
+  await page.getByRole('tab',{name:'作品',exact:true}).click()
   await page.locator('.work-row').filter({hasText:'第一部'}).click()
   await page.waitForFunction(text=>document.querySelector('.prose[data-document]')?.value===text,one)
   await page.keyboard.press('Control+End')
@@ -277,6 +280,8 @@ async function editingChecks() {
   await folderDialog(page.getByRole('button',{name:/^打开项目/}),'打开 vss 项目文件夹',location)
   await draft().waitFor()
   for (const [title,text] of [['第一部',continued],['第二部',two]]) {
+    const tab=page.getByRole('tab',{name:'作品',exact:true})
+    if (await tab.getAttribute('aria-selected')!=='true') await tab.click()
     await page.locator('.work-row').filter({hasText:title}).click()
     await page.waitForFunction(value=>document.querySelector('.prose[data-document]')?.value===value,text)
     assert.equal(await draft().inputValue(),text)
@@ -431,15 +436,49 @@ async function coreChecks() {
   await databaseCheck(latest)
 }
 
+async function closeWindow() {
+  await nativeControl('close').completed
+  await exited()
+}
+async function createProject() {
+  await page.getByRole('button',{name:/^新建项目/}).click()
+  await folderDialog(button('选择空文件夹'),'选择空项目文件夹',location)
+  await page.getByText(location,{exact:true}).waitFor()
+  await input('项目名称').fill('章节试写')
+  await button('创建项目').click()
+  await input('作品名称').fill('潮声')
+  await button('创建作品').click()
+  await draft().waitFor()
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='正文')
+  await verifyFixture()
+}
+async function openProject() {
+  await folderDialog(page.getByRole('button',{name:/^打开项目/}),'打开 vss 项目文件夹',location)
+  await draft().waitFor()
+}
+const ctx={
+  launch,exited,pass,button,input,draft,snap,folderDialog,nativeControl,
+  databaseCheck,denyWrites,release,inspectDatabase,location,root,exportsDir,database,
+  openProject,createProject,closeWindow,verifyFixture,evidence,
+  get page() {return page},
+  chapter:name=>page.locator('button[data-chapter-id]').and(button(name)),
+  chapterMenu:async name=>button(name+'的章节操作').click(),
+}
 try {
-  if (editing) await editingChecks()
-  else await coreChecks()
-  assert.equal(evidence.exits.length,3)
+  if (mode==='editing') await editingChecks()
+  if (mode==='core') await coreChecks()
+  if (mode==='chapters') await (await import('./chapter-flow.mjs')).run(ctx)
+  if (mode==='chapter-failure') await (await import('./chapter-failure.mjs')).run(ctx)
+  if (mode==='chapter-legacy') await (await import('./chapter-legacy.mjs')).run(ctx,resolve(process.argv[5]||''))
+  if (mode==='chapter-layout') await (await import('./chapter-layout.mjs')).run(ctx)
+  const expected={'chapter-failure':2,'chapter-legacy':5,'chapter-layout':2}
+  assert.equal(evidence.exits.length,expected[mode]??3)
+  assert.ok(receipts.length>0)
   assert.equal(evidence.exits.every(item=>item.code===0),true)
   assert.deepEqual(errors,[])
   evidence.complete=true
   await persist()
-  console.log('PASS All three processes exited with code 0, disk checks complete')
+  console.log('PASS',evidence.exits.length,'processes exited with code 0, disk checks complete')
 } catch(error) {
   evidence.failure=String(error).split('\n').slice(0,4).join('\n').slice(0,480)
   console.error(evidence.failure)

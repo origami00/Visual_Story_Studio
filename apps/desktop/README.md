@@ -1,15 +1,25 @@
-# vss Windows 写作开发版
+# vss Windows 章节管理开发版
 
-P0-06-DESKTOP-WRITING · Windows x64 · Development
+P0-06-CHAPTERS · Windows x64 · Development
 
 双击 `vss-desktop-dev.exe`，选择「新建项目」，再选择本机 NTFS 固定磁盘上的一个可写空文件夹。创建项目和第一部作品后可以直接写正文。所选文件夹本身就是项目目录。
+
+## 管理章节
+
+**从首批写作版升级时，先另存重要正文。** 原目录打开后，未分章的正文显示为「第一章」。只打开或直接续写不会创建分节。首次确认改名、新建或拆分章节后，整个项目就需要用章节版打开。具体规则和故障回退见 [章节存储说明](CHAPTERS.md)。
+
+- 在左侧「作品目录」选「章节」。点「新建章节」或按 `Ctrl+Shift+N`，在当前章之后插入一章。新章名可改，允许同名。
+- 按 `F2` 重命名当前章。拖动章行排序，或在章行获得焦点后按 `Alt+↑/↓`。移动不改写章名。点搜索按钮按标题筛选。
+- 将光标放在正文中间，按 `Ctrl+Shift+Enter` 拆分。光标前的文字留在原章，后半部分移入新章。用章行菜单「合并到上一章」时两段直接相接，需要空行时请先自行留出。
+- 「移入回收站」保留正文和位置，至少留下一个活跃章节。合并后的源章也会进入回收站。恢复该章不会撤销已经合并的文字。
+- 按 `Alt+PageUp` 或 `Alt+PageDown` 切章。左右拆分正文区域可对照阅读其他章节。每部作品分别记住最近打开的章节。
 
 ## 写作与重开
 
 - 停笔后自动保存。右下角显示「已保存」时，本次修改已经写进项目。按 `Ctrl+S` 可立即保存。
 - 正常关闭窗口会等待最后一次写入。若中文输入法仍在组词，先完成选字，再关闭窗口。
 - 重新启动后，选择「打开项目」并选中原目录，或从「本机项目」进入。切换作品前先保存当前正文。按 `Ctrl+N` 可新建另一部作品。
-- 写入失败时保留窗口。按 `Ctrl+Shift+S` 或点「另存副本」，在另一个可写目录保存当前正文的 UTF-8 TXT。解除占用或解决磁盘问题后再重试。另存副本不会将项目标记为已保存。
+- 切章前会等待当前章保存成功。若写入失败，窗口保留草稿。编辑时按 `Ctrl+Shift+S`，关窗遇阻时点「另存副本」，选择另一个本机 NTFS 固定磁盘上的可写目录保存**当前章**的 UTF-8 TXT。解除占用或解决磁盘问题后再重试。另存副本不会将项目标记为已保存。
 
 ## 数据保全
 
@@ -37,10 +47,13 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --locked --target x86_64-pc-wi
 cargo test --manifest-path src-tauri/Cargo.toml --locked --target x86_64-pc-windows-msvc -j 2
 cargo build --manifest-path src-tauri/Cargo.toml --locked --target x86_64-pc-windows-msvc -j 2
 $exe = Join-Path $env:CARGO_TARGET_DIR 'x86_64-pc-windows-msvc\debug\vss-desktop-dev.exe'
-node tests/writing-smoke.mjs $exe $env:TEMP
-node tests/writing-smoke.mjs $exe $env:TEMP --editing
+node tests/writing-smoke.mjs $exe $env:TEMP --chapters
+node tests/writing-smoke.mjs $exe $env:TEMP --chapter-failure
+node tests/writing-smoke.mjs $exe $env:TEMP --chapter-layout
 ```
 
 已缓存依赖时可以给安装和 Cargo 构建、检查、测试命令加 `--offline`。前端变更后先重新构建 `dist`，再编译桌面程序。每条命令应成功后再执行下一条。
+
+三条章节窗口命令分别检查章节结构与重开、写锁及重试、拖动与键盘排序及跨作品切换。另可用 `node tests/writing-smoke.mjs $exe $env:TEMP --chapter-legacy $oldExe` 检查跨版行为。`$oldExe` 是已留存的首批写作版原文件，测试前校验其 SHA-256。测试使用独立 UUID 的合成项目，旧版和新版均须保持可用。
 
 窗口测试以随机 UUID 隔离本机登记和 WebView2。EXE 参数后的路径指定一个已有的证据父目录。脚本在其下新建独立合成目录，只操作指定进程的系统对话框，打印证据位置并写入 `results.json`。记录退出码、已验证的内容哈希、截图与 `complete`。默认覆盖目录选择、自动保存、关窗、写锁与副本。加 `--editing` 验证组词事件、长文本、两部作品和读取失败，最后会故意损坏本次合成库的一条记录。请勿把测试目录当作创作项目。

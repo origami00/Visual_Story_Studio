@@ -7,11 +7,29 @@ export interface ProjectSummary {
   path: string
 }
 
+export interface Chapter {
+  id: string
+  title: string
+  text: string
+  archived: boolean
+  updatedAt: number
+}
+
+export type ChapterAction =
+  | {kind: 'create'; title: string}
+  | {kind: 'rename'; title: string}
+  | {kind: 'move'; index: number}
+  | {kind: 'archive'}
+  | {kind: 'restore'}
+  | {kind: 'split'; title: string; offset: number}
+  | {kind: 'merge'}
+export type ChapterDialogKind = Exclude<ChapterAction['kind'], 'move'>
 export interface Work {
   id: string
   documentId: string
   title: string
-  text: string
+  chapters: Chapter[]
+  sectioned: boolean
   revision: number
   updatedAt: number
 }
@@ -22,7 +40,7 @@ export interface Choice { selection: string; name: string; path: string }
 
 const explanations: Record<string, string> = {
   COMMAND_PERMISSION_DENIED: '无法确认此项目的写入权限。请保留草稿，核对项目目录。',
-  COMMAND_INVALID: '写入请求有误。请先另存当前正文。',
+  COMMAND_INVALID: '此操作无法执行。请核对章名、位置，并至少保留一个可写章节。',
   MIGRATION_SQL_FAILED: '写入失败。请确认项目可写且磁盘空间充足，再重试。',
   MIGRATION_COMMIT_UNKNOWN: '无法确认上次写入结果。重试将先核对保存记录。',
   TARGET_NOT_FOUND: '当前项目中找不到原始文档。请先另存输入内容。',
@@ -47,10 +65,12 @@ export const native = {
   close: (projectId: string) => invoke<void>('close_project', { projectId }),
   newWork: (projectId: string, name: string, commandId: string) =>
     invoke<Work>('create_work', { projectId, name, commandId }),
-  save: (projectId: string, documentId: string, text: string, expectedRevision: number, commandId: string) =>
-    invoke<number>('save_document', { projectId, documentId, expectedRevision, text, commandId }),
-  checkReceipt: (projectId: string, documentId: string, text: string, expectedRevision: number, commandId: string, previous: string) =>
-    invoke<boolean>('check_document_save', { projectId, documentId, expectedRevision, text, commandId, previous }),
+  save: (projectId: string, documentId: string, chapterId: string, text: string, expectedRevision: number, commandId: string) =>
+    invoke<number>('save_document', { request: { projectId, documentId, chapterId, expectedRevision, text, commandId } }),
+  checkReceipt: (projectId: string, documentId: string, chapterId: string, text: string, expectedRevision: number, commandId: string, previous: string) =>
+    invoke<boolean>('check_document_save', { request: { projectId, documentId, chapterId, expectedRevision, text, commandId }, previous }),
+  editChapters: (projectId: string, documentId: string, expectedRevision: number, chapterId: string, action: ChapterAction, commandId: string) =>
+    invoke<{work: Work; selectedId: string}>('edit_chapters', {projectId, documentId, expectedRevision, chapterId, action, commandId}),
   export: (title: string, text: string) => invoke<string | null>('export_draft', { title, text }),
   requestExit: () => invoke<void>('request_exit'),
   closeReady: () => invoke<void>('confirm_close'),

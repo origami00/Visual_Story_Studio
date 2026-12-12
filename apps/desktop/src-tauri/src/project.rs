@@ -326,29 +326,26 @@ impl Project {
     pub fn check_save(
         &mut self,
         doc: &str,
+        chapter: Option<&str>,
         revision: i64,
         text: &str,
         command: &str,
         previous: &str,
     ) -> Result<bool, String> {
-        if !ids::valid_id(command) || !ids::valid_id(doc) {
-            return Err("文档或命令编号无效。".into());
-        }
         self.verify()?;
-        let (current, saved) = save::observe_save(
+        save::check(
             &mut self.db,
             &self.binding.id,
             &self.binding.actor,
-            doc,
-            revision,
-            text,
-            command,
-        )?;
-        let expected_text = if saved.is_some() { text } else { previous };
-        if current.revision != saved.unwrap_or(revision) || current.text != expected_text {
-            return Err("REVISION_CONFLICT".into());
-        }
-        Ok(saved.is_some())
+            save::Edit {
+                document: doc,
+                chapter,
+                expected: revision,
+                text,
+                command,
+            },
+            previous,
+        )
     }
 
     pub fn save_text(
@@ -358,20 +355,61 @@ impl Project {
         text: &str,
         command: &str,
     ) -> Result<i64, String> {
-        if !ids::valid_id(command) || !ids::valid_id(doc) {
-            return Err("文档或命令编号无效。".into());
-        }
+        self.write_edit(save::Edit {
+            document: doc,
+            chapter: None,
+            expected: revision,
+            text,
+            command,
+        })
+    }
+
+    pub fn save_chapter(
+        &mut self,
+        doc: &str,
+        chapter: &str,
+        revision: i64,
+        text: &str,
+        command: &str,
+    ) -> Result<i64, String> {
+        self.write_edit(save::Edit {
+            document: doc,
+            chapter: Some(chapter),
+            expected: revision,
+            text,
+            command,
+        })
+    }
+
+    fn write_edit(&mut self, edit: save::Edit<'_>) -> Result<i64, String> {
         self.verify()?;
-        let saved = save::save(
+        let saved = save::save(&mut self.db, &self.binding.id, &self.binding.actor, edit)?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        Ok(saved)
+    }
+
+    pub fn edit_chapters(
+        &mut self,
+        doc: &str,
+        expected: i64,
+        id: &str,
+        action: &crate::chapters::ChapterAction,
+        command: &str,
+    ) -> Result<crate::chapters::ChapterResult, String> {
+        self.verify()?;
+        let updated = crate::chapters::edit(
             &mut self.db,
             &self.binding.id,
             &self.binding.actor,
-            doc,
-            revision,
-            text,
-            command,
+            crate::chapters::Request {
+                document: doc,
+                expected,
+                id,
+                action,
+                command,
+            },
         )?;
         self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
-        Ok(saved)
+        Ok(updated)
     }
 }

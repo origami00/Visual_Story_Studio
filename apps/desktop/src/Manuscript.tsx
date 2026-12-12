@@ -4,6 +4,7 @@ import './manuscript.css'
 type Cursor = { line: number; column: number; selected: number }
 type ManuscriptProps = {
   id: string
+  view: number
   value: string
   onChange: (text: string) => void
   onComposition: (active: boolean) => void
@@ -94,7 +95,7 @@ function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: numb
   return result
 }
 
-export function Manuscript({ id, value, onChange, onComposition, onCursor, field, fontSize }: ManuscriptProps) {
+export function Manuscript({ id, view, value, onChange, onComposition, onCursor, field, fontSize }: ManuscriptProps) {
   const mirror = useRef<HTMLDivElement>(null)
   const remeasure = useRef<(() => void) | null>(null)
   // A ref can be reattached to the same textarea while the IME still owns it.
@@ -191,7 +192,7 @@ export function Manuscript({ id, value, onChange, onComposition, onCursor, field
   }, [fontSize])
 
   return <div className="manuscript" lang="zh-CN" style={{ fontSize }}>
-    <textarea key={id} ref={field} className="prose" data-document={id} aria-label="正文"
+    <textarea key={id} ref={field} className="prose" data-document={id} data-view={view} aria-label="正文"
       placeholder="开始写作…" spellCheck={false} autoComplete="off"
       value={value} onChange={event => {
         if (field.current === event.currentTarget) onChange(event.currentTarget.value)

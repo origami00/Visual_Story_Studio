@@ -1,0 +1,27 @@
+.chapter-dialog strong {
+  color: var(--strong);
+  font-weight: 600;
+  margin-inline: .25em;
+  white-space: pre-wrap;
+}
+.chapter-dialog strong span {
+  color: var(--soft);
+  font: 12px var(--mono);
+  margin-right: .4em;
+}
+.chapter-dialog p + p { margin-top: 6px }
+.chapter-dialog input[aria-invalid=true] { border-color: var(--negative) }
+.chapter-dialog .actions button.danger {
+  border-color: color-mix(in srgb, var(--negative) 52%, var(--line));
+  background: color-mix(in srgb, var(--negative) 8%, var(--panel));
+}
+.chapter-dialog .actions button.danger:enabled:hover {
+  background: color-mix(in srgb, var(--negative) 17%, var(--panel));
+}
+.chapter-dialog .chapter-compatibility {
+  margin-block: 12px 6px;
+  padding: 7px 9px;
+  background: color-mix(in srgb, var(--orange) 8%, transparent);
+  border-left: 2px solid var(--orange);
+  color: var(--ink);
+}

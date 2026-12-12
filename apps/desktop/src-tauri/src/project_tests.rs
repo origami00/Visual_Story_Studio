@@ -52,7 +52,10 @@ fn check_work(project: &Project, original: &Work, revision: i64, text: &str) {
     assert_eq!(work.document_id, original.document_id);
     assert_eq!(work.title, original.title);
     assert_eq!(work.revision, revision);
-    assert!(work.text == text, "the reopened text must match exactly");
+    assert!(
+        work.chapters[0].text == text,
+        "the reopened text must match exactly"
+    );
 }
 
 fn check_disk_text(db: &Connection, work: &Work, revision: i64, text: &str) {
@@ -105,7 +108,7 @@ fn standalone_text_replays_once_and_continues_across_folder_and_recent_opens() {
     let work = project.create_work("第一部", &create_id).unwrap();
     assert_eq!(work.title, "第一部");
     assert_eq!(work.revision, 1);
-    assert!(work.text.is_empty());
+    assert!(work.chapters[0].text.is_empty());
     let doc = &work.document_id;
     let body = format!("　开头 \r\n{}\n\n尾声\t  ", " 光🎬影\t\n".repeat(5500));
     assert!(body.len() > 64 * 1024);
@@ -140,7 +143,7 @@ fn standalone_text_replays_once_and_continues_across_folder_and_recent_opens() {
     assert_eq!(retry.id, work.id);
     assert_eq!(retry.document_id, *doc);
     assert_eq!(retry.revision, 2);
-    assert!(retry.text == body);
+    assert!(retry.chapters[0].text == body);
     let continued = format!("{body}\n续写🌙\r\n ");
     assert_eq!(
         reopened.save_text(doc, 2, &continued, &command()).unwrap(),
@@ -264,15 +267,19 @@ fn checking_an_abandoned_deletion_never_applies_it_after_an_exclusive_lock() {
     );
     assert_eq!(
         project
-            .check_save(doc, 2, "", &attempt, previous)
+            .check_save(doc, None, 2, "", &attempt, previous)
             .unwrap_err(),
         "PROJECT_BUSY"
     );
     db.execute_batch("ROLLBACK").unwrap();
-    assert!(!project.check_save(doc, 2, "", &attempt, previous).unwrap());
+    assert!(
+        !project
+            .check_save(doc, None, 2, "", &attempt, previous)
+            .unwrap()
+    );
     assert_eq!(
         project
-            .check_save(doc, 2, "", &attempt, "别的原稿")
+            .check_save(doc, None, 2, "", &attempt, "别的原稿")
             .unwrap_err(),
         "REVISION_CONFLICT"
     );
@@ -284,12 +291,12 @@ fn checking_an_abandoned_deletion_never_applies_it_after_an_exclusive_lock() {
     project.save_text(doc, 2, "新稿", &saved).unwrap();
     assert!(
         project
-            .check_save(doc, 2, "新稿", &saved, previous)
+            .check_save(doc, None, 2, "新稿", &saved, previous)
             .unwrap()
     );
     assert_eq!(
         project
-            .check_save(doc, 2, "异稿", &saved, previous)
+            .check_save(doc, None, 2, "异稿", &saved, previous)
             .unwrap_err(),
         "IDEMPOTENCY_KEY_REUSED"
     );
@@ -297,7 +304,7 @@ fn checking_an_abandoned_deletion_never_applies_it_after_an_exclusive_lock() {
     project.save_text(doc, 3, "更新的稿件", &command()).unwrap();
     assert_eq!(
         project
-            .check_save(doc, 2, "新稿", &saved, previous)
+            .check_save(doc, None, 2, "新稿", &saved, previous)
             .unwrap_err(),
         "REVISION_CONFLICT"
     );
@@ -370,7 +377,7 @@ fn alternating_saves_keep_two_works_separate_across_reopens() {
             assert_eq!(actual.document_id, original.document_id);
             assert_eq!(actual.title, original.title);
             assert_eq!(actual.revision, revision);
-            assert_eq!(actual.text, text);
+            assert_eq!(actual.chapters[0].text, text);
             check_disk_text(&db, original, revision, text);
         }
     };
@@ -399,3 +406,8 @@ fn alternating_saves_keep_two_works_separate_across_reopens() {
         [(&a, 3, &continued_a), (&b, 3, &continued_b)],
     );
 }
+
+#[path = "chapter_compat_tests.rs"]
+mod chapter_compat_tests;
+#[path = "chapter_tests.rs"]
+mod chapter_tests;
