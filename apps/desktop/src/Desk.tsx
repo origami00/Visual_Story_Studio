@@ -13,7 +13,7 @@ import './desk.css'
 export type Pane = View['kind']
 export const EditorActivation = createContext(0)
 export type HistoryControl = {
-  intent?: 'toggle' | 'name'
+  intent?: 'toggle' | 'show' | 'name'
   handled: () => void
   reportVisible: (visible: boolean) => void
 }
@@ -179,8 +179,8 @@ export function Desk({ focus, blocked, render, resetKey, history }: Props) {
     if (naming) nameIn(undefined)
     if (!history.intent || !width || focus) return
     history.handled()
-    // The shortcut switches the right-hand editor in place. A custom layout
-    // without properties gets a new area, preserving all existing readers.
+    // Switch the side editor in place. Add a separate area for a custom
+    // layout without properties when the layout has room for another view.
     if (history.intent === 'toggle' && historyArea) {
       change(replace(root,historyArea.id,{ id:historyArea.id, kind:'properties' }))
       maximize(undefined)

@@ -11,6 +11,7 @@ export interface HistoryEntry {
   revision: number
   chars: number
   source: string
+  markNo?: number
   edits?: HistoryEntry[]
 }
 export interface RecoveryDraft {
@@ -58,6 +59,8 @@ export const historyApi = {
     measuredInvoke<string>('history_preview', { projectId, documentId, chapterId, id }),
   name: (request: Request, name: string, note: string) =>
     measuredInvoke<string>('name_version', { request, name, note }),
+  star: ({projectId,...request}:Request, snapshotId:string, knownMark:number) =>
+    measuredInvoke<void>('star_version', {projectId,request:{...request,snapshotId,knownMark}}),
   restore: (request: Request, id: string, preview: string) =>
     measuredInvoke<Work>('restore_version', { request, id, preview }),
   stage: (request: Request, text: string) =>

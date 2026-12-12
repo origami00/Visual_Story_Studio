@@ -196,7 +196,7 @@ pub(crate) fn restore_version(
         return Err("请先处理这部作品的未保存草稿。".into());
     }
     // UI text is a confirmation, never a source of authority.
-    let text = read(&tx, project, &before, chapter, id)?;
+    let text = read(&tx, project, actor, &before, chapter, id)?;
     if text != preview {
         return Err(CONFLICT.into());
     }

@@ -74,6 +74,7 @@ fn run() -> tauri::Result<()> {
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,
+            host::history::star_version,
             host::history::restore_version,
             host::history::stage_checkpoint,
             host::history::resolve_draft,

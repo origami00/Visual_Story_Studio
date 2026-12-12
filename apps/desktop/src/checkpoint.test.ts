@@ -126,3 +126,26 @@ it('disposed editors cannot publish late checkpoint notices into the next chapte
   expect(notify).not.toHaveBeenCalled()
   expect(write).not.toHaveBeenCalled()
 })
+
+it('explicit discard waits for the active stage and only retires its matching draft', async () => {
+  const {saver,buffer,write}=session()
+  let release!:()=>void
+  buffer.mockImplementationOnce(()=>new Promise<void>(resolve=>{release=resolve}))
+  saver.change('不需要的暂存')
+  await vi.advanceTimersByTimeAsync(200)
+  const leaving=saver.abandon()
+  release()
+  expect(await leaving).toBe(true)
+  expect(buffer.mock.calls.map(([text,revision])=>[text,revision])).toEqual([['不需要的暂存',7],['原始🌊',7]])
+  await vi.runAllTimersAsync()
+  expect(write).not.toHaveBeenCalled()
+})
+
+it('reports an unresolved draft on discard under a persistent disk lock', async () => {
+  const {saver,buffer,write}=session()
+  saver.change('仍可对照')
+  await vi.advanceTimersByTimeAsync(200)
+  buffer.mockRejectedValueOnce('PROJECT_BUSY')
+  expect(await saver.abandon()).toBe(false)
+  expect(write).not.toHaveBeenCalled()
+})

@@ -323,6 +323,16 @@ export function useWriter() {
       setMessage('已恢复本章正文。新稿保存在「恢复前的正文」中。')
     })
   }
+  function starVersion(entry:HistoryEntry) {
+    return mutateHistory('正在更新星标', async (s, previous) => {
+      const known=entry.markNo ?? 0
+      const commandId=keyFor(['star',s.project.id,previous.documentId,s.chapterId,previous.revision,entry.id,known])
+      await historyApi.star({projectId:s.project.id,documentId:previous.documentId,chapterId:s.chapterId,
+        expectedRevision:previous.revision,commandId},entry.id,known)
+      refreshHistory(n=>n+1)
+      setMessage((known%2===0?'已标星':'已取消星标')+'「'+entry.name+'」。')
+    })
+  }
   function undoStructure(change: StructuralChange) {
     return mutateHistory('正在更新章节', async (s, previous) => {
       const commandId = keyFor(['undo',s.project.id,previous.documentId,previous.revision,change.operationId])
@@ -388,6 +398,9 @@ export function useWriter() {
         if (session.current?.saver?.state.status === 'error') setBlockedExit(destination)
         return false
       }
+      if (discard && session.current?.saver && !await session.current.saver.abandon()) {
+        setMessage('未能核销暂存草稿，重新打开项目时可以再次核对。')
+      }
       // A successful save retires the unsaved-draft dialog even if Windows
       // cannot close the window. The author can request close again.
       if (!discard) setBlockedExit(null)
@@ -426,7 +439,7 @@ export function useWriter() {
 
   return {
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit,
-    checkpoint, historyRefresh, nameVersion, restoreVersion, resolveDraft, undoStructure,
+    checkpoint, historyRefresh, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
     undo: saving.status === 'clean' && reversible?.view===view && reversible.revision===work?.revision ? reversible.action : undefined,
     markHistoryDialog: (open:boolean) => { pendingHistory.current = open },
     open, run, select, selectChapter, editChapter, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary,

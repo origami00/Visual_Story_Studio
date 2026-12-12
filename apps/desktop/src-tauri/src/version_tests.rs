@@ -74,6 +74,107 @@ fn save_draft(project: &mut Project, doc: &str, chapter: &str, revision: i64, te
 }
 
 #[test]
+fn stars_are_a_scoped_append_only_preference_on_the_original_named_snapshot() {
+    use crate::history::stars::StarRequest;
+    let f = Fixture::new();
+    let mut p = f.create().unwrap();
+    let work = p.create_work("星图", &command()).unwrap();
+    let doc = &work.document_id;
+    let id = &work.chapters[0].id;
+    save_draft(&mut p, doc, id, 1, "春潮。");
+    let version = p
+        .name_version(doc, id, 2, "留档", "附注", &command())
+        .unwrap();
+    let other = p
+        .name_version(doc, id, 2, "留档", "附注", &command())
+        .unwrap();
+    let automatic = p
+        .history_list(doc, id)
+        .unwrap()
+        .into_iter()
+        .find(|r| r.entry.kind == "automatic")
+        .unwrap()
+        .entry
+        .id;
+    let db = f.database(OpenFlags::SQLITE_OPEN_READ_ONLY);
+    let sealed = database_state(&db);
+    let request = |key: &str, subject: &str, known_mark: i64| StarRequest {
+        document_id: doc.clone(),
+        chapter_id: id.clone(),
+        expected_revision: 2,
+        snapshot_id: subject.into(),
+        known_mark,
+        command_id: key.into(),
+    };
+    let key = command();
+    assert!(p.star_version(request(&key, &automatic, 0)).is_err());
+    let mut foreign = request(&key, &version, 0);
+    foreign.chapter_id = command();
+    assert!(p.star_version(foreign).is_err());
+    check_database(&db, &sealed);
+    p.star_version(request(&key, &version, 0)).unwrap();
+    let first = database_state(&db);
+    p.star_version(request(&key, &version, 0)).unwrap();
+    assert_eq!(
+        p.star_version(request(&key, &other, 0)).unwrap_err(),
+        "IDEMPOTENCY_KEY_REUSED"
+    );
+    assert_eq!(
+        p.star_version(request(&command(), &version, 0))
+            .unwrap_err(),
+        "REVISION_CONFLICT"
+    );
+    check_database(&db, &first);
+    drop(p);
+    let mut p = f.open().unwrap();
+    let list = p.history_list(doc, id).unwrap();
+    assert_eq!(
+        list.iter().find(|r| r.entry.id == version).unwrap().mark_no,
+        1
+    );
+    assert_eq!(
+        list.iter().find(|r| r.entry.id == other).unwrap().mark_no,
+        0
+    );
+    p.star_version(request(&command(), &version, 1)).unwrap();
+    assert_eq!(
+        p.history_list(doc, id)
+            .unwrap()
+            .iter()
+            .find(|r| r.entry.id == version)
+            .unwrap()
+            .mark_no,
+        2
+    );
+    assert_eq!(p.history_preview(doc, id, &version).unwrap(), "春潮。");
+    let final_state = database_state(&db);
+    for table in [
+        "revisions",
+        "documents",
+        "document_items",
+        "content_blocks",
+        "revision_subjects",
+    ] {
+        assert_eq!(final_state[table], sealed[table]);
+    }
+    let corrupt = f.database(OpenFlags::SQLITE_OPEN_READ_WRITE);
+    assert_eq!(
+        corrupt
+            .execute(
+                "UPDATE edit_operations SET operation_data_json=json_remove(
+        operation_data_json,'$.chapter_id') WHERE command_id=?1",
+                [&key]
+            )
+            .unwrap(),
+        1
+    );
+    let damaged = database_state(&db);
+    assert!(p.history_list(doc, id).is_err());
+    assert!(p.star_version(request(&command(), &version, 0)).is_err());
+    check_database(&db, &damaged);
+}
+
+#[test]
 fn manual_versions_keep_same_names_distinct_and_seal_each_command() {
     let f = Fixture::new();
     let mut project = f.create().unwrap();

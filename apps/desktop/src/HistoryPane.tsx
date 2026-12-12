@@ -4,7 +4,7 @@ import {
 } from 'react'
 import { HistoryCompare } from './HistoryCompare'
 import { historyApi, type HistoryEntry } from './historyApi'
-import { kindLabels, timelineRows, newestFirst, sourceLabel, versionNameError, type VersionFilter } from './historyList'
+import { kindLabels, timelineRows, newestFirst, sourceLabel, starred, versionNameError, type VersionFilter } from './historyList'
 import { Icon } from './Icons'
 import { explain, type Chapter, type Work } from './native'
 import './history-pane.css'
@@ -18,6 +18,7 @@ export type HistoryPaneProps = {
   busy: boolean
   refresh: number
   onName: (name: string, note: string) => Promise<void>
+  onStar: (entry: HistoryEntry) => Promise<void>
   onRestore: (entry: HistoryEntry, preview: string) => Promise<void>
   onDialog: (open: boolean) => void
   openName: number
@@ -89,7 +90,7 @@ function HistoryDialog({ title, onDialog, close, children, pending, wide }: Moda
     onCancel={e => { e.preventDefault(); if (!pending) close() }}
     onKeyDown={e => {
       e.stopPropagation()
-      if ((e.ctrlKey || e.metaKey) && ['s', 'w'].includes(e.key.toLowerCase())) e.preventDefault()
+      if (e.key==='F5' || ((e.ctrlKey || e.metaKey) && ['KeyS','KeyW','KeyR','KeyP'].includes(e.code))) e.preventDefault()
     }}>
     <div className="modal-title">
       <h2>{title}</h2>
@@ -167,10 +168,10 @@ function CompareDialog({ comparison, scope, onDialog, close }: {
   </HistoryDialog>
 }
 
-type BrowserProps = Pick<HistoryPaneProps, 'busy' | 'refresh' | 'onDialog' | 'onName' | 'onRestore'> & {
-  scope: Scope; current: string; editable: boolean; title: string
+type BrowserProps = Pick<HistoryPaneProps, 'busy' | 'refresh' | 'onDialog' | 'onName' | 'onRestore' | 'onStar'> & {
+  scope: Scope; current: string; currentRevision:number; editable: boolean; title: string
 }
-function HistoryBrowser({ scope, current, editable, title, refresh, busy, onDialog, onName, onRestore }: BrowserProps) {
+function HistoryBrowser({ scope, current, currentRevision, editable, title, refresh, busy, onDialog, onName, onStar, onRestore }: BrowserProps) {
   const { projectId, documentId, chapterId } = scope
   const load = useCallback(async () => newestFirst(await historyApi.list(projectId, documentId, chapterId)),
     [projectId, documentId, chapterId])
@@ -201,6 +202,16 @@ function HistoryBrowser({ scope, current, editable, title, refresh, busy, onDial
   const [comparison, compare] = useState<Comparison>()
   const [restore, askRestore] = useState<Extract<Change, { kind: 'restore' }>>()
   const same = preview.data !== undefined && preview.data === current
+  const [starError, setStarError] = useState('')
+  const starLock=useRef(false)
+  async function mark(item:HistoryEntry) {
+    if (!editable || busy || starLock.current || item.kind!=='manual') return
+    starLock.current=true
+    setStarError('')
+    try { await onStar(item) }
+    catch (err) { setStarError(explain(err)) }
+    finally { starLock.current=false }
+  }
   function navigate(e: KeyboardEvent<HTMLDivElement>) {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !entry) return
     if (!(e.target instanceof HTMLElement) || e.target.closest('[data-testid=history-expand]')) return
@@ -223,12 +234,13 @@ function HistoryBrowser({ scope, current, editable, title, refresh, busy, onDial
       <select aria-label="版本类型" data-testid="history-filter" value={filter}
         onChange={e => setFilter(e.target.value as VersionFilter)}>
         <option value="all">全部类型</option><option value="manual">命名版本</option>
+        <option value="starred">已标星</option>
         <option value="automatic">自动保存</option><option value="structure">章节变更</option><option value="restore">恢复记录</option>
       </select>
     </div>
     <div className="vh-columns">
       <section className="vh-timeline" aria-label="版本时间线">
-        <h3>时间线 <small>{list.data && visible.length + ' 条'}</small></h3>
+        <h3>时间线 <small>{list.data && visible.length + ' 条'}　当前修订 r{currentRevision}</small></h3>
         {list.error ? <ReadIssue error={list.error} retry={list.retry}/> : list.data === undefined ?
           <p className="vh-message" role="status">正在读取版本…</p> : !visible.length ?
           <p className="vh-message" role="status">{entries.length ? '没有匹配的版本。' : '本章还没有历史版本。'}</p> :
@@ -237,7 +249,7 @@ function HistoryBrowser({ scope, current, editable, title, refresh, busy, onDial
               <button type="button" aria-pressed={entry?.id === item.id} tabIndex={entry?.id === item.id ? 0 : -1}
                 className="vh-entry" data-testid="history-row" data-kind={item.kind} data-id={item.id} onClick={() => select(item.id)}>
                 <Icon name={item.kind === 'manual' ? 'tag' : item.kind === 'structure' ? 'outline' : item.kind === 'automatic' ? 'clock' : 'history'} size={15}/>
-                <span><strong>{displayName(item)}</strong><small>{kindLabels[item.kind]} · {displayTime(item)}</small></span>
+                <span><strong>{starred(item) && <span className="vh-star" aria-label="已标星">★ </span>}{displayName(item)}</strong><small>{kindLabels[item.kind]} · {displayTime(item)}</small></span>
               </button>
               {count > 0 && <button type="button" className="vh-expand" data-testid="history-expand" data-id={item.id}
                 aria-expanded={open} aria-label={(open ? '收起' : '展开') + count + ' 条较早保存明细'}
@@ -246,8 +258,13 @@ function HistoryBrowser({ scope, current, editable, title, refresh, busy, onDial
           </div>}
       </section>
       {entry && <section className="vh-detail" aria-label="版本详情">
-        <header><h3>版本预览</h3>{same && <small className="vh-match">与当前正文相同</small>}</header>
-        <div className="vh-summary"><strong>{displayName(entry)}</strong><p>{entry.chapterTitle} · {kindLabels[entry.kind]} · {sourceLabel(entry.source)} · r{entry.revision} · {entry.chars} 字符</p>
+        <header><h3>版本预览</h3>{same && <small className="vh-match">{entry.revision===currentRevision ? '当前版本' : '与当前正文相同'}</small>}</header>
+        <div className="vh-summary"><div className="vh-summary-title"><strong>{displayName(entry)}</strong>
+          {entry.kind==='manual' && <button data-testid="history-star" type="button" aria-pressed={starred(entry)}
+            disabled={!editable || busy || preview.data===undefined} onClick={()=>void mark(entry)}>
+            {starred(entry)?'★ 已标星':'☆ 标星'}</button>}</div>
+          <p title={'记录标识 ' + entry.id}>{entry.chapterTitle} · {kindLabels[entry.kind]} · {sourceLabel(entry.source)} · r{entry.revision} · {entry.chars} 字符（含空白）</p>
+          {starError && <p role="alert" className="form-error">{starError}</p>}
           {entry.note && <p className="vh-note">{entry.note}</p>}</div>
         {preview.error ? <ReadIssue error={preview.error} retry={preview.retry}/> : preview.data === undefined ?
           <p className="vh-message" role="status">正在读取正文…</p> :
@@ -317,7 +334,7 @@ export function HistoryPane(props: HistoryPaneProps) {
     </div>
     {!editable && <p className="vh-readonly">{viewedChapter.archived ? '已归档 · 只读' : '浏览其他章节 · 只读'}</p>}
     <HistoryBrowser key={scopeKey} scope={scope} current={editing ? text : viewedChapter.text}
-      editable={editable} title={title} refresh={props.refresh} busy={busy}
+      editable={editable} title={title} refresh={props.refresh} busy={busy} currentRevision={viewedWork.revision} onStar={props.onStar}
       onDialog={props.onDialog} onName={props.onName} onRestore={props.onRestore}/>
     {nameFor && <ChangeDialog change={{ kind: 'name' }} enabled={editable && activeKey === nameFor} sourceTitle={title}
       busy={busy} onName={props.onName} onRestore={props.onRestore} onDialog={props.onDialog} close={() => nameChapter('')}/>}

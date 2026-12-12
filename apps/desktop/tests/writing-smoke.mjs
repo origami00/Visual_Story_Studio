@@ -20,7 +20,7 @@ const helper = fileURLToPath(new URL('./native-dialog.ps1', import.meta.url))
 const exercise = randomUUID()
 const mode = (process.argv[4] || '--core').replace(/^--/, '')
 assert.ok(['core','editing','chapters','chapter-failure','chapter-legacy','chapter-layout',
-  'history','history-structure','history-recovery','history-performance'].includes(mode),'Unknown mode')
+  'history','history-structure','history-recovery','history-performance','history-guards'].includes(mode),'Unknown mode')
 const root = resolve(process.argv[3] || tmpdir(), 'vss-writing-' + exercise)
 const location = join(root,'中文测试 01')
 const existing = join(root,'已有内容')
@@ -521,8 +521,9 @@ try {
   if (mode==='history-structure') await (await import('./history-structure.mjs')).run(ctx)
   if (mode==='history-recovery') await (await import('./history-recovery.mjs')).run(ctx)
   if (mode==='history-performance') await (await import('./history-performance.mjs')).run(ctx)
+  if (mode==='history-guards') await (await import('./history-guards.mjs')).run(ctx,resolve(process.argv[5]||''))
   const expected={'chapter-failure':2,'chapter-legacy':5,'chapter-layout':2,
-    history:3,'history-structure':2,'history-recovery':7,'history-performance':2}
+    history:3,'history-structure':2,'history-recovery':7,'history-performance':2,'history-guards':3}
   assert.equal(evidence.exits.length,expected[mode]??3)
   assert.ok(receipts.length>0)
   assert.equal(crashes.length,mode==='history-recovery'?3:0)

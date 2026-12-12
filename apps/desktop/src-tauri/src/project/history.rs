@@ -12,6 +12,12 @@ use crate::{
 use rusqlite::Connection;
 
 impl Project {
+    pub(crate) fn star_version(
+        &mut self,
+        request: history::stars::StarRequest,
+    ) -> Result<(), String> {
+        self.mutate(|db, project, actor| history::stars::toggle(db, project, actor, request))
+    }
     fn mutate<T>(
         &mut self,
         body: impl FnOnce(&mut Connection, &str, &str) -> Result<T, String>,
@@ -32,7 +38,7 @@ impl Project {
         id: &str,
     ) -> Result<String, String> {
         self.verify()?;
-        history::preview(&self.db, self.id(), doc, chapter, id)
+        history::preview(&self.db, self.id(), &self.binding.actor, doc, chapter, id)
     }
     pub(crate) fn name_version(
         &mut self,

@@ -67,6 +67,10 @@
 .vh-summary, .vh-meta, .vh-path { color: var(--soft); overflow-wrap: anywhere; user-select: text }
 .vh-summary { flex: none; max-height: min(20vh,140px); overflow: auto; padding: 6px 10px; font-size: 11px }
 .vh-summary strong { color: var(--strong); font-size: 13px }
+.vh-summary-title { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.vh-summary-title button { flex:none; padding:2px 6px; border:1px solid var(--rule); color:var(--soft) }
+.vh-summary-title button[aria-pressed=true], .vh-rows .vh-star { color:var(--orange) }
+.vh-rows button[aria-pressed=true] .vh-star { color:inherit }
 .vh-summary .vh-note { color: var(--ink); margin-top: 4px; white-space: pre-wrap }
 .vh-text {
   flex: 1 0 54px; margin: 0; padding: 10px; border-block: 1px solid var(--line);

@@ -50,6 +50,17 @@ pub(crate) struct VersionRequest {
 }
 
 #[tauri::command]
+pub(crate) async fn star_version(
+    store: State<'_, Desktop>,
+    project_id: String,
+    request: crate::history::stars::StarRequest,
+) -> Result<(), String> {
+    store
+        .run(move |s| s.active(&project_id)?.star_version(request))
+        .await
+}
+
+#[tauri::command]
 pub(crate) async fn name_version(
     store: State<'_, Desktop>,
     request: VersionRequest,

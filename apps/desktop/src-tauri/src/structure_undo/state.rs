@@ -60,10 +60,7 @@ impl State {
                 None if state.chapters.len() == 1
                     && !chapter.archived
                     && chapter.block_revision == state.revision
-                    && chapter.title == "第一章" =>
-                {
-                    ()
-                }
+                    && chapter.title == "第一章" => {}
                 _ => return Err(CONFLICT.into()),
             }
         }

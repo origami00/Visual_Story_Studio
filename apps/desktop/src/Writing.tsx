@@ -138,7 +138,9 @@ export function Writing(props:Props) {
       if (kind==='properties') return <button className="tool" title="切换主题" aria-label="切换主题" onClick={()=>set({light:!prefs.light})}>
         <Icon name={prefs.light?'moon':'sun'} size={15}/></button>
       if (kind==='preview') return <small>只读</small>
-      if (kind==='history') return <small>只读预览</small>
+      if (kind==='history') return <><small>只读预览</small>
+        <button className="tool" aria-label="切换主题" title="切换主题" onClick={()=>set({light:!prefs.light})}>
+          <Icon name={prefs.light?'moon':'sun'} size={15}/></button></>
       return <>
         <label className="work-select">
           <span>{work.title}</span><Icon name="down" size={12}/>
@@ -162,7 +164,7 @@ export function Writing(props:Props) {
     if (kind==='history') return <HistoryPane projectId={project.id} works={project.works}
       work={work} chapter={chapter} text={chapter.text} busy={!!writer.busy}
       refresh={writer.historyRefresh} openName={openName} onName={writer.nameVersion}
-      onRestore={writer.restoreVersion} onDialog={writer.markHistoryDialog}/>
+      onRestore={writer.restoreVersion} onStar={writer.starVersion} onDialog={writer.markHistoryDialog}/>
     return <div className="paper pane-fill">
       {find && <FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>}
       <div className="manuscript-head">

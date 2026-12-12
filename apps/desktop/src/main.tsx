@@ -30,7 +30,7 @@ function Studio() {
   const [chapterForm, setForm] = useState<{kind:ChapterDialogKind;id:string;offset:number}>()
   const [structure, setStructure] = useState<StructuralChange>()
   const [historyVisible, showHistory] = useState(false)
-  const [historyIntent, requestHistory] = useState<'toggle'|'name'>()
+  const [historyIntent, requestHistory] = useState<'toggle'|'show'|'name'>()
   const draft = project?.drafts?.[0]
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
@@ -41,7 +41,7 @@ function Studio() {
     solo(false)
     browse(false)
     search(false)
-    requestHistory(intent)
+    requestHistory(intent==='toggle' && (overview || focus) ? 'show' : intent)
   }
   function confirmStructure() {
     if (!writer.undo || busy || writer.composing.current) return
@@ -171,6 +171,11 @@ function Studio() {
   ]
   const commandList:Action[]=[...file,...(work?chapterActions:[]),...view,help[1]]
   useEffect(()=>{
+    // Native dialogs and menus can stop bubbling. A browser reload may not
+    // discard the manuscript or a pending version name in any of them.
+    function preventReload(e:KeyboardEvent) {
+      if (e.code==='F5' || (e.ctrlKey && ['KeyR','KeyP','KeyW'].includes(e.code))) e.preventDefault()
+    }
     function onKey(e:KeyboardEvent) {
       const code=e.code
       const composing = writer.composing.current || e.isComposing || e.keyCode === 229
@@ -206,8 +211,12 @@ function Studio() {
       }
       if (execute) { e.preventDefault(); if (!e.repeat) execute() }
     }
+    window.addEventListener('keydown',preventReload,true)
     window.addEventListener('keydown',onKey)
-    return ()=>window.removeEventListener('keydown',onKey)
+    return ()=>{
+      window.removeEventListener('keydown',preventReload,true)
+      window.removeEventListener('keydown',onKey)
+    }
   })
 
   return <div className={'studio' + (focus?' focused':'')} data-theme={prefs.light?'light':'dark'}
@@ -316,7 +325,7 @@ function Studio() {
         void writer.editChapter(chapterForm.id,action,()=>{ writer.markChapterName(false);setForm(undefined); enterChapter() })
       }}/>}
     {blockedExit && <Dialog key={confirmLoss?'discard':'unsaved'} title={confirmLoss?'放弃未保存的修改？':'正文还没有保存'} busy={!!busy} error={error} close={writer.cancelExit}>
-      {confirmLoss ? <p>上次成功保存之后的输入会丢失。请先确认需要的内容已经另存。</p> :
+      {confirmLoss ? <p>将放弃窗口中尚未保存的输入，请先确认需要的内容已另存。若磁盘仍然不可写，已有的暂存草稿可能会在重开时再次提示。</p> :
         <p>{explain(saving.error)} 窗口将保留当前正文。</p>}
       {writer.message && <p role="status" className="dialog-message">{writer.message}</p>}
       <div className="actions" inert={!!busy} onKeyDown={e=>{

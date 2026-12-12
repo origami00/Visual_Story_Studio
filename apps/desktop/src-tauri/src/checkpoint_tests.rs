@@ -110,6 +110,32 @@ fn check_expiry(db: &Connection, draft: &Draft, reason: &str) {
 }
 
 #[test]
+fn receipt_cannot_acknowledge_a_checkpoint_missing_from_the_store() {
+    let f = Fixture::new();
+    let mut project = f.create().unwrap();
+    let work = project.create_work("缺失缓冲", &command()).unwrap();
+    let chapter = &work.chapters[0].id;
+    let key = command();
+    stage(&mut project, &work, chapter, "临时稿", &key).unwrap();
+    let id = pending(&project).id;
+    let db = f.database(OpenFlags::SQLITE_OPEN_READ_WRITE);
+    // Synthetic loss in the isolated fixture only, never a production cleanup path.
+    assert_eq!(
+        db.execute("DELETE FROM save_checkpoints WHERE id=?1", [id])
+            .unwrap(),
+        1
+    );
+    let previous = database_state(&db);
+    assert!(stage(&mut project, &work, chapter, "临时稿", &key).is_err());
+    check_database(&db, &previous);
+    assert!(
+        project.current_work(&work.document_id).unwrap().chapters[0]
+            .text
+            .is_empty()
+    );
+}
+
+#[test]
 fn staging_updates_one_slot_and_expiry_cannot_resurrect_an_older_draft() {
     let f = Fixture::new();
     let mut project = f.create().unwrap();

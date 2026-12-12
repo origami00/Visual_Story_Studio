@@ -35,7 +35,8 @@ function DraftDialog({ draft, work, chapter, busy, onResolve, onLater }: Recover
   const headingId = useId()
   const promptId = useId()
   const locked = busy || submitting
-  const canRecover = draft.canRestore && draft.documentId === work.documentId && draft.chapterId === chapter.id
+  const canRecover = draft.canRestore && draft.baseRevision === work.revision &&
+    draft.documentId === work.documentId && draft.chapterId === chapter.id && !chapter.archived
 
   useLayoutEffect(() => {
     const element = dialog.current!

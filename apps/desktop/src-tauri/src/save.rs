@@ -166,8 +166,11 @@ impl<'a> Command<'a> {
         tx: Transaction<'_>,
         work: &Work,
         now: i64,
-        effect: Effect,
+        mut effect: Effect,
     ) -> Result<(), String> {
+        if self.kind.starts_with("chapter.") && self.kind != "chapter.save" {
+            crate::structure_undo::seal::bind(&tx, work, &mut effect)?;
+        }
         let Effect {
             result,
             forward,
@@ -315,6 +318,20 @@ pub fn selected<'a>(work: &'a Work, chapter: Option<&str>) -> Result<&'a Chapter
 }
 
 impl<'a> Edit<'a> {
+    // Older saves have no per-delta body digest. Their immutable receipt still
+    // seals the command envelope, including the exact submitted text.
+    pub(crate) fn verify_digest(
+        self,
+        project: &'a str,
+        actor: &str,
+        digest: &str,
+    ) -> Result<(), String> {
+        if self.prepare(project, actor)?.hash != digest {
+            return Err("HISTORY_INVALID".into());
+        }
+        Ok(())
+    }
+
     fn prepare(self, project: &'a str, actor: &str) -> Result<Command<'a>, String> {
         if !ids::valid_id(self.document)
             || self.chapter.is_some_and(|id| !ids::valid_id(id))

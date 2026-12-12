@@ -2,6 +2,7 @@
 //! Native project authentication remains the caller's responsibility. All
 //! database scope, receipt, placement and revision checks are repeated here.
 mod history;
+pub(crate) mod seal;
 pub(crate) mod state;
 mod transition;
 

@@ -232,6 +232,11 @@ pub(super) fn load(
     }
     before.verify_blocks(db)?;
     after.verify_blocks(db)?;
+    if let Some(seal) = super::seal::Seal::read(&result, &forward, &inverse, &group)? {
+        seal.verify_current(db, &before, &after, &chapter)?;
+    } else {
+        super::seal::legacy_before(db, project, &before)?;
+    }
     Ok(Entry {
         id: operation.into(),
         command,

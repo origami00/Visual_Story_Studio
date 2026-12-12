@@ -199,6 +199,25 @@ export class Autosave {
     this.notify(state);
   }
 
+  /** The author explicitly discarded this editor. Reverting the checkpoint
+   * to the exact saved baseline can only retire an available buffer; it
+   * never writes the manuscript. A locked disk may keep the previous copy. */
+  async abandon(): Promise<boolean> {
+    clearTimeout(this.timer);
+    this.stopStaging();
+    if (this.staging) await this.staging;
+    this.stopStaging();
+    if (!this.mayHaveBuffer || !this.checkpoint) return true;
+    try {
+      await this.checkpoint.write(this.saved, this.current.revision, crypto.randomUUID());
+      this.mayHaveBuffer = false;
+      if (!this.disposed) this.checkpoint.notify(null);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   dispose(): void {
     this.disposed = true;
     clearTimeout(this.timer);

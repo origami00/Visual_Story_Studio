@@ -2,6 +2,7 @@
 //! individual saves remain compact reversible EditOperations.
 mod events;
 mod restore;
+pub(crate) mod stars;
 
 use crate::{
     ids,
@@ -38,6 +39,8 @@ pub(crate) struct HistoryEntry {
 pub(crate) struct HistoryRow {
     #[serde(flatten)]
     pub entry: HistoryEntry,
+    #[serde(rename = "markNo")]
+    pub mark_no: i64,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub edits: Vec<HistoryEntry>,
 }
@@ -63,9 +66,16 @@ pub(crate) fn list(
             .into_iter()
             .filter(|item| item.kind != "automatic" || !saved.contains(&item.revision)),
     );
+    let marks = stars::states(&tx, project, document, chapter)?;
     tx.commit().map_err(sql_error)?;
     items.sort_by_key(|entry| std::cmp::Reverse((entry.created_at, entry.revision)));
-    Ok(group(items))
+    let mut rows = group(items);
+    for row in &mut rows {
+        if row.entry.kind == "manual" {
+            row.mark_no = marks.get(&row.entry.id).copied().unwrap_or(0);
+        }
+    }
+    Ok(rows)
 }
 
 fn group(entries: Vec<HistoryEntry>) -> Vec<HistoryRow> {
@@ -92,6 +102,7 @@ fn group(entries: Vec<HistoryEntry>) -> Vec<HistoryRow> {
         }
         rows.push(HistoryRow {
             entry,
+            mark_no: 0,
             edits: vec![],
         });
     }
@@ -101,13 +112,14 @@ fn group(entries: Vec<HistoryEntry>) -> Vec<HistoryRow> {
 pub(crate) fn preview(
     db: &Connection,
     project: &str,
+    actor: &str,
     document: &str,
     chapter: &str,
     id: &str,
 ) -> Result<String, String> {
     let tx = db.unchecked_transaction().map_err(sql_error)?;
     let work = manuscripts::get(&tx, project, document)?;
-    let body = read(&tx, project, &work, chapter, id)?;
+    let body = read(&tx, project, actor, &work, chapter, id)?;
     tx.commit().map_err(sql_error)?;
     Ok(body)
 }
@@ -115,12 +127,13 @@ pub(crate) fn preview(
 fn read(
     db: &Connection,
     project: &str,
+    actor: &str,
     work: &Work,
     chapter: &str,
     id: &str,
 ) -> Result<String, String> {
     if let Some(operation) = id.strip_prefix("op:") {
-        events::preview(db, project, work, chapter, operation)
+        events::preview(db, project, actor, work, chapter, operation)
     } else {
         snapshots::preview(db, project, work, chapter, id)
     }

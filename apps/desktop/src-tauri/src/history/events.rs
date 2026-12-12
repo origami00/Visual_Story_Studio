@@ -7,7 +7,10 @@ use crate::{
     ids,
     manuscripts::Work,
     save::sql_error,
-    structure_undo::state::{self, Placement, State},
+    structure_undo::{
+        seal::Seal,
+        state::{self, Placement, State},
+    },
 };
 use rusqlite::{Connection, params};
 use serde::Deserialize;
@@ -17,7 +20,7 @@ use sha2::{Digest, Sha256};
 const EVENTS: &str = "SELECT o.id,o.operation_type,o.created_at,
             json_extract(r.result_json,'$.revision') AS rev,
             json_extract(r.result_json,'$.chapter_id'),
-            json_extract(r.result_json,'$.selected_id')
+            json_extract(r.result_json,'$.selected_id'), o.operation_group_id, r.result_json
      FROM edit_operations o
      JOIN command_receipts r ON r.project_id=o.project_id AND r.environment_id=o.environment_id
         AND r.command_id=o.command_id AND r.operation_id=o.id AND r.command_type=o.operation_type
@@ -49,10 +52,7 @@ impl Delta {
         // unsectioned standalone item before the first structural event.
         match (&self.chapter_id, &self.block_id) {
             (Some(item), Some(block))
-                if item == &position.item_id && block == &position.block_id =>
-            {
-                ()
-            }
+                if item == &position.item_id && block == &position.block_id => {}
             (None, None) if position.section_id.is_none() => (),
             _ => return Err(INVALID.into()),
         }
@@ -178,6 +178,8 @@ impl Cursor {
         document: &str,
         current: &Placement,
         before: &Placement,
+        group: &str,
+        seal: Option<&Seal>,
     ) -> Result<(), String> {
         if current.block_id != before.block_id {
             self.verify_boundary()?;
@@ -187,14 +189,23 @@ impl Cursor {
             let retained:bool = db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM content_block_relations r
                    JOIN content_blocks b ON b.id=r.target_block_id AND b.owner_document_id=?1
-                   WHERE r.source_block_id=?2 AND r.relation_type IN ('merged_from','split_from'))
+                   WHERE r.target_block_id=?3 AND r.operation_group_id=?4
+                   AND r.relation_type IN ('merged_from','split_from')
+                   AND (r.source_block_id=?2 OR (r.relation_type='split_from' AND EXISTS(
+                     SELECT 1 FROM content_block_relations m
+                     JOIN content_blocks parent ON parent.id=m.target_block_id AND parent.owner_document_id=?1
+                     WHERE m.source_block_id=?2 AND m.target_block_id=r.source_block_id
+                     AND m.relation_type='merged_from'))))
                    AND NOT EXISTS(SELECT 1 FROM document_items WHERE standalone_content_block_id=?2)",
-                params![document,before.block_id], |row|row.get(0)
+                params![document,before.block_id,current.block_id,group], |row|row.get(0)
             ).map_err(sql_error)?;
             if !retained {
                 return Err(INVALID.into());
             }
             let body = state::text(db, document, before)?;
+            if let Some(proof) = seal {
+                proof.verify_body(&before.block_id, &body)?;
+            }
             self.chars = body.chars().count();
             if self.text.is_some() {
                 self.text = Some(body);
@@ -228,12 +239,62 @@ fn decode<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, String> {
     serde_json::from_str(raw).map_err(|_| INVALID.into())
 }
 
+struct Preview<'a> {
+    operation: &'a str,
+    actor: &'a str,
+}
+
+// A legacy structural action can precede our per-operation seal. When it
+// presents a previously edited block, prove the body against the most recent
+// save receipt for that placement, not just the shape of the retained block.
+fn legacy_text(
+    db: &Connection,
+    project: &str,
+    actor: &str,
+    state: &State,
+    chapter: &str,
+    text: &str,
+) -> Result<(), String> {
+    if state.chapter(chapter)?.block_revision == 1 {
+        return Ok(());
+    }
+    let (kind,command,digest,revision,post):(String,String,String,i64,Option<String>)=db.query_row(
+        "SELECT r.command_type,r.command_id,r.request_hash,json_extract(result_json,'$.revision') AS rev,
+           json_extract(result_json,'$.post_restore') FROM command_receipts r
+           WHERE r.environment_id='development' AND r.project_id=?1
+           AND json_extract(result_json,'$.document_id')=?2 AND rev<=?3
+           AND (r.command_type='document.save' OR (r.command_type IN ('chapter.save','history.restore','draft.recover')
+             AND json_extract(result_json,'$.chapter_id')=?4))
+           ORDER BY rev DESC LIMIT 1",
+        params![project,state.document_id,state.revision,chapter],
+        |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))
+    ).map_err(|_|INVALID)?;
+    if revision <= 1 {
+        return Err(INVALID.into());
+    }
+    if let Some(id) = post {
+        let work = crate::manuscripts::get(db, project, &state.document_id)?;
+        if crate::snapshots::preview(db, project, &work, chapter, &id)? != text {
+            return Err(INVALID.into());
+        }
+        return Ok(());
+    }
+    crate::save::Edit {
+        document: &state.document_id,
+        chapter: (kind != "document.save").then_some(chapter),
+        expected: revision - 1,
+        text,
+        command: &command,
+    }
+    .verify_digest(project, actor, &digest)
+}
+
 fn walk(
     db: &Connection,
     project: &str,
     work: &Work,
     chapter: &str,
-    target: Option<&str>,
+    target: Option<Preview<'_>>,
 ) -> Result<Cursor, String> {
     let item = work
         .chapters
@@ -244,7 +305,7 @@ fn walk(
         chapter: chapter.into(),
         expected_hash: None,
         chars: item.text.chars().count(),
-        text: target.map(|_| item.text.clone()),
+        text: target.as_ref().map(|_| item.text.clone()),
         entries: Vec::new(),
     };
     let mut state = State::from_work(work)?;
@@ -269,7 +330,7 @@ fn walk(
         if revision != state.revision || revision <= 1 || !ids::valid_id(&id) || now < 0 {
             return Err(INVALID.into());
         }
-        let requested = target == Some(id.as_str());
+        let requested = target.as_ref().is_some_and(|q| q.operation == id);
         let (forward, inverse): (String, String) = payload
             .query_row([&id], |item| Ok((item.get(0)?, item.get(1)?)))
             .map_err(sql_error)?;
@@ -304,6 +365,16 @@ fn walk(
                 };
                 cursor.record(&id, "automatic", title, &state, now)?;
             }
+            if requested && visible && a.sha256.is_none() {
+                legacy_text(
+                    db,
+                    project,
+                    target.as_ref().ok_or(INVALID)?.actor,
+                    &state,
+                    chapter,
+                    cursor.text.as_deref().ok_or(INVALID)?,
+                )?;
+            }
             cursor.undo_text(&mut state.chapters[at], &a, &b, requested)?;
             if requested {
                 return if visible {
@@ -326,6 +397,7 @@ fn walk(
                 return Err(INVALID.into());
             }
             let prior = State::parse(&b)?;
+            let group: String = row.get(6).map_err(sql_error)?;
             if prior.document_id != work.document_id || prior.revision + 1 != revision {
                 return Err(INVALID.into());
             }
@@ -340,8 +412,26 @@ fn walk(
             if involved && target.is_none() {
                 cursor.record(&id, "structure", title, &state, now)?;
             }
+            let seal = if requested || old.is_some_and(|p| p.block_id != current.block_id) {
+                let raw: String = row.get(7).map_err(sql_error)?;
+                Seal::read(&decode(&raw)?, &a, &b, &group)?
+            } else {
+                None
+            };
             if requested {
                 cursor.verify_boundary()?;
+                if involved && let Some(proof) = seal.as_ref() {
+                    proof.verify_body(&current.block_id, cursor.text.as_deref().ok_or(INVALID)?)?;
+                } else if involved {
+                    legacy_text(
+                        db,
+                        project,
+                        target.as_ref().ok_or(INVALID)?.actor,
+                        &state,
+                        chapter,
+                        cursor.text.as_deref().ok_or(INVALID)?,
+                    )?;
+                }
                 return if involved {
                     Ok(cursor)
                 } else {
@@ -361,7 +451,7 @@ fn walk(
                     Err(NOT_FOUND.into())
                 };
             };
-            cursor.prior_block(db, &work.document_id, current, old)?;
+            cursor.prior_block(db, &work.document_id, current, old, &group, seal.as_ref())?;
             state = prior;
         }
     }
@@ -386,6 +476,7 @@ pub(super) fn list(
 pub(super) fn preview(
     db: &Connection,
     project: &str,
+    actor: &str,
     work: &Work,
     chapter: &str,
     id: &str,
@@ -393,7 +484,16 @@ pub(super) fn preview(
     if !ids::valid_id(id) {
         return Err(NOT_FOUND.into());
     }
-    walk(db, project, work, chapter, Some(id))?
-        .text
-        .ok_or_else(|| NOT_FOUND.into())
+    walk(
+        db,
+        project,
+        work,
+        chapter,
+        Some(Preview {
+            operation: id,
+            actor,
+        }),
+    )?
+    .text
+    .ok_or_else(|| NOT_FOUND.into())
 }

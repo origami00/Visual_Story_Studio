@@ -39,3 +39,10 @@ it('allows astral Unicode characters at both limits and rejects empty names', ()
   expect(versionNameError('🎬'.repeat(81), '')).toBeTruthy()
   expect(versionNameError('甲', '甲'.repeat(1001))).toBeTruthy()
 })
+
+it('filters stars on immutable named versions without conflating equal names', () => {
+  const named = { ...entry('a','manual',30), name: '完稿', markNo: 1 }
+  const rows = [named, {...named,id:'b',markNo:2}, {...named,id:'c',kind:'automatic' as const}]
+  expect(timelineRows(rows,'starred','完稿',new Set()).map(row=>row.entry.id)).toEqual(['a'])
+  expect(timelineRows(rows,'manual','',new Set()).map(row=>row.entry.id)).toEqual(['a','b'])
+})

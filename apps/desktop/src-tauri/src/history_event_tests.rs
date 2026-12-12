@@ -594,6 +594,109 @@ fn original_unsectioned_and_chapter_delta_formats_remain_replayable_after_later_
     timeline.verify(&f.open().unwrap(), doc);
 }
 
+#[test]
+fn a_corrupted_retained_block_cannot_substitute_text_in_a_pre_split_structure_event() {
+    let f = Fixture::new();
+    let mut p = f.create().unwrap();
+    let work = p.create_work("保留块复核", &command()).unwrap();
+    let doc = &work.document_id;
+    let item = &work.chapters[0];
+    p.save_chapter(doc, &item.id, 1, "潮来潮往", &command())
+        .unwrap();
+    let (_, key) = edit(
+        &mut p,
+        doc,
+        &item.id,
+        ChapterAction::Rename {
+            title: "潮汐".into(),
+        },
+    );
+    let historical = operation(&f, &key);
+    let (split, _) = edit(
+        &mut p,
+        doc,
+        &item.id,
+        ChapterAction::Split {
+            title: "尾声".into(),
+            offset: 2,
+        },
+    );
+    assert_eq!(
+        p.history_preview(doc, &item.id, &historical).unwrap(),
+        "潮来潮往"
+    );
+    let db = f.database(OpenFlags::SQLITE_OPEN_READ_WRITE);
+    assert_eq!(
+        db.execute(
+            "UPDATE content_blocks SET content_json=json_object('text','雾去雾回') WHERE id=?1",
+            [&item.block_id]
+        )
+        .unwrap(),
+        1
+    );
+    let before = database_state(&f);
+    assert!(p.history_preview(doc, &item.id, &historical).is_err());
+    assert!(
+        p.restore_version(
+            doc,
+            &item.id,
+            split.revision,
+            &historical,
+            "雾去雾回",
+            &command()
+        )
+        .is_err()
+    );
+    assert!(p.undo_candidate(doc).is_err());
+    assert_eq!(database_state(&f), before);
+    assert_eq!(p.current_work(doc).unwrap().chapters, split.chapters);
+}
+
+#[test]
+fn an_inverse_title_with_the_right_shape_cannot_forge_an_undo_target() {
+    let f = Fixture::new();
+    let mut p = f.create().unwrap();
+    let work = p.create_work("章名校验", &command()).unwrap();
+    let doc = &work.document_id;
+    let id = &work.chapters[0].id;
+    edit(
+        &mut p,
+        doc,
+        id,
+        ChapterAction::Rename {
+            title: "旧章".into(),
+        },
+    );
+    let (changed, key) = edit(
+        &mut p,
+        doc,
+        id,
+        ChapterAction::Rename {
+            title: "新章".into(),
+        },
+    );
+    let candidate = p.undo_candidate(doc).unwrap().unwrap();
+    let db = f.database(OpenFlags::SQLITE_OPEN_READ_WRITE);
+    assert_eq!(
+        db.execute(
+            "UPDATE edit_operations SET inverse_data_json=json_set(inverse_data_json,
+                 '$.chapters[0].title','假章') WHERE command_id=?1",
+            [&key]
+        )
+        .unwrap(),
+        1
+    );
+    let before = database_state(&f);
+    assert!(p.undo_candidate(doc).is_err());
+    assert!(
+        p.undo_structure(doc, changed.revision, &candidate.operation_id, &command())
+            .is_err()
+    );
+    assert!(p.history_preview(doc, id, &operation(&f, &key)).is_err());
+    assert_eq!(database_state(&f), before);
+    assert_eq!(p.current_work(doc).unwrap().chapters[0].title, "新章");
+}
+
 fn strip_delta_fields(f: &Fixture, key: &str, unsectioned: bool) {
     let paths = if unsectioned {
         "'$.chapter_id','$.block_id','$.block_revision','$.sha256','$.chars'"

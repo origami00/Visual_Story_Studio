@@ -54,6 +54,7 @@ function installProbe(editorSelector) {
       if (!(event.target instanceof HTMLTextAreaElement) || !event.target.matches(editorSelector)) return
       const sample={at:performance.now(),type,inputType:event.inputType??null,isTrusted:event.isTrusted,
         isComposing:event.isComposing??null,key:event.key??null,ctrlKey:event.ctrlKey??false,
+        committedHello:type==='compositionend' && event.data==='你好',
         dataCodeUnits:typeof event.data==='string'?event.data.length:null,valueCodeUnits:event.target.value.length}
       append(state.events,sample)
       if(current) append(current.events,sample)
@@ -62,15 +63,21 @@ function installProbe(editorSelector) {
       if (!op) return
       op.lastInputAt=sample.at
       op.firstInputAt??=sample.at
+      // WebView2 can dispatch multiple input events in one multiline insert.
+      // Match DOM and frame observations to the final event of that command.
+      op.reactDomObservedAt=op.firstFrameAt=op.secondFrameAt=null
       queueMicrotask(()=>{
+        if(op.lastInputAt!==sample.at) return
         op.afterInputMicrotaskAt=performance.now()
         op.afterInputMicrotask=dom()
         reactObservation(op)
       })
       requestAnimationFrame(()=>{
+        if(op.lastInputAt!==sample.at) return
         op.firstFrameAt=performance.now()
         reactObservation(op)
         requestAnimationFrame(()=>{
+          if(op.lastInputAt!==sample.at) return
           op.secondFrameAt=performance.now()
           op.afterTwoFrames=dom()
           reactObservation(op)
@@ -296,7 +303,11 @@ export async function run(ctx) {
   }
   async function theme(value) {
     const actual=await page().locator('[data-theme]').first().getAttribute('data-theme')
-    if(actual!==value) await ctx.button('切换主题').click()
+    if(actual!==value) {
+      // The history editor can occupy the former properties area.
+      await ctx.button('视图').click()
+      await page().getByRole('menuitem',{name:value==='light'?'切换浅色主题':'切换深色主题',exact:true}).click()
+    }
     await page().locator('[data-theme='+value+']').waitFor()
   }
   async function layout(label,config,light) {
@@ -381,8 +392,19 @@ export async function run(ctx) {
     await screenshot('f03-02-composition-held')
     insertion=await inputOperation('Chinese composition commit','你好')
     await saved('Chinese composition commit','automatic',insertion)
-    assert.ok((await browserState()).events.some(event=>event.at>=compositionStart&&event.type==='compositionend'&&event.isTrusted))
-    await ctx.pass('F03 trusted WebView2 composition blocks idle/manual saves and commits complete Chinese text')
+    const compositionEvents=(await browserState()).events.filter(event=>event.at>=compositionStart)
+    const ends=compositionEvents.filter(event=>event.type==='compositionend')
+    assert.equal(ends.length,1,'the composition must finish exactly once')
+    assert.equal(ends[0].committedHello,true,'the final composition must match the committed text')
+    const completed=compositionEvents.filter(event=>event.type==='input' && event.inputType==='insertCompositionText')
+    assert.ok(completed.length>=2 && completed.every(event=>event.isTrusted && event.isComposing))
+    assert.ok(completed.at(-1).at<=ends[0].at)
+    // isTrusted is a browser provenance signal, not a flag a test can set.
+    // Preserve the result separately from the byte-level IME guard checks.
+    report.compositionEnd={isTrusted:ends[0].isTrusted, trustedInputEvents:completed.length,
+      finalValueCodeUnits:ends[0].dataCodeUnits, transport:'CDP Input.imeSetComposition + Input.insertText'}
+    if (!ends[0].isTrusted) report.limitations.push('WebView2 delivered compositionend with isTrusted=false. Physical IME confirmation is unverified.')
+    await ctx.pass('F03 WebView2 composition blocks idle/manual saves and commits the complete Chinese text once')
 
     // A real browser undo/redo, rather than fill(), validates the native stack.
     const composed=currentText

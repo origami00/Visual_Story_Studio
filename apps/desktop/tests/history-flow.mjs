@@ -123,6 +123,7 @@ export async function run(ctx, oldExe) {
     const initial = await status.textContent()
     const parts = initial.match(/差异\s+(\d+)\s*\/\s*(\d+)/)
     assert.ok(parts && Number(parts[2]) > 1, 'Fixture must expose multiple navigable differences')
+    await ctx.snap(shot+'-first-change')
     await comparison.getByRole('button', { name: '下一处差异', exact: true }).click()
     const next = await status.textContent()
     assert.notEqual(next, initial)

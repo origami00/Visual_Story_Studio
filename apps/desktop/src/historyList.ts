@@ -9,7 +9,8 @@ export function sourceLabel(source: string) {
   return source === 'system' ? '系统' : source === 'user' ? '用户' : source
 }
 
-export type VersionFilter = 'all' | 'manual' | 'automatic' | 'structure' | 'restore'
+export type VersionFilter = 'all' | 'manual' | 'starred' | 'automatic' | 'structure' | 'restore'
+export const starred = (entry:HistoryEntry) => entry.kind==='manual' && (entry.markNo ?? 0)%2===1
 
 export function newestFirst(entries: readonly HistoryEntry[]) {
   const compare = (a: HistoryEntry, b: HistoryEntry) => b.createdAt - a.createdAt || b.revision - a.revision
@@ -18,7 +19,9 @@ export function newestFirst(entries: readonly HistoryEntry[]) {
 }
 
 function matches(entry: HistoryEntry, filter: VersionFilter, term: string) {
-  if (filter === 'restore') {
+  if (filter === 'starred') {
+    if (!starred(entry)) return false
+  } else if (filter === 'restore') {
     if (entry.kind !== 'pre_restore' && entry.kind !== 'post_restore') return false
   } else if (filter !== 'all' && entry.kind !== filter) return false
   return !term || [entry.name, entry.note, entry.chapterTitle, kindLabels[entry.kind], sourceLabel(entry.source)]
