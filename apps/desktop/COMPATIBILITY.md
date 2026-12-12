@@ -1,5 +1,11 @@
 # Windows 开发版兼容性记录
 
+## 第二批章节管理
+
+P0-06-CHAPTERS 沿用首批锁定的工具链、库版本、Development 身份和 SQLite schema 004。分节由既有 DocumentSection 与 DocumentItem 表达，无新 SQL 迁移。参见 [分章与回退](CHAPTERS.md)。第一批的单体 `document.save` 收据摘要保持不变，分章后不再允许以旧的整稿请求覆盖章节。新写入按文档版本和章节条目 ID 核对。浏览器只额外记住已选作品和章节的 ID。
+
+## 第一批写作
+
 2026-12-12 · P0-06-DESKTOP-WRITING · Development · Windows x64
 
 桌面壳沿用 [FND-005](../../docs/development/audits/2026-11-15-tauri-dependency-audit.md) 与 [Tauri 探针](../../spikes/tauri-windows/src-tauri/Cargo.lock) 已审计的 Rust 1.100.0、Tauri 2.12.5、tauri-build 2.7.4、@tauri-apps/api 2.12.4。前端 React 19.3.1、Vite 8.3.8、TypeScript 7.0.2、Vitest 5.1.0 和 Playwright 1.65.1 沿用 [T04 前端审计](../../docs/development/audits/t04-frontend-probe/README.md)。本机 Node 22.19.0、pnpm 11.7.0、VS 2022、Windows SDK、WebView2，构建与试用仅用 Development。
