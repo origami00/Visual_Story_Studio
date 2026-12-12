@@ -9,6 +9,8 @@ import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
 const run=promisify(execFile), sha=b=>createHash('sha256').update(b).digest('hex')
 const manifest=resolve(process.argv[2]||'export-manifest.json'), root=dirname(manifest)
+const suffix=process.argv[3]??''
+assert(/^[a-zA-Z0-9-]*$/.test(suffix))
 const report={schema:1,complete:false,files:[],error:null}
 let browser
 async function safe(path){
@@ -27,7 +29,10 @@ try{
   const m=await json(manifest), ui=await json(join(root,'results.json')), verified=await json(join(root,'export-verification.json'))
   assert.equal(basename(root),'vss-writing-'+m.exercise);assert.equal(m.schema,1)
   assert(ui.complete&&verified.complete&&ui.exercise===m.exercise&&verified.exercise===m.exercise)
+  assert.equal(ui.exeSha256,verified.exeSha256)
+  assert.equal(ui.export.manifestSha256,sha(await safe(manifest)))
   report.exercise=m.exercise
+  report.exeSha256=ui.exeSha256
   const seen=new Set()
   for(const c of m.cases){
     if(!['html','markdown','epub'].includes(c.options.format))continue
@@ -59,17 +64,27 @@ try{
           assert.equal(await page.locator('main .chapter-gap').count(),o.separation==='blank'?count:0)
           assert.equal(await page.locator('main .chapter-rule').count(),o.separation==='rule'?count:0)
           result.glyphVerification='layout and screenshot; glyph identity requires human screenshot review'
-          const screenshot=join(root,'reader-edge-'+report.files.length+'.png')
-          await page.screenshot({path:screenshot,fullPage:true});result.screenshot=basename(screenshot)
+          // Keep memory bounded on novel-length books. Inspect every section
+          // above, then sample the first, Unicode-heavy and last chapters.
+          result.screenshots=[]
+          for(const ix of new Set([0,Math.min(1,chapters.length-1),chapters.length-1])){
+            await page.locator('main section').nth(ix).evaluate(n=>n.scrollIntoView({block:'start'}))
+            const screenshot=join(root,'reader-edge'+suffix+'-'+report.files.length+'-'+(ix+1)+'.png')
+            const image=await page.screenshot()
+            await writeFile(screenshot,image,{flag:'wx'})
+            result.screenshots.push({name:basename(screenshot),sha256:sha(image)})
+          }
         }finally{await context.close()}
       }else{
-        const {stdout}=await run('F:\\anacoda\\Library\\bin\\pandoc.exe',['--sandbox','--from',o.format==='markdown'?'markdown':'epub','--to','json',path],{windowsHide:true,maxBuffer:64*1024*1024,timeout:60000})
-        const ast=JSON.parse(stdout), headers=ast.blocks.filter(b=>b.t==='Header').map(b=>texts(b.c[2]))
+        const {stdout}=await run('F:\\anacoda\\Library\\bin\\pandoc.exe',['--sandbox','--preserve-tabs','--from',o.format==='markdown'?'markdown':'epub','--to','json',path],{windowsHide:true,maxBuffer:64*1024*1024,timeout:60000})
+        const ast=JSON.parse(stdout)
+        const blocks=nodes=>nodes.flatMap(b=>b.t==='Div'?blocks(b.c[1]):[b])
+        const headers=blocks(ast.blocks).filter(b=>b.t==='Header').map(b=>texts(b.c[2]))
         const titles=[...(o.includeWork?[m.work]:[]),...(o.includeChapter?chapters.map(ch=>ch.title):[])]
         assert.deepEqual(headers,titles)
         if(o.format==='markdown')assert.deepEqual(ast.blocks.filter(b=>b.t==='CodeBlock').map(b=>b.c[1]),expected)
         else{
-          result.losslessBoundary='EPUB HTML prose is independently byte-checked by Python; pandoc normalizes whitespace and is checked for text presence only'
+          result.losslessBoundary='Python independently compares the complete decoded text. Pandoc normalizes whitespace. Its AST is compared separately.'
           const extracted=texts(ast.blocks).replace(/\s/gu,'')
           for(const text of expected)assert(extracted.includes(text.replace(/\s/gu,'')),'pandoc lost or changed non-whitespace prose')
         }
@@ -83,7 +98,7 @@ try{
 }catch(e){report.error=e.stack||String(e)}finally{
   await browser?.close()
   const output=JSON.stringify(report,null,2)
-  await writeFile(join(root,'interchange-reader-verification.json'),output,{flag:'wx'})
+  await writeFile(join(root,'interchange-reader-verification'+suffix+'.json'),output,{flag:'wx'})
   console.log(output)
 }
 process.exitCode=report.complete?0:1
