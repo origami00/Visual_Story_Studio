@@ -55,7 +55,7 @@ export const exportApi = {
   preview: (request: ExportRequest, token: string | null) =>
     call<ExportPreview>('preview_export', {request, token}),
   write: (request: ExportRequest, token: string, sourceHash: string, replaceDigest: string | null, jobId: string) =>
-    call<ExportResult>('write_export', {request, token, sourceHash, replaceDigest, jobId}),
+    call<ExportResult>('write_export', {input: {request, token, sourceHash, replaceDigest, jobId}}),
   cancel: (jobId: string) => call<boolean>('cancel_export', {jobId}),
   reveal: (jobId: string) => call<void>('reveal_export', {jobId}),
   listen: (cb: (p: ExportProgress) => void) => listen<ExportProgress>('vss:export-progress', e => cb(e.payload)),

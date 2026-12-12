@@ -102,7 +102,7 @@ pub(crate) fn render(book: &Manuscript<'_>, options: &Options) -> Result<Vec<u8>
             out.push_str("# ");
             out.push_str(&heading(book.title));
         } else {
-            out.push_str(&prose(book.title, options));
+            out.push_str(book.title);
         }
         out.push_str(nl);
         out.push_str(nl);
@@ -140,7 +140,7 @@ pub(crate) fn render(book: &Manuscript<'_>, options: &Options) -> Result<Vec<u8>
                 out.push_str("## ");
                 out.push_str(&heading(chapter.title));
             } else {
-                out.push_str(&prose(chapter.title, options));
+                out.push_str(chapter.title);
             }
             out.push_str(nl);
             out.push_str(nl);
@@ -193,6 +193,14 @@ mod tests {
             .unwrap(),
         )
         .unwrap()
+    }
+    #[test]
+    fn only_body_paragraphs_are_indented() {
+        let mut o = options();
+        o.include_work = true;
+        o.include_chapter = true;
+        o.indent = true;
+        assert_eq!(export("正文\n\n 尾", &o), "作品\n\n章节\n\n　　正文\n\n 尾");
     }
     #[test]
     fn plain_default_preserves_unicode_and_every_byte() {

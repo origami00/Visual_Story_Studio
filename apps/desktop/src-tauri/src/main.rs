@@ -8,6 +8,7 @@ mod chapters;
 mod checkpoints;
 mod copy_text;
 mod exit_guard;
+mod export;
 mod folder;
 mod history;
 mod host;
@@ -60,6 +61,7 @@ fn run() -> tauri::Result<()> {
     let ready = std::sync::Arc::clone(&guard.ready);
     tauri::Builder::default()
         .manage(guard)
+        .manage(host::export::Jobs::default())
         .on_window_event(exit_guard::on_window_event)
         .invoke_handler(tauri::generate_handler![
             host::list_projects,
@@ -83,6 +85,12 @@ fn run() -> tauri::Result<()> {
             host::save_document,
             host::check_document_save,
             host::export_draft,
+            host::export::choose_export_directory,
+            host::export::release_export_directory,
+            host::export::preview_export,
+            host::export::write_export,
+            host::export::cancel_export,
+            host::export::reveal_export,
             host::request_exit,
             exit_guard::mark_editor_ready,
             exit_guard::confirm_close,
@@ -99,7 +107,7 @@ fn run() -> tauri::Result<()> {
             let webview_path = webview.path().to_owned();
             app.manage(webview);
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("vss  ·  写作工作台  ·  版本历史开发版")
+                .title("vss  ·  写作工作台  ·  作品导出开发版")
                 .theme(Some(Theme::Dark))
                 .inner_size(1320.0, 840.0)
                 .min_inner_size(750.0, 510.0)
