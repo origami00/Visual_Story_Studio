@@ -1,0 +1,55 @@
+.manuscript {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  width: calc(100% - 2 * clamp(16px, 4vw, 48px));
+  max-width: 720px;
+  margin-inline: auto;
+  overflow: hidden;
+}
+
+.manuscript .prose {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0 0 3em;
+  border: 0;
+  background: transparent;
+  color: var(--copy);
+  font-family: "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+  font-size: inherit;
+  font-weight: 400;
+  letter-spacing: .025em;
+  line-height: 1.89;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  tab-size: 4;
+}
+
+.manuscript textarea.prose {
+  height: 100%;
+  resize: none;
+  outline: none;
+  caret-color: var(--ring);
+  user-select: text;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.manuscript textarea::placeholder { color: var(--soft); }
+.manuscript textarea::selection {
+  color: var(--copy);
+  background: color-mix(in srgb, var(--blue) 55%, transparent);
+}
+
+.manuscript .mirror {
+  position: absolute;
+  inset: 0 auto auto 0;
+  height: auto;
+  visibility: hidden;
+  overflow: hidden;
+  pointer-events: none;
+}

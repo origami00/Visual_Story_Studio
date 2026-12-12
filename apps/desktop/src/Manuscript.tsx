@@ -1,0 +1,201 @@
+import { useLayoutEffect, useRef, type RefObject } from 'react'
+import './manuscript.css'
+
+type Cursor = { line: number; column: number; selected: number }
+type ManuscriptProps = {
+  id: string
+  value: string
+  onChange: (text: string) => void
+  onComposition: (active: boolean) => void
+  onCursor: (cursor: Cursor) => void
+  field: RefObject<HTMLTextAreaElement | null>
+  fontSize: number
+}
+
+type Viewport = {
+  start: number
+  end: number
+  direction: 'forward' | 'backward' | 'none'
+  top: number
+  width: number
+  fontSize: string
+  lineHeight: number
+  anchor?: { offset: number; inset: number }
+}
+
+// Each panel retains its own positions across remounts. Never cache draft text.
+const positions = new WeakMap<ManuscriptProps['field'], Map<string, Viewport>>()
+
+// DOM ranges use UTF-16 offsets. Count supplementary Chinese characters once,
+// without allocating an array the size of a long selection.
+function countCharacters(text: string, start: number, end: number) {
+  let count = 0
+  for (let i = start; i < end; i++) {
+    if (text.codePointAt(i)! > 0xffff) i++
+    count++
+  }
+  return count
+}
+
+function cursorOf(area: HTMLTextAreaElement): Cursor {
+  const { value, selectionStart: start, selectionEnd: end, selectionDirection } = area
+  const caret = selectionDirection === 'backward' ? start : end
+  let line = 1
+  let from = 0
+  for (let next = value.indexOf('\n'); next >= 0 && next < caret; next = value.indexOf('\n', from)) {
+    line++
+    from = next + 1
+  }
+  return {
+    line,
+    column: countCharacters(value, from, caret) + 1,
+    selected: countCharacters(value, start, end),
+  }
+}
+
+// Measure only on reflow. Keep one character anchored through successive
+// splitter movements so rounding to each new line start doesn't drift upwards.
+function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: number) {
+  const style = getComputedStyle(ruler)
+  const line = parseFloat(style.lineHeight)
+  const result = { ...view, width, lineHeight: line, fontSize: style.fontSize }
+  if (!view.top || !text || (view.width === width && view.lineHeight === line && view.fontSize === result.fontSize)) {
+    return result
+  }
+  const node = document.createTextNode(text + '\u200b')
+  ruler.replaceChildren(node)
+  const range = document.createRange()
+  const charTop = (offset: number) => {
+    offset = Math.min(offset, text.length)
+    range.setStart(node, offset)
+    range.setEnd(node, offset + 1)
+    return range.getBoundingClientRect().top
+  }
+  if (!result.anchor) {
+    ruler.style.width = view.width + 'px'
+    ruler.style.fontSize = view.fontSize
+    ruler.style.lineHeight = view.lineHeight + 'px'
+    const first = charTop(0)
+    const target = Math.floor(view.top / view.lineHeight)
+    let low = 0
+    let high = text.length
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2)
+      if (Math.round((charTop(mid) - first) / view.lineHeight) < target) low = mid + 1
+      else high = mid
+    }
+    result.anchor = { offset: low, inset: view.top % view.lineHeight }
+  }
+  ruler.style.fontSize = ''
+  ruler.style.lineHeight = ''
+  ruler.style.width = width + 'px'
+  result.top = Math.round((charTop(result.anchor.offset) - charTop(0)) / line) * line + result.anchor.inset
+  ruler.replaceChildren()
+  return result
+}
+
+export function Manuscript({ id, value, onChange, onComposition, onCursor, field, fontSize }: ManuscriptProps) {
+  const mirror = useRef<HTMLDivElement>(null)
+  const remeasure = useRef<(() => void) | null>(null)
+  // A ref can be reattached to the same textarea while the IME still owns it.
+  const composing = useRef<HTMLTextAreaElement | null>(null)
+  const callbacks = useRef({ onCursor, onComposition })
+  useLayoutEffect(() => {
+    callbacks.current = { onCursor, onComposition }
+  }, [onCursor, onComposition])
+
+  useLayoutEffect(() => {
+    const area = field.current!
+    const ruler = mirror.current!
+    const views = positions.get(field) ?? new Map<string, Viewport>()
+    positions.set(field, views)
+    if (composing.current !== area) composing.current = null
+    let cursor: Cursor | undefined
+
+    function reportCursor() {
+      const next = cursorOf(area)
+      if (cursor && cursor.line === next.line && cursor.column === next.column && cursor.selected === next.selected) return
+      cursor = next
+      callbacks.current.onCursor(next)
+    }
+    function remember(event?: Event) {
+      // The input handler below runs before React's delegated onChange. Publishing
+      // cursor state here would re-render the textarea with its previous value.
+      if (!composing.current && event && event.type !== 'scroll' && event.type !== 'input') reportCursor()
+      const width = area.clientWidth
+      const last = views.get(id)
+      // The browser may scroll to clamp the old offset before ResizeObserver runs.
+      if (!width || (last && width !== last.width)) return
+      views.set(id, {
+        start: area.selectionStart, end: area.selectionEnd, direction: area.selectionDirection,
+        top: area.scrollTop, width,
+        fontSize: last?.fontSize ?? getComputedStyle(area).fontSize,
+        lineHeight: last?.lineHeight ?? parseFloat(getComputedStyle(area).lineHeight),
+        anchor: event?.type !== 'input' && last?.top === area.scrollTop ? last.anchor : undefined,
+      })
+    }
+    function resize(restore = false) {
+      const width = area.clientWidth
+      if (!width || composing.current) return
+      const last = views.get(id)
+      if (last) {
+        if (!restore && width === last.width && last.fontSize === getComputedStyle(area).fontSize) return
+        const next = reflow(ruler, area.value, last, width)
+        area.scrollTop = next.top
+        next.top = area.scrollTop
+        views.set(id, next)
+      }
+      remember()
+    }
+    function beginComposition() {
+      if (field.current !== area || composing.current === area) return
+      composing.current = area
+      callbacks.current.onComposition(true)
+    }
+    function endComposition() {
+      if (field.current !== area || composing.current !== area) return
+      composing.current = null
+      // The writer rereads the live value. A later final input still flows
+      // through onChange, without appending the composition data twice.
+      callbacks.current.onComposition(false)
+      resize()
+      reportCursor()
+    }
+
+    const last = views.get(id)
+    if (last) area.setSelectionRange(last.start, last.end, last.direction)
+    resize(true)
+    reportCursor()
+    remeasure.current = resize
+    const observer = new ResizeObserver(() => resize())
+    observer.observe(area)
+    // Blur can precede compositionend. It only records the viewport. Neither
+    // blur nor detaching the old document may release the writer's save guard.
+    const events = ['scroll', 'select', 'selectionchange', 'input', 'blur']
+    events.forEach(name => area.addEventListener(name, remember))
+    area.addEventListener('compositionstart', beginComposition)
+    area.addEventListener('compositionend', endComposition)
+    return () => {
+      remember()
+      remeasure.current = null
+      observer.disconnect()
+      events.forEach(name => area.removeEventListener(name, remember))
+      area.removeEventListener('compositionstart', beginComposition)
+      area.removeEventListener('compositionend', endComposition)
+    }
+  }, [field, id])
+
+  // Changing the font can rewrap the text without resizing the element.
+  useLayoutEffect(() => {
+    remeasure.current?.()
+  }, [fontSize])
+
+  return <div className="manuscript" lang="zh-CN" style={{ fontSize }}>
+    <textarea key={id} ref={field} className="prose" data-document={id} aria-label="正文"
+      placeholder="开始写作…" spellCheck={false} autoComplete="off"
+      value={value} onChange={event => {
+        if (field.current === event.currentTarget) onChange(event.currentTarget.value)
+      }} />
+    <div ref={mirror} className="prose mirror" aria-hidden="true" />
+  </div>
+}

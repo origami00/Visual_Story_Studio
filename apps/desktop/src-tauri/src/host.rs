@@ -1,0 +1,380 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+
+use crate::{
+    binding::Binding,
+    copy_text,
+    folder::FolderGuard,
+    ids,
+    manuscripts::Work,
+    picker,
+    project::{Project, ProjectView, Summary},
+};
+use tauri::{State, Window};
+
+pub struct Store {
+    profile: FolderGuard,
+    pending: Option<(String, FolderGuard)>,
+    active: Option<Project>,
+}
+
+#[derive(Clone)]
+pub struct Desktop(Arc<Mutex<Store>>);
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Choice {
+    selection: String,
+    name: String,
+    path: PathBuf,
+}
+
+impl Desktop {
+    pub fn new(profile: &Path) -> Result<Self, String> {
+        let profile = FolderGuard::open(profile)?;
+        Ok(Self(Arc::new(Mutex::new(Store {
+            profile,
+            pending: None,
+            active: None,
+        }))))
+    }
+
+    async fn run<T: Send + 'static>(
+        &self,
+        action: impl FnOnce(&mut Store) -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        self.with_lock(move |store| {
+            store.profile.verify()?;
+            action(store)
+        })
+        .await
+    }
+
+    // Closing or cancelling must still release the lock after profile failure.
+    async fn with_lock<T: Send + 'static>(
+        &self,
+        action: impl FnOnce(&mut Store) -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        let state = Arc::clone(&self.0);
+        tauri::async_runtime::spawn_blocking(move || {
+            let mut store = state
+                .lock()
+                .map_err(|_| "工作区已停止响应，请先另存草稿。")?;
+            action(&mut store)
+        })
+        .await
+        .map_err(|_| "本机操作未能完成。")?
+    }
+}
+
+impl Store {
+    fn require_idle(&self) -> Result<(), String> {
+        if self.active.is_some() {
+            return Err("请先保存并关闭当前项目。".into());
+        }
+        Ok(())
+    }
+
+    fn active(&mut self, id: &str) -> Result<&mut Project, String> {
+        let selected = self
+            .active
+            .as_mut()
+            .filter(|project| project.id() == id)
+            .ok_or("当前项目已变化，请保留草稿并重新打开原项目。")?;
+        selected.authorize(self.profile.path())?;
+        Ok(selected)
+    }
+
+    fn install(&mut self, project: Project) -> Result<ProjectView, String> {
+        let view = project.view()?;
+        self.active = Some(project);
+        self.pending = None;
+        Ok(view)
+    }
+
+    fn choose(&mut self, path: PathBuf) -> Result<Choice, String> {
+        self.require_idle()?;
+        let folder = FolderGuard::open(&path)?;
+        if path.parent().is_none()
+            || fs::read_dir(&path)
+                .map_err(|_| "无法读取该项目位置。")?
+                .next()
+                .is_some()
+        {
+            return Err("这个文件夹不是空的。请新建一个空文件夹，或改用“打开项目”。".into());
+        }
+        let name = path
+            .file_name()
+            .and_then(|v| v.to_str())
+            .unwrap_or_default()
+            .into();
+        let selection = ids::new_id()?;
+        self.pending = Some((selection.clone(), folder));
+        Ok(Choice {
+            selection,
+            name,
+            path,
+        })
+    }
+
+    fn create(&mut self, name: &str, key: &str) -> Result<ProjectView, String> {
+        self.require_idle()?;
+        let name = ids::title(name)?;
+        if !self.pending.as_ref().is_some_and(|v| v.0 == key) {
+            return Err("请选择项目的保存位置。".into());
+        }
+        let (_, folder) = self.pending.take().unwrap();
+        let project = Project::create(self.profile.path(), folder, &name)?;
+        self.install(project)
+    }
+
+    fn open(&mut self, selected: &Path, id: Option<&str>) -> Result<ProjectView, String> {
+        self.require_idle()?;
+        let project = Project::open(self.profile.path(), FolderGuard::open(selected)?, id)?;
+        self.install(project)
+    }
+}
+
+fn owner(window: &Window) -> Result<isize, String> {
+    if window.label() != "main" {
+        return Err("此窗口无法选择项目。".into());
+    }
+    window
+        .hwnd()
+        .map(|h| h.0 as isize)
+        .map_err(|_| "无法连接到当前窗口。".to_string())
+}
+
+// The OS picker runs outside the webview thread and never shares the store
+// mutex with its modal loop. Only the native dialog can produce a directory.
+async fn choose(window: &Window, title: &'static str) -> Result<Option<PathBuf>, String> {
+    let hwnd = owner(window)?;
+    tauri::async_runtime::spawn_blocking(move || picker::choose_directory(hwnd, title))
+        .await
+        .map_err(|_| "目录选择器未响应。")?
+}
+
+#[tauri::command]
+pub async fn list_projects(store: State<'_, Desktop>) -> Result<Vec<Summary>, String> {
+    store
+        .run(|s| {
+            Ok(Binding::list(s.profile.path())?
+                .iter()
+                .map(Summary::from)
+                .collect())
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn select_directory(
+    window: Window,
+    store: State<'_, Desktop>,
+) -> Result<Option<Choice>, String> {
+    let Some(path) = choose(&window, "选择空项目文件夹").await? else {
+        return Ok(None);
+    };
+    store.run(move |s| s.choose(path).map(Some)).await
+}
+
+#[tauri::command]
+pub async fn release_directory(store: State<'_, Desktop>, selection: String) -> Result<(), String> {
+    store
+        .with_lock(move |s| {
+            if s.pending.as_ref().is_some_and(|v| v.0 == selection) {
+                s.pending = None;
+            }
+            Ok(())
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn create_project(
+    store: State<'_, Desktop>,
+    name: String,
+    selection: String,
+) -> Result<ProjectView, String> {
+    store.run(move |s| s.create(&name, &selection)).await
+}
+
+#[tauri::command]
+pub async fn open_project(
+    window: Window,
+    store: State<'_, Desktop>,
+) -> Result<Option<ProjectView>, String> {
+    let Some(path) = choose(&window, "打开 vss 项目文件夹").await? else {
+        return Ok(None);
+    };
+    store.run(move |s| s.open(&path, None).map(Some)).await
+}
+
+#[tauri::command]
+pub async fn open_recent(store: State<'_, Desktop>, id: String) -> Result<ProjectView, String> {
+    store
+        .run(move |s| {
+            let binding = Binding::read(s.profile.path(), &id)?;
+            s.open(&binding.path, Some(&id))
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn close_project(store: State<'_, Desktop>, project_id: String) -> Result<(), String> {
+    store
+        .with_lock(move |s| {
+            if !s.active.as_ref().is_some_and(|p| p.id() == project_id) {
+                return Err("当前项目已变化。".into());
+            }
+            s.active = None;
+            Ok(())
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn create_work(
+    store: State<'_, Desktop>,
+    project_id: String,
+    name: String,
+    command_id: String,
+) -> Result<Work, String> {
+    store
+        .run(move |s| s.active(&project_id)?.create_work(&name, &command_id))
+        .await
+}
+
+#[tauri::command]
+pub async fn save_document(
+    store: State<'_, Desktop>,
+    project_id: String,
+    document_id: String,
+    expected_revision: i64,
+    text: String,
+    command_id: String,
+) -> Result<i64, String> {
+    store
+        .run(move |s| {
+            save_current(
+                s.active(&project_id)?,
+                &document_id,
+                expected_revision,
+                &text,
+                &command_id,
+            )
+        })
+        .await
+}
+
+// A changed draft must never cause a previous failed request to execute again.
+#[tauri::command]
+pub async fn check_document_save(
+    store: State<'_, Desktop>,
+    project_id: String,
+    document_id: String,
+    expected_revision: i64,
+    text: String,
+    command_id: String,
+    previous: String,
+) -> Result<bool, String> {
+    store
+        .run(move |s| {
+            s.active(&project_id)?.check_save(
+                &document_id,
+                expected_revision,
+                &text,
+                &command_id,
+                &previous,
+            )
+        })
+        .await
+}
+
+// A replay acknowledges the original command, even if later edits have replaced
+// its result. Only tell the editor "saved" when the current draft still matches.
+fn save_current(
+    project: &mut Project,
+    document: &str,
+    expected_revision: i64,
+    text: &str,
+    command: &str,
+) -> Result<i64, String> {
+    let saved = project.save_text(document, expected_revision, text, command)?;
+    let current = project
+        .current_work(document)
+        .map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+    if current.revision != saved || current.text != text {
+        return Err("REVISION_CONFLICT".into());
+    }
+    Ok(saved)
+}
+
+#[tauri::command]
+pub async fn export_draft(
+    window: Window,
+    title: String,
+    text: String,
+) -> Result<Option<String>, String> {
+    // Always available, even if the original drive or profile has failed.
+    let Some(path) = choose(&window, "选择正文副本保存位置").await? else {
+        return Ok(None);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        copy_text::save_copy(&path, &title, &text).map(Some)
+    })
+    .await
+    .map_err(|_| "未能导出正文副本，请保留当前输入。")?
+}
+
+#[tauri::command]
+pub fn request_exit(window: Window) -> Result<(), String> {
+    window
+        .close()
+        .map_err(|_| "请通过窗口关闭按钮退出。".to_string())
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_receipt_cannot_mark_the_editor_saved() {
+        let temp = tempfile::tempdir().unwrap();
+        let profile = temp.path().join("bindings");
+        let root = temp.path().join("试写");
+        fs::create_dir(&profile).unwrap();
+        fs::create_dir(&root).unwrap();
+        let mut project =
+            Project::create(&profile, FolderGuard::open(&root).unwrap(), "合成项目").unwrap();
+        let command = || ids::new_id().unwrap();
+        let work = project.create_work("试写", &command()).unwrap();
+        let doc = &work.document_id;
+        let first = command();
+        let replay = |p: &mut Project| save_current(p, doc, 1, "旧稿", &first);
+        assert_eq!(replay(&mut project).unwrap(), 2);
+        assert_eq!(replay(&mut project).unwrap(), 2);
+        assert_eq!(
+            save_current(&mut project, doc, 2, "续写", &command()).unwrap(),
+            3
+        );
+
+        // The command still has its original receipt. The desktop cannot use
+        // that receipt to close a window showing the superseded draft.
+        assert_eq!(project.save_text(doc, 1, "旧稿", &first).unwrap(), 2);
+        assert_eq!(replay(&mut project).unwrap_err(), "REVISION_CONFLICT");
+        let current = project.current_work(doc).unwrap();
+        assert_eq!(current.revision, 3);
+        assert_eq!(current.text, "续写");
+
+        // Even identical text after a later undo must not reset the base revision.
+        assert_eq!(
+            save_current(&mut project, doc, 3, "旧稿", &command()).unwrap(),
+            4
+        );
+        assert_eq!(replay(&mut project).unwrap_err(), "REVISION_CONFLICT");
+        assert_eq!(project.current_work(doc).unwrap().revision, 4);
+    }
+}

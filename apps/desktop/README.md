@@ -1,0 +1,46 @@
+# vss Windows 写作开发版
+
+P0-06-DESKTOP-WRITING · Windows x64 · Development
+
+双击 `vss-desktop-dev.exe`，选择「新建项目」，再选择本机 NTFS 固定磁盘上的一个可写空文件夹。创建项目和第一部作品后可以直接写正文。所选文件夹本身就是项目目录。
+
+## 写作与重开
+
+- 停笔后自动保存。右下角显示「已保存」时，本次修改已经写进项目。按 `Ctrl+S` 可立即保存。
+- 正常关闭窗口会等待最后一次写入。若中文输入法仍在组词，先完成选字，再关闭窗口。
+- 重新启动后，选择「打开项目」并选中原目录，或从「本机项目」进入。切换作品前先保存当前正文。按 `Ctrl+N` 可新建另一部作品。
+- 写入失败时保留窗口。按 `Ctrl+Shift+S` 或点「另存副本」，在另一个可写目录保存当前正文的 UTF-8 TXT。解除占用或解决磁盘问题后再重试。另存副本不会将项目标记为已保存。
+
+## 数据保全
+
+项目目录内的 `project.vss-dev.json`、`data/project.sqlite3`、迁移锁、备份及可能出现的日志应作为一个整体保留。本机登记位于 `%LOCALAPPDATA%\com.visualstorystudio.desktop.development\writer-v1\bindings`。请保持 Windows 账户、项目原路径、目录及数据库身份不变。项目列表最多显示 20 条登记，较早的项目可按原目录打开。
+
+建库备份只含迁移前的初始项目，无法找回后续稿件。试用请用非正式材料，重要段落另存 TXT。若读取失败，保留完整目录和登记，切勿删除日志、用空文件替换数据库或重新初始化。当前没有迁移到其他电脑、自动修复、崩溃恢复或正式项目导入功能。
+
+## 本地构建和检查
+
+在本目录打开 PowerShell。依赖版本和原 Runner 的复用方式见 [兼容性记录](COMPATIBILITY.md)。试用只需 Windows x64 及 WebView2。构建使用 Node 22、pnpm 11.7.0、Rust MSVC 1.100.0、Visual Studio C++ 工具及 Windows SDK。窗口测试另需有桌面的 Windows 会话、Windows PowerShell 5.1 和可运行 `python` 的 Python 3。
+
+```powershell
+. ..\..\scripts\toolchain\Initialize-VssToolchain.ps1 | Out-Null
+$env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-msvc'
+$env:PATH = "$env:USERPROFILE\.rustup\toolchains\$env:RUSTUP_TOOLCHAIN\bin;$env:PATH"
+$env:CARGO_TARGET_DIR = Join-Path $PWD 'src-tauri\target'
+$env:CARGO_PROFILE_DEV_DEBUG = '0'
+$env:CARGO_PROFILE_DEV_INCREMENTAL = 'false'
+pnpm.cmd install --frozen-lockfile
+pnpm.cmd typecheck
+pnpm.cmd test
+pnpm.cmd build
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --locked --target x86_64-pc-windows-msvc --all-targets --no-deps -j 2 -- -D warnings
+cargo test --manifest-path src-tauri/Cargo.toml --locked --target x86_64-pc-windows-msvc -j 2
+cargo build --manifest-path src-tauri/Cargo.toml --locked --target x86_64-pc-windows-msvc -j 2
+$exe = Join-Path $env:CARGO_TARGET_DIR 'x86_64-pc-windows-msvc\debug\vss-desktop-dev.exe'
+node tests/writing-smoke.mjs $exe $env:TEMP
+node tests/writing-smoke.mjs $exe $env:TEMP --editing
+```
+
+已缓存依赖时可以给安装和 Cargo 构建、检查、测试命令加 `--offline`。前端变更后先重新构建 `dist`，再编译桌面程序。每条命令应成功后再执行下一条。
+
+窗口测试以随机 UUID 隔离本机登记和 WebView2。EXE 参数后的路径指定一个已有的证据父目录。脚本在其下新建独立合成目录，只操作指定进程的系统对话框，打印证据位置并写入 `results.json`。记录退出码、已验证的内容哈希、截图与 `complete`。默认覆盖目录选择、自动保存、关窗、写锁与副本。加 `--editing` 验证组词事件、长文本、两部作品和读取失败，最后会故意损坏本次合成库的一条记录。请勿把测试目录当作创作项目。
