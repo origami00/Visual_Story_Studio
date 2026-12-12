@@ -1,0 +1,404 @@
+// Exercise the actual Windows build with its own isolated WebView2 and real
+// folder picker. Never pass an existing project directory to this test.
+import { chromium } from 'playwright'
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:net'
+import { once } from 'node:events'
+import { access, mkdir, readFile, writeFile, readdir } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { tmpdir } from 'node:os'
+import { randomUUID, createHash } from 'node:crypto'
+import { basename, join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import assert from 'node:assert/strict'
+
+const exe = resolve(process.argv[2] || 'src-tauri/target/x86_64-pc-windows-msvc/debug/vss-desktop-dev.exe')
+assert.equal(basename(exe), 'vss-desktop-dev.exe')
+assert.equal(process.platform, 'win32')
+await access(exe)
+const helper = fileURLToPath(new URL('./native-dialog.ps1', import.meta.url))
+const exercise = randomUUID()
+const editing = process.argv[4] === '--editing'
+assert.ok(!process.argv[4] || editing, 'Optional mode is --editing')
+const root = resolve(process.argv[3] || tmpdir(), 'vss-writing-' + exercise)
+const location = join(root,'中文测试 01')
+const existing = join(root,'已有内容')
+const exportsDir = join(root,'副本')
+await mkdir(root)
+for(const folder of [location, existing, exportsDir]) await mkdir(folder)
+await writeFile(join(existing,'unrelated.txt'),'must remain unchanged',{flag:'wx'})
+const receipts = []
+const errors = []
+const evidence = {exercise, mode:editing?'editing':'core', exeSha256:createHash('sha256').update(await readFile(exe)).digest('hex'),receipts, errors, exits:[], reads:[]}
+console.log('Evidence:',root)
+let app, browser, page, hold, launchedAt
+const button = name => page.getByRole('button', {name, exact:true})
+const input = name => page.getByRole('textbox', {name,exact:true})
+const draft = () => input('正文')
+const snap = async name => {
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
+  await page.screenshot({path:join(root, name + '.png')})
+}
+async function persist() { await writeFile(join(root,'results.json'),JSON.stringify(evidence,null,2)) }
+async function pass(label) {
+  console.log('PASS',label)
+  receipts.push({label,at:new Date().toISOString(),pid:app.pid})
+  await persist()
+}
+async function until(get, limit, label) {
+  const end=Date.now()+limit
+  let failure
+  do {
+    try {const x=await get();if (x) return x} catch(e) { failure=e }
+    if (app && app.exitCode!==null) throw Error('Application exited during ' + label + ' (' + app.exitCode + ')')
+    await delay(240)
+  } while (Date.now()<end)
+  throw Error('Timeout waiting for ' + label + (failure?' '+failure.message:''))
+}
+async function launch() {
+  const server=createServer()
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  const {port}=server.address()
+  await new Promise(done=>server.close(done))
+  const base='http://127.0.0.1:'+port
+  const env={...process.env,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-address=127.0.0.1 --remote-debugging-port='+port,
+    WEBVIEW2_USER_DATA_FOLDER:join(root,'isolated-webview')}
+  launchedAt=Date.now()
+  app=spawn(exe,['--exercise='+exercise],{env,stdio:'ignore',cwd:root})
+  app.once('exit',code=>evidence.exits.push({pid:app.pid,code,at:new Date().toISOString()}))
+  console.log('Launched own process',app.pid)
+  const conn = await until(async()=>{
+    const r=await fetch(base+'/json/version',{signal:AbortSignal.timeout(1500)})
+    if(!r.ok) return
+    const info=await r.json()
+    return info.webSocketDebuggerUrl
+  }, 240000,'the local test WebView2')
+  browser=await chromium.connectOverCDP(conn,{timeout:60000})
+  page=await until(()=>browser.contexts().flatMap(cx=>cx.pages()).find(p=>/^https?:\/\/tauri\.localhost(?:\/|$)/.test(p.url())),60000,'vss')
+  page.on('pageerror', e=>errors.push(e.message))
+  page.setDefaultTimeout(30000)
+  await page.getByRole('button',{name:/^新建项目/}).first().waitFor({state:'visible'})
+  await page.waitForFunction(()=>!document.querySelector('.launch')?.disabled)
+  await page.evaluate(()=>Promise.all([...document.images].map(img=>img.decode())))
+  evidence.webview=await page.evaluate(()=>({width:innerWidth,height:innerHeight,scale:devicePixelRatio,agent:navigator.userAgent}))
+  console.log('Native window ready',Date.now()-launchedAt,'ms')
+}
+function nativeControl(action, title, folder, arm=false) {
+  const args=['-NoProfile','-NonInteractive','-File',helper,'-AppPid',String(app.pid),'-Exercise',exercise,'-Action',action,'-TimeoutSeconds','45']
+  if (folder) args.push('-Folder',folder)
+  if (title) args.push('-Title',title)
+  if (arm) args.push('-AwaitInput')
+  const child=spawn('powershell.exe',args,{windowsHide:true,env:{...process.env,VSS_NATIVE_TEST_ROOT:root},timeout:150000})
+  let out=''
+  child.stdout.on('data',d=>{out+=d})
+  child.stderr.on('data',d=>{out+=d})
+  const completed=once(child,'close').then(([code])=>{
+    if (code!==0) throw Error('Dialog '+action+' '+code+' '+out)
+    console.log(out.trim())
+  })
+  return { completed, async arm(){
+    await Promise.race([until(()=>out.includes('ARMED'),120000,'armed native close'),completed])
+    return ()=>{ child.stdin.end('close\n'); return completed }
+  }}
+}
+async function folderDialog(control,title,folder) {
+  const click=control.click({timeout:120000})
+  const task=nativeControl(folder?'folder':'cancel',title,folder)
+  await Promise.all([task.completed,click])
+}
+async function exited() {
+  if (app.exitCode===null) await Promise.race([
+    once(app,'exit'), delay(90000,undefined,{ref:false}).then(()=>{throw Error('VSS did not exit cleanly')})
+  ])
+  assert.equal(app.exitCode,0)
+  await browser.close().catch(()=>{})
+  page=null
+}
+const database=join(location,'data','project.sqlite3')
+async function databaseCheck(expected) {
+  const inspect=spawn('python',['-B','-c',[
+    'import sqlite3,sys,json,pathlib,hashlib',
+    "db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=ro',uri=True,timeout=5)",
+    'assert db.execute("PRAGMA application_id").fetchone()[0]==0x56535344',
+    'assert db.execute("PRAGMA user_version").fetchone()[0]==4',
+    'assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)',
+    'assert not db.execute("PRAGMA foreign_key_check").fetchall()',
+    'rows=db.execute("SELECT content_json FROM content_blocks WHERE deleted_at IS NULL").fetchall()',
+    'assert len(rows)==1',
+    'print(hashlib.sha256(json.loads(rows[0][0])["text"].encode()).hexdigest())',
+    'db.close()',
+  ].join('\n'),database],{windowsHide:true})
+  let value=''
+  inspect.stdout.on('data',d=>{value+=d})
+  inspect.stderr.on('data',d=>{value+=d})
+  const [code]=await once(inspect,'close')
+  assert.equal(code,0,value)
+  assert.equal(value.trim(),createHash('sha256').update(expected).digest('hex'))
+  evidence.reads.push({at:new Date().toISOString(),pid:app.pid,bytes:Buffer.byteLength(expected),sha256:value.trim()})
+}
+async function denyWrites() {
+  hold=spawn('python',['-B','-c',[
+    'import sqlite3,sys,pathlib',
+    "db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=rw',uri=True,timeout=5)",
+    "db.execute('BEGIN IMMEDIATE')",
+    "print('LOCKED',flush=True)",
+    'sys.stdin.readline()',
+    'db.rollback()',
+    'db.close()',
+  ].join('\n'),database],{windowsHide:true,timeout:210000})
+  let output=''
+  hold.stdout.on('data',d=>{output+=d})
+  await until(()=>output.includes('LOCKED'),60000,'isolated test write contention')
+}
+async function release() {
+  if (!hold || hold.exitCode!==null) return
+  const ended=once(hold,'exit')
+  hold.stdin.end('\n')
+  await ended
+  hold=undefined
+}
+
+async function editingChecks() {
+  await launch()
+  await page.keyboard.press('Control+n')
+  await folderDialog(button('选择空文件夹'),'选择空项目文件夹',location)
+  await input('项目名称').fill('写作专项')
+  await button('创建项目').click()
+  await input('作品名称').fill('第一部')
+  await button('创建作品').click()
+  await draft().waitFor()
+  await draft().focus()
+  const base = '潮声里，'
+  await page.keyboard.insertText(base)
+  await page.locator('.save-state.clean').waitFor()
+  const session=await page.context().newCDPSession(page)
+  // Drive Chromium's composition path inside WebView2. This is not a physical IME test.
+  await session.send('Input.imeSetComposition',{text:'chuan',selectionStart:5,selectionEnd:5})
+  assert.equal(await draft().inputValue(),base+'chuan')
+  await nativeControl('close').completed
+  await page.getByRole('alert').filter({hasText:'输入法'}).waitFor()
+  await databaseCheck(base)
+  await session.send('Input.insertText',{text:'船'})
+  await session.detach()
+  const one=base+'船'
+  assert.equal(await draft().inputValue(),one)
+  await page.locator('.save-state.clean').waitFor()
+  assert.equal(await page.getByRole('alert').filter({hasText:'输入法'}).count(),0)
+  await databaseCheck(one)
+  await pass('WebView2 composition blocks exit and partial saves until a Chinese character commits once')
+
+  await page.locator('[data-kind=tree] .desk-label').click()
+  await page.getByRole('menuitem',{name:'最大化区域',exact:true}).click()
+  await draft().waitFor({state:'hidden'})
+  await page.keyboard.press('Control+n')
+  await input('作品名称').fill('第二部')
+  await button('创建作品').click()
+  await draft().waitFor()
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='正文')
+  const longText='段落与换行  𠮷 e\u0301 👩‍💻\n\n'.repeat(3000)+'最后一行。'
+  const started = Date.now()
+  // CDP insertText into a Windows textarea can spend tens of seconds laying out
+  // thousands of hard line breaks. Keep the fixture and record that cost.
+  await draft().fill(longText,{timeout:120000})
+  evidence.longInputMs=Date.now()-started
+  const suffix='再写一句。'
+  const two=longText+suffix
+  const nextInput=Date.now()
+  await page.keyboard.insertText(suffix)
+  assert.ok(await draft().inputValue()===two)
+  evidence.nextInputAndReadMs=Date.now()-nextInput
+  console.log('WebView2 long text insertion',evidence.longInputMs,'ms, next input and read',evidence.nextInputAndReadMs,'ms')
+  await page.locator('.work-row').filter({hasText:'第一部'}).click()
+  await page.waitForFunction(text=>document.querySelector('.prose[data-document]')?.value===text,one)
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('靠岸了。')
+  const continued=one+'靠岸了。'
+  await page.keyboard.press('Control+w')
+  await page.getByRole('button',{name:/^打开项目/}).waitFor()
+  await nativeControl('close').completed
+  await exited()
+  await launch()
+  await folderDialog(page.getByRole('button',{name:/^打开项目/}),'打开 vss 项目文件夹',location)
+  await draft().waitFor()
+  for (const [title,text] of [['第一部',continued],['第二部',two]]) {
+    await page.locator('.work-row').filter({hasText:title}).click()
+    await page.waitForFunction(value=>document.querySelector('.prose[data-document]')?.value===value,text)
+    assert.equal(await draft().inputValue(),text)
+  }
+  evidence.longDraftBytes=Buffer.byteLength(two)
+  await pass('Switching works, restoring the editor, and reopening keep two independent drafts intact')
+  await nativeControl('close').completed
+  await exited()
+
+  // Corrupt only the fresh exercise database after the test process has exited.
+  // A failed open must keep its bytes exactly as they were and never offer an empty editor.
+  const fault=spawn('python',['-B','-c',[
+    'import sqlite3,sys,pathlib',
+    "db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=rw',uri=True)",
+    'assert db.execute("PRAGMA application_id").fetchone()[0]==0x56535344',
+    'assert db.execute("SELECT count(*) FROM works").fetchone()[0]==2',
+    'assert db.execute("UPDATE content_blocks SET content_json=? WHERE id=(SELECT min(id) FROM content_blocks)",(\'{"text":null}\',)).rowcount==1',
+    'db.commit()',
+    'db.close()',
+  ].join('\n'),database],{windowsHide:true})
+  let err=''
+  fault.stderr.on('data',chunk=>{err+=chunk})
+  assert.equal((await once(fault,'close'))[0],0,err)
+  const before=await readFile(database)
+  await launch()
+  await page.getByRole('button',{name:/^写作专项/}).first().click()
+  await page.getByRole('alert').filter({hasText:'无法完整读取'}).waitFor()
+  assert.equal(await draft().count(),0)
+  await snap('06-read-failed')
+  await nativeControl('close').completed
+  await exited()
+  assert.ok(before.equals(await readFile(database)), 'failed open changed the exercise database')
+  await pass('Unreadable content keeps the editor closed and the exercise SQLite file byte-identical')
+}
+
+async function coreChecks() {
+  await launch()
+  await snap('01-library')
+  await page.getByRole('button',{name:/^新建项目/}).click()
+  await folderDialog(button('选择空文件夹'),'选择空项目文件夹',location)
+  await page.getByText(location,{exact:true}).waitFor()
+  await folderDialog(button('选择空文件夹'),'选择空项目文件夹')
+  await page.getByText(/当前未选择位置/).waitFor()
+  assert.equal(await button('创建项目').isDisabled(),true)
+  assert.deepEqual(await readdir(location),[])
+  await folderDialog(button('选择空文件夹'),'选择空项目文件夹',location)
+  await page.getByText(location,{exact:true}).waitFor()
+  await folderDialog(button('选择空文件夹'),'选择空项目文件夹',existing)
+  await page.getByRole('alert').waitFor()
+  assert.equal(await button('创建项目').isDisabled(),true)
+  assert.deepEqual(await readdir(location),[])
+  assert.deepEqual(await readdir(existing),['unrelated.txt'])
+  assert.equal(await readFile(join(existing,'unrelated.txt'),'utf8'),'must remain unchanged')
+  await pass('Cancelling folder choice and rejecting a non-empty target leave existing data alone')
+  await folderDialog(button('选择空文件夹'),'选择空项目文件夹',location)
+  await page.getByText(location,{exact:true}).waitFor()
+  await input('项目名称').fill('渡口来信')
+  await snap('02-chosen')
+  await button('创建项目').click()
+  await input('作品名称').fill('潮水退去以前')
+  await button('创建作品').click()
+  await draft().waitFor()
+  assert.equal(await draft().inputValue(),'')
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='正文')
+  await access(database)
+  await pass('Chosen native NTFS folder contains a new schema-4 project and independent work')
+  const a='　天还没亮，渡口就已经亮了灯。\n\n沈禾听见有人在敲码头边的铁栏杆。她循声走去，第三根栏杆上，系着一只鼓鼓囊囊的蓝布袋。\n\n“还有最后一班船吗？”\n\n“有。船长在等你的信。”\n\n🪶　'
+  await draft().fill(a)
+  await page.locator('.save-state.clean').waitFor()
+  assert.equal(await draft().inputValue(),a)
+  await databaseCheck(a)
+  await snap('03-writing')
+  await pass('Idle automatic save preserves spaces, Unicode, punctuation and newlines on disk')
+  const finish=nativeControl('close',undefined,undefined,true)
+  const signal=await finish.arm()
+  const last='\n她提起布袋，船笛恰好响了。'
+  await draft().focus()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText(last)
+  const lastInput=Date.now()
+  evidence.beforeClose=await page.locator('.save-state').getAttribute('class')
+  await signal()
+  await exited()
+  evidence.inputToExitCheckMs=Date.now()-lastInput
+  console.log('State before close:',evidence.beforeClose,'Input to exit check',evidence.inputToExitCheckMs,'ms')
+  assert.match(evidence.beforeClose,/\b(dirty|saving)\b/)
+  await databaseCheck(a+last)
+  await pass('Native WM_CLOSE posted immediately after typing saved the unflushed last sentence')
+  await launch()
+  await folderDialog(page.getByRole('button',{name:/^打开项目/}),'打开 vss 项目文件夹',location)
+  await draft().waitFor()
+  assert.equal(await draft().inputValue(),a+last)
+  await pass('Second process reopens the original folder from disk')
+  const extra='\n\n那封信，是写给十年后的她的。'
+  const latest=a+last+extra
+  await denyWrites()
+  await draft().focus()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText(extra)
+  await page.keyboard.press('Control+s')
+  await page.locator('.save-state.error').waitFor()
+  assert.equal(await draft().inputValue(),latest)
+  await databaseCheck(a+last)
+  await page.keyboard.press('Control+n')
+  await input('作品名称').fill('第二部的名字')
+  await button('创建作品').click()
+  await page.getByRole('dialog',{name:'新建作品'}).getByRole('alert').filter({hasText:'保留在窗口'}).waitFor()
+  await nativeControl('close').completed
+  const confirmation=page.getByRole('dialog',{name:'正文还没有保存'})
+  await confirmation.waitFor()
+  const discard=confirmation.getByRole('button',{name:'放弃修改…'})
+  const firstBox=await discard.boundingBox()
+  await discard.click()
+  const warning=page.getByRole('dialog',{name:'放弃未保存的修改？'})
+  await warning.waitFor()
+  const finalBox=await warning.getByRole('button',{name:'确认放弃并关闭'}).boundingBox()
+  assert.ok(finalBox.x+finalBox.width<firstBox.x,'destructive confirmation must move away from the first click')
+  assert.equal(await warning.getByRole('button',{name:'继续编辑'}).evaluate(el=>el===document.activeElement),true)
+  await page.keyboard.press('Enter')
+  await input('作品名称').waitFor()
+  assert.equal(await input('作品名称').inputValue(),'第二部的名字')
+  await button('取消').click()
+  assert.equal(await draft().inputValue(),latest)
+  await databaseCheck(a+last)
+  await pass('Failed work switch and close preserve the pending form and draft, with a safe discard default')
+  await nativeControl('close').completed
+  await confirmation.waitFor()
+  await snap('04-write-blocked')
+  await folderDialog(confirmation.getByRole('button',{name:'另存副本'}),'选择正文副本保存位置',exportsDir)
+  await confirmation.getByRole('status').waitFor()
+  const files=await readdir(exportsDir)
+  assert.equal(files.length,1)
+  assert.equal(await readFile(join(exportsDir,files[0]),'utf8'),latest)
+  await release()
+  await pass('Real write lock prevents overwrite and closing, but permits verbatim emergency TXT export')
+  await confirmation.getByRole('button',{name:'重试并关闭'}).click({noWaitAfter:true})
+  await exited()
+  await databaseCheck(latest)
+  await launch()
+  await page.getByRole('button',{name:/^渡口来信/}).first().click()
+  await draft().waitFor()
+  assert.equal(await draft().inputValue(),latest)
+  await page.keyboard.press('Control+f')
+  await page.getByRole('textbox',{name:'查找正文'}).or(page.getByRole('searchbox',{name:'查找正文'})).fill('十年后')
+  await page.keyboard.press('Escape')
+  await page.locator('[data-kind=script] .desk-label').click()
+  await page.getByRole('menuitem',{name:'左右拆分',exact:true}).click()
+  await page.locator('[data-kind=preview]').waitFor()
+  assert.equal(await page.locator('[data-kind=preview] article').textContent(),latest)
+  await snap('05-reopen')
+  await pass('Retry, exit, third process, library shortcut and comparison panel preserve the latest text')
+  await nativeControl('close').completed
+  await exited()
+  await databaseCheck(latest)
+}
+
+try {
+  if (editing) await editingChecks()
+  else await coreChecks()
+  assert.equal(evidence.exits.length,3)
+  assert.equal(evidence.exits.every(item=>item.code===0),true)
+  assert.deepEqual(errors,[])
+  evidence.complete=true
+  await persist()
+  console.log('PASS All three processes exited with code 0, disk checks complete')
+} catch(error) {
+  evidence.failure=String(error).split('\n').slice(0,4).join('\n').slice(0,480)
+  console.error(evidence.failure)
+  if (page && !page.isClosed()) {
+    await page.screenshot({path:join(root,'diagnostic.png'),timeout:5000}).catch(()=>{})
+    console.error('Visible messages:',await page.locator('[role=alert]').allTextContents().catch(()=>[]))
+  }
+  process.exitCode=1
+} finally {
+  await release()
+  await persist()
+  if (app && app.exitCode===null) app.kill()
+  if (browser?.isConnected()) await browser.close().catch(()=>{})
+}

@@ -1,0 +1,214 @@
+﻿# Windows PowerShell 5.1. The caller creates a fresh VSS_NATIVE_TEST_ROOT per run.
+param(
+    [Parameter(Mandatory)][ValidateRange(1,2147483647)][int]$AppPid,
+    [Parameter(Mandatory)][guid]$Exercise,
+    [Parameter(Mandatory)][ValidateSet('folder','cancel','close')][string]$Action,
+    [switch]$AwaitInput,
+    [string]$Folder,
+    [string]$Title,
+    [ValidateRange(1,300)][int]$TimeoutSeconds = 40
+)
+
+$ErrorActionPreference = 'Stop'
+$timer = [Diagnostics.Stopwatch]::StartNew()
+$stage = 'setup'
+$ids = 'none'
+
+function Stop-DialogTest([string]$Reason) {
+    [Console]::Error.WriteLine("native-dialog $Action failed at $stage ($Reason), control IDs $ids")
+    exit 1
+}
+
+function Get-TestFolder([string]$Path) {
+    if ($Path -notmatch '^[a-zA-Z]:[\\/]' -or $Path.Substring(2).Contains(':')) {
+        Stop-DialogTest 'absolute local folder required'
+    }
+    $dir = [IO.DirectoryInfo]::new($Path)
+    if (!$dir.Exists -or !$dir.Parent) { Stop-DialogTest 'missing folder or drive root' }
+    for ($item = $dir; $null -ne $item; $item = $item.Parent) {
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-DialogTest 'reparse point' }
+    }
+    return $dir.FullName.TrimEnd('\')
+}
+
+try {
+    if ($Action -eq 'folder') {
+        $stage = 'synthetic folder validation'
+        $root = Get-TestFolder $env:VSS_NATIVE_TEST_ROOT
+        $Folder = Get-TestFolder $Folder
+        if (!$Folder.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) -and
+            ![string]::Equals($Folder, $root, [StringComparison]::OrdinalIgnoreCase)) {
+            Stop-DialogTest 'outside test root'
+        }
+    } elseif ($Folder) {
+        Stop-DialogTest 'unexpected folder'
+    }
+    $stage = 'process validation'
+    $app = Get-Process -Id $AppPid
+    if ($app.ProcessName -ne 'vss-desktop-dev') { Stop-DialogTest 'unexpected executable' }
+    $target = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$AppPid"
+    if (!$target -or $target.CommandLine -notmatch ('(?:^|\s)"?--exercise=' + $Exercise.ToString('D') + '"?(?:\s|$)')) {
+        Stop-DialogTest 'not the isolated exercise process'
+    }
+    $stage = 'Win32 setup'
+    Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class VssDialog {
+    delegate bool Visit(IntPtr h, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumThreadWindows(uint tid, Visit visit, IntPtr data);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint command);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW", CharSet=CharSet.Unicode)]
+    static extern IntPtr SetText(IntPtr h, uint msg, IntPtr w, string value, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW", CharSet=CharSet.Unicode)]
+    static extern IntPtr ReadText(IntPtr h, uint msg, IntPtr w, StringBuilder value, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int count);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int count);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+
+    public static bool Owned(IntPtr h, uint pid) {
+        uint actual;
+        return h != IntPtr.Zero && GetWindowThreadProcessId(h, out actual) != 0 && actual == pid;
+    }
+    public static bool Close(IntPtr h, uint pid) {
+        return Owned(h, pid) && PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); // WM_CLOSE
+    }
+    // Some Windows hosts expose all three standard controls as UIA Panes,
+    // without Value or Invoke patterns. Only accept the direct shell controls.
+    static IntPtr Control(IntPtr dialog, uint pid, int id, string name) {
+        var h = GetDlgItem(dialog, id);
+        var klass = new StringBuilder(64);
+        if (!Owned(h, pid) || !IsWindowVisible(h) || !IsWindowEnabled(h)) return IntPtr.Zero;
+        GetClassName(h, klass, klass.Capacity);
+        return klass.ToString() == name ? h : IntPtr.Zero;
+    }
+    public static bool Direct(IntPtr dialog, uint pid, string path) {
+        if (!Owned(dialog, pid)) return false;
+        bool cancel = String.IsNullOrEmpty(path);
+        var button = Control(dialog, pid, cancel ? 2 : 1, "Button");
+        if (button == IntPtr.Zero) return false;
+        if (!cancel) {
+            var edit = Control(dialog, pid, 1152, "Edit");
+            if (edit == IntPtr.Zero) return false;
+            IntPtr result;
+            var readback = new StringBuilder(path.Length + 2);
+            if (SetText(edit, 12, IntPtr.Zero, path, 2, 4000, out result) == IntPtr.Zero ||
+                result == IntPtr.Zero || ReadText(edit, 13, (IntPtr)readback.Capacity, readback, 2, 4000, out result) == IntPtr.Zero ||
+                readback.ToString() != path) throw new InvalidOperationException();
+        }
+        if (!Owned(dialog, pid) || !Owned(button, pid) ||
+            !PostMessage(button, 0x00F5, IntPtr.Zero, IntPtr.Zero)) throw new InvalidOperationException();
+        return true;
+    }
+    public static IntPtr Find(uint tid, uint pid, IntPtr owner, string title) {
+        IntPtr result = IntPtr.Zero;
+        EnumThreadWindows(tid, delegate(IntPtr h, IntPtr ignored) {
+            if (!Owned(h, pid) || !IsWindowVisible(h) || GetWindow(h, 4) != owner) return true; // GW_OWNER
+            var buf = new StringBuilder(512);
+            GetClassName(h, buf, buf.Capacity);
+            if (buf.ToString() != "#32770") return true;
+            GetWindowText(h, buf, buf.Capacity);
+            if (buf.ToString() != title) return true;
+            result = h;
+            return false;
+        }, IntPtr.Zero);
+        return result;
+    }
+}
+'@
+    $stage = 'main window'
+    do {
+        $app.Refresh()
+        if ($app.HasExited) { Stop-DialogTest 'process exited' }
+        $main = $app.MainWindowHandle
+        if ([VssDialog]::Owned($main, $AppPid)) { break }
+        Start-Sleep -Milliseconds 100
+    } while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds)
+    if (![VssDialog]::Owned($main, $AppPid)) { Stop-DialogTest 'timeout' }
+
+    if ($Action -eq 'close') {
+        $stage = 'WM_CLOSE'
+        if ($AwaitInput) {
+            [Console]::Out.WriteLine('ARMED')
+            [Console]::Out.Flush()
+            if ([Console]::ReadLine() -ne 'close') { Stop-DialogTest 'no close signal' }
+            if ($app.HasExited) { Stop-DialogTest 'process already exited' }
+        }
+        if (![VssDialog]::Close($main, $AppPid)) { Stop-DialogTest 'message rejected' }
+        Write-Output 'native-dialog WM_CLOSE posted'
+        exit 0 # The caller checks the editor save handshake and process exit.
+    }
+
+    $stage = 'owned folder dialog'
+    if ([string]::IsNullOrWhiteSpace($Title)) { Stop-DialogTest 'exact title required' }
+    Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+    $dialog = [IntPtr]::Zero
+    do {
+        $app.Refresh()
+        if ($app.HasExited) { Stop-DialogTest 'process exited' }
+        foreach ($thread in $app.Threads) {
+            $dialog = [VssDialog]::Find($thread.Id, $AppPid, $main, $Title)
+            if ($dialog -ne [IntPtr]::Zero) { break }
+        }
+        if ($dialog -ne [IntPtr]::Zero) { break }
+        Start-Sleep -Milliseconds 100
+    } while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds)
+    if ($dialog -eq [IntPtr]::Zero) { Stop-DialogTest 'timeout' }
+
+    $stage = 'dialog controls'
+    $window = [Windows.Automation.AutomationElement]::FromHandle($dialog)
+    $type = [Windows.Automation.AutomationElement]::ControlTypeProperty
+    $edit = [Windows.Automation.PropertyCondition]::new($type, [Windows.Automation.ControlType]::Edit)
+    $button = [Windows.Automation.PropertyCondition]::new($type, [Windows.Automation.ControlType]::Button)
+    $filter = [Windows.Automation.OrCondition]::new($edit, $button)
+    $targetId = if ($Action -eq 'cancel') { '2' } else { '1' }
+    $direct = $false
+    do {
+        if ([VssDialog]::Direct($dialog, $AppPid, $Folder)) {
+            $direct = $true
+            break
+        }
+        $controls = $window.FindAll([Windows.Automation.TreeScope]::Descendants, $filter)
+        $fields = @()
+        $buttons = @()
+        $found = foreach ($control in $controls) {
+            $info = $control.Current
+            $id = $info.AutomationId
+            $kind = $info.ControlType.ProgrammaticName.Split('.')[-1]
+            if ($id -match '^\d{1,10}$') { "$kind=$id" }
+            if (!$info.IsEnabled -or $info.IsOffscreen) { continue }
+            if ($kind -eq 'Button' -and $id -eq $targetId) { $buttons += $control }
+            if ($kind -eq 'Edit' -and $id -in '1152','1001','1148','FileNameControlHost') { $fields += $control }
+        }
+        $ids = ($found | Sort-Object -Unique) -join ','
+        if ($buttons.Count -eq 1 -and ($Action -eq 'cancel' -or $fields.Count -eq 1)) { break }
+        if ($timer.Elapsed.TotalSeconds -ge $TimeoutSeconds) { Stop-DialogTest 'missing or ambiguous' }
+        Start-Sleep -Milliseconds 150
+    } while ($true)
+
+    if (!$direct -and $Action -eq 'folder') {
+        $stage = 'folder input'
+        $value = $fields[0].GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        $value.SetValue($Folder)
+        if ($value.Current.Value -cne $Folder) { Stop-DialogTest 'readback mismatch' }
+    }
+    $stage = 'dialog button'
+    if (!$direct) {
+        if (![VssDialog]::Owned($dialog, $AppPid)) { Stop-DialogTest 'window lost' }
+        $buttons[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }
+    while ([VssDialog]::Owned($dialog, $AppPid)) {
+        if ($timer.Elapsed.TotalSeconds -ge $TimeoutSeconds) { Stop-DialogTest 'still open' }
+        Start-Sleep -Milliseconds 100
+    }
+    if ($app.HasExited) { Stop-DialogTest 'process exited' }
+    Write-Output "native-dialog $Action dismissed"
+} catch {
+    # Do not print paths, window names, UI text or exception messages.
+    Stop-DialogTest $_.Exception.GetType().Name
+}

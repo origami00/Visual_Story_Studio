@@ -1,0 +1,344 @@
+//! The Development writer never opens a managed/production package and never
+//! grants access based on a path supplied by the webview.
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use crate::{
+    binding::Binding,
+    bootstrap,
+    folder::{FolderGuard, verify_regular},
+    ids,
+    manuscripts::{self, Work},
+    save,
+};
+use rusqlite::{Connection, OpenFlags};
+use serde::{Deserialize, Serialize};
+
+const MARKER: &str = "project.vss-dev.json";
+const FORMAT: &str = "vss.desktop.writing.development";
+const BUSY: &str = "项目正在另一个窗口中使用或不可写，请关闭占用它的程序后重试。";
+const UNKNOWN: &str = "请选中本机 vss 开发版创建的项目目录。不会在这里新建或覆盖文件。";
+const MISMATCH: &str = "项目登记信息与磁盘不一致，已停止读写，请保留现有文件。";
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    format: String,
+    version: u32,
+    project_id: String,
+}
+
+#[derive(Serialize)]
+pub struct Summary {
+    pub id: String,
+    pub title: String,
+    pub path: PathBuf,
+}
+
+impl From<&Binding> for Summary {
+    fn from(b: &Binding) -> Self {
+        Self {
+            id: b.id.clone(),
+            title: b.title.clone(),
+            path: b.path.clone(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct ProjectView {
+    #[serde(flatten)]
+    pub summary: Summary,
+    pub works: Vec<Work>,
+}
+
+pub struct Project {
+    // Drop the connection before releasing the native locks or directory pins.
+    db: Connection,
+    binding: Binding,
+    directory: FolderGuard,
+    data: FolderGuard,
+    _database_file: File,
+    _migration_lock: File,
+    _manifest: File,
+}
+
+fn read_manifest(file: &File) -> Result<Manifest, String> {
+    let mut bytes = vec![];
+    file.take(4097)
+        .read_to_end(&mut bytes)
+        .map_err(|_| UNKNOWN)?;
+    if bytes.len() > 4096 {
+        return Err(UNKNOWN.into());
+    }
+    let meta: Manifest = serde_json::from_slice(&bytes).map_err(|_| UNKNOWN)?;
+    if meta.format != FORMAT || meta.version != 1 || !ids::valid_id(&meta.project_id) {
+        return Err(UNKNOWN.into());
+    }
+    Ok(meta)
+}
+
+fn marker_file(path: &Path, new: bool) -> Result<File, String> {
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create_new(new);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
+        };
+        options
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    if !new {
+        verify_regular(path).map_err(|_| UNKNOWN)?;
+    }
+    let file = options.open(path).map_err(|_| {
+        if new {
+            "无法新建项目。请使用可写的空目录，已有项目不会被覆盖。"
+        } else {
+            BUSY
+        }
+    })?;
+    // Windows exclusive writer sharing holds throughout this session.
+    Ok(file)
+}
+
+fn pin_database(path: &Path) -> Result<File, String> {
+    verify_regular(path)?;
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        };
+        options
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    options.open(path).map_err(|_| MISMATCH.to_string())
+}
+
+fn read_write(path: &Path) -> Result<Connection, String> {
+    // In particular, no CREATE: a missing document must never be replaced by an empty database.
+    let db = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|_| "无法打开项目数据库，请核对目录和写入权限。")?;
+    if db.is_readonly(rusqlite::MAIN_DB).map_err(|_| BUSY)? {
+        return Err(BUSY.into());
+    }
+    db.busy_timeout(Duration::from_millis(850))
+        .map_err(|_| BUSY)?;
+    db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; PRAGMA synchronous=FULL; PRAGMA trusted_schema=OFF;")
+        .map_err(|_| "无法设置项目数据库写入保护。")?;
+    Ok(db)
+}
+
+impl Project {
+    pub fn create(profile: &Path, directory: FolderGuard, title: &str) -> Result<Self, String> {
+        let title = ids::title(title)?;
+        directory.require_creation_access()?;
+        let root = directory.path();
+        if root.parent().is_none()
+            || fs::read_dir(root)
+                .map_err(|_| "无法读取该目录。")?
+                .next()
+                .is_some()
+        {
+            return Err("请选择一个空文件夹。此处已有内容，未写入任何文件。".into());
+        }
+        let id = ids::new_id()?;
+        // Reserve the chosen root exclusively, and use only private, fixed names.
+        // An interrupted creation is not a valid project. Never erase or repair
+        // an unfamiliar directory on the user's behalf.
+        let mut marker = marker_file(&root.join(MARKER), true)?;
+        let data_dir = root.join("data");
+        fs::create_dir(&data_dir).map_err(|_| "无法创建数据目录，请保留现场并换一个空目录。")?;
+        let data = FolderGuard::open(&data_dir)?;
+        let db_path = data_dir.join("project.sqlite3");
+        bootstrap::initialize(root, &db_path, &id, &title)?;
+        let database = pin_database(&db_path)?;
+        directory.verify()?;
+        let descriptor = Manifest {
+            format: FORMAT.into(),
+            version: 1,
+            project_id: id.clone(),
+        };
+        let bytes = serde_json::to_vec_pretty(&descriptor).map_err(|_| MISMATCH)?;
+        marker
+            .write_all(&bytes)
+            .and_then(|()| marker.sync_all())
+            .map_err(|_| "项目未完整建立。请保留该目录，不要覆盖其中的文件。")?;
+        let native = Binding::register(profile, root, &db_path, &id, &title)?;
+        Self::activate(directory, data, database, marker, native)
+    }
+
+    pub fn open(
+        profile: &Path,
+        directory: FolderGuard,
+        expected: Option<&str>,
+    ) -> Result<Self, String> {
+        directory.verify()?;
+        let root = directory.path();
+        let marker = marker_file(&root.join(MARKER), false)?;
+        let manifest = read_manifest(&marker)?;
+        if expected.is_some_and(|id| id != manifest.project_id) {
+            return Err(MISMATCH.into());
+        }
+        let native = Binding::read(profile, &manifest.project_id)?;
+        let data = FolderGuard::open(&root.join("data"))?;
+        let db_path = data.path().join("project.sqlite3");
+        let database = pin_database(&db_path)?;
+        native.verify(root, &db_path)?;
+        verify_regular(&root.join(".vss-migration.lock"))?;
+        // Verify registration, identities and schema. Never migrate merely by opening.
+        bootstrap::verify(root, &db_path, &native.id)?;
+        Self::activate(directory, data, database, marker, native)
+    }
+
+    fn activate(
+        directory: FolderGuard,
+        data: FolderGuard,
+        file: File,
+        marker: File,
+        binding: Binding,
+    ) -> Result<Self, String> {
+        let db_path = data.path().join("project.sqlite3");
+        binding.verify(directory.path(), &db_path)?;
+        let lock = directory.path().join(".vss-migration.lock");
+        verify_regular(&lock)?;
+        let mut options = OpenOptions::new();
+        options.read(true).write(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            use windows_sys::Win32::Storage::FileSystem::{
+                FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE,
+            };
+            options
+                .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+                .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        }
+        let migration_lock = options.open(&lock).map_err(|_| BUSY)?;
+        verify_regular(&lock)?;
+        migration_lock.try_lock().map_err(|_| BUSY)?;
+        let db = read_write(&db_path)?;
+        let current = Self {
+            db,
+            binding,
+            directory,
+            data,
+            _database_file: file,
+            _manifest: marker,
+            _migration_lock: migration_lock,
+        };
+        current.verify()?;
+        Ok(current)
+    }
+
+    fn verify(&self) -> Result<(), String> {
+        self.directory.verify()?;
+        self.data.verify()?;
+        self.binding.verify(
+            self.directory.path(),
+            &self.data.path().join("project.sqlite3"),
+        )?;
+        let ok: bool = self
+            .db
+            .query_row(
+                "SELECT (SELECT application_id FROM pragma_application_id) = ?1
+             AND (SELECT user_version FROM pragma_user_version)=4
+             AND (SELECT count(*) FROM projects WHERE deleted_at IS NULL)=1
+             AND EXISTS(SELECT 1 FROM projects WHERE id=?2 AND name=?3 AND deleted_at IS NULL)",
+                rusqlite::params![
+                    vss_migration_runner::Environment::Development.product_application_id(),
+                    self.binding.id,
+                    self.binding.title
+                ],
+                |row| row.get(0),
+            )
+            .map_err(|_| MISMATCH)?;
+        if !ok {
+            return Err(MISMATCH.into());
+        }
+        Ok(())
+    }
+
+    pub fn id(&self) -> &str {
+        &self.binding.id
+    }
+    pub fn authorize(&self, profile: &Path) -> Result<(), String> {
+        let recent = Binding::read(profile, self.id())?;
+        if recent.actor != self.binding.actor || recent.title != self.binding.title {
+            return Err(MISMATCH.into());
+        }
+        recent.verify(
+            self.directory.path(),
+            &self.data.path().join("project.sqlite3"),
+        )
+    }
+
+    pub fn view(&self) -> Result<ProjectView, String> {
+        self.verify()?;
+        Ok(ProjectView {
+            summary: Summary::from(&self.binding),
+            works: manuscripts::list(&self.db, self.id())?,
+        })
+    }
+
+    pub(crate) fn current_work(&self, doc: &str) -> Result<Work, String> {
+        manuscripts::get(&self.db, self.id(), doc)
+    }
+
+    pub fn create_work(&mut self, name: &str, command: &str) -> Result<Work, String> {
+        if !ids::valid_id(command) {
+            return Err("无效的命令编号。".into());
+        }
+        if name.trim().chars().count() > 100 {
+            return Err("作品名最多 100 个字符。".into());
+        }
+        self.verify()?;
+        let work = save::create_work(
+            &mut self.db,
+            &self.binding.id,
+            &self.binding.actor,
+            name,
+            command,
+        )?;
+        self.verify()?;
+        Ok(work)
+    }
+
+    pub fn save_text(
+        &mut self,
+        doc: &str,
+        revision: i64,
+        text: &str,
+        command: &str,
+    ) -> Result<i64, String> {
+        if !ids::valid_id(command) || !ids::valid_id(doc) {
+            return Err("文档或命令编号无效。".into());
+        }
+        self.verify()?;
+        let saved = save::save(
+            &mut self.db,
+            &self.binding.id,
+            &self.binding.actor,
+            doc,
+            revision,
+            text,
+            command,
+        )?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        Ok(saved)
+    }
+}

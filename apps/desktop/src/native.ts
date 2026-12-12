@@ -1,0 +1,65 @@
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+
+export interface ProjectSummary {
+  id: string
+  title: string
+  path: string
+}
+
+export interface Work {
+  id: string
+  documentId: string
+  title: string
+  text: string
+  revision: number
+  updatedAt: number
+}
+export interface Project extends ProjectSummary {
+  works: Work[]
+}
+export interface Choice { selection: string; name: string; path: string }
+
+const explanations: Record<string, string> = {
+  COMMAND_PERMISSION_DENIED: '无法确认此项目的写入权限。请保留草稿，核对项目目录。',
+  COMMAND_INVALID: '写入请求有误。请先另存当前正文。',
+  MIGRATION_SQL_FAILED: '写入失败。请确认项目可写且磁盘空间充足，再重试。',
+  MIGRATION_COMMIT_UNKNOWN: '无法确认上次写入结果。重试将先核对保存记录。',
+  TARGET_NOT_FOUND: '当前项目中找不到原始文档。请先另存输入内容。',
+  PROJECT_BUSY: '项目正被占用，请稍后重试。',
+  REVISION_CONFLICT: '磁盘上的版本已变化。请先另存当前正文，再打开项目对照。',
+  IDEMPOTENCY_KEY_REUSED: '保存记录冲突，已停止写入。请先另存当前正文。',
+}
+export function explain(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  if (Object.hasOwn(explanations, message)) return explanations[message]
+  return /[\u3400-\u9fff]/u.test(message) ? message : '无法连接到桌面服务。请保留当前输入，再试一次。'
+}
+
+// No path passed from script grants file access. Rust owns selections and project identities.
+export const native = {
+  list: () => invoke<ProjectSummary[]>('list_projects'),
+  pick: () => invoke<Choice | null>('select_directory'),
+  cancel: (selection: string) => invoke<void>('release_directory', { selection }),
+  create: (selection: string, name: string) => invoke<Project>('create_project', { selection, name }),
+  open: () => invoke<Project | null>('open_project'),
+  recent: (id: string) => invoke<Project>('open_recent', { id }),
+  close: (projectId: string) => invoke<void>('close_project', { projectId }),
+  newWork: (projectId: string, name: string, commandId: string) =>
+    invoke<Work>('create_work', { projectId, name, commandId }),
+  save: (projectId: string, documentId: string, text: string, expectedRevision: number, commandId: string) =>
+    invoke<number>('save_document', { projectId, documentId, expectedRevision, text, commandId }),
+  export: (title: string, text: string) => invoke<string | null>('export_draft', { title, text }),
+  requestExit: () => invoke<void>('request_exit'),
+  closeReady: () => invoke<void>('confirm_close'),
+  async protectWindow(request: () => void) {
+    const remove = await listen('vss:close-requested', request)
+    try {
+      await invoke('mark_editor_ready')
+      return remove
+    } catch (error) {
+      remove()
+      throw error
+    }
+  },
+}

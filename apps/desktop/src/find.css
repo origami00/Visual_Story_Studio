@@ -1,0 +1,71 @@
+.find-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 34px;
+  height: 34px;
+  min-width: 0;
+  gap: 2px;
+  padding-inline: 12px;
+  background: var(--bar);
+  border-bottom: 1px solid var(--line);
+  color: var(--soft);
+}
+
+.find-bar label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 240px;
+  min-width: 0;
+  height: 24px;
+  padding-inline: 7px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--input);
+}
+
+.find-bar label:focus-within { border-color: var(--ring); }
+.find-bar input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: var(--ink);
+  background: transparent;
+  outline: none;
+  border: 0;
+  padding: 0;
+  user-select: text;
+}
+.find-bar input::placeholder { color: var(--muted); }
+.find-bar [role="status"] {
+  min-width: 52px;
+  padding-inline: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+.find-bar .find-empty { color: var(--orange); }
+.find-bar button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  height: 24px;
+  border-radius: 4px;
+}
+.find-bar button:enabled:hover { background: var(--hover); color: var(--strong); }
+.find-bar button:focus-visible { outline: 1px solid var(--ring); }
+.find-bar button:disabled { opacity: .45; cursor: default; }
+
+.manuscript .find-highlight {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.manuscript .find-highlight span {
+  position: absolute;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--orange) 32%, transparent);
+}
+.manuscript textarea:focus ~ .find-highlight { visibility: hidden; }

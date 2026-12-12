@@ -1,0 +1,6 @@
+{
+  "identifier": "vss-writing",
+  "description": "Listen for close requests in the local development writing window.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

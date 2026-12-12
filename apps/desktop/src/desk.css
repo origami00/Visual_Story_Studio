@@ -1,0 +1,163 @@
+.desk {
+  position: relative;
+  flex: 1 1 0;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--wall);
+}
+
+.desk-area {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 4px;
+  container: desk-area / inline-size;
+  background: var(--panel);
+}
+.desk-area[hidden] { display: none }
+.desk-body {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.desk-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bar);
+  user-select: none;
+}
+.desk-area:focus-within .desk-header { background: color-mix(in srgb, var(--bar) 96%, var(--ink)) }
+.desk .desk-picker, .desk .desk-label, .desk .desk-restore {
+  height: 24px;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  border-radius: 4px;
+  color: var(--ink);
+}
+.desk .desk-picker {
+  width: 36px;
+  gap: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+.desk-picker .icon:last-child { color: var(--soft) }
+.desk .desk-label { display: inline-flex; padding: 0 5px; white-space: nowrap; font-weight: 500 }
+.desk .desk-restore { width: 24px; padding: 0; color: var(--ring) }
+.desk :is(.desk-picker, button.desk-label, .desk-restore):hover { background: var(--hover) }
+.desk-tools {
+  display: flex;
+  align-items: center;
+  justify-content: safe flex-end;
+  min-width: 0;
+  flex: 1 1 0;
+  gap: 2px;
+  white-space: nowrap;
+}
+@container desk-area (max-width: 265px) {
+  .desk-header { gap: 2px; padding-inline: 5px }
+  .desk .desk-label { padding-inline: 3px }
+  .desk .desk-picker { width: 32px }
+}
+
+.desk-gutter { position: absolute; z-index: 2; touch-action: none; user-select: none }
+.desk-gutter[aria-orientation=vertical] { cursor: col-resize }
+.desk-gutter[aria-orientation=horizontal] { cursor: row-resize }
+.desk-gutter:is(:hover, :active, :focus-visible) { background: var(--blue) }
+.desk-corner {
+  position: absolute;
+  z-index: 3;
+  width: 11px;
+  height: 11px;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.desk-corner[data-corner=nw] { top: 0; left: 0 }
+.desk-corner[data-corner=ne] { top: 0; right: 0; transform: rotate(90deg) }
+.desk-corner[data-corner=se] { right: 0; bottom: 0; transform: rotate(180deg) }
+.desk-corner[data-corner=sw] { bottom: 0; left: 0; transform: rotate(270deg) }
+.desk-corner:is(:hover, :active) { background: linear-gradient(135deg, var(--ring) 45%, transparent 50%) }
+.desk-cue {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  border: 2px solid var(--ring);
+  background: color-mix(in srgb, var(--blue) 24%, transparent);
+}
+.desk-cue[data-join] {
+  border-color: var(--orange);
+  background: color-mix(in srgb, var(--orange) 20%, transparent);
+}
+.desk-cue span {
+  padding: 6px 10px;
+  margin: 8px;
+  border-radius: 4px;
+  background: var(--top);
+  color: var(--strong);
+  text-align: center;
+}
+
+.desk :is(.desk-menu, .desk-confirm) {
+  position: fixed;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: 0 8px 28px #0006, 0 1px 4px #0003;
+  max-height: calc(100vh - 10px);
+  max-width: calc(100vw - 10px);
+  overflow: auto;
+}
+.desk .desk-menu { margin: 0; inset: auto; min-width: min(192px, 95vw) }
+.desk .desk-menu::backdrop { background: transparent }
+.desk-menu [role=menu] { padding: 4px }
+.desk .desk-menu button {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 29px;
+  gap: 9px;
+  justify-content: flex-start;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 3px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.desk-menu button[data-divider=true] { margin-top: 8px }
+.desk-menu button[data-divider=true]::before {
+  content: '';
+  position: absolute;
+  inset: -5px 5px auto;
+  height: 1px;
+  background: var(--line);
+}
+.desk .desk-menu button:enabled:is(:hover, :focus-visible) { background: var(--select); color: var(--strong) }
+.desk .desk-menu button:disabled { opacity: .55; cursor: default }
+.desk-menu button .icon:last-child { margin-left: auto; color: var(--ring) }
+.desk-menu small { margin-left: auto; padding-left: 16px; color: var(--soft); font-size: 12px }
+.desk .desk-confirm { margin: auto; inset: 0; width: 356px }
+.desk .desk-confirm::backdrop { background: #0006 }
+.desk-confirm > div { padding: 18px }
+.desk-confirm h2 { font-size: 15px; color: var(--strong); margin: 0 }
+.desk-confirm p { line-height: 1.7; margin: 12px 0 18px }
+.desk-choices { display: flex; justify-content: flex-end; gap: 8px }
+.desk .desk-choices button { padding: 6px 14px; border-radius: 4px; background: var(--input) }
+.desk .desk-choices button:last-child { background: var(--blue); color: white }
+.desk .desk-choices button:hover { filter: brightness(1.1) }
