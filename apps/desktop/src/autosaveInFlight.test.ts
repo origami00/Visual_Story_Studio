@@ -68,3 +68,116 @@ it.each(["unchanged", "ambiguous", "disposed", "abandoned", "composing"])(
     expect(check).not.toHaveBeenCalled();
   },
 );
+
+async function blockedExit(error = "PROJECT_BUSY", draft = "最新稿") {
+  const editorState = editor();
+  const { saver, reject, stage, write } = editorState;
+  await vi.advanceTimersByTimeAsync(650);
+  saver.change(draft);
+  const closing = saver.flushForExit();
+  reject(error);
+  expect(await closing).toBe(false);
+  expect(saver.awaitingExitDecision).toBe(true);
+  expect(await saver.flush()).toBe(false);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(saver.state).toEqual({ status: "error", revision: 7, error });
+  expect(stage.mock.calls.map(([text]) => text)).toEqual(["初稿"]);
+  expect(write.mock.calls.map(([text]) => text)).toEqual(["初稿"]);
+  return editorState;
+}
+
+it.each(["PROJECT_BUSY", "MIGRATION_SQL_FAILED"])(
+  "holds both timers after %s until the author chooses to keep editing", async error => {
+    const { saver, write, stage } = await blockedExit(error);
+    saver.cancelExit();
+    expect(saver.awaitingExitDecision).toBe(false);
+    await vi.advanceTimersByTimeAsync(180);
+    expect(stage.mock.calls.map(([text]) => text)).toEqual(["初稿", "最新稿"]);
+    expect(write).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(470);
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(write).toHaveBeenLastCalledWith("最新稿", 7, expect.any(String));
+    expect(saver.state).toEqual({ status: "clean", revision: 8 });
+  },
+);
+
+it("discards only the existing checkpoint, never the newer manuscript on a delayed exit", async () => {
+  const { saver, write, stage } = await blockedExit();
+  expect(await saver.abandon()).toBe(true);
+  saver.cancelExit(); // Even if the host cannot close, the discarded write is not resumed.
+  await vi.runAllTimersAsync();
+  expect(stage.mock.calls.map(([text]) => text)).toEqual(["初稿", "原稿"]);
+  expect(write).toHaveBeenCalledTimes(1);
+});
+
+it("explicit retry flushes exactly the newest text and retires the hold", async () => {
+  const { saver, write, stage } = await blockedExit();
+  expect(await saver.flushForExit()).toBe(true);
+  expect(saver.awaitingExitDecision).toBe(false);
+  await vi.runAllTimersAsync();
+  expect(stage).toHaveBeenCalledTimes(1);
+  expect(write.mock.calls.map(([text]) => text)).toEqual(["初稿", "最新稿"]);
+  expect(saver.state).toEqual({ status: "clean", revision: 8 });
+});
+
+it("does not carry the deferred retry over to a subsequent failed close", async () => {
+  const { saver, write, stage } = await blockedExit();
+  write.mockRejectedValueOnce("PROJECT_BUSY");
+  expect(await saver.flushForExit()).toBe(false);
+  saver.cancelExit();
+  await vi.runAllTimersAsync();
+  expect(stage).toHaveBeenCalledTimes(1);
+  expect(write).toHaveBeenCalledTimes(2);
+});
+
+it.each(["MIGRATION_COMMIT_UNKNOWN", "REVISION_CONFLICT", "transport"])(
+  "cancel after %s never retries an unresolved command or bypasses its receipt", async error => {
+    const { saver, write, check, stage } = await blockedExit(error);
+    saver.cancelExit();
+    await vi.runAllTimersAsync();
+    expect(check).not.toHaveBeenCalled();
+    expect(stage).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledTimes(1);
+    check.mockResolvedValueOnce(true);
+    expect(await saver.flushForExit()).toBe(true);
+    expect(check).toHaveBeenCalledWith(...write.mock.calls[0]!, "原稿");
+    expect(write).toHaveBeenLastCalledWith("最新稿", 8, expect.any(String));
+  },
+);
+
+it("continues a blocked undo by retiring the stale checkpoint without writing a revision", async () => {
+  const { saver, stage, write } = await blockedExit("PROJECT_BUSY", "原稿");
+  saver.cancelExit();
+  await vi.runAllTimersAsync();
+  expect(stage.mock.calls.map(([text]) => text)).toEqual(["初稿", "原稿"]);
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(saver.state).toEqual({ status: "clean", revision: 7 });
+});
+
+it("leaves an unchanged failed draft for manual retry but accepts later edits", async () => {
+  const { saver, write, stage } = await blockedExit("PROJECT_BUSY", "初稿");
+  saver.cancelExit();
+  await vi.runAllTimersAsync();
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(stage).toHaveBeenCalledTimes(1);
+  saver.change("继续写作");
+  await vi.runAllTimersAsync();
+  expect(write).toHaveBeenLastCalledWith("继续写作", 7, expect.any(String));
+});
+
+it.each(["composing", "disposed"])("does not release a stale or intermediate draft while %s", async mode => {
+  const { saver, stage, write } = await blockedExit();
+  if (mode === "disposed") saver.dispose();
+  else saver.setComposing(true);
+  saver.change("继续xie");
+  saver.cancelExit();
+  await vi.runAllTimersAsync();
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(stage).toHaveBeenCalledTimes(1);
+  if (mode === "composing") {
+    saver.change("继续写");
+    saver.setComposing(false);
+    await vi.runAllTimersAsync();
+    expect(write).toHaveBeenLastCalledWith("继续写", 7, expect.any(String));
+  }
+});
