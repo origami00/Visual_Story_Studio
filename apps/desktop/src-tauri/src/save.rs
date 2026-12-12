@@ -1,5 +1,8 @@
 //! Development-only commands for an already authenticated, bound desktop project.
-use crate::{ids, manuscripts, manuscripts::Work};
+use crate::{
+    ids,
+    manuscripts::{self, Chapter, Work},
+};
 use rusqlite::{
     Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior, params,
 };
@@ -10,7 +13,7 @@ const ENVIRONMENT: &str = "development";
 const MAX_REVISION: i64 = serde_jcs::MAX_SAFE_INTEGER as i64;
 const SQL_FAILED: &str = "MIGRATION_SQL_FAILED";
 
-fn sql_error(error: rusqlite::Error) -> String {
+pub(crate) fn sql_error(error: rusqlite::Error) -> String {
     match error.sqlite_error_code() {
         Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => "PROJECT_BUSY",
         _ => SQL_FAILED,
@@ -18,58 +21,41 @@ fn sql_error(error: rusqlite::Error) -> String {
     .into()
 }
 
-fn require_one(result: rusqlite::Result<usize>) -> Result<(), String> {
+pub(crate) fn require_one(result: rusqlite::Result<usize>) -> Result<(), String> {
     match result.map_err(sql_error)? {
         1 => Ok(()),
         _ => Err(SQL_FAILED.into()),
     }
 }
 
-#[derive(Clone, Copy)]
-enum Action<'a> {
-    Create(&'a str),
-    Save {
-        document: &'a str,
-        expected: i64,
-        text: &'a str,
-    },
+pub(crate) struct Effect {
+    pub result: Value,
+    pub forward: Value,
+    pub inverse: Value,
+    pub group: String,
 }
 
-struct Command<'a> {
+pub(crate) struct Command<'a> {
     project: &'a str,
     id: &'a str,
-    action: Action<'a>,
     kind: &'static str,
     hash: String,
 }
 
 impl<'a> Command<'a> {
-    fn new(project: &'a str, actor: &str, id: &'a str, action: Action<'a>) -> Result<Self, String> {
-        let valid = |s: &str| !s.is_empty() && s.trim() == s && !s.chars().any(char::is_control);
-        if !valid(actor) {
+    pub(crate) fn new(
+        project: &'a str,
+        actor: &str,
+        id: &'a str,
+        kind: &'static str,
+        payload: Value,
+    ) -> Result<Self, String> {
+        if !ids::valid_id(actor) {
             return Err("COMMAND_PERMISSION_DENIED".into());
         }
-        if !valid(id) {
+        if !ids::valid_id(id) || !ids::valid_id(project) {
             return Err("COMMAND_INVALID".into());
         }
-        let (kind, payload) = match action {
-            Action::Create(name) => ("work.create", json!({"name": name})),
-            Action::Save {
-                document,
-                expected,
-                text,
-            } => {
-                if !(1..=MAX_REVISION).contains(&expected) {
-                    return Err("COMMAND_INVALID".into());
-                }
-                (
-                    "document.save",
-                    json!({
-                        "document_id": document, "expected_revision": expected, "text": text
-                    }),
-                )
-            }
-        };
         // Generated IDs and timestamps are execution details, excluded from the digest.
         let bytes = serde_jcs::to_vec(&json!({
             "schema_version": 1,
@@ -84,13 +70,12 @@ impl<'a> Command<'a> {
         Ok(Self {
             project,
             id,
-            action,
             kind,
             hash: format!("{:x}", Sha256::digest(&bytes)),
         })
     }
 
-    fn replay(&self, tx: &Transaction<'_>) -> Result<Option<Value>, String> {
+    pub(crate) fn replay(&self, tx: &Transaction<'_>) -> Result<Option<Value>, String> {
         let receipt = tx
             .query_row(
                 "SELECT request_hash, command_type, result_schema_version, result_json
@@ -124,29 +109,26 @@ impl<'a> Command<'a> {
 
     /// A new Work must already exist inside this transaction for the EditSession
     /// foreign key. Every first execution has one session and one primary operation.
-    fn commit(self, tx: Transaction<'_>, work: &Work, now: i64) -> Result<(), String> {
-        let (target_type, target_id, result, forward, inverse) = match self.action {
-            Action::Create(_) => (
-                "work",
-                &work.id,
-                json!({"work_id": work.id, "document_id": work.document_id}),
-                json!({"name": work.title, "document_id": work.document_id}),
-                json!({"work_id": work.id, "deleted": true}),
-            ),
-            Action::Save { expected, text, .. } => {
-                let (forward, inverse) = splice(&work.text, text);
-                (
-                    "document",
-                    &work.document_id,
-                    json!({"document_id": work.document_id, "revision": expected + 1}),
-                    forward,
-                    inverse,
-                )
-            }
+    pub(crate) fn commit(
+        self,
+        tx: Transaction<'_>,
+        work: &Work,
+        now: i64,
+        effect: Effect,
+    ) -> Result<(), String> {
+        let Effect {
+            result,
+            forward,
+            inverse,
+            group,
+        } = effect;
+        let (target_type, target_id) = if self.kind == "work.create" {
+            ("work", &work.id)
+        } else {
+            ("document", &work.document_id)
         };
         let session = ids::new_id()?;
         let transaction = ids::new_id()?;
-        let group = ids::new_id()?;
         let operation = ids::new_id()?;
         require_one(tx.execute(
             "INSERT INTO edit_sessions
@@ -178,17 +160,6 @@ impl<'a> Command<'a> {
                 now,
             ],
         ))?;
-        if let Action::Save {
-            document,
-            expected,
-            text,
-        } = self.action
-        {
-            let saved = manuscripts::set_text(&tx, self.project, document, expected, text, now)?;
-            if saved != expected + 1 {
-                return Err("REVISION_CONFLICT".into());
-            }
-        }
         require_one(tx.execute(
             "INSERT INTO edit_operations
                 (id, environment_id, project_id, session_id, transaction_id, operation_group_id,
@@ -230,7 +201,13 @@ pub fn create_work(
     name: &str,
     command_id: &str,
 ) -> Result<Work, String> {
-    let command = Command::new(project, actor, command_id, Action::Create(name))?;
+    let command = Command::new(
+        project,
+        actor,
+        command_id,
+        "work.create",
+        json!({"name": name}),
+    )?;
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sql_error)?;
@@ -255,93 +232,138 @@ pub fn create_work(
     }
     let now = ids::now_ms();
     let work = manuscripts::create(&tx, project, name, now)?;
-    command.commit(tx, &work, now)?;
+    let effect = Effect {
+        group: ids::new_id()?,
+        result: json!({"work_id": work.id, "document_id": work.document_id}),
+        forward: json!({"name": work.title, "document_id": work.document_id}),
+        inverse: json!({"work_id": work.id, "deleted": true}),
+    };
+    command.commit(tx, &work, now, effect)?;
     Ok(work)
 }
 
-fn saved_revision(
-    command: &Command<'_>,
-    tx: &Transaction<'_>,
-    document: &str,
-    expected: i64,
-) -> Result<Option<i64>, String> {
-    let Some(reply) = command.replay(tx)? else {
-        return Ok(None);
-    };
-    let revision = reply["revision"].as_i64().ok_or(SQL_FAILED)?;
-    if reply["document_id"].as_str() != Some(document)
-        || revision != expected + 1
-        || revision > MAX_REVISION
-    {
-        return Err(SQL_FAILED.into());
-    }
-    Ok(Some(revision))
+/// Old document.save digests are byte-compatible and only apply to a single
+/// root item. Chapter-aware requests always name their stable placement.
+#[derive(Clone, Copy)]
+pub struct Edit<'a> {
+    pub document: &'a str,
+    pub chapter: Option<&'a str>,
+    pub expected: i64,
+    pub text: &'a str,
+    pub command: &'a str,
 }
 
-/// Observe both receipt and body in a single read snapshot. No missing receipt
-/// can cause execution of the old command here, even after a transport failure.
-pub fn observe_save(
+pub fn selected<'a>(work: &'a Work, chapter: Option<&str>) -> Result<&'a Chapter, String> {
+    match (chapter, work.chapters.as_slice()) {
+        (None, [only]) if only.section_id.is_none() && !only.archived => Ok(only),
+        (None, _) => Err("REVISION_CONFLICT".into()),
+        (Some(id), chapters) => chapters
+            .iter()
+            .find(|c| c.id == id && !c.archived)
+            .ok_or_else(|| "TARGET_NOT_FOUND".to_owned()),
+    }
+}
+
+impl<'a> Edit<'a> {
+    fn prepare(self, project: &'a str, actor: &str) -> Result<Command<'a>, String> {
+        if !ids::valid_id(self.document)
+            || self.chapter.is_some_and(|id| !ids::valid_id(id))
+            || !(1..=MAX_REVISION).contains(&self.expected)
+        {
+            return Err("COMMAND_INVALID".into());
+        }
+        let mut payload = json!({
+            "document_id": self.document, "expected_revision": self.expected, "text":self.text
+        });
+        let kind = if let Some(chapter) = self.chapter {
+            payload["chapter_id"] = json!(chapter);
+            "chapter.save"
+        } else {
+            "document.save"
+        };
+        Command::new(project, actor, self.command, kind, payload)
+    }
+
+    fn receipt(self, tx: &Transaction<'_>, command: &Command<'_>) -> Result<Option<i64>, String> {
+        let Some(reply) = command.replay(tx)? else {
+            return Ok(None);
+        };
+        if reply["document_id"].as_str() != Some(self.document)
+            || reply["chapter_id"].as_str() != self.chapter
+            || reply["revision"].as_i64() != Some(self.expected + 1)
+            || self.expected >= MAX_REVISION
+        {
+            return Err(SQL_FAILED.into());
+        }
+        Ok(Some(self.expected + 1))
+    }
+}
+
+/// Once a draft changes, check its previous attempt without ever reapplying it.
+pub fn check(
     db: &mut Connection,
     project: &str,
     actor: &str,
-    document: &str,
-    expected: i64,
-    text: &str,
-    command_id: &str,
-) -> Result<(Work, Option<i64>), String> {
-    let command = Command::new(
-        project,
-        actor,
-        command_id,
-        Action::Save {
-            document,
-            expected,
-            text,
-        },
-    )?;
+    edit: Edit<'_>,
+    previous: &str,
+) -> Result<bool, String> {
+    let command = edit.prepare(project, actor)?;
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Deferred)
         .map_err(sql_error)?;
-    let current = manuscripts::get(&tx, project, document)?;
-    let saved = saved_revision(&command, &tx, document, expected)?;
+    let current = manuscripts::get(&tx, project, edit.document)?;
+    let chapter = selected(&current, edit.chapter)?;
+    let saved = edit.receipt(&tx, &command)?;
+    let text = if saved.is_some() { edit.text } else { previous };
+    if current.revision != saved.unwrap_or(edit.expected) || chapter.text != text {
+        return Err("REVISION_CONFLICT".into());
+    }
     tx.commit().map_err(sql_error)?;
-    Ok((current, saved))
+    Ok(saved.is_some())
 }
 
-/// Retry an uncertain commit with the same command ID, text and base revision.
 pub fn save(
     db: &mut Connection,
     project: &str,
     actor: &str,
-    document: &str,
-    expected: i64,
-    text: &str,
-    command_id: &str,
+    edit: Edit<'_>,
 ) -> Result<i64, String> {
-    let command = Command::new(
-        project,
-        actor,
-        command_id,
-        Action::Save {
-            document,
-            expected,
-            text,
-        },
-    )?;
+    let command = edit.prepare(project, actor)?;
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sql_error)?;
-    // Recheck the active Document -> Work -> Project chain before any replay.
-    let current = manuscripts::get(&tx, project, document)?;
-    if let Some(revision) = saved_revision(&command, &tx, document, expected)? {
+    let work = manuscripts::get(&tx, project, edit.document)?;
+    let chapter = selected(&work, edit.chapter)?;
+    if let Some(revision) = edit.receipt(&tx, &command)? {
         tx.commit().map_err(sql_error)?;
         return Ok(revision);
     }
-    if current.revision != expected || expected == MAX_REVISION {
+    if work.revision != edit.expected || edit.expected >= MAX_REVISION {
         return Err("REVISION_CONFLICT".into());
     }
-    command.commit(tx, &current, ids::now_ms().max(current.updated_at))?;
-    Ok(expected + 1)
+    let now = ids::now_ms().max(work.updated_at).max(chapter.updated_at);
+    let revision = manuscripts::set_text(&tx, &work, chapter, edit.text, now)?;
+    let (mut forward, mut inverse) = splice(&chapter.text, edit.text);
+    let mut result = json!({"document_id":work.document_id,"revision":revision});
+    if let Some(id) = edit.chapter {
+        result["chapter_id"] = json!(id);
+        for value in [&mut forward, &mut inverse] {
+            value["chapter_id"] = json!(id);
+            value["block_id"] = json!(&chapter.block_id);
+        }
+    }
+    command.commit(
+        tx,
+        &work,
+        now,
+        Effect {
+            result,
+            forward,
+            inverse,
+            group: ids::new_id()?,
+        },
+    )?;
+    Ok(revision)
 }
 
 /// Offsets and lengths count UTF-8 bytes. Match whole characters and exclude the

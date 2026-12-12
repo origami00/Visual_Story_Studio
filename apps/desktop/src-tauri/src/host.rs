@@ -247,47 +247,71 @@ pub async fn create_work(
         .await
 }
 
-#[tauri::command]
-pub async fn save_document(
-    store: State<'_, Desktop>,
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EditRequest {
     project_id: String,
     document_id: String,
+    chapter_id: Option<String>,
     expected_revision: i64,
     text: String,
     command_id: String,
-) -> Result<i64, String> {
+}
+
+#[tauri::command]
+pub async fn save_document(store: State<'_, Desktop>, request: EditRequest) -> Result<i64, String> {
     store
         .run(move |s| {
             save_current(
-                s.active(&project_id)?,
-                &document_id,
-                expected_revision,
-                &text,
-                &command_id,
+                s.active(&request.project_id)?,
+                &request.document_id,
+                request.chapter_id.as_deref(),
+                request.expected_revision,
+                &request.text,
+                &request.command_id,
             )
         })
         .await
 }
 
-// A changed draft must never cause a previous failed request to execute again.
 #[tauri::command]
 pub async fn check_document_save(
     store: State<'_, Desktop>,
-    project_id: String,
-    document_id: String,
-    expected_revision: i64,
-    text: String,
-    command_id: String,
+    request: EditRequest,
     previous: String,
 ) -> Result<bool, String> {
     store
         .run(move |s| {
-            s.active(&project_id)?.check_save(
+            s.active(&request.project_id)?.check_save(
+                &request.document_id,
+                request.chapter_id.as_deref(),
+                request.expected_revision,
+                &request.text,
+                &request.command_id,
+                &previous,
+            )
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn edit_chapters(
+    store: State<'_, Desktop>,
+    project_id: String,
+    document_id: String,
+    expected_revision: i64,
+    chapter_id: String,
+    action: crate::chapters::ChapterAction,
+    command_id: String,
+) -> Result<crate::chapters::ChapterResult, String> {
+    store
+        .run(move |s| {
+            s.active(&project_id)?.edit_chapters(
                 &document_id,
                 expected_revision,
-                &text,
+                &chapter_id,
+                &action,
                 &command_id,
-                &previous,
             )
         })
         .await
@@ -298,15 +322,19 @@ pub async fn check_document_save(
 fn save_current(
     project: &mut Project,
     document: &str,
+    chapter: Option<&str>,
     expected_revision: i64,
     text: &str,
     command: &str,
 ) -> Result<i64, String> {
-    let saved = project.save_text(document, expected_revision, text, command)?;
+    let saved = match chapter {
+        Some(id) => project.save_chapter(document, id, expected_revision, text, command)?,
+        None => project.save_text(document, expected_revision, text, command)?,
+    };
     let current = project
         .current_work(document)
         .map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
-    if current.revision != saved || current.text != text {
+    if current.revision != saved || crate::save::selected(&current, chapter)?.text != text {
         return Err("REVISION_CONFLICT".into());
     }
     Ok(saved)
@@ -353,11 +381,11 @@ mod tests {
         let work = project.create_work("试写", &command()).unwrap();
         let doc = &work.document_id;
         let first = command();
-        let replay = |p: &mut Project| save_current(p, doc, 1, "旧稿", &first);
+        let replay = |p: &mut Project| save_current(p, doc, None, 1, "旧稿", &first);
         assert_eq!(replay(&mut project).unwrap(), 2);
         assert_eq!(replay(&mut project).unwrap(), 2);
         assert_eq!(
-            save_current(&mut project, doc, 2, "续写", &command()).unwrap(),
+            save_current(&mut project, doc, None, 2, "续写", &command()).unwrap(),
             3
         );
 
@@ -367,11 +395,11 @@ mod tests {
         assert_eq!(replay(&mut project).unwrap_err(), "REVISION_CONFLICT");
         let current = project.current_work(doc).unwrap();
         assert_eq!(current.revision, 3);
-        assert_eq!(current.text, "续写");
+        assert_eq!(current.chapters[0].text, "续写");
 
         // Even identical text after a later undo must not reset the base revision.
         assert_eq!(
-            save_current(&mut project, doc, 3, "旧稿", &command()).unwrap(),
+            save_current(&mut project, doc, None, 3, "旧稿", &command()).unwrap(),
             4
         );
         assert_eq!(replay(&mut project).unwrap_err(), "REVISION_CONFLICT");

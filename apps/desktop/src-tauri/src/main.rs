@@ -2,6 +2,9 @@
 
 mod binding;
 mod bootstrap;
+mod chapter_cut;
+mod chapter_store;
+mod chapters;
 mod copy_text;
 mod exit_guard;
 mod folder;
@@ -63,6 +66,7 @@ fn run() -> tauri::Result<()> {
             host::open_recent,
             host::close_project,
             host::create_work,
+            host::edit_chapters,
             host::save_document,
             host::check_document_save,
             host::export_draft,

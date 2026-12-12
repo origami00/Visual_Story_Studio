@@ -14,6 +14,7 @@ pub struct Work {
     pub document_id: String,
     pub title: String,
     pub chapters: Vec<Chapter>,
+    pub sectioned: bool,
     pub revision: i64,
     pub updated_at: i64,
 }
@@ -137,6 +138,11 @@ fn object<T: serde::de::DeserializeOwned>(row: &Row<'_>, column: &str) -> Result
     serde_json::from_str(json).map_err(|_| UNSUPPORTED.into())
 }
 
+fn count_at(row: &Row<'_>, name: &str) -> Result<usize, String> {
+    let number: i64 = row.get(name).map_err(database_error)?;
+    usize::try_from(number).map_err(|_| UNSUPPORTED.to_owned())
+}
+
 fn chapters(
     db: &Connection,
     document: &str,
@@ -169,12 +175,12 @@ fn chapters(
         };
         let section_id: Option<String> = row.get("section_id").map_err(database_error)?;
         let (title, archived) = match &section_id {
-            None if sections == 0 => ("第一章".to_owned(), false),
+            None if sections == 0 && block_revision == revision => ("第一章".to_owned(), false),
             Some(section) if sections > 0 && valid_id(section) => {
                 let metadata: ChapterMetadata = object(row, "metadata_json")?;
                 let title: String = row.get("title").map_err(database_error)?;
                 if metadata.vss_chapter != 1
-                    || row.get::<_, usize>("sort_order").map_err(database_error)? != chapters.len()
+                    || count_at(row, "sort_order")? != chapters.len()
                     || title.trim().is_empty()
                     || title.trim().chars().count() > 100
                     || title.chars().any(char::is_control)
@@ -215,9 +221,9 @@ fn read(db: &Connection, project: &str, document: Option<&str>) -> Result<Vec<Wo
         .map_err(database_error)?;
     let mut results = Vec::new();
     while let Some(row) = rows.next().map_err(database_error)? {
-        let sections = row.get::<_, usize>("sections").map_err(database_error)?;
+        let sections = count_at(row, "sections")?;
         if !row.get::<_, bool>("supported").map_err(database_error)?
-            || row.get::<_, usize>("items").map_err(database_error)? != sections.max(1)
+            || count_at(row, "items")? != sections.max(1)
         {
             return Err(UNSUPPORTED.into());
         }
@@ -234,6 +240,7 @@ fn read(db: &Connection, project: &str, document: Option<&str>) -> Result<Vec<Wo
         }
         results.push(Work {
             chapters: chapters(db, &document_id, revision, sections)?,
+            sectioned: sections > 0,
             id,
             document_id,
             title,

@@ -36,6 +36,7 @@ fn add_section(
     now: i64,
 ) -> Result<String, String> {
     let id = ids::new_id()?;
+    let order = i64::try_from(order).map_err(|_| INVALID)?;
     one(tx.execute(
         "INSERT INTO document_sections
             (id,document_id,title,sort_order,metadata_json,created_at,updated_at)
@@ -76,6 +77,8 @@ fn relocate(
              WHERE document_id=?3 AND id=?4 AND parent_section_id IS NULL AND sort_order=?5",
         )
         .map_err(sql)?;
+    let from = i64::try_from(from).map_err(|_| INVALID)?;
+    let to = i64::try_from(to).map_err(|_| INVALID)?;
     one(statement.execute(params![to, now, work.document_id, section(chapter)?, from]))
 }
 
