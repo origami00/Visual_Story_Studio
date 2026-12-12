@@ -1,0 +1,143 @@
+.cast-workspace { display: flex; min-width: 0; min-height: 0; width: 100%; height: 100%; flex: 1; color: var(--ink); container-type: inline-size }
+.cast-shell {
+  display: grid; width: 100%; height: 100%; min-height: 0; min-width: 0; gap: 1px;
+  grid-template-columns: clamp(210px, 23%, 300px) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr); background: var(--line);
+}
+.cast-workspace :is(button, select) { padding: 4px 9px; min-height: 28px; border-radius: 3px }
+.cast-workspace :is(input:not([type=checkbox]), select, textarea) {
+  min-height: 29px; border: 1px solid var(--rule); border-radius: 3px; background: var(--input);
+  color: var(--ink); min-width: 0; padding: 4px 8px; font-size: 13px;
+}
+.cast-workspace input[type=checkbox] { margin: 0; accent-color: var(--blue) }
+.cast-workspace :is(input,textarea)::placeholder { color: var(--muted) }
+.cast-workspace button.cast-primary { background: var(--blue); color: var(--on-blue) }
+.cast-workspace button.cast-primary:enabled:hover { background: var(--select); color: var(--on-blue) }
+.cast-head, .cast-inline, .cast-person, .cast-editor-head, .cast-editor-actions, .cast-tabs,
+.cast-buttons, .cast-pages, .cast-aliases, .cast-head h1 {
+  display: flex; align-items: center; gap: 8px; flex: none; min-width: 0;
+}
+.cast-head { padding: 7px 12px; background: var(--top); grid-column: 1 / -1 }
+.cast-head h1 { font-size: 14px; margin-right: auto; color: var(--strong); white-space: nowrap }
+.cast-head h1 .icon { color: var(--orange) }
+.cast-head select { max-width: min(40%, 340px); width: 240px }
+.cast-inline, .cast-pages, .cast-person, .cast-editor-head { justify-content: space-between }
+.cast-inline { flex-wrap: wrap }
+.cast-inline label { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--soft) }
+.cast-inline input:not([type=checkbox]) { max-width: 100% }
+.cast-sidebar, .cast-main { display: flex; flex-direction: column; min-height: 0; min-width: 0 }
+.cast-sidebar { background: var(--panel); padding: 10px 8px 6px; gap: 8px }
+.cast-sidebar .cast-inline { padding-inline: 4px }
+.cast-search { display: flex; align-items: center; min-width: 0; position: relative }
+.cast-search .icon { position: absolute; left: 8px; color: var(--soft); pointer-events: none }
+.cast-workspace .cast-search input[type=search] { padding-left: 28px; width: 100% }
+.cast-list, .cast-content { overflow: auto; min-height: 0; flex: 1; overscroll-behavior: contain }
+.cast-list button {
+  width: 100%; justify-content: flex-start; text-align: left; gap: 10px; padding: 8px;
+  margin: 1px 0; color: var(--ink);
+}
+.cast-list button span:last-child { display: grid; gap: 2px; min-width: 0 }
+.cast-list button :is(strong, small), .cast-neighbor :is(strong, small), .cast-focus {
+  display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
+}
+.cast-badge {
+  width: 32px; height: 32px; display: grid; place-items: center; flex: none; border-radius: 4px;
+  background: var(--bar); color: var(--ring); font-size: 16px;
+}
+.cast-list button[aria-current=true], .cast-list button[aria-current=true]:enabled:hover {
+  color: var(--on-blue); background: var(--select);
+}
+.cast-list button[aria-current=true] small { color: inherit; opacity: .9 }
+.cast-list button[aria-current=true] .cast-badge { background: #0002; color: inherit }
+.cast-compact { display: none }
+.cast-main, .cast-empty { background: var(--canvas) }
+.cast-empty { display: grid; justify-items: center; align-content: center; gap: 15px; color: var(--soft) }
+.cast-person { padding: 15px 20px 11px; background: var(--panel) }
+.cast-person :is(h2,small) { overflow-wrap: anywhere }
+.cast-person h2 { font-size: 20px; color: var(--strong) }
+.cast-person button, .cast-buttons button, .cast-editor-actions button, .cast-empty button,
+.cast-rows > li > button, .cast-pages button { background: var(--raised); color: var(--ink) }
+.cast-tabs { padding: 0 12px; gap: 3px; background: var(--panel); border-bottom: 1px solid var(--rule); overflow-x: auto }
+.cast-tabs button { padding: 7px 13px; color: var(--soft); border-radius: 0; border-bottom: 2px solid transparent }
+.cast-tabs button[aria-pressed=true] { border-bottom-color: var(--ring); color: var(--strong); background: var(--hover) }
+.cast-section { max-width: 1020px; margin: 0 auto; padding: 20px clamp(14px, 3%, 38px) 56px; overflow-wrap: anywhere }
+.cast-muted { color: var(--soft); margin: 18px 0 }
+.cast-context {
+  display: grid; gap: 4px; padding: 9px 13px; margin-bottom: 16px;
+  border-left: 2px solid var(--ring); background: color-mix(in srgb, var(--ring) 7%, transparent);
+}
+.cast-context span { color: var(--soft); font-size: 12px }
+.cast-aliases { flex-wrap: wrap; margin-block-end: 14px }
+.cast-aliases span { background: var(--bar); padding: 3px 8px; border-radius: 3px }
+.cast-content :is(p,dd,strong), .cast-editor-fields p {
+  white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.75; user-select: text;
+}
+.cast-summary { font-size: 15px; margin-block-end: 16px }
+.cast-traits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); column-gap: 26px }
+.cast-traits > div { display: grid; grid-template-columns: 78px 1fr; padding: 12px 0; border-top: 1px solid var(--rule) }
+.cast-traits dt { color: var(--soft); font-size: 13px }
+.cast-traits dt small { display: block; color: var(--ring) }
+.cast-traits dd { min-width: 0; font-size: 14px; color: var(--copy) }
+.cast-rows { padding: 0; margin: 14px 0 0; list-style: none }
+.cast-rows > li {
+  display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  border-top: 1px solid var(--rule); padding: 12px 2px;
+}
+.cast-rows > li > div:first-child { flex: 1 1 235px; display: grid; gap: 3px; min-width: 0 }
+.cast-rows small { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text }
+.cast-buttons { flex-wrap: wrap }
+.cast-network-scroll { overflow: auto; margin-block: 15px; background: var(--top); border: 1px solid var(--rule) }
+.cast-network { min-width: 472px; max-width: 920px; height: 300px; position: relative; margin: 0 auto }
+.cast-network svg { width: 100%; height: 100%; display: block; color: var(--ring) }
+.cast-network .cast-neighbor, .cast-focus {
+  position: absolute; transform: translateY(-50%); padding: 8px; width: 23%; text-align: center;
+  background: var(--bar); color: var(--ink); border-radius: 4px; border: 1px solid var(--rule);
+}
+.cast-focus { left: 39%; width: 22%; top: 50%; background: var(--select); color: var(--on-blue) }
+.cast-network .cast-neighbor { display: grid; gap: 2px; justify-content: normal; grid-template-columns: minmax(0,1fr) }
+.cast-network .cast-neighbor strong { white-space: nowrap; user-select: none }
+.cast-west { left: 2% }
+.cast-east { right: 2% }
+.cast-dialog {
+  width: min(660px, calc(100% - 32px)); max-width: none; padding: 0; border: 1px solid var(--rule);
+  border-radius: 5px; background: var(--panel); color: var(--ink); box-shadow: 0 6px 30px var(--shadow);
+  max-height: calc(100% - 28px);
+}
+.cast-dialog::backdrop { background: #0008 }
+.cast-dialog form { display: flex; flex-direction: column; max-height: calc(100dvh - 32px) }
+.cast-editor-head { padding: 12px 16px; background: var(--bar); border-bottom: 1px solid var(--line) }
+.cast-editor-head strong { color: var(--strong); font-size: 15px; flex: none }
+.cast-editor-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.cast-editor-fields {
+  flex: 1 1 auto; display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0;
+  overflow-y: auto; border: none; margin: 0; padding: 15px 16px 20px; overscroll-behavior: contain;
+}
+.cast-editor-fields > * { flex: none }
+.cast-editor-fields h3 { margin: 5px 0 -6px; font-size: 14px; font-weight: 600; color: var(--strong) }
+.cast-editor-fields p { color: var(--soft) }
+.cast-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
+.cast-editor-fields label { display: grid; gap: 4px; min-width: 0; color: var(--soft) }
+.cast-editor-fields :is(textarea, input, select) { width: 100% }
+.cast-editor-fields textarea { resize: vertical; line-height: 1.6 }
+.cast-editor-actions { border-top: 1px solid var(--line); padding: 10px 16px; justify-content: end; flex-wrap: wrap }
+.cast-editor-actions span { flex: 1 1 200px }
+.cast-error, .cast-dialog [role=alert], .cast-dialog [role=status] { padding: 8px 16px; color: var(--negative) }
+.cast-dialog [role=status] { color: var(--soft) }
+@container (max-width: 720px) {
+  .cast-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) }
+  .cast-sidebar { display: grid; grid-template-columns: 1fr minmax(100px, auto); padding: 6px 8px }
+  .cast-sidebar .cast-list { display: none }
+  .cast-sidebar .cast-compact { display: block; grid-row: 2; grid-column: 1 }
+  .cast-pages { grid-row: 2; grid-column: 2; gap: 0 }
+  .cast-person { padding: 8px 12px }
+  .cast-person h2 { font-size: 17px }
+  .cast-tabs { padding-inline: 6px }
+  .cast-tabs button { padding-inline: 9px }
+  .cast-head { padding-inline: 8px }
+  .cast-head select { max-width: min(38%, 200px) }
+}
+@media (max-width: 520px) {
+  .cast-inputs { grid-template-columns: minmax(0, 1fr) }
+  .cast-dialog { width: calc(100% - 16px) }
+  .cast-head h1 .icon { display: none }
+}
