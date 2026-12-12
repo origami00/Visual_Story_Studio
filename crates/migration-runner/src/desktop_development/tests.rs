@@ -1,0 +1,206 @@
+use super::*;
+
+struct Fixture {
+    _temp: tempfile::TempDir,
+    ctx: MigrationContext,
+}
+impl Fixture {
+    fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let ctx = MigrationContext {
+            environment: Environment::Development,
+            environment_id: "development".into(),
+            project_id: "79dcf915-3dd4-4d53-806c-bb7f8b95aa81".into(),
+            database_path: temp.path().join("project.sqlite3"),
+            project_root: temp.path().into(),
+            expected_application_id: Environment::Development.product_application_id(),
+            app_version: Version::new(0, 1, 0),
+            minimum_app_versions: std::array::from_fn(|_| Version::new(0, 1, 0)),
+            journal_policy: JournalPolicy::Preserve,
+        };
+        let db = Connection::open(&ctx.database_path).unwrap();
+        db.execute_batch(MIGRATIONS[0].sql).unwrap();
+        db.execute(
+            "INSERT INTO projects(id,name,created_at,updated_at) VALUES(?1,'原始项目',1,1)",
+            [&ctx.project_id],
+        )
+        .unwrap();
+        db.pragma_update(None, "application_id", ctx.expected_application_id)
+            .unwrap();
+        lineage::register(&db, &MIGRATIONS[0], &ctx.app_version).unwrap();
+        drop(db);
+        MigrationRunner::default().migrate(&ctx).unwrap();
+        Self { _temp: temp, ctx }
+    }
+    fn bytes(&self) -> Vec<u8> {
+        fs::read(&self.ctx.database_path).unwrap()
+    }
+    fn db(&self) -> Connection {
+        connect(&self.ctx.database_path, false).unwrap()
+    }
+}
+
+#[test]
+fn explicit_development_upgrade_preserves_004_and_does_not_replay_005() {
+    let fixture = Fixture::new();
+    assert_eq!(verify(&fixture.ctx, || Ok(())).unwrap().version, 4);
+    let report = migrate(&fixture.ctx, || Ok(())).unwrap();
+    assert_eq!((report.from_version, report.to_version), (4, 5));
+    assert_eq!(report.applied.len(), 1);
+    let backup = report.backup.unwrap();
+    let snapshot =
+        Connection::open_with_flags(&backup.backup_path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    assert_eq!(
+        snapshot
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        4
+    );
+    assert!(backup.manifest_path.is_file());
+    assert_eq!(
+        fixture
+            .db()
+            .query_row("SELECT name FROM projects", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "原始项目"
+    );
+    assert_eq!(
+        fixture
+            .db()
+            .query_row(
+                "SELECT app_version FROM schema_migrations WHERE version=5",
+                [],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
+        lineage::D09_LABEL
+    );
+    assert_eq!(verify(&fixture.ctx, || Ok(())).unwrap().version, 5);
+    assert!(migrate(&fixture.ctx, || Ok(())).unwrap().backup.is_none());
+    assert_eq!(
+        MigrationRunner::default()
+            .verify(&fixture.ctx)
+            .unwrap_err()
+            .code,
+        ErrorCode::DatabaseSchemaNewerThanApp
+    );
+    assert_eq!(
+        product_preflight(Environment::Development, &Version::new(0, 1, 0))
+            .unwrap()
+            .maximum_schema,
+        4
+    );
+}
+
+#[test]
+fn staging_production_preview_labels_and_managed_packages_are_rejected_unchanged() {
+    for environment in [Environment::Staging, Environment::Production] {
+        let mut fixture = Fixture::new();
+        let before = fixture.bytes();
+        fixture.ctx.environment = environment;
+        fixture.ctx.environment_id = environment.id().into();
+        fixture.ctx.expected_application_id = environment.product_application_id();
+        assert!(migrate(&fixture.ctx, || Ok(())).is_err());
+        assert_eq!(before, fixture.bytes());
+    }
+    let mut fixture = Fixture::new();
+    let before = fixture.bytes();
+    fixture.ctx.app_version = Version::parse(lineage::D09_LABEL).unwrap();
+    assert!(migrate(&fixture.ctx, || Ok(())).is_err());
+    fixture.ctx.app_version = Version::new(0, 1, 0);
+    fs::write(
+        fixture.ctx.project_root.join("project.vss.json"),
+        b"managed evidence",
+    )
+    .unwrap();
+    assert!(migrate(&fixture.ctx, || Ok(())).is_err());
+    assert_eq!(before, fixture.bytes());
+}
+
+#[test]
+fn journals_missing_lock_and_lost_native_authority_never_modify_the_source() {
+    let fixture = Fixture::new();
+    for suffix in ["-journal", "-wal", "-shm"] {
+        let path = fixture
+            .ctx
+            .project_root
+            .join(format!("project.sqlite3{suffix}"));
+        fs::write(&path, b"preserve recovery evidence").unwrap();
+        let before = fixture.bytes();
+        assert_eq!(
+            migrate(&fixture.ctx, || Ok(())).unwrap_err().code,
+            ErrorCode::DatabaseRecoveryRequired
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"preserve recovery evidence");
+        assert_eq!(fixture.bytes(), before);
+        fs::remove_file(path).unwrap();
+    }
+    let before = fixture.bytes();
+    assert!(migrate(&fixture.ctx, || Err(invalid("registration changed"))).is_err());
+    fs::remove_file(fixture.ctx.project_root.join(".vss-migration.lock")).unwrap();
+    assert!(migrate(&fixture.ctx, || Ok(())).is_err());
+    assert!(
+        !fixture
+            .ctx
+            .project_root
+            .join(".vss-migration.lock")
+            .exists()
+    );
+    assert_eq!(before, fixture.bytes());
+}
+
+#[test]
+fn failed_005_rolls_back_and_retains_verified_004_backup() {
+    let fixture = Fixture::new();
+    let runner = MigrationRunner {
+        hook: Some(|_, version, phase| {
+            if version == 5 && phase == crate::tests::Phase::BeforeChecks {
+                return Err(invalid("synthetic precommit failure"));
+            }
+            Ok(())
+        }),
+    };
+    let error = migrate_with_runner(&runner, &fixture.ctx, || Ok(())).unwrap_err();
+    assert_eq!(error.backup_version, Some(4));
+    assert_eq!(error.last_confirmed_version, Some(4));
+    assert!(error.backup.unwrap().backup_path.is_file());
+    assert_eq!(verify(&fixture.ctx, || Ok(())).unwrap().version, 4);
+    assert!(
+        !fixture
+            .db()
+            .prepare("SELECT 1 FROM sqlite_schema WHERE name='assets'")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+}
+
+#[test]
+fn foreign_identity_catalog_drift_and_unapproved_future_schema_fail_closed() {
+    let fixture = Fixture::new();
+    fixture.db().pragma_update(None, "user_version", 6).unwrap();
+    let before = fixture.bytes();
+    assert_eq!(
+        migrate(&fixture.ctx, || Ok(())).unwrap_err().code,
+        ErrorCode::DatabaseSchemaNewerThanApp
+    );
+    assert_eq!(before, fixture.bytes());
+    fixture.db().pragma_update(None, "user_version", 4).unwrap();
+    fixture
+        .db()
+        .execute_batch("CREATE TABLE unexpected(value TEXT)")
+        .unwrap();
+    assert_eq!(
+        migrate(&fixture.ctx, || Ok(())).unwrap_err().code,
+        ErrorCode::MigrationSchemaMismatch
+    );
+    fixture.db().execute_batch("DROP TABLE unexpected").unwrap();
+    fixture
+        .db()
+        .pragma_update(None, "application_id", 123)
+        .unwrap();
+    assert_eq!(
+        migrate(&fixture.ctx, || Ok(())).unwrap_err().code,
+        ErrorCode::DatabaseIdentityMismatch
+    );
+}

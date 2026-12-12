@@ -8,6 +8,10 @@ mod policy;
 mod scope;
 mod shape;
 
+// This opt-in route does not change stable product or managed-host admission.
+#[cfg(all(windows, feature = "desktop-development-d09"))]
+pub mod desktop_development;
+
 #[cfg(windows)]
 pub mod windows_host;
 
