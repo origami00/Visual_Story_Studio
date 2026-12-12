@@ -159,7 +159,7 @@ export function useWriter() {
     }
     session.current?.saver?.setComposing(active)
   }
-  async function flush(reportFailure = false) {
+  async function flush(reportFailure = false, leaving = false) {
     if (composing.current) {
       setError(finishComposition)
       return false
@@ -170,7 +170,7 @@ export function useWriter() {
         field.current.dataset.view === String(session.current.view)) change(field.current.value)
     const saver = session.current?.saver
     if (!saver) return true
-    const saved = await saver.flush()
+    const saved = await (leaving ? saver.flushForExit() : saver.flush())
     if (!saved && saver === session.current?.saver) {
       if (saver.state.status !== 'error') setError('当前输入尚未确认，请完成输入后重试。')
       // The overview and the new-work dialog hide the editor's own save alert.
@@ -424,7 +424,7 @@ export function useWriter() {
   }
   async function leave(destination: Leave, discard = false) {
     return run('正在安全关闭', async () => {
-      if (!discard && !(await flush())) {
+      if (!discard && !(await flush(false, true))) {
         if (session.current?.saver?.state.status === 'error') setBlockedExit(destination)
         return false
       }
@@ -468,7 +468,7 @@ export function useWriter() {
       setError(chapterPending)
       return
     }
-    if (!blockedExit) void leave('quit')
+    if (!blockedExit && !session.current?.saver?.awaitingExitDecision) void leave('quit')
   }
 
   return {
@@ -480,7 +480,12 @@ export function useWriter() {
     open, run, select, selectChapter, editChapter, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary,
     markChapterName: (pending:boolean) => { pendingChapterName.current = pending },
     clearError: () => setError(''), fail: setError, notice: setMessage,
-    cancelExit: () => { setBlockedExit(null); setError('') },
+    cancelExit: () => {
+      if (transition.current) return
+      session.current?.saver?.cancelExit()
+      setBlockedExit(null)
+      setError('')
+    },
   }
 }
 
