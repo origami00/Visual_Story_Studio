@@ -76,12 +76,23 @@ impl Delta {
 struct Cursor {
     chapter: String,
     chars: usize,
+    // The last inverse hash must equal this edit's forward hash. Hash the
+    // actual chapter at the ends of each segment, not once per keystroke.
+    expected_hash: Option<String>,
     // Listing only needs counts. Allocate and mutate a String for a preview.
     text: Option<String>,
     entries: Vec<HistoryEntry>,
 }
 
 impl Cursor {
+    fn verify_boundary(&self) -> Result<(), String> {
+        if let (Some(hash), Some(body)) = (&self.expected_hash, &self.text)
+            && format!("{:x}", Sha256::digest(body.as_bytes())) != *hash
+        {
+            return Err(INVALID.into());
+        }
+        Ok(())
+    }
     fn record(
         &mut self,
         id: &str,
@@ -123,7 +134,26 @@ impl Cursor {
             chapter.block_revision -= 1;
             return Ok(());
         }
-        a.check(chapter, self.chars, self.text.as_deref().filter(|_| target))?;
+        if a.sha256.is_some() != b.sha256.is_some() {
+            return Err(INVALID.into());
+        }
+        if let Some(hash) = &self.expected_hash {
+            if let Some(next) = &a.sha256 {
+                if next != hash {
+                    return Err(INVALID.into());
+                }
+            } else {
+                self.verify_boundary()?;
+            }
+        }
+        a.check(
+            chapter,
+            self.chars,
+            self.text
+                .as_deref()
+                .filter(|_| target || self.expected_hash.is_none()),
+        )?;
+        self.expected_hash = b.sha256.clone();
         let start = b.offset_bytes;
         let end = start.checked_add(b.delete_bytes).ok_or(INVALID)?;
         if let Some(text) = &mut self.text {
@@ -151,6 +181,8 @@ impl Cursor {
         before: &Placement,
     ) -> Result<(), String> {
         if current.block_id != before.block_id {
+            self.verify_boundary()?;
+            self.expected_hash = None;
             // The block is no longer placed. Require an actual lineage edge,
             // including for the extra source placement of an undone merge.
             let retained:bool = db.query_row(
@@ -211,6 +243,7 @@ fn walk(
         .ok_or(NOT_FOUND)?;
     let mut cursor = Cursor {
         chapter: chapter.into(),
+        expected_hash: None,
         chars: item.text.chars().count(),
         text: target.map(|_| item.text.clone()),
         entries: Vec::new(),
@@ -301,6 +334,7 @@ fn walk(
                 cursor.record(&id, "structure", title, &state, now)?;
             }
             if requested {
+                cursor.verify_boundary()?;
                 return if involved {
                     Ok(cursor)
                 } else {

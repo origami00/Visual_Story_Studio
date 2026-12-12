@@ -9,6 +9,8 @@ import { CommandList, Dialog, Help, Menu, type Action } from './UI'
 import { Empty, Library, NewProject, NewWork } from './Library'
 import { Writing, saveLabels } from './Writing'
 import { EditorActivation } from './Desk'
+import { RecoveryDialog } from './RecoveryDialog'
+import type { StructuralChange } from './historyApi'
 import './studio.css'
 
 type Popup = 'project' | 'work' | 'commands' | 'help' | 'reset'
@@ -26,7 +28,31 @@ function Studio() {
   const [overview, browse] = useState(false)
   const [confirmLoss, askDiscard] = useState(false)
   const [chapterForm, setForm] = useState<{kind:ChapterDialogKind;id:string;offset:number}>()
-  const modal = !!popup || !!blockedExit || !!chapterForm
+  const [structure, setStructure] = useState<StructuralChange>()
+  const [historyVisible, showHistory] = useState(false)
+  const [historyIntent, requestHistory] = useState<'toggle'|'name'>()
+  const draft = project?.drafts?.[0]
+  const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
+  const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
+  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft
+  function historyAction(intent:'toggle'|'name') {
+    if (!work || busy || writer.composing.current || modal || document.querySelector('dialog[open]')) return
+    solo(false)
+    browse(false)
+    search(false)
+    requestHistory(intent)
+  }
+  function confirmStructure() {
+    if (!writer.undo || busy || writer.composing.current) return
+    writer.clearError()
+    setStructure(writer.undo)
+    writer.markHistoryDialog(true)
+  }
+  function dismissStructure() {
+    setStructure(undefined)
+    writer.markHistoryDialog(false)
+    writer.clearError()
+  }
   function activateEditor(find = false) {
     browse(false)
     activate(last => ({ sequence: last.sequence + 1, find }))
@@ -97,7 +123,10 @@ function Studio() {
     void writer.leave('library')
   }
   useEffect(()=>{
-    if (!project) { browse(false); search(false); solo(false); askDiscard(false); setForm(undefined) }
+    if (!project) {
+      browse(false); search(false); solo(false); askDiscard(false); setForm(undefined)
+      showHistory(false); requestHistory(undefined); setStructure(undefined)
+    }
     document.title = (chapter ? chapter.title + ' · ' : '') + (work?.title ? work.title + ' · ' : '') + (project ? project.title + ' · ' : '') + 'vss'
   },[project?.id, work?.id, chapter?.title])
   useEffect(()=>{ if(!blockedExit) askDiscard(false) },[blockedExit])
@@ -107,6 +136,7 @@ function Studio() {
     ...(!project ? [{label:'打开项目',icon:'folderOpen' as const, key:'Ctrl O',execute:()=>void writer.open(native.open), disabled:!ready}] : []),
     ...(work ? [
       {label:'保存正文',icon:'save' as const,key:'Ctrl S',execute:()=>void writer.saveNow(), separate:true},
+      {label:'创建命名版本',icon:'tag' as const,key:'Ctrl Alt S',execute:()=>historyAction('name')},
       {label:'另存本章副本',icon:'download' as const,key:'Ctrl Shift S',execute:()=>void writer.exportDraft()},
     ] : []),
     ...(project ? [{label:'关闭项目',icon:'folder' as const, separate:true, execute:leaveProject}] : []),
@@ -122,6 +152,8 @@ function Studio() {
     {label:'本章上移',icon:'up',execute:()=>chapter && moveChapter(chapter.id,index-1),disabled:index<1,separate:true},
     {label:'本章下移',icon:'down',execute:()=>chapter && moveChapter(chapter.id,index+1),disabled:index===active.length-1},
     {label:'移入回收站',icon:'trash',execute:()=>chapterAction('archive'),disabled:active.length<2,separate:true},
+    {label:writer.undo ? (writer.undo.redo?'重做':'撤销')+writer.undo.name : '撤销章节操作',icon:writer.undo?.redo?'redo':'undo',
+      key:'Ctrl Alt Z',execute:confirmStructure,disabled:!writer.undo,separate:true},
   ]
   const view:Action[]=[
     {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work},
@@ -130,6 +162,7 @@ function Studio() {
     {label:'减小字号',icon:'minus',key:'Ctrl −',execute:()=>set({font:limit(prefs.font-1,14,30)}),disabled:!work||prefs.font<=14},
     {label:prefs.light?'切换深色主题':'切换浅色主题',icon:prefs.light?'moon':'sun',execute:()=>set({light:!prefs.light})},
     {label:'恢复默认布局',icon:'reset',execute:()=>open('reset'),disabled:!work,separate:true},
+    {label:'版本历史',icon:'history',key:'Ctrl H',execute:()=>historyAction('toggle'),checked:historyVisible&&!overview,disabled:!work},
   ]
   const help:Action[]=[
     {label:'搜索命令',icon:'search',key:'F3',execute:()=>open('commands')},
@@ -142,7 +175,7 @@ function Studio() {
       const composing = writer.composing.current || e.isComposing || e.keyCode === 229
       if (e.ctrlKey && ['KeyR','KeyP','KeyW'].includes(code) || code==='F5') {
         e.preventDefault()
-        if (e.ctrlKey && code==='KeyW' && project && !busy && !modal && !composing && !e.repeat)
+        if (e.ctrlKey && code==='KeyW' && project && !busy && !modal && !composing && !e.repeat && !document.querySelector('dialog[open]'))
           leaveProject()
         return
       }
@@ -158,7 +191,9 @@ function Studio() {
         if (e.ctrlKey && e.shiftKey && code==='Enter' && !overview) execute=()=>chapterAction('split')
         if (e.altKey && code==='PageUp') execute=()=>jump(-1)
         if (e.altKey && code==='PageDown') execute=()=>jump(1)
-        if (e.ctrlKey && code==='KeyS') execute=e.shiftKey?()=>void writer.exportDraft():()=>void writer.saveNow()
+        if (e.ctrlKey && code==='KeyS') execute=e.altKey?()=>historyAction('name'):e.shiftKey?()=>void writer.exportDraft():()=>void writer.saveNow()
+        if (e.ctrlKey && !e.altKey && !e.shiftKey && code==='KeyH') execute=()=>historyAction('toggle')
+        if (e.ctrlKey && e.altKey && code==='KeyZ') execute=confirmStructure
         if (e.ctrlKey && code==='KeyF') execute=()=>findInText(true)
         if (e.ctrlKey && ['Equal','NumpadAdd'].includes(code)) execute=view[2].execute
         if (e.ctrlKey && ['Minus','NumpadSubtract'].includes(code)) execute=view[3].execute
@@ -197,6 +232,15 @@ function Studio() {
         <button aria-pressed={overview || !work} onClick={()=>{search(false);browse(true)}}><Icon name="layers" size={14}/>总览</button>
         <button aria-pressed={!!work && !overview} onClick={()=>work?activateEditor():create()}><Icon name="pen" size={14}/>写作</button>
       </nav>}
+      {work && <div className="version-actions">
+        <button data-testid="open-history" title="版本历史　Ctrl+H" aria-pressed={historyVisible && !overview}
+          onClick={()=>historyAction('toggle')} disabled={!!busy}><Icon name="history" size={15}/>版本历史</button>
+        <button className="tool" aria-label="创建命名版本" title="创建命名版本　Ctrl+Alt+S"
+          onClick={()=>historyAction('name')} disabled={!!busy}><Icon name="tag" size={15}/></button>
+        {writer.undo && <button data-testid="structure-undo" className="revert-structure" disabled={!!busy}
+          title={(writer.undo.redo?'重做':'撤销') + writer.undo.name + '　Ctrl+Alt+Z'} onClick={confirmStructure}>
+          <Icon name={writer.undo.redo?'redo':'undo'} size={15}/>{writer.undo.redo?'重做':'撤销'}章节操作</button>}
+      </div>}
       <span className="spacer"/>
       {project && <div className="header-project" title={project.path}>
         <Icon name="folder" size={14}/><span>{project.title}</span>
@@ -209,6 +253,7 @@ function Studio() {
         <Empty create={create} writer={writer}/> :
         <EditorActivation.Provider value={activation.sequence}>
           <Writing chapterAction={chapterAction} visitChapter={visitChapter} moveChapter={moveChapter} writer={writer} prefs={prefs} set={set} create={create} focus={focus} blocked={modal||!!busy||find}
+            history={{intent:historyIntent, handled:()=>requestHistory(undefined), reportVisible:showHistory}}
             reset={reset} find={find} search={findInText} onFocus={focusWriting} choose={visit} overview={overview}/>
         </EditorActivation.Provider>}
     </div>
@@ -221,14 +266,32 @@ function Studio() {
         work ? <div className="hints"><Icon name="mouse" size={14}/><kbd>Ctrl Shift N</kbd>新建章节<span>·</span><kbd>F2</kbd>重命名<span>·</span>右键 区域菜单</div> :
         <span className="hints"><Icon name="keyboard" size={14}/>Ctrl N　新建{project?'作品':'项目'}{!project&&'　　 Ctrl O　打开项目'}</span>}
       <span className="spacer"/>
+      {work && saving.status!=='clean' && writer.checkpoint && ('length' in writer.checkpoint
+        ? <span className="checkpoint-state" data-testid="checkpoint-ready" data-checkpoint-length={writer.checkpoint.length}
+            title="已暂存恢复草稿，正文仍在等待保存">草稿已暂存</span>
+        : <span className="checkpoint-state checkpoint-error" title={explain(writer.checkpoint.error)}>草稿暂存失败</span>)}
       {work && <button className={'save-state ' + saving.status} aria-label="立即保存" onClick={()=>void writer.saveNow()}
         disabled={!!busy} title="立即保存　Ctrl+S">
         <Icon name={saving.status==='error'?'warning':saving.status==='clean'?'checkCircle':'clock'} size={14}/>
         <span role="status">{saveLabels[saving.status]}</span>
         {saving.status==='clean' && <time>{stamp(work.updatedAt)}</time>}
       </button>}
-      <span className="scope">vss　·　章节开发版</span>
+      <span className="scope">vss　·　版本历史开发版</span>
     </footer>
+
+    {draft && recoveryWork && recoveryChapter && <RecoveryDialog draft={draft} work={recoveryWork}
+      chapter={recoveryChapter} busy={!!busy} onResolve={writer.resolveDraft} onLater={leaveProject}/>}
+    {structure && work && <Dialog title={(structure.redo?'重做':'撤销')+structure.name} busy={!!busy}
+      error={error} close={dismissStructure}>
+      <p>将在《{work.title}》中{structure.redo?'重做':'撤销'}上次的「{structure.name}」。</p>
+      <p className="form-hint">将保留原有历史和正文块。撤销新建或拆分时，新增章会移入回收站。确认前不会写入。</p>
+      <div className="actions">
+        <button data-initial disabled={!!busy} onClick={dismissStructure}>取消</button>
+        <button data-testid="structure-confirm" className="primary" disabled={!!busy} onClick={()=>{
+          void writer.undoStructure(structure).then(()=>{dismissStructure();enterChapter()},reason=>writer.fail(explain(reason)))
+        }}>确认{structure.redo?'重做':'撤销'}</button>
+      </div>
+    </Dialog>}
 
     {/* Keep any form beneath the close prompt mounted, including its retry key. */}
     {popup && <Dialog key={popup} title={titles[popup]} close={dismiss} error={blockedExit?'':error} busy={!!busy || !!blockedExit}>

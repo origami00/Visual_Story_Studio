@@ -411,6 +411,12 @@ fn alternating_saves_keep_two_works_separate_across_reopens() {
 mod chapter_compat_tests;
 #[path = "chapter_tests.rs"]
 mod chapter_tests;
+#[path = "checkpoint_tests.rs"]
+mod checkpoint_tests;
+#[path = "history_event_tests.rs"]
+mod history_event_tests;
+#[path = "history_scale_tests.rs"]
+mod history_scale_tests;
 #[path = "structure_undo_tests.rs"]
 mod structure_undo_tests;
 #[path = "version_tests.rs"]

@@ -1,7 +1,7 @@
 //! Independently replay chapter event timelines after later text/structure edits.
 use super::*;
 use crate::{chapters::ChapterAction, history::HistoryEntry};
-use rusqlite::{params, types::Value};
+use rusqlite::types::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug)]

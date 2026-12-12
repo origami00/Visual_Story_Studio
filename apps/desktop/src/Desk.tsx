@@ -12,14 +12,20 @@ import './desk.css'
 
 export type Pane = View['kind']
 export const EditorActivation = createContext(0)
+export type HistoryControl = {
+  intent?: 'toggle' | 'name'
+  handled: () => void
+  reportVisible: (visible: boolean) => void
+}
 type Props = {
   focus: boolean
   blocked: boolean
-  render: (kind: Pane, id: string, toolbar: boolean) => ReactNode
+  render: (kind: Pane, id: string, toolbar: boolean, openName?: number) => ReactNode
+  history: HistoryControl
   resetKey: number
 }
-const names = { tree: '作品目录', script: '正文', properties: '属性', preview: '对照阅读' }
-const icons: Record<Pane, IconName> = { tree: 'outline', script: 'pen', properties: 'settings', preview: 'book' }
+const names = { tree: '作品目录', script: '正文', properties: '属性', preview: '对照阅读', history: '版本历史' }
+const icons: Record<Pane, IconName> = { tree: 'outline', script: 'pen', properties: 'settings', preview: 'book', history: 'history' }
 const storageKey = 'vss.writer.areas.v1'
 const initial: Node = {
   id: 'left', axis: 'x', ratio: .19, first: { id: 'tree', kind: 'tree' },
@@ -108,7 +114,7 @@ function DeskPopup({ popup, close }: { popup: Popup; close: () => void }) {
 type Cue = { rect: Rect; label: string; join?: boolean; accept?: () => void }
 type Drag = { handle: HTMLElement; id: number; update: (e: ReactPointerEvent, finish: boolean) => void }
 
-export function Desk({ focus, blocked, render, resetKey }: Props) {
+export function Desk({ focus, blocked, render, resetKey, history }: Props) {
   const activation = useContext(EditorActivation)
   const desk = useRef<HTMLElement>(null)
   const previousReset = useRef(resetKey)
@@ -116,6 +122,7 @@ export function Desk({ focus, blocked, render, resetKey }: Props) {
   const active = useRef('script')
   const gesture = useRef<Drag | null>(null)
   const [root, change] = useState(loadLayout)
+  const [naming, nameIn] = useState<string>()
   const [bounds, setBounds] = useState({ width: 0, height: 0 })
   const [solo, maximize] = useState<string>()
   const [popup, show] = useState<Popup>()
@@ -127,6 +134,7 @@ export function Desk({ focus, blocked, render, resetKey }: Props) {
   const visible = !focus && !solo && fits(layout, bounds) ? layout
     : projected(layout, width, height, 'script', focus ? 'script' : solo)
   const { areas, gutters } = arrange(visible, width, height)
+  const historyArea = areas.find(a => a.view.kind === 'history')?.view
 
   function stopDrag() {
     const drag = gesture.current
@@ -164,6 +172,34 @@ export function Desk({ focus, blocked, render, resetKey }: Props) {
   useLayoutEffect(() => {
     maximize(id => id === 'script' ? id : undefined)
   }, [activation])
+  useLayoutEffect(() => {
+    history.reportVisible(!!historyArea)
+  }, [!!historyArea, history.reportVisible])
+  useLayoutEffect(() => {
+    if (naming) nameIn(undefined)
+    if (!history.intent || !width || focus) return
+    history.handled()
+    // The shortcut switches the right-hand editor in place. A custom layout
+    // without properties gets a new area, preserving all existing readers.
+    if (history.intent === 'toggle' && historyArea) {
+      change(replace(root,historyArea.id,{ id:historyArea.id, kind:'properties' }))
+      maximize(undefined)
+      active.current = 'script'
+      return
+    }
+    const existing = historyArea ?? views.find(v=>v.kind==='history')
+    const side = views.find(v=>v.kind==='properties')
+    const slot = existing ?? side ?? (views.length >= maxViews ? views.find(v=>v.kind!=='script') : undefined)
+    const target: View = { id:slot?.id ?? uid(), kind:'history' }
+    const next: Node = existing ? root : slot ? replace(root,slot.id,target) :
+      { id:uid(),axis:'x',ratio:0.7,first:root,second:target }
+    change(next)
+    const canShow = fits(next,bounds) || leaves(projected(next,width,height,'script')).some(v=>v.id===target.id)
+    maximize(canShow ? undefined : target.id)
+    active.current = target.id
+    if (history.intent==='name') nameIn(target.id)
+    else requestAnimationFrame(()=>desk.current?.querySelector<HTMLElement>('[data-kind=history]:not([hidden]) [data-testid=history-search]')?.focus())
+  }, [history.intent, width, focus, naming])
   useEffect(() => {
     try { localStorage.setItem(storageKey, JSON.stringify(root)) } catch { /* Use in-memory layout. */ }
   }, [root])
@@ -393,7 +429,7 @@ export function Desk({ focus, blocked, render, resetKey }: Props) {
           {solo && !focus && <button type="button" disabled={blocked} className="desk-restore"
             title="还原区域 · Ctrl+Space" aria-label="还原区域" onClick={() => toggle(id)}><Icon name="unfocus"/></button>}
         </div>
-        <div className="desk-body">{render(kind, id, false)}</div>
+        <div className="desk-body">{render(kind, id, false, naming===id ? 1 : 0)}</div>
         {area && !blocked && !focus && !solo && ['nw', 'ne', 'sw', 'se'].map(edge =>
           <span aria-hidden="true" key={edge} data-corner={edge} className="desk-corner"
             title="向内拖动拆分，拖向相邻区域合并" onPointerDown={e => corner(e, area, edge)}/>)}

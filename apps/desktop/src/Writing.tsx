@@ -3,7 +3,8 @@ import { Manuscript } from './Manuscript'
 import { editorText } from './lineEndings'
 import { FindBar } from './FindBar'
 import { Icon } from './Icons'
-import { Desk, type Pane } from './Desk'
+import { Desk, type Pane, type HistoryControl } from './Desk'
+import { HistoryPane } from './HistoryPane'
 import { explain, type Chapter, type ChapterDialogKind, type Work } from './native'
 import { count, stamp, type Preferences } from './settings'
 import { ChapterList } from './ChapterList'
@@ -14,6 +15,7 @@ export const saveLabels = { clean: '已保存', dirty: '未保存', saving: '保
 
 type Props = {
   writer: Writer
+  history: HistoryControl
   prefs: Preferences
   set: (v: Partial<Preferences>) => void
   create: () => void
@@ -130,12 +132,13 @@ export function Writing(props:Props) {
   const index = active.findIndex(c=>c.id===chapter.id)
   const amount = chapterCount(chapter).characters
   const inputText = useMemo(()=>editorText(chapter.text),[chapter.text])
-  function render(kind:Pane, id:string, tools:boolean) {
+  function render(kind:Pane, id:string, tools:boolean, openName = 0) {
     if (tools) {
       if (kind==='tree') return <button className="tool" title="新建作品   Ctrl+N" aria-label="添加作品" onClick={create}><Icon name="plus"/></button>
       if (kind==='properties') return <button className="tool" title="切换主题" aria-label="切换主题" onClick={()=>set({light:!prefs.light})}>
         <Icon name={prefs.light?'moon':'sun'} size={15}/></button>
       if (kind==='preview') return <small>只读</small>
+      if (kind==='history') return <small>只读预览</small>
       return <>
         <label className="work-select">
           <span>{work.title}</span><Icon name="down" size={12}/>
@@ -156,6 +159,10 @@ export function Writing(props:Props) {
       onAction={props.chapterAction} onMove={props.moveChapter} onSwitchWork={choose} onNewWork={create}/>
     if (kind==='properties') return <Stats writer={writer} prefs={prefs} set={set}/>
     if (kind==='preview') return <Reference key={id} project={project.works} initial={chapter.id}/>
+    if (kind==='history') return <HistoryPane projectId={project.id} works={project.works}
+      work={work} chapter={chapter} text={chapter.text} busy={!!writer.busy}
+      refresh={writer.historyRefresh} openName={openName} onName={writer.nameVersion}
+      onRestore={writer.restoreVersion} onDialog={writer.markHistoryDialog}/>
     return <div className="paper pane-fill">
       {find && <FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>}
       <div className="manuscript-head">
@@ -171,7 +178,7 @@ export function Writing(props:Props) {
           <button className="tool" aria-label="重命名本章" title="重命名本章　F2" onClick={()=>props.chapterAction('rename',chapter.id)}><Icon name="pencil" size={14}/></button>
         </div>
       </div>
-      <Manuscript id={chapter.id} view={writer.view} field={writer.field} value={inputText} fontSize={prefs.font}
+      <Manuscript key={writer.view} id={chapter.id} view={writer.view} field={writer.field} value={inputText} fontSize={prefs.font}
         onChange={writer.change} onComposition={writer.composition} onCursor={position}/>
       {writer.saving.status==='error' && <div className="save-alert" role="alert">
         <Icon name="warning"/><span>{explain(writer.saving.error)}</span>
@@ -187,5 +194,5 @@ export function Writing(props:Props) {
     </div>
   }
   if (props.overview) return <Overview writer={writer} choose={choose} create={create}/>
-  return <Desk focus={focus} blocked={blocked} resetKey={reset} render={render}/>
+  return <Desk focus={focus} blocked={blocked} resetKey={reset} render={render} history={props.history}/>
 }

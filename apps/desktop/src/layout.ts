@@ -1,6 +1,6 @@
 // Writing-only geometry adapted from the local P0-06 prototype at c08454e.
 // Store area identities and proportions only. The editor owns the draft.
-export type Kind = 'tree' | 'script' | 'properties' | 'preview'
+export type Kind = 'tree' | 'script' | 'properties' | 'preview' | 'history'
 export type Axis = 'x' | 'y'
 export type View = { id: string; kind: Kind }
 export type Split = { id: string; axis: Axis; ratio: number; first: Node; second: Node }
@@ -40,7 +40,7 @@ export function splitView(root: Node, view: View, axis: Axis, ratio: number, bef
 
 /** The minimum is computed from the actual tree, never from a fixed grid. */
 const minimum: Record<Kind, [number, number]> = {
-  tree: [185, 144], script: [244, 172], preview: [188, 130], properties: [205, 144],
+  tree: [185, 144], script: [244, 172], preview: [188, 130], properties: [205, 144], history: [308, 310],
 }
 export function measure(node: Node): [number, number] {
   if ('kind' in node) return minimum[node.kind]
@@ -61,7 +61,7 @@ export function projected(root: Node, width: number, height: number, primary: st
   if (solo) return views.find(v => v.id === solo) ?? main
   if (height < 360 || width <= 700) return main
   let visible = root
-  const priority: Kind[] = ['properties', 'preview', 'tree', 'script']
+  const priority: Kind[] = ['properties', 'preview', 'tree', 'history', 'script']
   const others = views.filter(v => v.id !== main.id).sort((a, b) => priority.indexOf(a.kind) - priority.indexOf(b.kind))
   for (const v of others) {
     const tuck = width <= 960 && ['preview', 'properties'].includes(v.kind) && views.length >= 3
@@ -122,7 +122,7 @@ export function validLayout(value: unknown): value is Node {
     ids.add(n.id)
     if ('kind' in n) {
       if (n.kind === 'script') hasScript = true
-      return Object.keys(n).length === 2 && ['tree','properties','script','preview'].includes(n.kind)
+      return Object.keys(n).length === 2 && ['tree','properties','script','preview','history'].includes(n.kind)
         && (n.kind === 'script') === (n.id === 'script')
     }
     return Object.keys(n).length === 5 && (n.axis === 'x' || n.axis === 'y') &&
