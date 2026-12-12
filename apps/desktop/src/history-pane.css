@@ -1,0 +1,106 @@
+.vh-pane {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 12px;
+  container: history-pane / inline-size;
+}
+.vh-pane h3 { margin: 0; color: var(--strong); font-size: 12px; font-weight: 600 }
+.vh-pane select, .vh-search label, .vh-form input, .vh-form textarea {
+  min-width: 0; color: var(--ink); background: var(--input);
+  border: 1px solid var(--rule); border-radius: 3px;
+}
+.vh-pane select { padding: 3px; text-overflow: ellipsis }
+.vh-scope, .vh-toolbar, .vh-search { flex: none; padding-inline: 9px }
+.vh-scope { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; padding-top: 8px }
+.vh-scope label, .vh-controls label {
+  display: flex; align-items: center; min-width: 0; gap: 5px; color: var(--soft); white-space: nowrap;
+}
+.vh-scope select, .vh-controls select { flex: 1 }
+.vh-toolbar { display: flex; flex-wrap: wrap; gap: 3px 8px; justify-content: space-between; padding-block: 5px }
+.vh-toolbar label { display: flex; align-items: center; gap: 4px; color: var(--soft); cursor: pointer }
+.vh-toolbar input { margin: 0; accent-color: var(--blue) }
+.vh-toolbar button, .vh-controls button, .vh-issue button {
+  padding: 3px 6px; border: 1px solid var(--rule); background: var(--raised);
+}
+.vh-readonly { flex: none; margin: 0 9px 6px; color: var(--muted) }
+.vh-search { display: flex; align-items: stretch; gap: 5px; padding-block: 4px 8px }
+.vh-search label { display: flex; align-items: center; gap: 5px; padding-left: 5px; flex: 1 }
+.vh-search label:focus-within { outline: 2px solid var(--ring); outline-offset: -2px }
+.vh-search .icon { color: var(--soft) }
+.vh-search input { min-height: 25px; width: 100% }
+.vh-search input:focus-visible { outline: none }
+.vh-columns { display: flex; flex: 1 0 235px; flex-direction: column; min-height: 0; min-width: 0 }
+.vh-timeline, .vh-detail { display: flex; flex-direction: column; min-height: 0; min-width: 0 }
+.vh-timeline { flex: 0 1 38%; overflow: auto }
+.vh-timeline:only-child { flex: 1 }
+.vh-timeline > h3, .vh-detail > header {
+  display: flex; flex: none; align-items: center; justify-content: space-between;
+  min-height: 24px; padding: 2px 9px; background: var(--bar); border-block: 1px solid var(--line);
+}
+.vh-timeline h3 small, .vh-detail header small { font-size: 11px; font-weight: 400 }
+.vh-rows { overflow: auto; overscroll-behavior: contain }
+.vh-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--line) }
+.vh-row[data-nested=true] { padding-left: 12px; box-shadow: inset 4px 0 var(--rule) }
+.vh-row .vh-expand { flex: none; padding: 0 5px; color: var(--soft); font-size: 11px; border-left: 1px solid var(--line) }
+.vh-entry {
+  width: 100%; justify-content: flex-start; gap: 8px; padding: 4px 10px; text-align: left;
+  border-radius: 0; min-width: 0;
+}
+.vh-rows .icon { color: var(--muted) }
+.vh-rows button[data-kind=manual] .icon { color: var(--orange) }
+.vh-rows button > span { min-width: 0 }
+.vh-rows strong, .vh-rows small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.vh-rows strong { font-size: 12px; font-weight: 500 }
+.vh-rows small { font-size: 11px }
+.vh-rows button[aria-pressed=true], .vh-rows button[aria-pressed=true]:enabled:hover {
+  color: var(--on-blue); background: var(--select);
+}
+.vh-rows button[aria-pressed=true] :is(small,.icon) { color: inherit }
+.vh-detail { flex: 1; overflow: auto }
+.vh-detail .vh-match { color: var(--green) }
+.vh-summary, .vh-meta, .vh-path { color: var(--soft); overflow-wrap: anywhere; user-select: text }
+.vh-summary { flex: none; max-height: min(20vh,140px); overflow: auto; padding: 6px 10px; font-size: 11px }
+.vh-summary strong { color: var(--strong); font-size: 13px }
+.vh-summary .vh-note { color: var(--ink); margin-top: 4px; white-space: pre-wrap }
+.vh-text {
+  flex: 1 0 54px; margin: 0; padding: 10px; border-block: 1px solid var(--line);
+  background: var(--canvas); color: var(--copy); font-size: 13px; line-height: 1.85;
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; overscroll-behavior: contain; user-select: text;
+}
+.vh-text:empty::before { content: '（空正文）'; color: var(--muted) }
+.vh-controls { flex: none; display: grid; gap: 5px; padding: 6px 9px }
+.vh-controls div { display: flex; flex-wrap: wrap; gap: 5px }
+.vh-message, .vh-issue { padding: 9px; overflow-wrap: anywhere; color: var(--soft) }
+.vh-issue { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--negative) }
+.vh-issue button { color: var(--ink) }
+.vh-dialog { min-width: 0; padding: 0; max-height: calc(100dvh - 24px); overflow: auto }
+.vh-form { display: grid; gap: 12px; padding: 14px; overflow-wrap: anywhere }
+.vh-form label { display: block }
+.vh-form :is(input,textarea) { display: block; width: 100%; margin-top: 4px; padding: 5px 8px }
+.vh-form textarea { resize: vertical; min-height: 56px; max-height: 35vh }
+.vh-form textarea:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px }
+.vh-form .actions { margin: 0 }
+.vh-wide[open] {
+  display: flex; flex-direction: column; overflow: hidden;
+  width: min(1120px, calc(100vw - 24px)); height: min(780px, calc(100dvh - 24px));
+  max-width: calc(100vw - 24px);
+}
+.vh-dialog .modal-title { flex: none }
+@container history-pane (min-width: 600px) {
+  .vh-columns { flex-direction: row }
+  .vh-timeline { flex: 0 1 36%; border-right: 1px solid var(--line) }
+  .vh-scope { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .vh-controls { display: flex; align-items: center; justify-content: space-between }
+  .vh-controls label { flex: 1 }
+}
+@container history-pane (max-width: 255px) {
+  .vh-scope { grid-template-columns: minmax(0,1fr) }
+  .vh-search, .vh-scope, .vh-toolbar { padding-inline: 5px }
+  .vh-toolbar { justify-content: flex-start }
+}
