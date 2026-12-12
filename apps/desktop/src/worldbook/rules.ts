@@ -113,7 +113,15 @@ export function resolveRules(data: WorldbookData, worldId: string | null, timeli
     (rule.ruleScope === 'world' ? rule.worldId === worldId : rule.timelineId === timelineId)).sort(order)
   const entries = new Map<string, RuleEntry>()
   const { blocked, conflicts } = conflictsIn(rules)
+  let layer: SettingRule['ruleScope'] | undefined
+  const inherited = new Set<string>()
   for (const rule of rules) {
+    if (layer !== rule.ruleScope) {
+      // Sample at the scope boundary so sibling priority cannot decide availability.
+      inherited.clear()
+      for (const [id, prior] of entries) if (prior.state === 'active') inherited.add(id)
+      layer = rule.ruleScope
+    }
     const source = rule.supersedesRuleId ? entries.get(rule.supersedesRuleId) : undefined
     const entry: RuleEntry = { rule, state: 'active', chain: [...(source?.chain ?? []), rule],
       explanation: '适用于当前范围，未被下级规则替换。' }
@@ -124,6 +132,13 @@ export function resolveRules(data: WorldbookData, worldId: string | null, timeli
       continue
     }
     if (!source) continue
+    // An extension cannot implicitly reactivate an ancestor disabled in the intervening world.
+    if (rule.inheritanceMode === 'extend' && !inherited.has(source.rule.id)) {
+      entry.state = 'conflict'
+      entry.explanation = '扩展的来源已停用或被替换，请先核对继承关系。'
+      conflicts.push({ ruleIds: [source.rule.id, rule.id], status: 'unresolved', reason: entry.explanation })
+      continue
+    }
     switch (rule.inheritanceMode) {
       case 'override':
         suppress(source, 'overridden', rule)

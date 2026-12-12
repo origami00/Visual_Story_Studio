@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { LoreFields, LoreProposal, WorldbookData } from './types'
-import { decideProposal, reviewProblem, validateReview, compareLore } from './review'
+import { decideProposal, reviewProblem, validateReview, compareLore, findPublished } from './review'
 
 const fields: LoreFields = {
   name: '南渡津', description: '初雪后封航。', entityType: '地点', worldId: null,
@@ -65,6 +65,12 @@ it('isolates canonical records, source revisions and review identities before di
   expect(() => validateReview({ ...data, proposals: [pending, pending] })).toThrow()
 })
 
+it('rejects unknown review actions and histories newer than the current fact', () => {
+  const history = { id: 'future', projectId: 'p', entityId: 'port', fields, revision: 5, reason: '' }
+  expect(() => validateReview({ ...data, history: [history] })).toThrow(/历史/)
+  expect(() => decideProposal(data, 'ticket', 'other' as never)).toThrow()
+})
+
 it('preserves blank lines, ordered attributes and sources in the author comparison', () => {
   const next = { ...proposal.fields, attributes: [{ name: '旧名', value: '上渡' }], sources: ['🕯'] }
   const rows = compareLore(data, fields, next)
@@ -73,4 +79,24 @@ it('preserves blank lines, ordered attributes and sources in the author comparis
   expect(rows[1].after).toContain('上渡')
   expect(rows[2].before).toBe('渡船日志')
   expect(compareLore(data, fields, fields)).toEqual([])
+})
+
+it('visibly distinguishes worlds that share a label and sources split into separate entries', () => {
+  const worlds = ['a', 'b'].map(id => ({ id, name: '同名', projectId: 'p', revision: 1,
+    worldType: 'main' as const, description: '', parentWorldId: null }))
+  const rows = compareLore({ ...data, worlds }, { ...fields, worldId: 'a', sources: ['甲\n乙'] },
+    { ...fields, worldId: 'b', sources: ['甲', '乙'] })
+  expect(rows.map(row => row.label)).toEqual(['归属世界', '来源'])
+  for (const row of rows) expect(row.before).not.toBe(row.after)
+})
+
+it('follows only the exact published identity or one unambiguous addition, never the queue leader', () => {
+  const old = [{ id: 'existing' }]
+  const rows = [...old, { id: 'later' }]
+  expect(findPublished(old, rows)).toBe('later')
+  const many = [...rows, { id: 'parallel' }]
+  expect(findPublished(old, many)).toBeUndefined()
+  expect(findPublished(old, many, 'later')).toBe('later')
+  expect(findPublished(old, many, 'missing')).toBeUndefined()
+  expect(findPublished(old, many, 'existing')).toBeUndefined()
 })

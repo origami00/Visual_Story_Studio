@@ -11,6 +11,7 @@ type Props = {
   readOnly: boolean
   onSubmit: (change: WorldChange) => void
   onDirtyChange: (dirty: boolean) => void
+  initialId?: string
 }
 type Draft = { id: string | null, fields: WorldFields, base: WorldbookData }
 
@@ -30,8 +31,8 @@ function Calendars({ items, id }: { items: readonly CalendarView[], id: string |
   </section>
 }
 
-export function WorldPanel({ data, disabled, readOnly, onSubmit, onDirtyChange }: Props) {
-  const [selected, select] = useState<string>()
+export function WorldPanel({ data, disabled, readOnly, onSubmit, onDirtyChange, initialId }: Props) {
+  const [selected, select] = useState<string | undefined>(initialId)
   const [draft, setDraft] = useState<Draft>()
   const [error, setError] = useState('')
   const composing = useRef(false)

@@ -49,6 +49,8 @@ export function indexLinks(data: WorldbookData) {
     if (typeof target.type !== 'string' || !Object.hasOwn(targetNames, target.type) || !named(target.name))
       throw new Error('引用目标类型或名称无效。')
     if (target.worldId !== null && !worlds.has(target.worldId)) throw new Error('引用目标所属世界无效。')
+    if ((target.type === 'document' || target.type === 'storyNode') && target.workId === null)
+      throw new Error('文档与故事节点必须属于明确的作品。')
     if (target.workId !== null && (target.type === 'work' ? target.workId !== target.id :
       !targets.has(targetKey('work', target.workId)))) throw new Error('引用目标所属作品无效。')
   }
