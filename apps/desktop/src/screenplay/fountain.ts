@@ -201,6 +201,9 @@ function dialogueText(value: string, warn: Warn) {
 }
 
 function actionText(value: string, warn: Warn) {
+  // Keep complete unsupported notes in their original markup. Forcing them to
+  // Action can make a note visible in readers which would otherwise hide it.
+  if (/^[ \t]*(?:\/\*|\[\[)/.test(value)) return value
   if (!value || value.includes('/*')) return '!' + value
   // A multiline action may contain a second paragraph that looks exactly like
   // a scene or speaker. Force *each* paragraph, including after CRLF breaks.
@@ -218,9 +221,38 @@ function actionText(value: string, warn: Warn) {
 interface Cue {
   name: string
   id?: string
+  placeholder?: boolean
   delivery?: string
   kind?: Kind
   body: string[]
+}
+
+function sameHint(left?: string, right?: string) {
+  if (!left || !right) return false
+  return (unwrap(left.trim()) ?? left.trim()) === (unwrap(right.trim()) ?? right.trim())
+}
+
+function lastHint(cue: Cue) {
+  const last = cue.body.at(-1)
+  return last === undefined ? cue.delivery : unwrap(last)
+}
+
+// An explicit ID must match the active cue before borrowing its display name.
+// A supplied name belongs to this particular line, even after a rename.
+function speakerFor(line: Element, cue: Cue | undefined, mode: Kind, warn: Warn) {
+  const { characterId: id, characterNameSnapshot: snapshot, dialogueType } = line.speech ?? {}
+  const anonymous = dialogueType === 'anonymous'
+  const compatible = !anonymous && !cue?.placeholder &&
+    (id === undefined || (!!id.trim() && id === cue?.id))
+  const name = anonymous ? '' : snapshot !== undefined ? (snapshot.trim() ? snapshot : '') :
+    compatible ? cue?.name || '' : ''
+  if (name) return { name, same: compatible && name === cue?.name, placeholder: false }
+  if (!anonymous && mode !== 'dialogue' && id === undefined && snapshot === undefined) {
+    warn('未署名的画外声音使用类型名称作为人物行，未绑定人物。')
+    return { name: mode === 'voice_over' ? '画外音' : '画外对白', same: false, placeholder: true }
+  }
+  warn('匿名或无法确认人物的对白按动作保留，未沿用上一个人物的姓名。')
+  return { name: '', same: false, placeholder: false }
 }
 
 export function toFountain(lines: Elements): { text: string; warnings: string[] } {
@@ -240,43 +272,38 @@ export function toFountain(lines: Elements): { text: string; warnings: string[] 
     blocks.push([label, ...cue.body].join('\n'))
     cue = undefined
   }
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     const { kind, text, speech } = line
     if (line.readOnly || line.sourceKeys?.length || speech?.characterId) {
       warn('仅导出可见文字。人物关联、来源与引用权限不会写进 Fountain 文件。')
     }
-    if (/\/\*|\*\/|\[\[|\]\]|[*_]/.test(text)) warn(literalWarning)
     if (speech?.dialogueType && speech.dialogueType !== 'normal' &&
       !(speech.dialogueType === 'voice_over' && kind === 'voice_over')) {
       warn('特殊对白类别无法完整还原，请在重新导入后核对。')
     }
     if (kind === 'parenthetical' && cue) {
+      if (!cue.body.length && sameHint(cue.delivery, text)) cue.delivery = undefined
       cue.body.push(wrap(text))
       continue
     }
     if (isDialogue(kind)) {
       const mode = kind === 'dialogue' && speech?.dialogueType === 'voice_over' ? 'voice_over' : kind
-      const differentId = !!(speech?.characterId && cue?.id && speech.characterId !== cue.id)
-      let name: string = speakerText(line) || (!differentId && cue?.name) || ''
-      if (!name && mode !== 'dialogue' && !speech?.characterId) {
-        name = mode === 'voice_over' ? '画外音' : '画外对白'
-        warn('未署名的画外声音使用类型名称作为人物行，未绑定人物。')
-      }
-      const sameSpeaker: boolean = !differentId && cue?.name === name
-      const delivery: string | undefined = speech?.delivery || (sameSpeaker ? cue?.delivery : undefined)
-      if (cue && (!sameSpeaker || (cue.kind && cue.kind !== mode) ||
-        ((cue.kind || cue.delivery) && delivery !== cue.delivery))) {
-        finish()
-      }
+      const { name, same, placeholder } = speakerFor(line, cue, mode, warn)
+      const delivery = speech?.delivery
+      // A blank speech is encoded as two spaces. Grouping it with another
+      // speech would turn a distinct empty element into a line break.
+      const blankBoundary = cue?.kind && (!text || cue.body.at(-1) === '  ')
+      if (cue && (!same || blankBoundary || (cue.kind && cue.kind !== mode) ||
+        (delivery && (cue.kind || cue.delivery) && delivery !== cue.delivery))) finish()
       if (name) {
         if (!cue) {
           warn('已根据对白的姓名快照或声音变化补写独立人物行。')
-          cue = { name, body: [] }
+          cue = { name, placeholder, body: [] }
         }
         cue.id ??= speech?.characterId
-        cue.delivery = delivery
+        if (delivery && !sameHint(lastHint(cue), delivery)) cue.delivery = delivery
         cue.kind = mode
-        if (speech?.parenthetical) {
+        if (speech?.parenthetical && !sameHint(lastHint(cue), speech.parenthetical)) {
           warn('对白内的表演提示将作为独立括注行导出。')
           cue.body.push(wrap(speech.parenthetical))
         } else if (cue.body.length && unwrap(cue.body[cue.body.length - 1]) === undefined) {
@@ -289,7 +316,9 @@ export function toFountain(lines: Elements): { text: string; warnings: string[] 
     finish()
     if (kind === 'character_cue' && speakerText(line).trim()) {
       cue = { name: speakerText(line), id: speech?.characterId, delivery: speech?.delivery, body: [] }
-      if (speech?.parenthetical) {
+      const next = lines[index + 1]
+      if (speech?.parenthetical && !sameHint(cue.delivery, speech.parenthetical) &&
+        !(next?.kind === 'parenthetical' && sameHint(next.text, speech.parenthetical))) {
         warn('人物行内的表演提示将作为独立括注行导出。')
         cue.body.push(wrap(speech.parenthetical))
       }
@@ -299,10 +328,15 @@ export function toFountain(lines: Elements): { text: string; warnings: string[] 
       blocks.push('>' + text)
     } else {
       if (kind !== 'action') warn('缺少人物的对白、孤立提示或特殊格式无法可靠归类，已按动作保留。')
-      const body = [speech?.delivery, speech?.parenthetical, text].filter(Boolean).join('\n')
-      blocks.push(actionText(body, warn))
+      if (speech?.delivery) blocks.push(actionText(wrap(speech.delivery), warn))
+      if (speech?.parenthetical && !sameHint(speech.delivery, speech.parenthetical)) {
+        blocks.push(actionText(wrap(speech.parenthetical), warn))
+      }
+      blocks.push(actionText(text, warn))
     }
   }
   finish()
-  return { text: blocks.join('\n\n'), warnings: [...warnings] }
+  const text = blocks.join('\n\n')
+  if (/\/\*|\*\/|\[\[|\]\]|[*_]/.test(text)) warn(literalWarning)
+  return { text, warnings: [...warnings] }
 }

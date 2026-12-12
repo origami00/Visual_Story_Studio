@@ -94,6 +94,69 @@ describe('Fountain import', () => {
 })
 
 describe('Fountain export', () => {
+  it.each([
+    { dialogueType: 'anonymous' as const },
+    { dialogueType: 'anonymous' as const, characterNameSnapshot: '甲', characterId: 'hidden-A' },
+    { characterId: 'hidden-B' },
+    { characterNameSnapshot: '  ' },
+  ])('never borrows the previous cue for an anonymous or unresolved speaker %o', speech => {
+    const result = toFountain([
+      { key: 'cue', kind: 'character_cue', text: '甲', speech: { delivery: '小声' } },
+      { key: 'd', kind: 'dialogue', text: '谁在那里？', speech },
+    ])
+    expect(result.text).not.toContain('hidden-')
+    expect(result.warnings.join('')).toContain('人物')
+    const last = parse(result.text).lines.at(-1)
+    expect(last).toMatchObject({ kind: 'action', text: '谁在那里？' })
+    expect(last?.speech).toBeUndefined()
+    expect(result.text.match(/小声/g)).toHaveLength(1)
+  })
+
+  it('keeps the name snapshot of a line even if its linked character has since been renamed', () => {
+    const id = 'hidden-id'
+    const result = toFountain([
+      { key: 'c', kind: 'character_cue', text: '新名', speech: { characterId: id, delivery: '低声' } },
+      { key: 'd', kind: 'dialogue', text: '按当时姓名。', speech: { characterId: id, characterNameSnapshot: '旧名' } },
+      { key: 'e', kind: 'voice_over', text: '同一人物。', speech: { characterId: id } },
+    ])
+    expect(result.text).not.toContain(id)
+    expect(result.text.match(/低声/g)).toHaveLength(1)
+    const speeches = parse(result.text).lines.filter(l => l.kind === 'dialogue' || l.kind === 'voice_over')
+    expect(speeches.map(l => l.speech?.characterNameSnapshot)).toEqual(['旧名', '旧名'])
+    expect(speeches.every(l => l.speech?.characterId === undefined)).toBe(true)
+  })
+
+  it('does not fold an empty spoken line into the next speech or consume it as a direction', () => {
+    const result = toFountain([
+      { key: 'c', kind: 'character_cue', text: '甲' },
+      { key: 'd', kind: 'dialogue', text: '' },
+      { key: 'e', kind: 'dialogue', text: '出发。' },
+      { key: 'f', kind: 'dialogue', text: '' },
+      { key: 'g', kind: 'dialogue', text: '', speech: { dialogueType: 'anonymous', parenthetical: '吸气' } },
+    ])
+    const lines = parse(result.text).lines
+    expect(lines.filter(l => l.kind === 'dialogue').map(l => l.text)).toEqual(['', '出发。', ''])
+    expect(lines.at(-1)).toMatchObject({ kind: 'action', text: '' })
+    expect(result.text).toContain('吸气')
+  })
+
+  it('emits adjacent duplicate metadata once, respects authored repeats and keeps hidden notes literal', () => {
+    const hidden = '/*\n\n@另一位\n秘密台词\n\n*/'
+    const result = toFountain([
+      { key: 'cue', kind: 'character_cue', text: '甲', speech: { parenthetical: '沉默' } },
+      { key: 'a', kind: 'parenthetical', text: '沉默' },
+      { key: 'b', kind: 'parenthetical', text: '沉默' },
+      { key: 'c', kind: 'dialogue', text: '见过。', speech: { parenthetical: '（沉默）' } },
+      { key: 'd', kind: 'action', text: '[[内部备注]]' },
+      { key: 'e', kind: 'action', text: hidden },
+    ])
+    expect(result.text.match(/沉默/g)).toHaveLength(2)
+    expect(result.text).toContain('\n\n[[内部备注]]\n\n' + hidden)
+    expect(result.text.match(/秘密台词/g)).toHaveLength(1)
+    expect(result.warnings.join('')).not.toMatch(/内部备注|秘密台词/)
+    expect(parse(result.text).lines.at(-1)).toMatchObject({ kind: 'action', text: hidden })
+  })
+
   it('writes only display text and never binds two characters called 严宁', () => {
     const lines: Elements = ['hidden-A', 'hidden-B'].map(id => ({
       key: 'internal-' + id, sourceKeys: ['private-key'], readOnly: true,
