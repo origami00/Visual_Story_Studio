@@ -33,6 +33,14 @@ it('accepts namesakes in different worlds but requires the exact target type in 
     { ...data.targets[2], id: 'extra', projectId: 'foreign' }] })).toThrow(/项目/)
 })
 
+it('requires an explicit work for a story node or document, including unused choices', () => {
+  const data = sample()
+  for (const type of ['document', 'storyNode'] as const) {
+    const target = { ...data.targets[2], type, workId: null }
+    expect(() => validateLinks({ ...data, targets: [target], usages: [] })).toThrow(/作品/)
+  }
+})
+
 it('rejects ambiguous, self-referential or dangling links without mutating the source', () => {
   const data = sample()
   const relation = data.relations[0]

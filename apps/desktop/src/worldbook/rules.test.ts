@@ -31,6 +31,14 @@ function book(...rules: SettingRule[]): WorldbookData {
   }
 }
 
+it('flags a timeline extension of an ancestor that the selected world has already disabled', () => {
+  const disabled = { ...local, inheritanceMode: 'disable' as const }
+  const extension = { ...future, supersedesRuleId: root.id }
+  const result = resolveRules(book(extension, disabled, root), 'port', 'dawn')
+  expect(result.effective).toEqual([])
+  expect(result.conflicts.find(c => c.ruleIds.includes(extension.id))?.status).toBe('unresolved')
+})
+
 it('inherits project defaults, isolates other worlds and keeps only the selected timeline', () => {
   const world = { ...local, inheritanceMode: 'inherit' as const, supersedesRuleId: null }
   const line = { ...future, inheritanceMode: 'inherit' as const, supersedesRuleId: null }

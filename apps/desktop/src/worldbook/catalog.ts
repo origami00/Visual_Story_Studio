@@ -71,10 +71,10 @@ function content(value: string) {
   return typeof value === 'string' && !/[\0\p{Cs}]/u.test(value)
 }
 
-export function validateLore(data: WorldbookData, fields: LoreFields): void {
+export function validateLore(data: WorldbookData, fields: LoreFields, names = worldNames(data)): void {
   if (!label(fields.name)) throw new Error('请填写有效的设定名称。')
   if (!label(fields.entityType)) throw new Error('请选择或填写设定分类。')
-  if (fields.worldId !== null && (!label(fields.worldId) || !worldNames(data).get(fields.worldId)))
+  if (fields.worldId !== null && (!label(fields.worldId) || !names.get(fields.worldId)))
     throw new Error('归属世界不存在或已失效，请重新选择。')
   if (!content(fields.description)) throw new Error('设定描述包含无效字符。')
   const keys = new Set<string>()

@@ -1,0 +1,107 @@
+.wb-book {
+  container: worldbook / inline-size;
+  display: flex; flex-direction: column; flex: 1; overflow: hidden;
+  height: 100%; width: 100%; min-height: 0; min-width: 0;
+  background: var(--canvas); color: var(--ink);
+}
+.wb-book[hidden] { display: none }
+.wb-body, .wb-content, .wb-index {
+  display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0;
+}
+.wb-tabs, .wb-sections, .wb-caption, .wb-status, .wb-notice, .wb-row, .wb-actions, .wb-heading {
+  display: flex; align-items: center; gap: 8px; min-width: 0; flex: none;
+}
+.wb-tabs, .wb-sections {
+  gap: 2px; overflow-x: auto; padding: 4px 7px 0; background: var(--top); border-bottom: 1px solid var(--line);
+}
+.wb-tabs button, .wb-sections button {
+  padding: 0 14px; height: 33px; font-size: 13px; color: var(--soft); border-radius: 3px 3px 0 0;
+}
+.wb-tabs button[aria-pressed=true], .wb-sections button[aria-pressed=true] {
+  background: var(--panel); color: var(--strong); box-shadow: inset 0 2px var(--ring);
+}
+.wb-tabs button b { font: 11px var(--mono); background: var(--bar); padding: 1px 4px; border-radius: 3px }
+.wb-tabs button:first-child svg { color: var(--orange) }
+.wb-split {
+  display: grid; grid-template-columns: clamp(240px, 27%, 348px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr); min-height: 0; flex: 1;
+}
+.wb-index { background: var(--panel); border-inline-end: 1px solid var(--line) }
+.wb-options { display: grid; gap: 6px; padding: 10px; font-size: 12px }
+.wb-options > div { display: grid; grid-template-columns: 1fr 1fr; gap: 6px }
+.wb-options select, .wb-row select, .wb-search {
+  background: var(--input); border: 1px solid var(--rule); border-radius: 3px;
+  width: 100%; padding: 0 6px; height: 28px;
+}
+.wb-row select { width: auto; max-width: 180px }
+.wb-search { display: flex; align-items: center; gap: 6px; color: var(--muted) }
+.wb-search:focus-within { outline: 2px solid var(--ring); outline-offset: -2px }
+.wb-search input { width: 100%; color: var(--strong); outline: none }
+.wb-search input::placeholder { color: var(--muted) }
+.wb-backup { flex: none; padding: 8px; background: var(--input); resize: vertical; white-space: pre-wrap }
+.wb-scroll { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain }
+.wb-caption, .wb-heading { justify-content: space-between; background: var(--bar); padding: 7px 12px }
+.wb-caption { font-size: 12px; color: var(--soft); min-height: 34px }
+.wb-caption button { color: var(--strong); padding: 2px 4px }
+.wb-entry {
+  display: grid; width: 100%; text-align: left; align-items: center; font-size: 13px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 2px 8px; border-radius: 0;
+  border-bottom: 1px solid var(--rule); padding: 10px 12px;
+}
+.wb-entry strong, .wb-entry span, .wb-entry small, .wb-heading h2, .wb-heading small {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.wb-entry small { max-width: 8em }
+.wb-entry span { grid-column: 1 / -1; font-size: 12px; color: var(--soft) }
+.wb-entry .wb-flag { color: var(--orange) }
+.wb-entry[aria-pressed=true], .wb-entry[aria-pressed=true]:enabled:hover {
+  background: color-mix(in srgb, var(--select) 40%, var(--panel)); box-shadow: inset 3px 0 var(--ring);
+}
+.wb-heading { flex-wrap: wrap; min-height: 48px; padding: 12px 18px; background: var(--panel) }
+.wb-heading > div { min-width: 0; flex: 1 1 150px }
+.wb-heading h2 { font-size: 18px; color: var(--strong); user-select: text }
+.wb-heading small { display: block }
+.wb-heading > span { color: var(--soft); font-size: 12px }
+.wb-heading .wb-confirmed { display: flex; align-items: center; gap: 5px; color: var(--green) }
+.wb-sections { padding: 0 10px; background: var(--panel) }
+.wb-sections button { height: 30px; font-size: 12px; padding-inline: 10px }
+.wb-sections button[aria-pressed=true] { background: var(--canvas); box-shadow: inset 0 -2px var(--ring) }
+.wb-page { padding: 20px; color: var(--ink); overflow-wrap: anywhere; user-select: text }
+.wb-page h3 { font-weight: 600; font-size: 12px; margin: 0 0 8px; color: var(--soft) }
+.wb-details h3:not(:first-child) { margin-top: 24px }
+.wb-details p { max-width: 70em; line-height: 1.9; white-space: pre-wrap; font-size: 14px }
+.wb-details dl { max-width: 80em; border-block-start: 1px solid var(--rule) }
+.wb-details dl > div { display: grid; grid-template-columns: minmax(70px, 24%) minmax(0, 1fr); border-bottom: 1px solid var(--rule) }
+.wb-details dt, .wb-details dd { padding: 8px; white-space: pre-wrap }
+.wb-details dt { background: var(--panel); color: var(--soft) }
+.wb-details ol { margin: 0; padding-left: 21px; color: var(--copy); white-space: pre-wrap; line-height: 1.8 }
+.wb-details li::marker { color: var(--ring); font: 12px var(--mono) }
+.wb-diff-head, .wb-diff { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+.wb-diff-head b { color: var(--soft); font-weight: 500 }
+.wb-diff-head b:last-child { color: var(--ring) }
+.wb-changes h3 { margin: 17px 0 5px }
+.wb-diff p { padding: 10px; white-space: pre-wrap; background: var(--panel); border-left: 2px solid var(--rule) }
+.wb-diff p:last-child { border-color: var(--ring); background: color-mix(in srgb, var(--select) 18%, var(--panel)) }
+.wb-reason { margin: 14px 0; color: var(--soft) }
+.wb-status, .wb-actions, .wb-notice, .wb-row { flex-wrap: wrap; justify-content: space-between }
+.wb-status { padding: 3px 10px; color: var(--soft); background: var(--panel); border-top: 1px solid var(--line); font-size: 12px }
+.wb-notice { background: var(--bar); color: var(--orange); padding: 6px 12px; overflow-wrap: anywhere }
+.wb-actions { border-top: 1px solid var(--line); background: var(--panel); padding: 9px 12px; justify-content: flex-end }
+.wb-actions span { flex: 1 1 200px; color: var(--soft) }
+.wb-actions button, .wb-heading button, .wb-row button, .wb-notice button {
+  background: var(--bar); color: var(--ink); border: 1px solid var(--line); padding: 5px 10px;
+}
+.wb-actions .wb-primary { background: var(--blue); color: #fff }
+.wb-actions .wb-primary:enabled:hover { background: var(--select) }
+.wb-empty { color: var(--soft); text-align: center; padding: 30px 12px }
+@container worldbook (max-width: 640px) {
+  .wb-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(150px, 33%) minmax(0, 1fr) }
+  .wb-index { border-bottom: 1px solid var(--line) }
+  .wb-options { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 6px; gap: 4px }
+  .wb-options > div { grid-column: 1 / -1 }
+  .wb-tabs button { padding: 0 7px; font-size: 12px }
+  .wb-tabs svg { display: none }
+  .wb-heading, .wb-page { padding: 9px }
+  .wb-heading h2 { font-size: 15px }
+  .wb-entry { padding: 5px 10px }
+}
