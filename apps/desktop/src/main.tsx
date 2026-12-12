@@ -10,6 +10,7 @@ import { Empty, Library, NewProject, NewWork } from './Library'
 import { Writing, saveLabels } from './Writing'
 import { EditorActivation } from './Desk'
 import { RecoveryDialog } from './RecoveryDialog'
+import { ExportDialog } from './ExportDialog'
 import type { StructuralChange } from './historyApi'
 import './studio.css'
 
@@ -34,7 +35,10 @@ function Studio() {
   const draft = project?.drafts?.[0]
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft
+  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.exporting
+  function showExport() {
+    if (work && !busy && (!modal || popup === 'commands')) void writer.prepareExport()
+  }
   function historyAction(intent:'toggle'|'name') {
     if (!work || busy || writer.composing.current ||
         (popup !== 'commands' && (modal || document.querySelector('dialog[open]')))) return
@@ -138,6 +142,7 @@ function Studio() {
     ...(work ? [
       {label:'保存正文',icon:'save' as const,key:'Ctrl S',execute:()=>void writer.saveNow(), separate:true},
       {label:'创建命名版本',icon:'tag' as const,key:'Ctrl Alt S',execute:()=>historyAction('name')},
+      {label:'导出作品',icon:'download' as const,key:'Ctrl Shift E',execute:showExport},
       {label:'另存本章副本',icon:'download' as const,key:'Ctrl Shift S',execute:()=>void writer.exportDraft()},
     ] : []),
     ...(project ? [{label:'关闭项目',icon:'folder' as const, separate:true, execute:leaveProject}] : []),
@@ -200,6 +205,7 @@ function Studio() {
         if (e.ctrlKey && code==='KeyS') execute=e.altKey?()=>historyAction('name'):e.shiftKey?()=>void writer.exportDraft():()=>void writer.saveNow()
         if (e.ctrlKey && !e.altKey && !e.shiftKey && code==='KeyH') execute=()=>historyAction('toggle')
         if (e.ctrlKey && e.altKey && code==='KeyZ') execute=confirmStructure
+        if (e.ctrlKey && e.shiftKey && !e.altKey && code==='KeyE') execute=showExport
         if (e.ctrlKey && code==='KeyF') execute=()=>findInText(true)
         if (e.ctrlKey && ['Equal','NumpadAdd'].includes(code)) execute=view[2].execute
         if (e.ctrlKey && ['Minus','NumpadSubtract'].includes(code)) execute=view[3].execute
@@ -243,6 +249,10 @@ function Studio() {
         <button aria-pressed={!!work && !overview} onClick={()=>work?activateEditor():create()}><Icon name="pen" size={14}/>写作</button>
       </nav>}
       {work && <div className="version-actions">
+        <button className="work-export" data-testid="open-export" aria-label="导出作品"
+          title={'导出「' + work.title + '」　Ctrl+Shift+E'} onClick={showExport} disabled={!!busy}>
+          <Icon name="download" size={15}/><span>导出作品</span>
+        </button>
         <button data-testid="open-history" title="版本历史　Ctrl+H" aria-pressed={historyVisible && !overview}
           onClick={()=>historyAction('toggle')} disabled={!!busy}><Icon name="history" size={15}/>版本历史</button>
         <button className="tool" aria-label="创建命名版本" title="创建命名版本　Ctrl+Alt+S"
@@ -258,7 +268,7 @@ function Studio() {
       <button className="tool" aria-label="搜索命令" title="搜索命令　F3" onClick={()=>open('commands')}><Icon name="search"/></button>
       <button className="tool" aria-label="操作与快捷键" title="操作与快捷键　F1" onClick={()=>open('help')}><Icon name="keyboard"/></button>
     </header>}
-    <div className="stage" inert={!!busy}>
+    <div className="stage" inert={!!busy || writer.exporting}>
       {!project ? <Library writer={writer} create={create} help={()=>open('help')}/> : !work ?
         <Empty create={create} writer={writer}/> :
         <EditorActivation.Provider value={activation.sequence}>
@@ -286,9 +296,11 @@ function Studio() {
         <span role="status">{saveLabels[saving.status]}</span>
         {saving.status==='clean' && <time>{stamp(work.updatedAt)}</time>}
       </button>}
-      <span className="scope">vss　·　版本历史开发版</span>
+      <span className="scope">vss　·　作品导出开发版</span>
     </footer>
 
+    {writer.exporting && project && work && chapter && <ExportDialog projectId={project.id}
+      work={work} currentId={chapter.id} onClose={writer.finishExport}/>}
     {draft && recoveryWork && recoveryChapter && <RecoveryDialog draft={draft} work={recoveryWork}
       chapter={recoveryChapter} busy={!!busy} onResolve={writer.resolveDraft} onLater={leaveProject}/>}
     {structure && work && <Dialog title={(structure.redo?'重做':'撤销')+structure.name} busy={!!busy}

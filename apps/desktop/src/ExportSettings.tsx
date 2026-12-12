@@ -23,7 +23,7 @@ export function ExportSettings({ options, onChange }: {
       <select value={options.format} onChange={e => setFormat(e.target.value as ExportFormat)}>
         <option value="txt">纯文本（UTF-8 TXT）</option><option value="markdown">Markdown（.md）</option>
         <option value="docx">Word 文档（.docx）</option><option value="html">HTML 阅读稿</option>
-        <option value="epub">EPUB 电子书</option>
+        <option value="epub">EPUB 电子书</option><option value="pdf">PDF 打印稿（A4）</option>
       </select>
     </label>
     <label className="export-settings-field">文件名

@@ -31,6 +31,8 @@ export function useWriter() {
   const [historyRefresh, refreshHistory] = useState(0)
   const [reversible, setReversible] = useState<{ view:number; revision:number; action:StructuralChange }>()
   const pendingHistory = useRef(false)
+  const [exporting, showExport] = useState(false)
+  const exportOpen = useRef(false)
   const exported = useRef<{ hash:string; path:string } | undefined>(undefined)
   const [busy, setBusy] = useState('')
   const [problem, setError] = useState<string | SaveState>('')
@@ -381,6 +383,23 @@ export function useWriter() {
     }
     return saved
   }
+  function prepareExport() {
+    return run('正在确认正文已保存', async () => {
+      const current = session.current
+      if (!current?.work || !active(current) || exportOpen.current) return false
+      if (!await flush(true) || current !== session.current || composing.current) return false
+      if (current.saver?.state.status !== 'clean' || current.work.revision !== current.saver.state.revision)
+        throw new Error('正文尚未保存，请保存成功后再导出。')
+      return true
+    }, () => {
+      exportOpen.current = true
+      showExport(true)
+    })
+  }
+  function finishExport() {
+    exportOpen.current = false
+    showExport(false)
+  }
   function exportDraft() {
     return run('正在另存副本', async () => {
       const current = session.current
@@ -424,6 +443,10 @@ export function useWriter() {
   close.current = () => {
     if (quitConfirmed.current) return
     if (transition.current) { queuedExit.current = true; return }
+    if (exportOpen.current) {
+      setMessage('请先完成或取消导出，关闭导出面板后再退出。')
+      return
+    }
     if (pendingHistory.current) {
       setMessage('请先完成版本操作或关闭对话框，再退出。')
       return
@@ -438,6 +461,7 @@ export function useWriter() {
   }
 
   return {
+    prepareExport, finishExport, exporting,
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit,
     checkpoint, historyRefresh, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
     undo: saving.status === 'clean' && reversible?.view===view && reversible.revision===work?.revision ? reversible.action : undefined,

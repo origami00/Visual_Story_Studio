@@ -14,7 +14,7 @@ function preferences(value: unknown): Omit<ExportOptions, 'fileStem'> {
   const data = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
   const flag = (name: 'split' | 'includeWork' | 'includeChapter' | 'indent' | 'bom') =>
     typeof data[name] === 'boolean' ? data[name] : defaults[name]
-  const format = allowed(data.format, ['txt', 'markdown', 'docx', 'html', 'epub'], defaults.format)
+  const format = allowed(data.format, ['txt', 'markdown', 'docx', 'html', 'epub', 'pdf'], defaults.format)
   return {
     format, split: flag('split'), includeWork: flag('includeWork'), includeChapter: flag('includeChapter'),
     separation: allowed(data.separation, ['none', 'blank', 'rule', 'page'], defaults.separation),
