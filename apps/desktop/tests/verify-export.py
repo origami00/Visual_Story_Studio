@@ -179,9 +179,19 @@ def verify_docx(data, work, chapters, options):
     paragraphs = []
     rules = 0
     pages = 0
+    actual_page_breaks, expected_page_breaks = [], []
+    styles = xml(z.read('word/styles.xml'))
+    east_asian = styles.find('.//' + W + 'docDefaults//' + W + 'rFonts')
+    require(east_asian is not None and east_asian.get(W + 'eastAsia') == '宋体', 'DOCX body CJK font')
+    for level in (1, 2):
+        tag = next((style for style in styles.findall(W + 'style') if style.get(W + 'styleId') == 'Heading' + str(level)), None)
+        require(tag is not None and tag.find('.//' + W + 'outlineLvl').get(W + 'val') == str(level-1), 'DOCX outline depth')
+        require(tag.find('.//' + W + 'rFonts').get(W + 'eastAsia') == '黑体', 'DOCX heading CJK font')
     for p in body.findall(W + 'p'):
         rules += int(p.find(W + 'pPr/' + W + 'pBdr/' + W + 'bottom') is not None)
-        pages += int(p.find(W + 'pPr/' + W + 'pageBreakBefore') is not None)
+        if p.find(W + 'pPr/' + W + 'pageBreakBefore') is not None:
+            pages += 1
+            actual_page_breaks.append(len(paragraphs))
         text = []
         for e in p.iter():
             if e.tag == W + 't':
@@ -198,6 +208,8 @@ def verify_docx(data, work, chapters, options):
         expected.append(('Heading1', re.sub(r'\r\n|\r', '\n', work)))
     for index, c in enumerate(chapters):
         if index:
+            if options['separation'] == 'page':
+                expected_page_breaks.append(len(expected))
             if options['separation'] == 'blank':
                 expected.append(('', ''))
             elif options['separation'] == 'rule':
@@ -205,6 +217,7 @@ def verify_docx(data, work, chapters, options):
         if options['includeChapter']:
             expected.append(('Heading2' if options['includeWork'] else 'Heading1', re.sub(r'\r\n|\r', '\n', c['title'])))
         expected.extend(('', s) for s in re.split(r'\r\n|\r|\n', prose(c['text'], options)))
+    require(actual_page_breaks == expected_page_breaks, 'DOCX break not on the first paragraph of its chapter')
     require(paragraphs == expected, 'DOCX paragraph/title/text sequence mismatch: %r != %r' % (paragraphs, expected))
     require(rules == (len(chapters) - 1 if options['separation'] == 'rule' else 0), 'DOCX separator rule count')
     require(pages == (len(chapters) - 1 if options['separation'] == 'page' else 0), 'DOCX pagination count')
@@ -226,16 +239,31 @@ def safe_file(root, relative):
     return path
 
 
-def verify(manifest_path):
+def verify(manifest_path, stage_only=False):
     raw = manifest_path.read_bytes()
     require(not raw.startswith(b'\xef\xbb\xbf'), 'manifest BOM forbidden')
     m = json.loads(raw.decode('utf-8', errors='strict'))
     require(m.get('schema') == 1 and str(uuid.UUID(m['exercise'])) == m['exercise'], 'manifest schema/exercise')
     root = manifest_path.parent
     results = json.loads((root / 'results.json').read_text(encoding='utf-8'))
-    require(results.get('complete') is True and results.get('exercise') == m['exercise'], 'UI exercise incomplete/mismatched')
+    require(results.get('exercise') == m['exercise'] and results.get('mode') in ('export', 'export-scale'), 'UI exercise identity mismatch')
+    if not stage_only:
+        require(results.get('complete') is True, 'UI exercise incomplete')
+    # The five-file-format milestone is independently sealed before the separate
+    # print-to-PDF run. Never treat completion of that milestone as PDF success.
+    five = json.loads((root / 'five-formats.json').read_text(encoding='utf-8'))
+    require(five.get('complete') is True and five.get('exercise') == m['exercise']
+            and five['exeSha256'] == results['exeSha256']
+            and five['manifestSha256'] == digest(raw), 'incomplete, changed or mismatched five-format evidence')
+    require(results.get('export', {}).get('complete') is True and
+            results['export']['manifestSha256'] == digest(raw), 'missing UI manifest hash')
+    require(any(item['label'] == 'reopened' for item in five['disk']) and
+            all(item['sha256'] == five['databaseHash'] for item in five['disk']), 'database changed on restart')
+    require({item['name'] for item in five['writes']} == {item['name'] for item in m['cases']},
+            'write/manifest case mismatch')
     require(isinstance(m.get('work'), str) and isinstance(m.get('cases'), list) and m['cases'], 'manifest work/cases')
-    report = {'schema': 1, 'exercise': m['exercise'], 'complete': False, 'cases': []}
+    report = {'schema': 1, 'exercise': m['exercise'], 'scope': 'five-formats', 'exeSha256': five['exeSha256'],
+              'uiRunComplete': results.get('complete') is True, 'complete': False, 'cases': []}
     seen_paths, seen_names, formats = set(), set(), set()
     for case in m['cases']:
         result = {'name': case.get('name'), 'valid': False}
@@ -334,8 +362,9 @@ if __name__ == '__main__':
         unittest.main(argv=[sys.argv[0]])
     else:
         try:
-            require(len(sys.argv) == 2, 'usage: verify-export.py export-manifest.json')
-            report = verify(Path(sys.argv[1]).absolute())
+            stage_only = len(sys.argv) == 3 and sys.argv[1] == '--five-only'
+            require(len(sys.argv) == 2 or stage_only, 'usage: verify-export.py [--five-only] export-manifest.json')
+            report = verify(Path(sys.argv[-1]).absolute(), stage_only)
         except Exception as error:
             report = {'schema': 1, 'complete': False, 'error': str(error)}
         print(json.dumps(report, ensure_ascii=False, indent=2))

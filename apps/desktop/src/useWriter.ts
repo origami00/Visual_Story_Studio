@@ -33,6 +33,7 @@ export function useWriter() {
   const pendingHistory = useRef(false)
   const [exporting, showExport] = useState(false)
   const exportOpen = useRef(false)
+  const exportOrigin = useRef<HTMLElement | null>(null)
   const exported = useRef<{ hash:string; path:string } | undefined>(undefined)
   const [busy, setBusy] = useState('')
   const [problem, setError] = useState<string | SaveState>('')
@@ -384,6 +385,7 @@ export function useWriter() {
     return saved
   }
   function prepareExport() {
+    const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null
     return run('正在确认正文已保存', async () => {
       const current = session.current
       if (!current?.work || !active(current) || exportOpen.current) return false
@@ -392,6 +394,7 @@ export function useWriter() {
         throw new Error('正文尚未保存，请保存成功后再导出。')
       return true
     }, () => {
+      exportOrigin.current = origin
       exportOpen.current = true
       showExport(true)
     })
@@ -399,6 +402,14 @@ export function useWriter() {
   function finishExport() {
     exportOpen.current = false
     showExport(false)
+    setMessage('')
+    const previous = exportOrigin.current
+    exportOrigin.current = null
+    requestAnimationFrame(() => {
+      if (transition.current || document.querySelector('dialog[open]')) return
+      const target = previous?.isConnected && previous !== document.body ? previous : field.current
+      target?.focus({preventScroll:true})
+    })
   }
   function exportDraft() {
     return run('正在另存副本', async () => {

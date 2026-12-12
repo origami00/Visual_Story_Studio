@@ -339,8 +339,25 @@ async function closeDialog(modal) {
 }
 
 async function finish(modal) {
+  const done = by(modal, 'heading', '导出完成')
+  const isPdf = await by(modal, 'combobox', '导出格式').inputValue() === 'pdf'
+  const marker = modal.locator('.export-progress span')
+  const alert = modal.locator('.export-error')
   await by(modal, 'button', '开始导出').click()
-  await by(modal, 'heading', '导出完成').waitFor({ timeout: 120000 })
+  // Native PDF readiness and printing have a joint 180 s deadline. Report the
+  // actual failed stage, including the first error, before the driver times out.
+  const deadline = Date.now() + (isPdf ? 195000 : 120000)
+  let latest = ''
+  while (!await done.isVisible()) {
+    if (await alert.count() && !await marker.count() && !await done.isVisible()) {
+      throw new Error('Export failed: ' + await alert.first().textContent())
+    }
+    const text = (await marker.allTextContents()).join(' ')
+    if (isPdf && text && text !== latest) console.log('PDF stage', text)
+    if (text) latest = text
+    if (Date.now() > deadline) throw new Error('Export timed out during ' + latest)
+    await new Promise(resolve => setTimeout(resolve, 160))
+  }
   assert.ok(await by(modal, 'button', '打开所在文件夹').isEnabled())
 }
 
@@ -353,6 +370,42 @@ async function checkDatabase(ctx, expectedHash, label) {
 
 // The race happens after a real clean preview. Use the sibling sentinel
 // directory, keeping the verifier's output tree free of unrelated files.
+// The footer must be operable before Playwright scrolls or clicks a control.
+// A CDP override only models layout in a real WebView2, not a second monitor.
+async function inspectLayout(ctx, name, simulation = null) {
+  const session = simulation && await ctx.page.context().newCDPSession(ctx.page)
+  try {
+    if (session) await session.send('Emulation.setDeviceMetricsOverride', { ...simulation, mobile: false })
+    const layout = await dialog(ctx).evaluate(async panel => {
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+      const area = panel.getBoundingClientRect()
+      const controls = [...panel.querySelectorAll('.export-footer button,.export-footer input,.export-head button')]
+      return {
+        width: innerWidth, height: innerHeight, scale: devicePixelRatio, theme: panel.closest('.studio').dataset.theme,
+        overflow: panel.scrollWidth - panel.clientWidth,
+        controls: controls.map(el => {
+          const r = el.getBoundingClientRect()
+          const hit = document.elementFromPoint(r.x + r.width/2, r.y + r.height/2)
+          return { text: el.textContent || el.type, x:r.x, y:r.y, width:r.width, height:r.height,
+            inside: r.width>0 && r.height>0 && r.left>=Math.max(area.left,0)-1 &&
+              r.right<=Math.min(area.right,innerWidth)+1 && r.top>=Math.max(area.top,0)-1 &&
+              r.bottom<=Math.min(area.bottom,innerHeight)+1 && (el===hit || el.contains(hit)) }
+        }),
+      }
+    })
+    ;(ctx.evidence.export.layouts ??= []).push({ name, simulation, ...layout })
+    if (simulation) await ctx.snap(name)
+    assert.ok(layout.controls.some(c => c.text === '开始导出'))
+    assert.ok(layout.controls.every(c => c.inside), JSON.stringify(layout))
+    assert.ok(layout.overflow <= 1, JSON.stringify(layout))
+  } finally {
+    if (session) {
+      await session.send('Emulation.clearDeviceMetricsOverride')
+      await session.detach()
+    }
+  }
+}
+
 async function conflict(ctx, book) {
   const modal = dialog(ctx)
   const folder = join(ctx.root, '已有内容')
@@ -378,7 +431,12 @@ async function conflict(ctx, book) {
   assert.ok(!await consent.isChecked() && await start.isDisabled())
   assert.equal((await bytes(file)).toString('utf8'), original)
   assert.deepEqual((await readdir(folder)).sort(), ['unrelated.txt', names[0]].sort())
+  await inspectLayout(ctx, 'conflict')
   await ctx.snap('export-03-conflict')
+  if (ctx.evidence.mode === 'export') {
+    await inspectLayout(ctx, 'export-04-conflict-narrow', {width: 750, height: 510, deviceScaleFactor: 1})
+    await inspectLayout(ctx, 'export-05-conflict-zoom', {width: 1180, height: 720, deviceScaleFactor: 2})
+  }
   // An old confirmation must not authorize a later query, even for the
   // same name and bytes. Only a new explicit check may enable replacement.
   await consent.check()
@@ -389,6 +447,7 @@ async function conflict(ctx, book) {
   await consent.waitFor()
   assert.ok(!await consent.isChecked() && await start.isDisabled())
   await consent.check()
+  await inspectLayout(ctx, 'replacement-confirmed')
   await finish(modal)
   assert.equal(await local(folder, true), identity)
   assert.equal((await bytes(file)).toString('utf8'), chapters[0].text)
@@ -396,6 +455,8 @@ async function conflict(ctx, book) {
   const files = await readdir(folder)
   const backups = files.filter(name => /^\.vss-export-recovery-.+\.bak$/.test(name))
   assert.equal(backups.length, 1)
+  assert.ok((await modal.locator('.export-backup').textContent()).endsWith(backups[0]))
+  await ctx.snap('export-06-recovery-path')
   assert.equal(files.length, 3)
   const preserved = await bytes(join(folder, leaf(backups[0])))
   assert.equal(preserved.toString('utf8'), original)
@@ -467,6 +528,7 @@ async function publish(ctx, book, name, scope, settings, folder = ctx.exportsDir
     const details = modal.getByTestId('export-files')
     if (!await details.evaluate(el => el.open)) await details.locator('summary').click()
   }
+  await inspectLayout(ctx, name)
   await ctx.snap('export-preview-' + name)
   const started = Date.now()
   await finish(modal)

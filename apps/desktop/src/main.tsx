@@ -300,7 +300,7 @@ function Studio() {
     </footer>
 
     {writer.exporting && project && work && chapter && <ExportDialog projectId={project.id}
-      work={work} currentId={chapter.id} onClose={writer.finishExport}/>}
+      work={work} currentId={chapter.id} closeNotice={writer.message} onClose={writer.finishExport}/>}
     {draft && recoveryWork && recoveryChapter && <RecoveryDialog draft={draft} work={recoveryWork}
       chapter={recoveryChapter} busy={!!busy} onResolve={writer.resolveDraft} onLater={leaveProject}/>}
     {structure && work && <Dialog title={(structure.redo?'重做':'撤销')+structure.name} busy={!!busy}

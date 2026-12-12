@@ -83,7 +83,7 @@ try {
     $manifestPath = [IO.Path]::GetFullPath($Manifest)
     Assert-That ($manifestPath -notlike '*:*:*' -and -not $manifestPath.StartsWith('\\')) 'Local path required; streams forbidden'
     Assert-OrdinaryPath $manifestPath $true
-    $root = Split-Path -LiteralPath $manifestPath -Parent
+    $root = [IO.Path]::GetDirectoryName($manifestPath)
     Assert-That ((Split-Path -Leaf $root) -match '^vss-writing-([0-9a-f-]{36})$') 'Fresh isolated UUID evidence directory required'
     $directoryExercise = $Matches[1]
     $m = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -94,7 +94,7 @@ try {
     $ui = Get-Content -LiteralPath (Join-Path $root 'results.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $parsed = Get-Content -LiteralPath (Join-Path $root 'export-verification.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     Assert-That ($ui.complete -eq $true -and $ui.exercise -ceq $m.exercise -and $ui.mode -in @('export','export-scale')) 'UI export exercise incomplete'
-    Assert-That ($parsed.complete -eq $true -and $parsed.exercise -ceq $m.exercise) 'Independent parser verification required'
+    Assert-That ($parsed.complete -eq $true -and $parsed.uiRunComplete -eq $true -and $parsed.exercise -ceq $m.exercise -and $parsed.exeSha256 -ceq $ui.exeSha256) 'Independent parser verification required'
     $reportPath = Join-Path $root 'word-export-verification.json'
     Assert-That (-not (Test-Path -LiteralPath $reportPath)) 'Refuse overwriting existing Word evidence'
     $queue = [Collections.Generic.List[object]]::new()
@@ -131,9 +131,15 @@ try {
     $started = Get-Date
     $type = [type]::GetTypeFromProgID('Word.Application', $true)
     $word = [Activator]::CreateInstance($type)
-    [uint32]$wordProcessId = 0
-    [void][VssExportWordWindow]::GetWindowThreadProcessId([IntPtr]$word.Hwnd, [ref]$wordProcessId)
-    $process = Get-Process -Id $wordProcessId
+    # Word does not expose Application.Hwnd in every build. Before the first
+    # document is opened, check for exactly one newly created automation server.
+    $fresh = @(Get-Process -Name WINWORD -ErrorAction SilentlyContinue)
+    Assert-That ($fresh.Count -eq 1) 'Ambiguous Word automation process'
+    $process = $fresh[0]
+    $wordProcessId = $process.Id
+    $instance = Get-CimInstance Win32_Process -Filter "ProcessId=$wordProcessId"
+    Assert-That ($instance.CommandLine -match '(?i)(/automation|-embedding|/embedding|/a +/n)' -and
+        $instance.ExecutablePath -eq $process.Path) 'Unverified Word automation process'
     Assert-That ($process.ProcessName -eq 'WINWORD' -and $process.StartTime -ge $started.AddSeconds(-1) -and @(Get-Process WINWORD).Count -eq 1) 'Cannot establish dedicated Word process'
     $owned = $true
     $openedPid = $wordProcessId
@@ -154,6 +160,12 @@ try {
                 $document = $documents.Open($item.path, $false, $true, $false, '', '', $false, '', '', 0, 0, $false, $false, 0, $true)
             } finally { Release-Com $documents }
             Assert-That ($document.ReadOnly -and -not $document.HasVBProject) 'Document not macro-free read-only'
+            [uint32]$windowPid = 0
+            $activeWindow = $document.ActiveWindow
+            try {
+                [void][VssExportWordWindow]::GetWindowThreadProcessId([IntPtr]$activeWindow.Hwnd, [ref]$windowPid)
+                Assert-That ($windowPid -eq $wordProcessId) 'Unexpected document window owner'
+            } finally { Release-Com $activeWindow }
             $paragraphs = $document.Paragraphs
             $observed = @()
             try {

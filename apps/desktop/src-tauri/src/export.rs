@@ -109,6 +109,7 @@ pub(crate) struct Preview {
 pub(crate) struct Receipt {
     pub job_id: String,
     pub path: PathBuf,
+    pub recovery_path: Option<PathBuf>,
     count: usize,
     bytes: usize,
     source_hash: String,
@@ -257,7 +258,7 @@ pub(crate) struct Publication<'a> {
     pub window: &'a tauri::Window,
     pub job_id: &'a str,
     pub folder: &'a FolderGuard,
-    pub cancelled: &'a AtomicBool,
+    pub cancelled: &'a std::sync::Arc<AtomicBool>,
     pub expected: &'a str,
     pub replace_digest: Option<&'a str>,
 }
@@ -270,12 +271,17 @@ impl Publication<'_> {
             Ok(())
         }
     }
-    fn render(&self, book: &Manuscript<'_>, options: &Options) -> Result<Vec<u8>, String> {
+    fn render(
+        &self,
+        book: &Manuscript<'_>,
+        options: &Options,
+        notify: impl Fn(&str),
+    ) -> Result<Vec<u8>, String> {
         match options.format {
             Format::Txt | Format::Markdown => text::render(book, options),
             Format::Docx => docx::render(book, options),
             Format::Html | Format::Epub => reading::render(book, options),
-            Format::Pdf => pdf::render(self.window, book, options, self.cancelled),
+            Format::Pdf => pdf::render(self.window, book, options, self.cancelled, notify),
         }
     }
 
@@ -292,43 +298,47 @@ impl Publication<'_> {
         }
         let book = manuscript(work);
         let (group, names) = filenames(&book, options);
-        let mut outputs = Vec::with_capacity(names.len());
         let total = names.len() + 2;
-        progress(1, total, "正在排版");
         let mut bytes = 0usize;
-        for (index, name) in names.into_iter().enumerate() {
-            self.check()?;
-            let rendered = if options.split {
-                let part = Manuscript {
-                    title: book.title,
-                    chapters: vec![book.chapters[index]],
-                };
-                self.render(&part, options)?
-            } else {
-                self.render(&book, options)?
-            };
-            bytes = bytes
-                .checked_add(rendered.len())
-                .ok_or("作品过大，请分批导出。")?;
-            outputs.push((name, rendered));
-            if index.is_multiple_of(10) {
-                progress(index + 1, total, "正在生成文件");
-            }
-        }
-        self.check()?;
-        progress(total - 1, total, "正在写入并校验文件");
-        let path = disk::publish(
+        progress(1, total, "正在排版");
+        // A split book holds just one rendered chapter at a time, including
+        // PDF and ZIP-backed formats. A late failure abandons the entire group.
+        let published = disk::publish_rendered(
             self.folder,
-            &outputs,
+            &names,
             group.as_deref(),
             self.replace_digest,
             self.cancelled,
+            |index| {
+                self.check()?;
+                let notify = |msg: &str| progress(index + 1, total, msg);
+                let rendered = if options.split {
+                    let part = Manuscript {
+                        title: book.title,
+                        chapters: vec![book.chapters[index]],
+                    };
+                    self.render(&part, options, notify)?
+                } else {
+                    self.render(&book, options, notify)?
+                };
+                self.check()?;
+                bytes = bytes
+                    .checked_add(rendered.len())
+                    .ok_or("作品过大，请分批导出。")?;
+                if index + 1 == names.len() {
+                    progress(total - 1, total, "正在写入并校验文件");
+                } else if index.is_multiple_of(8) || options.format == Format::Pdf {
+                    progress(index + 1, total, "正在逐章写入和校验");
+                }
+                Ok(rendered)
+            },
         )?;
         progress(total, total, "导出完成");
         Ok(Receipt {
             job_id: self.job_id.to_owned(),
-            path,
-            count: outputs.len(),
+            path: published.path,
+            recovery_path: published.recovery_path,
+            count: names.len(),
             bytes,
             source_hash,
         })

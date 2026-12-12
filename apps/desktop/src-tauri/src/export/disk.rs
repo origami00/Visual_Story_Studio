@@ -6,6 +6,12 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+#[derive(Debug)]
+pub(crate) struct Published {
+    pub path: PathBuf,
+    pub recovery_path: Option<PathBuf>,
+}
+
 const IO: &str = "无法安全写入导出文件，请检查权限或文件占用。";
 const CONFLICT: &str = "导出目标已存在或发生变化，请重新预览。";
 
@@ -54,13 +60,28 @@ pub(crate) fn existing_digest(
     }
 }
 
-pub(crate) fn publish(
+#[cfg(test)]
+fn publish(
     folder: &crate::folder::FolderGuard,
     files: &[(String, Vec<u8>)],
     group: Option<&str>,
     replace_digest: Option<&str>,
     cancelled: &AtomicBool,
-) -> Result<PathBuf, String> {
+) -> Result<Published, String> {
+    let names: Vec<_> = files.iter().map(|(name, _)| name.clone()).collect();
+    publish_rendered(folder, &names, group, replace_digest, cancelled, |i| {
+        Ok(files[i].1.clone())
+    })
+}
+
+pub(crate) fn publish_rendered(
+    folder: &crate::folder::FolderGuard,
+    files: &[String],
+    group: Option<&str>,
+    replace_digest: Option<&str>,
+    cancelled: &AtomicBool,
+    render: impl FnMut(usize) -> Result<Vec<u8>, String>,
+) -> Result<Published, String> {
     if files.is_empty()
         || group.is_none() && files.len() != 1
         || group.is_some() && replace_digest.is_some()
@@ -68,7 +89,7 @@ pub(crate) fn publish(
         return Err("导出文件组合无效。".into());
     }
     let mut names = std::collections::HashSet::new();
-    for (filename, _) in files {
+    for filename in files {
         name(filename)?;
         if !names.insert(filename.to_uppercase()) {
             return Err("导出文件名重复。".into());
@@ -87,7 +108,15 @@ pub(crate) fn publish(
     folder.require_creation_access()?;
     #[cfg(windows)]
     {
-        native::publish(folder, files, group, replace_digest, cancelled)
+        native::generate(
+            folder,
+            files,
+            group,
+            replace_digest,
+            cancelled,
+            render,
+            || {},
+        )
     }
     #[cfg(not(windows))]
     {
@@ -205,6 +234,7 @@ mod native {
                 Ok(Some(file))
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) if matches!(e.raw_os_error(), Some(32 | 33 | 5 | 206)) => Err(io_message(e)),
             Err(_) => Err(CONFLICT.into()),
         }
     }
@@ -216,7 +246,26 @@ mod native {
             .map(|mut f| digest(&mut f))
             .transpose()
     }
+    fn io_message(error: std::io::Error) -> String {
+        match error.raw_os_error() {
+            Some(39 | 112) => "导出空间不足。请清理目标磁盘或改选其他目录。",
+            Some(5 | 19) => "目标目录不可写，请选择有写入权限的目录。",
+            Some(32 | 33) => "导出文件正被占用，请关闭占用它的程序或更改文件名。",
+            Some(206) => "目标路径过长，请缩短文件名或选择层级更少的目录。",
+            _ => IO,
+        }
+        .to_owned()
+    }
+
     fn stage_file(path: &Path, data: &[u8], cancelled: &AtomicBool) -> Result<Owned, String> {
+        stage_with(path, data, cancelled, |file, chunk| file.write_all(chunk))
+    }
+    fn stage_with(
+        path: &Path,
+        data: &[u8],
+        cancelled: &AtomicBool,
+        mut write: impl FnMut(&mut File, &[u8]) -> std::io::Result<()>,
+    ) -> Result<Owned, String> {
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -225,14 +274,14 @@ mod native {
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
             .create_new(true)
             .open(path)
-            .map_err(|_| IO)?;
+            .map_err(io_message)?;
         let mut owned = Owned { file, remove: true };
         inspect(&owned.file, false)?;
         for chunk in data.chunks(64 * 1024) {
             check_cancel(cancelled)?;
-            owned.file.write_all(chunk).map_err(|_| IO)?;
+            write(&mut owned.file, chunk).map_err(io_message)?;
         }
-        owned.file.sync_all().map_err(|_| IO)?;
+        owned.file.sync_all().map_err(io_message)?;
         if digest(&mut owned.file)? != format!("{:x}", Sha256::digest(data)) {
             return Err("导出文件完整性校验失败。".into());
         }
@@ -391,6 +440,7 @@ mod native {
         members: &[Member],
         cancelled: Option<&AtomicBool>,
     ) -> Result<(), String> {
+        let mut locked = Vec::with_capacity(members.len());
         let mut count = 0;
         for entry in std::fs::read_dir(root).map_err(|_| IO)? {
             entry.map_err(|_| IO)?;
@@ -403,21 +453,16 @@ mod native {
             if let Some(flag) = cancelled {
                 check_cancel(flag)?;
             }
-            member.reopen(root)?;
+            locked.push(member.reopen(root)?);
+        }
+        // Keep all verified handles until the final directory membership check.
+        if std::fs::read_dir(root).map_err(|_| IO)?.count() != locked.len() {
+            return Err(CONFLICT.into());
         }
         Ok(())
     }
 
-    pub(super) fn publish(
-        folder: &crate::folder::FolderGuard,
-        files: &[(String, Vec<u8>)],
-        group: Option<&str>,
-        confirmed: Option<&str>,
-        cancelled: &AtomicBool,
-    ) -> Result<PathBuf, String> {
-        publish_with_hook(folder, files, group, confirmed, cancelled, || {})
-    }
-
+    #[cfg(test)]
     fn publish_with_hook(
         folder: &crate::folder::FolderGuard,
         files: &[(String, Vec<u8>)],
@@ -425,21 +470,44 @@ mod native {
         confirmed: Option<&str>,
         cancelled: &AtomicBool,
         before_commit: impl FnOnce(),
-    ) -> Result<PathBuf, String> {
-        let target = folder.path().join(group.unwrap_or(&files[0].0));
+    ) -> Result<Published, String> {
+        let names: Vec<_> = files.iter().map(|(name, _)| name.clone()).collect();
+        generate(
+            folder,
+            &names,
+            group,
+            confirmed,
+            cancelled,
+            |i| Ok(files[i].1.clone()),
+            before_commit,
+        )
+    }
+
+    pub(super) fn generate(
+        folder: &crate::folder::FolderGuard,
+        files: &[String],
+        group: Option<&str>,
+        confirmed: Option<&str>,
+        cancelled: &AtomicBool,
+        mut render: impl FnMut(usize) -> Result<Vec<u8>, String>,
+        before_commit: impl FnOnce(),
+    ) -> Result<Published, String> {
+        let target = folder.path().join(group.unwrap_or(&files[0]));
         let temporary = format!(".vss-export-{}.tmp", nonce()?);
         if group.is_some() {
             let mut directory = stage_directory(folder, &temporary)?;
             let staging = folder.path().join(&temporary);
             let mut members = Vec::with_capacity(files.len());
             let publication = (|| {
-                for (filename, data) in files {
+                for (index, filename) in files.iter().enumerate() {
                     check_cancel(cancelled)?;
-                    let mut child = stage_file(&staging.join(filename), data, cancelled)?;
+                    let data = render(index)?;
+                    check_cancel(cancelled)?;
+                    let mut child = stage_file(&staging.join(filename), &data, cancelled)?;
                     members.push(Member {
                         name: filename.clone(),
                         identity: inspect(&child.file, false)?,
-                        sha256: format!("{:x}", Sha256::digest(data)),
+                        sha256: format!("{:x}", Sha256::digest(&data)),
                     });
                     child.remove = false;
                 }
@@ -471,9 +539,14 @@ mod native {
             directory.remove = false;
             verify_group(&target, &members, None)
                 .map_err(|_| "文件夹已发布，但回读内容有变化。请保留该目录并核对文件。")?;
-            return Ok(target);
+            return Ok(Published {
+                path: target,
+                recovery_path: None,
+            });
         }
-        let mut staged = stage_file(&folder.path().join(&temporary), &files[0].1, cancelled)?;
+        let data = render(0)?;
+        check_cancel(cancelled)?;
+        let mut staged = stage_file(&folder.path().join(&temporary), &data, cancelled)?;
         folder.verify()?;
         check_cancel(cancelled)?;
         let Some(expected) = confirmed else {
@@ -481,7 +554,10 @@ mod native {
             check_cancel(cancelled)?;
             rename(&staged.file, &target)?;
             staged.remove = false;
-            return Ok(target);
+            return Ok(Published {
+                path: target,
+                recovery_path: None,
+            });
         };
         let mut original = open_existing(&target)?.ok_or(CONFLICT)?;
         if !digest(&mut original)?.eq_ignore_ascii_case(expected) {
@@ -505,7 +581,10 @@ mod native {
         staged.remove = false;
         // Retain recovery copy after successful replacement as well: deletion
         // would destroy the only crash recovery evidence of the confirmed original.
-        Ok(target)
+        Ok(Published {
+            path: target,
+            recovery_path: Some(folder.path().join(backup_name)),
+        })
     }
 
     #[cfg(test)]
@@ -561,6 +640,69 @@ mod native {
             assert!(result.unwrap_err().contains("取消"));
             assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
         }
+        #[test]
+        fn failed_second_write_preserves_existing_files_and_discards_only_our_partial() {
+            let dir = tempfile::tempdir().unwrap();
+            let target = dir.path().join("original.txt");
+            std::fs::write(&target, b"old").unwrap();
+            for (code, message) in [(112, "空间不足"), (5, "不可写"), (206, "路径过长")]
+            {
+                let mut writes = 0;
+                let path = dir.path().join("isolated.partial");
+                let result = stage_with(
+                    &path,
+                    &vec![8; 131_072],
+                    &AtomicBool::new(false),
+                    |f, bytes| {
+                        writes += 1;
+                        if writes == 2 {
+                            return Err(std::io::Error::from_raw_os_error(code));
+                        }
+                        f.write_all(bytes)
+                    },
+                );
+                assert!(result.err().unwrap().contains(message));
+                assert_eq!(writes, 2);
+                assert!(!path.exists());
+                assert_eq!(std::fs::read(&target).unwrap(), b"old");
+            }
+        }
+
+        #[test]
+        fn locked_and_long_unicode_destinations_are_handled_without_overwriting() {
+            let temp = tempfile::tempdir().unwrap();
+            let mut dir = temp.path().to_path_buf();
+            for _ in 0..4 {
+                dir.push("路径编号甲".repeat(12));
+            }
+            std::fs::create_dir_all(&dir).unwrap();
+            let folder = crate::folder::FolderGuard::open(&dir).unwrap();
+            let path = dir.join("新稿 😀.txt");
+            assert!(path.as_os_str().encode_wide().count() > 260);
+            let files = [("新稿 😀.txt".to_string(), b"new".to_vec())];
+            let cancelled = AtomicBool::new(false);
+            std::fs::write(&path, b"locked").unwrap();
+            let held = OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&path)
+                .unwrap();
+            assert!(existing_digest(&folder, &files[0].0).is_err());
+            assert!(super::super::publish(&folder, &files, None, None, &cancelled).is_err());
+            drop(held);
+            assert_eq!(std::fs::read(&path).unwrap(), b"locked");
+            let next = [("另一份 😀.txt".to_string(), b"new".to_vec())];
+            let r = super::super::publish(&folder, &next, None, None, &cancelled);
+            match r {
+                Ok(result) => assert_eq!(std::fs::read(result.path).unwrap(), b"new"),
+                Err(reason) => {
+                    assert!(!dir.join(&next[0].0).exists());
+                    assert!(reason.contains("路径") || reason.contains("导出"));
+                }
+            }
+            assert_eq!(std::fs::read(&path).unwrap(), b"locked");
+        }
+
         #[test]
         fn competing_creator_wins_without_being_overwritten() {
             let dir = tempfile::tempdir().unwrap();
@@ -755,6 +897,31 @@ mod tests {
                 .is_err()
             );
             assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        }
+        #[test]
+        fn a_late_render_failure_keeps_the_previous_group_and_leaves_no_partial_output() {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();
+            let untouched = dir.path().join("old");
+            std::fs::create_dir(&untouched).unwrap();
+            std::fs::write(untouched.join("one"), b"previous").unwrap();
+            let out = publish_rendered(
+                &folder,
+                &["a.txt".into(), "b.txt".into()],
+                Some("new"),
+                None,
+                &AtomicBool::new(false),
+                |i| {
+                    if i == 0 {
+                        Ok(vec![3; 120_000])
+                    } else {
+                        Err("排版中断".into())
+                    }
+                },
+            );
+            assert_eq!(out.unwrap_err(), "排版中断");
+            assert_eq!(std::fs::read(untouched.join("one")).unwrap(), b"previous");
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
         }
         #[test]
         fn group_is_atomic_and_never_merged() {

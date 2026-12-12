@@ -13,7 +13,7 @@ export function ExportSettings({ options, onChange }: {
     })
   }
   function checkbox(field: 'split' | 'includeWork' | 'includeChapter' | 'indent' | 'bom', label: string) {
-    return <label className="export-settings-check">
+    return <label className="export-settings-check" data-option={field}>
       <input type="checkbox" checked={options[field]} onChange={e => change({ [field]: e.target.checked })} />
       {label}
     </label>
@@ -27,14 +27,14 @@ export function ExportSettings({ options, onChange }: {
       </select>
     </label>
     <label className="export-settings-field">文件名
-      <input type="text" placeholder="留空自动命名" value={options.fileStem}
+      <input type="text" maxLength={200} placeholder="留空自动命名" value={options.fileStem}
         onChange={e => change({ fileStem: e.target.value })} />
     </label>
     {checkbox('split', '每章单独成文件')}
     <fieldset className="export-settings-titles"><legend>输出标题</legend>
       {checkbox('includeWork', '作品名')}{checkbox('includeChapter', '章节名')}
     </fieldset>
-    <label className="export-settings-field">章节分隔
+    <label className="export-settings-field export-separation">章节分隔
       <select disabled={options.split} value={options.separation}
         onChange={e => change({ separation: e.target.value as ExportOptions['separation'] })}>
         <option value="none">仅换行</option><option value="blank">空一行</option>
@@ -46,7 +46,7 @@ export function ExportSettings({ options, onChange }: {
       ? '保留空行。无缩进的非空行补两个全角空格，已有缩进保持原样。'
       : '保留正文空行和原有缩进。'}</p>
     {(options.format === 'txt' || options.format === 'markdown') &&
-      <label className="export-settings-field">正文换行符
+      <label className="export-settings-field export-newlines">正文换行符
         <select value={options.lineEnding} onChange={e => change({ lineEnding: e.target.value as ExportOptions['lineEnding'] })}>
           <option value="original">保留原样</option><option value="lf">LF</option><option value="crlf">CRLF（Windows）</option>
         </select>

@@ -10,6 +10,7 @@ interface Props {
   projectId: string
   work: Work
   currentId: string
+  closeNotice: string
   onClose: () => void
 }
 
@@ -31,13 +32,14 @@ function FileList({ files, group }: Pick<ExportPreview, 'files' | 'group'>) {
   </details>
 }
 
-export function ExportDialog({ projectId, work, currentId, onClose }: Props) {
+export function ExportDialog({ projectId, work, currentId, closeNotice, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const receiptHeading = useRef<HTMLHeadingElement>(null)
   const titleId = useId()
   const mounted = useRef(false)
   const choosing = useRef(false)
+  const composing = useRef(false)
   const activeJob = useRef<string | null>(null)
   const selectedFolder = useRef<ExportFolder | null>(null)
   const [ids, setIds] = useState(() => work.chapters.filter(ch => !ch.archived).map(ch => ch.id))
@@ -50,6 +52,7 @@ export function ExportDialog({ projectId, work, currentId, onClose }: Props) {
   const [answer, setAnswer] = useState<{ query: typeof query; value?: ExportPreview; error?: string }>()
   const [confirmation, setConfirmation] = useState<ExportPreview>()
   const [picking, setPicking] = useState(false)
+  const [inComposition, setComposition] = useState(false)
   const [job, setJob] = useState('')
   const [cancelling, setCancelling] = useState(false)
   const [progress, setProgress] = useState<ExportProgress>()
@@ -59,7 +62,7 @@ export function ExportDialog({ projectId, work, currentId, onClose }: Props) {
   const preview = answer?.query === query ? answer.value : undefined
   const previewError = answer?.query === query ? answer.error : ''
   const confirmed = !!preview && confirmation === preview
-  const canWrite = !!(preview && folder && !locked && (!preview.conflict || (preview.existingDigest && confirmed)))
+  const canWrite = !!(preview && folder && !locked && !inComposition && (!preview.conflict || (preview.existingDigest && confirmed)))
 
   useLayoutEffect(() => {
     mounted.current = true
@@ -80,7 +83,7 @@ export function ExportDialog({ projectId, work, currentId, onClose }: Props) {
   }, [result])
 
   useEffect(() => {
-    if (!ids.length || result) return
+    if (!ids.length || result || inComposition) return
     let current = true
     const timer = window.setTimeout(() => {
       void exportApi.preview(query.request, query.folder?.token ?? null).then(
@@ -89,7 +92,7 @@ export function ExportDialog({ projectId, work, currentId, onClose }: Props) {
       )
     }, 170)
     return () => { current = false; window.clearTimeout(timer) }
-  }, [query, ids.length, result])
+  }, [query, ids.length, result, inComposition])
 
   useEffect(() => {
     let current = true
@@ -101,7 +104,7 @@ export function ExportDialog({ projectId, work, currentId, onClose }: Props) {
   }, [])
 
   async function choose() {
-    if (activeJob.current || choosing.current) return
+    if (composing.current || activeJob.current || choosing.current) return
     choosing.current = true
     setPicking(true)
     setMessage('')
@@ -118,7 +121,7 @@ export function ExportDialog({ projectId, work, currentId, onClose }: Props) {
   }
 
   async function write() {
-    if (!canWrite || !preview || !folder || activeJob.current || choosing.current) return
+    if (composing.current || !canWrite || !preview || !folder || activeJob.current || choosing.current) return
     const jobId = crypto.randomUUID()
     activeJob.current = jobId
     setJob(jobId)
@@ -151,8 +154,22 @@ export function ExportDialog({ projectId, work, currentId, onClose }: Props) {
     }
   }
 
-  const close = () => { if (!activeJob.current && !choosing.current) onClose() }
+  const close = () => { if (!composing.current && !activeJob.current && !choosing.current) onClose() }
   return <dialog ref={dialog} className="export-dialog" aria-labelledby={titleId}
+    onCompositionStartCapture={() => { composing.current = true; setComposition(true) }}
+    onCompositionEndCapture={() => { composing.current = false; setComposition(false) }}
+    onPointerDownCapture={e => {
+      if (composing.current && (e.target as HTMLElement).closest('button,select,summary,input[type=checkbox]')) {
+        e.stopPropagation()
+        e.preventDefault()
+      }
+    }}
+    onClickCapture={e => {
+      if (composing.current && (e.target as HTMLElement).closest('button,select,summary,input[type=checkbox]')) {
+        e.stopPropagation()
+        e.preventDefault()
+      }
+    }}
     onCancel={event => { event.preventDefault(); close() }}
     onKeyDownCapture={event => {
       if ((event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) && event.key === 'Escape') {
@@ -168,6 +185,7 @@ export function ExportDialog({ projectId, work, currentId, onClose }: Props) {
       <h3 ref={receiptHeading} tabIndex={-1}>导出完成</h3>
       <p>已写入 {result.count} 个文件，共 {result.bytes.toLocaleString()} 字节。</p>
       <p className="export-path">{result.path}</p>
+      {result.recoveryPath && <p className="export-backup">替换前的文件保存在<br/>{result.recoveryPath}</p>}
       <button type="button" onClick={() => { void exportApi.reveal(result.jobId).catch(cause => {
         if (mounted.current) setMessage(problem(cause))
       }) }}>打开所在文件夹</button>
@@ -200,6 +218,7 @@ export function ExportDialog({ projectId, work, currentId, onClose }: Props) {
             onChange={e => setConfirmation(e.target.checked ? preview : undefined)} />确认替换现有文件
         </label> : <p className="export-conflict" role="alert">目标名称已被占用。请更改文件名或选择其他文件夹。</p>)}
         <div className="export-actions">
+          {confirmed && !job && <small>将在同一目录保留原文件的 .bak 副本。</small>}
           {job && <div className="export-progress" role="status"><progress
             value={progress?.total ? progress.completed : undefined} max={progress?.total || 1}/>
             <span>{cancelling ? '正在取消…' : progress?.message || '正在导出…'}</span></div>}
@@ -208,6 +227,7 @@ export function ExportDialog({ projectId, work, currentId, onClose }: Props) {
         </div>
       </footer>
     </>}
+    {closeNotice && <p className="export-notice" role="status">{closeNotice}</p>}
     {message && <p className="export-error" role="alert">{message}</p>}
   </dialog>
 }

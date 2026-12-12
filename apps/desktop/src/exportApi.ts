@@ -39,6 +39,7 @@ export interface ExportProgress { jobId: string; completed: number; total: numbe
 export interface ExportResult {
   jobId: string
   path: string
+  recoveryPath: string | null
   count: number
   bytes: number
   sourceHash: string

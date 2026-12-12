@@ -1,5 +1,5 @@
 use super::{Format, LineEnding, Manuscript, Options, reading, text::lines};
-use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, atomic::AtomicBool};
 
 const PRINT_STYLE: &str = r#"<style media="print">
 body { font-family: "SimSun", "Microsoft YaHei", "Noto Serif CJK SC", serif; font-size: 12pt; }
@@ -11,11 +11,12 @@ pub(crate) fn render(
     window: &tauri::Window,
     book: &Manuscript<'_>,
     options: &Options,
-    cancelled: &AtomicBool,
+    cancelled: &Arc<AtomicBool>,
+    notify: impl Fn(&str),
 ) -> Result<Vec<u8>, String> {
     #[cfg(windows)]
     {
-        platform::render(window, print_html(book, options)?, cancelled)
+        platform::render(window, print_html(book, options)?, cancelled, notify)
     }
     #[cfg(not(windows))]
     {
@@ -73,7 +74,7 @@ mod platform {
     };
     use tauri::{
         Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-        webview::{NewWindowResponse, PageLoadEvent, PlatformWebview},
+        webview::{NewWindowResponse, PlatformWebview},
     };
     use webview2_com::{
         Microsoft::Web::WebView2::Win32::{ICoreWebView2_16, ICoreWebView2Environment6},
@@ -97,14 +98,18 @@ mod platform {
     pub(super) fn render(
         window: &tauri::Window,
         html: String,
-        cancelled: &AtomicBool,
+        cancelled: &Arc<AtomicBool>,
+        notify: impl Fn(&str),
     ) -> Result<Vec<u8>, String> {
         let deadline = Instant::now() + TIMEOUT;
         check_pending(deadline, cancelled)?;
         let id = crate::ids::new_id()?;
-        let (ready_tx, ready_rx) = mpsc::channel();
+        notify("正在准备本机 PDF 排版窗口");
         let (view_tx, view_rx) = mpsc::channel();
         let handle = window.app_handle().clone();
+        let profile = handle.state::<crate::folder::FolderGuard>();
+        profile.verify()?;
+        let data_dir = profile.path().to_owned();
         // WebView2 initialization is synchronous in Tauri. Keep it on a
         // separate worker so cancellation and the export timeout still apply.
         // If the receiver exits, the rejected late result drops HiddenView.
@@ -117,6 +122,7 @@ mod platform {
                     format!("pdf-export-{id}"),
                     WebviewUrl::External(blank),
                 )
+                .data_directory(data_dir)
                 .visible(false)
                 .focused(false)
                 .focusable(false)
@@ -127,13 +133,6 @@ mod platform {
                 .on_navigation(|url| url.as_str() == "about:blank")
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .on_download(|_, _| false)
-                .on_page_load(move |_, payload| {
-                    if payload.event() == PageLoadEvent::Finished
-                        && payload.url().as_str() == "about:blank"
-                    {
-                        let _ = ready_tx.send(());
-                    }
-                })
                 .build()
                 .map(HiddenView)
                 .map_err(|_| "无法启动独立 PDF 排版窗口。".to_owned());
@@ -141,14 +140,23 @@ mod platform {
             })
             .map_err(|_| "无法启动 PDF 排版线程。".to_owned())?;
         let view = receive(&view_rx, deadline, cancelled)??;
-        receive(&ready_rx, deadline, cancelled)?;
+        // The implicit initial about:blank can be ready before Tauri attaches
+        // the window to its manager. Never depend on a one-shot load event.
+        notify("正在检查 PDF 排版页面");
+        let probe = "location.href === 'about:blank' && document.readyState === 'complete' && !!document.body";
+        while !evaluate(&view.0, probe.into(), deadline, cancelled)? {
+            std::thread::sleep(CHECK_INTERVAL);
+        }
+        notify("正在载入文稿并检查字体");
         stage_html(&view.0, &html, deadline, cancelled)?;
         drop(html);
 
         let (tx, rx) = mpsc::channel();
+        notify("正在生成 A4 页面");
+        let print_cancelled = Arc::clone(cancelled);
         view.0
             .with_webview(move |webview| {
-                if start_print(&webview, tx.clone()).is_err() {
+                if start_print(&webview, tx.clone(), deadline, print_cancelled).is_err() {
                     let _ = tx.send(Err("当前 WebView2 无法从页面生成 PDF。".into()));
                 }
             })
@@ -264,6 +272,8 @@ mod platform {
     fn start_print(
         webview: &PlatformWebview,
         tx: Sender<Result<Vec<u8>, String>>,
+        deadline: Instant,
+        cancelled: Arc<AtomicBool>,
     ) -> windows::core::Result<()> {
         // COM interfaces and the returned IStream are used only on the
         // WebView2 UI apartment. The export worker receives plain bytes.
@@ -285,7 +295,7 @@ mod platform {
                 &settings,
                 &PrintToPdfStreamCompletedHandler::create(Box::new(move |status, stream| {
                     let result = match (status, stream) {
-                        (Ok(()), Some(stream)) => read_stream(&stream),
+                        (Ok(()), Some(stream)) => read_stream(&stream, deadline, &cancelled),
                         _ => Err("WebView2 未生成 PDF 文件。".into()),
                     };
                     let _ = tx.send(result);
@@ -295,10 +305,15 @@ mod platform {
         }
     }
 
-    fn read_stream(stream: &IStream) -> Result<Vec<u8>, String> {
+    fn read_stream(
+        stream: &IStream,
+        deadline: Instant,
+        cancelled: &AtomicBool,
+    ) -> Result<Vec<u8>, String> {
         let mut output = Vec::new();
         let mut buffer = [0u8; 64 * 1024];
         loop {
+            check_pending(deadline, cancelled)?;
             let mut count = 0;
             // SAFETY: Read receives a writable buffer covering the requested
             // byte count and a valid out parameter, on its owning apartment.
