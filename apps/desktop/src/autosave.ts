@@ -6,6 +6,11 @@ export interface SaveState {
 
 type Write = (text: string, expectedRevision: number, commandId: string) => Promise<number>;
 type CheckReceipt = (text: string, expectedRevision: number, commandId: string, previous: string) => Promise<boolean>;
+export type RecoveryState = { length: number } | { error: string } | null;
+interface Checkpoint {
+  write: (text: string, expectedRevision: number, commandId: string) => Promise<void>;
+  notify: (checkpoint: RecoveryState) => void;
+}
 
 /** One coordinator per open document. Flush before switching documents or disposing. */
 export class Autosave {
@@ -16,6 +21,9 @@ export class Autosave {
   private readonly delayMs: number;
   private current: SaveState;
   private timer?: ReturnType<typeof setTimeout>;
+  private stageTimer?: ReturnType<typeof setTimeout>;
+  private staging?: Promise<boolean>;
+  private mayHaveBuffer = false;
   private composing = false;
   private disposed = false;
   private active: Promise<boolean> | undefined;
@@ -28,6 +36,7 @@ export class Autosave {
     notify: (state: SaveState) => void,
     private readonly checkReceipt: CheckReceipt,
     delayMs = 650,
+    private readonly checkpoint?: Checkpoint,
   ) {
     this.saved = this.draft = initialText;
     this.write = write;
@@ -43,6 +52,7 @@ export class Autosave {
   change(text: string): void {
     if (this.disposed || text === this.draft) return;
     this.draft = text;
+    this.checkpoint?.notify(null);
     this.schedule();
   }
 
@@ -55,8 +65,10 @@ export class Autosave {
   private schedule(): void {
     clearTimeout(this.timer);
     if (this.active) return;
+    if (this.composing) this.stopStaging();
+    else this.queueStage();
     if (!this.pending) {
-      const status = this.draft === this.saved ? "clean" : "dirty";
+      const status = this.draft === this.saved && !this.mayHaveBuffer ? "clean" : "dirty";
       if (status !== this.current.status) this.publish({ status, revision: this.current.revision });
     }
     if (!this.composing && this.current.status !== "clean") {
@@ -64,11 +76,68 @@ export class Autosave {
     }
   }
 
+  private stopStaging() {
+    clearTimeout(this.stageTimer);
+    this.stageTimer = undefined;
+  }
+
+  // Unlike the idle save, keep a bounded cadence under continuous input.
+  // Never capture the intermediate text owned by an IME.
+  private queueStage() {
+    if (!this.checkpoint || this.disposed || this.composing || this.active || this.pending ||
+        this.stageTimer || this.staging || (this.draft === this.saved && !this.mayHaveBuffer)) return;
+    this.stageTimer = setTimeout(() => {
+      this.stageTimer = undefined;
+      if (!this.active && !this.pending && !this.composing && !this.disposed) void this.stage();
+    }, 180);
+  }
+
+  private stage(): Promise<boolean> {
+    if (this.staging) return this.staging;
+    const checkpoint = this.checkpoint!;
+    const text = this.draft;
+    const dirty = text !== this.saved;
+    const revision = this.current.revision;
+    // Even a lost response can mean there is now a real on-disk checkpoint.
+    this.mayHaveBuffer = true;
+    this.staging = checkpoint.write(text, revision, crypto.randomUUID()).then(
+      () => {
+        this.mayHaveBuffer = dirty;
+        if (!this.disposed && this.draft === text) {
+          checkpoint.notify(dirty ? { length: text.length } : null);
+          if (!dirty) this.publish({ status: "clean", revision });
+        }
+        return true;
+      },
+      (error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!this.disposed) checkpoint.notify({ error: message });
+        if (!dirty && text === this.draft) this.publish({ status: "error", revision, error: message });
+        return false;
+      },
+    ).finally(() => {
+      this.staging = undefined;
+      if (this.draft !== text) this.queueStage();
+    });
+    return this.staging;
+  }
+
   /** False means keep the editor open, including while an IME owns uncommitted text. */
   async flush(): Promise<boolean> {
     while (!this.disposed && !this.composing) {
       clearTimeout(this.timer);
-      if (!this.active && !this.pending && this.draft === this.saved) return true;
+      this.stopStaging();
+      if (this.staging) {
+        const ok = await this.staging;
+        if (!ok && this.draft === this.saved && this.current.status === 'error') return false;
+        continue;
+      }
+      if (!this.active && !this.pending && this.draft === this.saved) {
+        if (!this.mayHaveBuffer) return true;
+        // Undo back to disk text must retire an earlier dirty checkpoint.
+        if (!await this.stage()) return false;
+        continue;
+      }
       if (!(await (this.active ?? this.startWrite()))) return false;
     }
     return false;
@@ -97,7 +166,11 @@ export class Autosave {
         this.active = undefined;
         this.pending = undefined;
         this.saved = text;
-        this.publish({ status: this.draft === text ? "clean" : "dirty", revision });
+        if (revision !== this.current.revision) {
+          this.mayHaveBuffer = false;
+          if (!this.disposed) this.checkpoint?.notify(null);
+        }
+        this.publish({ status: this.draft === text && !this.mayHaveBuffer ? "clean" : "dirty", revision });
         return true;
       },
       (error: unknown) => {
@@ -107,7 +180,7 @@ export class Autosave {
         // A failed retry cannot tell us whether an earlier attempt committed.
         if (!replay && (message === "PROJECT_BUSY" || message === "MIGRATION_SQL_FAILED")) {
           this.pending = undefined;
-          if (this.draft === this.saved) {
+          if (this.draft === this.saved && !this.mayHaveBuffer) {
             this.publish({ status: "clean", revision: this.current.revision });
             return true;
           }
@@ -126,8 +199,28 @@ export class Autosave {
     this.notify(state);
   }
 
+  /** The author explicitly discarded this editor. Reverting the checkpoint
+   * to the exact saved baseline can only retire an available buffer; it
+   * never writes the manuscript. A locked disk may keep the previous copy. */
+  async abandon(): Promise<boolean> {
+    clearTimeout(this.timer);
+    this.stopStaging();
+    if (this.staging) await this.staging;
+    this.stopStaging();
+    if (!this.mayHaveBuffer || !this.checkpoint) return true;
+    try {
+      await this.checkpoint.write(this.saved, this.current.revision, crypto.randomUUID());
+      this.mayHaveBuffer = false;
+      if (!this.disposed) this.checkpoint.notify(null);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   dispose(): void {
     this.disposed = true;
     clearTimeout(this.timer);
+    this.stopStaging();
   }
 }

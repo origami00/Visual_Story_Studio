@@ -63,7 +63,7 @@ pub(crate) struct Request<'a> {
 
 // Structural history names exact placements, retained blocks and their revisions.
 // Text has its own reversible edit stream. Do not copy a novel into each rename.
-fn placement_state(work: &Work) -> Value {
+pub(crate) fn placement_state(work: &Work) -> Value {
     let sections:Vec<_>=work.chapters.iter().enumerate().map(|(order,c)|json!({
         "item_id":c.id,"section_id":c.section_id,"block_id":c.block_id,
         "block_revision":c.block_revision,"sort_order":order,"title":c.title,"archived":c.archived,

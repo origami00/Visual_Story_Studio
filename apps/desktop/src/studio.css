@@ -57,6 +57,24 @@ option { color: var(--ink); background: var(--panel) }
 .topbar nav { align-self: stretch; align-items: end; gap: 2px; margin-left: 16px }
 .topbar nav button { padding: 0 16px; height: 31px; border-radius: 4px 4px 0 0; color: var(--soft); background: #8881 }
 .topbar nav button[aria-pressed=true] { box-shadow: inset 0 2px var(--ring); color: var(--strong); background: var(--bar) }
+.version-actions { display: flex; align-items: center; gap: 2px; margin-left: 14px; padding-left: 8px; border-left: 1px solid var(--rule) }
+.version-actions button { flex: none; color: var(--soft); font-size: 12px; white-space: nowrap; padding: 4px 7px }
+.version-actions button[aria-pressed=true] { color: var(--ring); background: var(--hover) }
+.version-actions .revert-structure { color: var(--ink) }
+.checkpoint-state { color: var(--soft); font-size: 11px; white-space: nowrap }
+.checkpoint-error { color: var(--orange) }
+@media (max-width: 940px) {
+  .studio .topbar nav { margin-left: 5px }
+  .studio .topbar nav button { padding-inline: 9px }
+  .topbar .header-project { display: none }
+  .version-actions { margin-left: 6px; padding-left: 4px }
+  .version-actions button { padding-inline: 5px }
+  footer .hints { overflow: hidden }
+}
+@media (max-width: 790px) {
+  .version-actions .revert-structure { font-size: 0; gap: 0 }
+  .studio footer .scope { display: none }
+}
 .header-project { font-size: 12px; color: var(--soft); gap: 6px; margin-right: 12px; max-width: 35vw }
 .header-project span, .foot-message, .project-root b, .work-row span, .work-select span, .path-name, .work-path span {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Autosave, type SaveState } from './autosave'
+import { Autosave, type SaveState, type RecoveryState } from './autosave'
+import { historyApi, type DraftAction, type HistoryEntry, type StructuralChange } from './historyApi'
 import { applyEditorChange } from './lineEndings'
 import { explain, native, type Project, type ProjectSummary, type Work, type ChapterAction } from './native'
 
@@ -26,6 +27,11 @@ export function useWriter() {
   const chapter = work?.chapters.find(c => c.id === selectedId && !c.archived)
   const retry = useRef<{ fingerprint:string; key:string } | null>(null)
   const [saving, setSaving] = useState<SaveState>(fresh)
+  const [checkpoint, reportCheckpoint] = useState<RecoveryState>(null)
+  const [historyRefresh, refreshHistory] = useState(0)
+  const [reversible, setReversible] = useState<{ view:number; revision:number; action:StructuralChange }>()
+  const pendingHistory = useRef(false)
+  const exported = useRef<{ hash:string; path:string } | undefined>(undefined)
   const [busy, setBusy] = useState('')
   const [problem, setError] = useState<string | SaveState>('')
   const [message, setMessage] = useState('')
@@ -44,6 +50,24 @@ export function useWriter() {
   const pendingChapterName = useRef(false)
   const quitConfirmed = useRef(false)
   const close = useRef<() => void>(() => {})
+
+  // Read the candidate once per editor binding. A later text commit retires
+  // it; no history scan needs to run on each keystroke or idle save.
+  useEffect(() => {
+    const current = session.current
+    if (!current?.work) return
+    const {documentId, revision} = current.work
+    let alive = true
+    historyApi.candidate(current.project.id, documentId).then(action => {
+      if (alive && session.current === current) setReversible(action ? {view, revision, action} : undefined)
+    }, reason => {
+      if (alive && session.current === current) {
+        setReversible(undefined)
+        setError('暂时不能撤销章节操作。' + explain(reason))
+      }
+    })
+    return () => { alive = false }
+  }, [view, project?.id, work?.documentId])
 
   useEffect(() => {
     let remove: (() => void) | undefined
@@ -74,6 +98,9 @@ export function useWriter() {
     const item = selected && (selected.chapters.find(c => c.id === preferred && !c.archived) ?? lastChapter(next.id, selected))
     const view = (session.current?.view ?? 0) + 1
     session.current?.saver?.dispose()
+    reportCheckpoint(null)
+    setReversible(undefined)
+    refreshHistory(n => n + 1)
     composing.current = false
     const current: Session = { project: next, work: selected, chapterId: item?.id ?? '', view, saver: null }
     setView(view)
@@ -93,10 +120,16 @@ export function useWriter() {
       setSaving(state)
       if (state.revision !== current.work.revision) {
         const now = Date.now()
+        refreshHistory(n => n + 1)
         updateWork(current, { ...current.work, revision: state.revision, updatedAt: now,
           chapters: current.work.chapters.map(c => c.id === item.id ? {...c,updatedAt:now} : c) })
       }
-    }, checkReceipt)
+    }, checkReceipt, 650, {
+      write: (text, expectedRevision, commandId) => historyApi.stage({
+        projectId: next.id, documentId: selected.documentId, chapterId: item.id, expectedRevision, commandId,
+      }, text),
+      notify: state => { if (session.current === current) reportCheckpoint(state) },
+    })
   }
   function updateWork(current: Session, updated: Work) {
     current.work = updated
@@ -180,7 +213,8 @@ export function useWriter() {
     return run('正在打开项目', async () => {
       const next = await action()
       if (!next) return false
-      choose(next, lastWork(next))
+      const draft = next.drafts?.[0]
+      choose(next, next.works.find(w => w.documentId === draft?.documentId) ?? lastWork(next), draft?.chapterId)
       return true
     }, after)
   }
@@ -234,6 +268,106 @@ export function useWriter() {
       return true
     }, after)
   }
+
+  function keyFor(parts: unknown[]) {
+    const fingerprint = JSON.stringify(parts)
+    if (retry.current?.fingerprint !== fingerprint) retry.current = {fingerprint, key: crypto.randomUUID()}
+    return retry.current.key
+  }
+
+  // Keep the modal (and its retry key) intact on failure. The input is locked
+  // before flushing, so confirmation cannot apply to a newly selected chapter.
+  async function mutateHistory(label: string, action: (current:Session, previous:Work) => Promise<void>) {
+    let failure: unknown
+    const current = session.current
+    const ok = await run(label, async () => {
+      if (!current?.work || session.current !== current) return false
+      try {
+        if (!await flush(true)) throw new Error(explain(current.saver?.state.error))
+        if (session.current !== current) throw new Error('当前章节已变化，请重新核对。')
+        await action(current, current.work)
+        retry.current = null
+        return true
+      } catch (error) {
+        failure = error
+        return false
+      }
+    })
+    if (!ok) throw new Error(failure ? explain(failure) : '当前编辑尚未完成，请稍后重试。')
+  }
+
+  function installResult(current:Session, previous:Work, updated:Work, selectedId:string, delta:number) {
+    if (current !== session.current || updated.id !== previous.id || updated.documentId !== previous.documentId ||
+        updated.revision !== previous.revision + delta || !updated.chapters.some(c => c.id === selectedId && !c.archived))
+      throw new Error('正文版本已变化。请保留输入并重开项目核实结果。')
+    choose({ ...current.project, works:current.project.works.map(w=>w.id===previous.id?updated:w) }, updated, selectedId)
+  }
+
+  function nameVersion(name: string, note: string) {
+    return mutateHistory('正在创建命名版本', async (s, previous) => {
+      const commandId = keyFor(['name', s.project.id, previous.documentId, s.chapterId, previous.revision, name, note])
+      await historyApi.name({projectId:s.project.id,documentId:previous.documentId,chapterId:s.chapterId,
+        expectedRevision:previous.revision,commandId},name,note)
+      refreshHistory(n => n + 1)
+      setMessage('已保存命名版本「' + name + '」。')
+    })
+  }
+  function restoreVersion(entry: HistoryEntry, preview: string) {
+    return mutateHistory('正在保留当前稿并恢复正文', async (s, previous) => {
+      const commandId = keyFor(['restore',s.project.id,previous.documentId,s.chapterId,previous.revision,entry.id])
+      const updated = await historyApi.restore({projectId:s.project.id,documentId:previous.documentId,
+        chapterId:s.chapterId,expectedRevision:previous.revision,commandId},entry.id,preview)
+      if (updated.chapters.find(c=>c.id===s.chapterId)?.text !== preview)
+        throw new Error('恢复结果与预览不符，请重开项目核对。')
+      installResult(s, previous, updated, s.chapterId, 1)
+      setMessage('已恢复本章正文。新稿保存在「恢复前的正文」中。')
+    })
+  }
+  function starVersion(entry:HistoryEntry) {
+    return mutateHistory('正在更新星标', async (s, previous) => {
+      const known=entry.markNo ?? 0
+      const commandId=keyFor(['star',s.project.id,previous.documentId,s.chapterId,previous.revision,entry.id,known])
+      await historyApi.star({projectId:s.project.id,documentId:previous.documentId,chapterId:s.chapterId,
+        expectedRevision:previous.revision,commandId},entry.id,known)
+      refreshHistory(n=>n+1)
+      setMessage((known%2===0?'已标星':'已取消星标')+'「'+entry.name+'」。')
+    })
+  }
+  function undoStructure(change: StructuralChange) {
+    return mutateHistory('正在更新章节', async (s, previous) => {
+      const commandId = keyFor(['undo',s.project.id,previous.documentId,previous.revision,change.operationId])
+      const result = await historyApi.undo(s.project.id,previous.documentId,previous.revision,change.operationId,commandId)
+      installResult(s,previous,result.work,result.selectedId,1)
+      setMessage((change.redo ? '已重做' : '已撤销') + change.name + '。')
+    })
+  }
+  function resolveDraft(action: DraftAction) {
+    return mutateHistory('正在处理未保存草稿', async (s) => {
+      const draft = s.project.drafts?.[0]
+      const previous = s.project.works.find(w => w.documentId === draft?.documentId)
+      const item = previous?.chapters.find(c => c.id === draft?.chapterId)
+      if (!draft || !previous || !item) throw new Error('未找到对应的恢复草稿。请保留项目目录。')
+      if (action === 'copy' && exported.current?.hash !== draft.hash) {
+        const path = await native.export(previous.title+' - '+item.title+' - 恢复草稿',draft.text)
+        if (!path) throw new Error('已取消另存。草稿仍在，请重新选择。')
+        exported.current = {hash:draft.hash,path}
+      }
+      const commandId = keyFor(['draft',s.project.id,draft.id,draft.hash,action])
+      const updated = await historyApi.resolve(s.project.id,draft,previous.revision,action,commandId)
+      const recovered = action === 'recover'
+      if (updated.id!==previous.id || updated.documentId!==previous.documentId ||
+          updated.revision!==previous.revision+(recovered?1:0) ||
+          updated.chapters.find(c=>c.id===item.id)?.text!==(recovered?draft.text:item.text))
+        throw new Error('磁盘状态已发生变化，请重新打开项目核对。')
+      const remaining = s.project.drafts!.slice(1)
+      const next = { ...s.project, drafts:remaining, works:s.project.works.map(w=>w.id===updated.id?updated:w) }
+      choose(next, next.works.find(w=>w.documentId===remaining[0]?.documentId) ?? updated,
+        remaining[0]?.chapterId ?? item.id)
+      setMessage(recovered ? '已找回草稿。原稿可从版本历史中恢复。' :
+        action==='copy' ? '草稿副本已保存到 ' + exported.current?.path : '已保留磁盘正文。')
+      exported.current = undefined
+    })
+  }
   async function saveNow() {
     if (transition.current) return false
     // Manual saves share the autosave queue. Never steal focus or swallow
@@ -264,6 +398,9 @@ export function useWriter() {
         if (session.current?.saver?.state.status === 'error') setBlockedExit(destination)
         return false
       }
+      if (discard && session.current?.saver && !await session.current.saver.abandon()) {
+        setMessage('未能核销暂存草稿，重新打开项目时可以再次核对。')
+      }
       // A successful save retires the unsaved-draft dialog even if Windows
       // cannot close the window. The author can request close again.
       if (!discard) setBlockedExit(null)
@@ -287,6 +424,10 @@ export function useWriter() {
   close.current = () => {
     if (quitConfirmed.current) return
     if (transition.current) { queuedExit.current = true; return }
+    if (pendingHistory.current) {
+      setMessage('请先完成版本操作或关闭对话框，再退出。')
+      return
+    }
     // A clean manuscript says nothing about an edited title in a modal. Keep
     // the dialog mounted, including after a failed structural transaction.
     if (pendingChapterName.current) {
@@ -298,6 +439,9 @@ export function useWriter() {
 
   return {
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit,
+    checkpoint, historyRefresh, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
+    undo: saving.status === 'clean' && reversible?.view===view && reversible.revision===work?.revision ? reversible.action : undefined,
+    markHistoryDialog: (open:boolean) => { pendingHistory.current = open },
     open, run, select, selectChapter, editChapter, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary,
     markChapterName: (pending:boolean) => { pendingChapterName.current = pending },
     clearError: () => setError(''), fail: setError, notice: setMessage,

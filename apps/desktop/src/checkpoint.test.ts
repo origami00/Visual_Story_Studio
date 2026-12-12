@@ -1,0 +1,151 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { Autosave, type RecoveryState } from './autosave'
+
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
+
+function session() {
+  const write = vi.fn(async (_: string, revision: number, _key: string) => revision + 1)
+  const buffer = vi.fn(async (_: string, _revision: number, _key: string) => {})
+  const notify = vi.fn((_state: RecoveryState) => {})
+  const check = vi.fn(async () => false)
+  const saver = new Autosave('原始🌊', 7, write, () => {}, check, 650, {write: buffer, notify})
+  return { saver, write, buffer, notify, check }
+}
+
+it('stages completed Chinese text during a long burst, then drains a single idle save', async () => {
+  const {saver,write,buffer,notify} = session()
+  let text = '原始🌊'
+  for (const ch of '　潮水退去，桅杆还在轻轻晃动。') {
+    text += ch
+    saver.change(text)
+    await vi.advanceTimersByTimeAsync(70)
+  }
+  await vi.advanceTimersByTimeAsync(200)
+  expect(buffer.mock.calls.length).toBeGreaterThan(1)
+  expect(buffer.mock.calls.length).toBeLessThan([...text].length)
+  expect(buffer).toHaveBeenLastCalledWith(text, 7, expect.any(String))
+  expect(notify).toHaveBeenLastCalledWith({ length:text.length })
+  expect(write).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(800)
+  expect(write).toHaveBeenCalledExactlyOnceWith(text, 7, expect.any(String))
+  expect(saver.state).toEqual({status:'clean',revision:8})
+  expect(notify).toHaveBeenLastCalledWith(null)
+})
+
+it('never writes an unconfirmed composition into SQLite', async () => {
+  const {saver,write,buffer} = session()
+  saver.change('潮')
+  saver.setComposing(true)
+  saver.change('潮shui')
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(buffer).not.toHaveBeenCalled()
+  expect(write).not.toHaveBeenCalled()
+  expect(await saver.flush()).toBe(false)
+  saver.change('潮水')
+  saver.setComposing(false)
+  await vi.advanceTimersByTimeAsync(200)
+  expect(buffer).toHaveBeenCalledExactlyOnceWith('潮水', 7, expect.any(String))
+  expect(await saver.flush()).toBe(true)
+  expect(write).toHaveBeenCalledExactlyOnceWith('潮水', 7, expect.any(String))
+})
+
+it('waits for an in-flight stage before saving a newer text, even on concurrent exit and Ctrl+S', async () => {
+  const {saver,write,buffer} = session()
+  let release!:()=>void
+  buffer.mockImplementationOnce(() => new Promise<void>(resolve => { release=resolve }))
+  saver.change('旧暂存')
+  await vi.advanceTimersByTimeAsync(200)
+  saver.change('最后一句')
+  const first=saver.flush(), second=saver.flush()
+  expect(write).not.toHaveBeenCalled()
+  release()
+  expect(await Promise.all([first,second])).toEqual([true,true])
+  await vi.runAllTimersAsync()
+  expect(write).toHaveBeenCalledExactlyOnceWith('最后一句', 7, expect.any(String))
+  expect(buffer).toHaveBeenCalledTimes(1)
+})
+
+it('retires a stale recovery buffer when undo returns to the disk version', async () => {
+  const {saver,write,buffer}=session()
+  saver.change('会被撤回')
+  await vi.advanceTimersByTimeAsync(210)
+  saver.change('原始🌊')
+  expect(saver.state.status).not.toBe('clean')
+  expect(await saver.flush()).toBe(true)
+  expect(buffer.mock.calls.map(([text])=>text)).toEqual(['会被撤回','原始🌊'])
+  expect(write).not.toHaveBeenCalled()
+  expect(saver.state).toEqual({status:'clean',revision:7})
+})
+
+it('an unavailable checkpoint never blocks a real save, but unresolved retirement blocks close', async () => {
+  const {saver,buffer,notify,write}=session()
+  buffer.mockRejectedValueOnce('PROJECT_BUSY')
+  saver.change('锁住了')
+  await vi.advanceTimersByTimeAsync(200)
+  expect(notify).toHaveBeenLastCalledWith({error:'PROJECT_BUSY'})
+  expect(await saver.flush()).toBe(true)
+  expect(write).toHaveBeenCalledTimes(1)
+  saver.change('暂存')
+  await vi.advanceTimersByTimeAsync(200)
+  saver.change('锁住了')
+  buffer.mockRejectedValueOnce('PROJECT_BUSY')
+  expect(await saver.flush()).toBe(false)
+  expect(saver.state.status).toBe('error')
+  expect(await saver.flush()).toBe(true)
+  expect(write).toHaveBeenCalledTimes(1)
+  expect(saver.state).toEqual({status:'clean',revision:8})
+})
+
+it('settles an ambiguous write receipt before touching its backup or a new revision', async () => {
+  const {saver,write,check,buffer}=session()
+  saver.change('提交结果不明')
+  await vi.advanceTimersByTimeAsync(200)
+  write.mockRejectedValueOnce('MIGRATION_COMMIT_UNKNOWN')
+  expect(await saver.flush()).toBe(false)
+  saver.change('回执丢失后继续')
+  await vi.advanceTimersByTimeAsync(300)
+  expect(buffer).toHaveBeenCalledTimes(1)
+  check.mockResolvedValueOnce(true)
+  expect(await saver.flush()).toBe(true)
+  expect(check).toHaveBeenCalledTimes(1)
+  expect(write).toHaveBeenLastCalledWith('回执丢失后继续',8,expect.any(String))
+  expect(saver.state).toEqual({status:'clean',revision:9})
+})
+
+it('disposed editors cannot publish late checkpoint notices into the next chapter', async () => {
+  const {saver,buffer,notify,write}=session()
+  let resolve!:()=>void
+  buffer.mockImplementationOnce(()=>new Promise<void>(done=>{resolve=done}))
+  saver.change('上一章')
+  await vi.advanceTimersByTimeAsync(300)
+  saver.dispose()
+  notify.mockClear()
+  resolve()
+  await vi.runAllTimersAsync()
+  expect(notify).not.toHaveBeenCalled()
+  expect(write).not.toHaveBeenCalled()
+})
+
+it('explicit discard waits for the active stage and only retires its matching draft', async () => {
+  const {saver,buffer,write}=session()
+  let release!:()=>void
+  buffer.mockImplementationOnce(()=>new Promise<void>(resolve=>{release=resolve}))
+  saver.change('不需要的暂存')
+  await vi.advanceTimersByTimeAsync(200)
+  const leaving=saver.abandon()
+  release()
+  expect(await leaving).toBe(true)
+  expect(buffer.mock.calls.map(([text,revision])=>[text,revision])).toEqual([['不需要的暂存',7],['原始🌊',7]])
+  await vi.runAllTimersAsync()
+  expect(write).not.toHaveBeenCalled()
+})
+
+it('reports an unresolved draft on discard under a persistent disk lock', async () => {
+  const {saver,buffer,write}=session()
+  saver.change('仍可对照')
+  await vi.advanceTimersByTimeAsync(200)
+  buffer.mockRejectedValueOnce('PROJECT_BUSY')
+  expect(await saver.abandon()).toBe(false)
+  expect(write).not.toHaveBeenCalled()
+})

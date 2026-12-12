@@ -1,5 +1,6 @@
 //! The Development writer never opens a managed/production package and never
 //! grants access based on a path supplied by the webview.
+mod history;
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
@@ -54,6 +55,7 @@ pub struct ProjectView {
     #[serde(flatten)]
     pub summary: Summary,
     pub works: Vec<Work>,
+    pub drafts: Vec<crate::checkpoints::Draft>,
 }
 
 pub struct Project {
@@ -294,9 +296,22 @@ impl Project {
 
     pub fn view(&self) -> Result<ProjectView, String> {
         self.verify()?;
+        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let works = manuscripts::list(&tx, self.id())?;
+        let mut drafts = Vec::new();
+        for work in &works {
+            drafts.extend(crate::checkpoints::pending(
+                &tx,
+                self.id(),
+                &self.binding.actor,
+                work,
+            )?);
+        }
+        tx.commit().map_err(save::sql_error)?;
         Ok(ProjectView {
             summary: Summary::from(&self.binding),
-            works: manuscripts::list(&self.db, self.id())?,
+            works,
+            drafts,
         })
     }
 

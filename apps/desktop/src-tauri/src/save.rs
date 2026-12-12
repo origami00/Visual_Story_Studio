@@ -40,6 +40,8 @@ pub(crate) struct Command<'a> {
     id: &'a str,
     kind: &'static str,
     hash: String,
+    session: String,
+    transaction: String,
 }
 
 impl<'a> Command<'a> {
@@ -72,15 +74,31 @@ impl<'a> Command<'a> {
             id,
             kind,
             hash: format!("{:x}", Sha256::digest(&bytes)),
+            session: ids::new_id()?,
+            transaction: ids::new_id()?,
         })
+    }
+
+    pub(crate) fn session(&self) -> &str {
+        &self.session
+    }
+
+    pub(crate) fn transaction(&self) -> &str {
+        &self.transaction
     }
 
     pub(crate) fn replay(&self, tx: &Transaction<'_>) -> Result<Option<Value>, String> {
         let receipt = tx
             .query_row(
-                "SELECT request_hash, command_type, result_schema_version, result_json
-                 FROM command_receipts
-                 WHERE environment_id=?1 AND project_id=?2 AND command_id=?3",
+                "SELECT r.request_hash, r.command_type, r.result_schema_version, r.result_json,
+                        EXISTS(SELECT 1 FROM edit_operations o JOIN edit_sessions s ON s.id=o.session_id
+                          WHERE o.id=r.operation_id AND o.command_id=r.command_id
+                          AND o.operation_type=r.command_type AND o.session_id=r.session_id
+                          AND o.project_id=r.project_id AND o.environment_id=r.environment_id
+                          AND o.transaction_id=r.transaction_id AND o.operation_group_id=r.operation_group_id
+                          AND s.status='closed' AND s.environment_id=r.environment_id AND s.project_id=r.project_id)
+                 FROM command_receipts r
+                 WHERE r.environment_id=?1 AND r.project_id=?2 AND r.command_id=?3",
                 params![ENVIRONMENT, self.project, self.id],
                 |row| {
                     Ok((
@@ -88,18 +106,30 @@ impl<'a> Command<'a> {
                         row.get::<_, String>(1)?,
                         row.get::<_, i64>(2)?,
                         row.get::<_, String>(3)?,
+                        row.get::<_, bool>(4)?,
                     ))
                 },
             )
             .optional()
             .map_err(sql_error)?;
-        let Some((sealed_hash, kind, version, result)) = receipt else {
+        let Some((sealed_hash, kind, version, result, linked)) = receipt else {
+            if tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM edit_operations
+                 WHERE environment_id=?1 AND project_id=?2 AND command_id=?3)",
+                    params![ENVIRONMENT, self.project, self.id],
+                    |row| row.get::<_, bool>(0),
+                )
+                .map_err(sql_error)?
+            {
+                return Err("HISTORY_INVALID".into());
+            }
             return Ok(None);
         };
         if sealed_hash != self.hash {
             return Err("IDEMPOTENCY_KEY_REUSED".into());
         }
-        if kind != self.kind || version != 1 {
+        if kind != self.kind || version != 1 || !linked {
             return Err(SQL_FAILED.into());
         }
         serde_json::from_str(&result)
@@ -116,6 +146,31 @@ impl<'a> Command<'a> {
         now: i64,
         effect: Effect,
     ) -> Result<(), String> {
+        self.start(&tx, work, now)?;
+        self.finish(tx, work, now, effect)
+    }
+
+    // A SaveCheckpoint must reference the open session in this same transaction.
+    pub(crate) fn start(&self, tx: &Transaction<'_>, work: &Work, now: i64) -> Result<(), String> {
+        require_one(tx.execute(
+            "INSERT INTO edit_sessions
+                (id, environment_id, project_id, editor_type, document_id, started_at, last_activity_at)
+             SELECT ?1, ?2, ?3, editor_type, id, ?4, ?4 FROM documents
+             WHERE id=?5 AND work_id=?6 AND deleted_at IS NULL",
+            params![self.session, ENVIRONMENT, self.project, now, work.document_id, work.id],
+        ))
+    }
+
+    pub(crate) fn finish(
+        self,
+        tx: Transaction<'_>,
+        work: &Work,
+        now: i64,
+        mut effect: Effect,
+    ) -> Result<(), String> {
+        if self.kind.starts_with("chapter.") && self.kind != "chapter.save" {
+            crate::structure_undo::seal::bind(&tx, work, &mut effect)?;
+        }
         let Effect {
             result,
             forward,
@@ -127,16 +182,9 @@ impl<'a> Command<'a> {
         } else {
             ("document", &work.document_id)
         };
-        let session = ids::new_id()?;
-        let transaction = ids::new_id()?;
+        let session = &self.session;
+        let transaction = &self.transaction;
         let operation = ids::new_id()?;
-        require_one(tx.execute(
-            "INSERT INTO edit_sessions
-                (id, environment_id, project_id, editor_type, document_id, started_at, last_activity_at)
-             SELECT ?1, ?2, ?3, editor_type, id, ?4, ?4 FROM documents
-             WHERE id=?5 AND work_id=?6 AND deleted_at IS NULL",
-            params![session, ENVIRONMENT, self.project, now, work.document_id, work.id],
-        ))?;
 
         // 003 defers the operation FK. Its trigger validates the receipt, session,
         // transaction and group when we insert the primary operation below.
@@ -165,7 +213,7 @@ impl<'a> Command<'a> {
                 (id, environment_id, project_id, session_id, transaction_id, operation_group_id,
                  sequence_no, target_type, target_id, operation_type, operation_data_json,
                  inverse_data_json, source, command_id, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, ?11, 'user', ?12, ?13)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, ?11, ?14, ?12, ?13)",
             params![
                 operation,
                 ENVIRONMENT,
@@ -180,6 +228,11 @@ impl<'a> Command<'a> {
                 inverse.to_string(),
                 self.id,
                 now,
+                if self.kind == "checkpoint.stage" {
+                    "system"
+                } else {
+                    "user"
+                },
             ],
         ))?;
         require_one(tx.execute(
@@ -265,6 +318,20 @@ pub fn selected<'a>(work: &'a Work, chapter: Option<&str>) -> Result<&'a Chapter
 }
 
 impl<'a> Edit<'a> {
+    // Older saves have no per-delta body digest. Their immutable receipt still
+    // seals the command envelope, including the exact submitted text.
+    pub(crate) fn verify_digest(
+        self,
+        project: &'a str,
+        actor: &str,
+        digest: &str,
+    ) -> Result<(), String> {
+        if self.prepare(project, actor)?.hash != digest {
+            return Err("HISTORY_INVALID".into());
+        }
+        Ok(())
+    }
+
     fn prepare(self, project: &'a str, actor: &str) -> Result<Command<'a>, String> {
         if !ids::valid_id(self.document)
             || self.chapter.is_some_and(|id| !ids::valid_id(id))
@@ -343,15 +410,21 @@ pub fn save(
     }
     let now = ids::now_ms().max(work.updated_at).max(chapter.updated_at);
     let revision = manuscripts::set_text(&tx, &work, chapter, edit.text, now)?;
-    let (mut forward, mut inverse) = splice(&chapter.text, edit.text);
+    let (forward, inverse) = changes(chapter, edit.text);
     let mut result = json!({"document_id":work.document_id,"revision":revision});
     if let Some(id) = edit.chapter {
         result["chapter_id"] = json!(id);
-        for value in [&mut forward, &mut inverse] {
-            value["chapter_id"] = json!(id);
-            value["block_id"] = json!(&chapter.block_id);
-        }
     }
+    crate::checkpoints::retire(&tx, project, actor, &work, &chapter.id, now)?;
+    crate::history::on_save(
+        &tx,
+        project,
+        &work,
+        chapter,
+        command.transaction(),
+        now,
+        &forward,
+    )?;
     command.commit(
         tx,
         &work,
@@ -364,6 +437,23 @@ pub fn save(
         },
     )?;
     Ok(revision)
+}
+
+/// Keep both directions small and bind new deltas to the precise before/after
+/// bytes. Older unsectioned saves still use the original command digest.
+pub(crate) fn changes(chapter: &Chapter, text: &str) -> (Value, Value) {
+    let (mut forward, mut inverse) = splice(&chapter.text, text);
+    for (change, body, revision) in [
+        (&mut forward, text, chapter.block_revision + 1),
+        (&mut inverse, chapter.text.as_str(), chapter.block_revision),
+    ] {
+        change["chapter_id"] = json!(chapter.id);
+        change["block_id"] = json!(chapter.block_id);
+        change["block_revision"] = json!(revision);
+        change["sha256"] = json!(format!("{:x}", Sha256::digest(body.as_bytes())));
+        change["chars"] = json!(body.chars().count());
+    }
+    (forward, inverse)
 }
 
 /// Offsets and lengths count UTF-8 bytes. Match whole characters and exclude the

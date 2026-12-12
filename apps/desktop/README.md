@@ -1,8 +1,16 @@
-# vss Windows 章节管理开发版
+# vss Windows 版本历史开发版
 
-P0-06-CHAPTERS · Windows x64 · Development
+P0-06-VERSION-HISTORY · Windows x64 · Development
 
 双击 `vss-desktop-dev.exe`，选择「新建项目」，再选择本机 NTFS 固定磁盘上的一个可写空文件夹。创建项目和第一部作品后可以直接写正文。所选文件夹本身就是项目目录。
+
+## 留稿与恢复
+
+写完一段按 `Ctrl+Alt+S` 创建命名版本。继续改稿后点顶部「版本历史」或按 `Ctrl+H`，选择历史稿，在「对比目标」选择当前正文或另一个历史稿。对照时按 `F7` / `Shift+F7` 定位差异。核对作品和章节，点「恢复此版」并确认。恢复前的稿子可以在「恢复记录」里找回。
+
+「已标星」便于管理重要的命名版本。标星和取消星标都不会修改快照。编辑框的 `Ctrl+Z` / `Ctrl+Y` 处理即时输入。上一次章节整理可以在后续正文写入前用 `Ctrl+Alt+Z` 确认撤销或重做。
+
+若上次意外结束且存在已写入的恢复草稿，重开原项目会先显示对照。可以恢复、另存 TXT 后继续磁盘稿、保留磁盘稿或稍后再决定。见 [完整使用说明、恢复边界与数据设计](VERSION_HISTORY.md)。
 
 ## 管理章节
 
@@ -25,7 +33,7 @@ P0-06-CHAPTERS · Windows x64 · Development
 
 项目目录内的 `project.vss-dev.json`、`data/project.sqlite3`、迁移锁、备份及可能出现的日志应作为一个整体保留。本机登记位于 `%LOCALAPPDATA%\com.visualstorystudio.desktop.development\writer-v1\bindings`。请保持 Windows 账户、项目原路径、目录及数据库身份不变。项目列表最多显示 20 条登记，较早的项目可按原目录打开。
 
-建库备份只含迁移前的初始项目，无法找回后续稿件。试用请用非正式材料，重要段落另存 TXT。若读取失败，保留完整目录和登记，切勿删除日志、用空文件替换数据库或重新初始化。当前没有迁移到其他电脑、自动修复、崩溃恢复或正式项目导入功能。
+建库备份只含迁移前的初始项目，无法找回后续稿件。试用请用非正式材料，重要段落另存 TXT。若读取失败，保留完整目录和登记，切勿删除日志、用空文件替换数据库或重新初始化。草稿恢复依赖成功落盘的检查点，不能保证找回仍在输入法、进程内存或未完成事务中的内容。当前不提供跨机迁移、损坏数据库自动修复或正式项目导入。
 
 ## 本地构建和检查
 
@@ -55,5 +63,20 @@ node tests/writing-smoke.mjs $exe $env:TEMP --chapter-layout
 已缓存依赖时可以给安装和 Cargo 构建、检查、测试命令加 `--offline`。前端变更后先重新构建 `dist`，再编译桌面程序。每条命令应成功后再执行下一条。
 
 三条章节窗口命令分别检查章节结构与重开、写锁及重试、拖动与键盘排序及跨作品切换。另可用 `node tests/writing-smoke.mjs $exe $env:TEMP --chapter-legacy $oldExe` 检查跨版行为。`$oldExe` 是已留存的首批写作版原文件，测试前校验其 SHA-256。测试使用独立 UUID 的合成项目，旧版和新版均须保持可用。
+
+### 本批窗口与负载检查
+
+`$chaptersExe` 指向上一批校验过的 `vss-desktop-dev.exe`。`$proof` 是已有的本机测试输出目录。请一次运行一条命令，保留完整结果目录。`--history-recovery` 会按进程句柄、可执行文件身份、父进程、随机测试标识及夹具路径验证目标，仅在独立测试程序中模拟三次异常结束。
+
+```powershell
+node tests/writing-smoke.mjs $exe $proof --history $chaptersExe
+node tests/writing-smoke.mjs $exe $proof --history-structure
+node tests/writing-smoke.mjs $exe $proof --history-recovery
+node tests/writing-smoke.mjs $exe $proof --history-guards $chaptersExe
+node tests/writing-smoke.mjs $exe $proof --history-performance
+cargo test --manifest-path src-tauri/Cargo.toml --locked --offline --target x86_64-pc-windows-msvc -j 1 history_scale_native -- --ignored --nocapture --test-threads=1
+```
+
+窗口脚本使用真实 EXE、系统目录对话框与隔离 WebView2。输入事件来自 CDP，显示缩放还包含 WebView2 模拟值。测试不会读写系统剪贴板，不能替代实体中文输入法候选窗、真实剪贴板粘贴或多显示器切换测试。负载用例显式运行并保留合成夹具，可把 `VSS_HISTORY_SCALE_OUTPUT` 设为本机已有的空测试目录。不要指向创作项目。
 
 窗口测试以随机 UUID 隔离本机登记和 WebView2。EXE 参数后的路径指定一个已有的证据父目录。脚本在其下新建独立合成目录，只操作指定进程的系统对话框，打印证据位置并写入 `results.json`。记录退出码、已验证的内容哈希、截图与 `complete`。默认覆盖目录选择、自动保存、关窗、写锁与副本。加 `--editing` 验证组词事件、长文本、两部作品和读取失败，最后会故意损坏本次合成库的一条记录。请勿把测试目录当作创作项目。

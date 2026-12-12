@@ -1,3 +1,4 @@
+pub(crate) mod history;
 use std::{
     fs,
     path::{Path, PathBuf},

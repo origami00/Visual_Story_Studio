@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { measuredInvoke, type RecoveryDraft } from './historyApi'
 
 export interface ProjectSummary {
   id: string
@@ -35,6 +36,7 @@ export interface Work {
 }
 export interface Project extends ProjectSummary {
   works: Work[]
+  drafts?: RecoveryDraft[]
 }
 export interface Choice { selection: string; name: string; path: string }
 
@@ -47,6 +49,8 @@ const explanations: Record<string, string> = {
   PROJECT_BUSY: '项目正被占用，请稍后重试。',
   REVISION_CONFLICT: '磁盘上的版本已变化。请先另存当前正文，再打开项目对照。',
   IDEMPOTENCY_KEY_REUSED: '保存记录冲突，已停止写入。请先另存当前正文。',
+  HISTORY_INVALID: '历史记录校验失败。原稿已保留，请先备份完整项目目录。',
+  HISTORY_NOT_FOUND: '这条记录不属于当前章节或已不可用。请重新打开历史核对。',
 }
 export function explain(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
@@ -66,7 +70,7 @@ export const native = {
   newWork: (projectId: string, name: string, commandId: string) =>
     invoke<Work>('create_work', { projectId, name, commandId }),
   save: (projectId: string, documentId: string, chapterId: string, text: string, expectedRevision: number, commandId: string) =>
-    invoke<number>('save_document', { request: { projectId, documentId, chapterId, expectedRevision, text, commandId } }),
+    measuredInvoke<number>('save_document', { request: { projectId, documentId, chapterId, expectedRevision, text, commandId } }),
   checkReceipt: (projectId: string, documentId: string, chapterId: string, text: string, expectedRevision: number, commandId: string, previous: string) =>
     invoke<boolean>('check_document_save', { request: { projectId, documentId, chapterId, expectedRevision, text, commandId }, previous }),
   editChapters: (projectId: string, documentId: string, expectedRevision: number, chapterId: string, action: ChapterAction, commandId: string) =>
