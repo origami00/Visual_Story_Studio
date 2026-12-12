@@ -8,8 +8,9 @@ rust-version = "1.100"
 publish = false
 
 [features]
-default = ["desktop-development-d09"]
+default = ["desktop-development-006"]
 desktop-development-d09 = []
+desktop-development-006 = ["desktop-development-d09"]
 
 [lib]
 name = "vss_migration_runner"

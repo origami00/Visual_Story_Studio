@@ -32,6 +32,7 @@ impl<'a> Pinned<'a> {
         profile: &'a Path,
         directory: &'a FolderGuard,
         project_id: &str,
+        exclusive: bool,
     ) -> Result<Self, String> {
         directory.verify()?;
         let binding = Binding::read(profile, project_id)?;
@@ -49,7 +50,9 @@ impl<'a> Pinned<'a> {
             use std::os::windows::fs::OpenOptionsExt;
             // Deny writes/deletes to the descriptor. An activated project owns
             // a write handle and therefore cannot enter this closed-project path.
-            options.share_mode(1).custom_flags(0x0020_0000);
+            options
+                .share_mode(if exclusive { 1 } else { 3 })
+                .custom_flags(0x0020_0000);
         }
         let marker = options
             .open(&marker_path)
@@ -116,7 +119,7 @@ pub(crate) fn verify(
     directory: &FolderGuard,
     project_id: &str,
 ) -> Result<i64, String> {
-    let pinned = Pinned::open(profile, directory, project_id)?;
+    let pinned = Pinned::open(profile, directory, project_id, false)?;
     let ctx = context(
         directory.path(),
         &pinned.data.path().join("project.sqlite3"),
@@ -132,13 +135,58 @@ pub(crate) fn migrate(
     directory: &FolderGuard,
     project_id: &str,
 ) -> Result<vss_migration_runner::MigrationReport, String> {
-    let pinned = Pinned::open(profile, directory, project_id)?;
+    let pinned = Pinned::open(profile, directory, project_id, true)?;
     let ctx = context(
         directory.path(),
         &pinned.data.path().join("project.sqlite3"),
         &pinned.binding.id,
     )?;
     desktop_development::migrate(&ctx, || pinned.revalidate()).map_err(migration_error)
+}
+
+/// Project::create only: caller owns the newly-created marker, empty data
+/// directory and root pins. No registration exists until this succeeds.
+pub(crate) fn initialize(
+    directory: &FolderGuard,
+    project_id: &str,
+    title: &str,
+) -> Result<vss_migration_runner::MigrationReport, String> {
+    directory.verify()?;
+    let data = FolderGuard::open(&directory.path().join("data"))?;
+    if fs::read_dir(data.path())
+        .map_err(|_| INVALID)?
+        .next()
+        .is_some()
+    {
+        return Err(INVALID.into());
+    }
+    let database = data.path().join("project.sqlite3");
+    super::initialize(directory.path(), &database, project_id, title)?;
+    verify_regular(&database)?;
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(3).custom_flags(0x0020_0000);
+    }
+    let _database = options.open(&database).map_err(|_| INVALID)?;
+    let ctx = context(directory.path(), &database, project_id)?;
+    desktop_development::migrate(&ctx, || {
+        directory
+            .verify()
+            .and_then(|()| data.verify())
+            .and_then(|()| verify_regular(&database))
+            .map_err(|_| MigrationError {
+                code: ErrorCode::DatabaseIdentityMismatch,
+                detail: "new Development project identity changed".into(),
+                scope_violations: Vec::new(),
+                backup: None,
+                backup_version: None,
+                last_confirmed_version: None,
+            })
+    })
+    .map_err(migration_error)
 }
 
 #[cfg(all(test, windows))]
@@ -157,13 +205,29 @@ mod tests {
         let id = project.id().to_owned();
         let selected = FolderGuard::open(&root).unwrap();
         assert!(migrate(&profile, &selected, &id).is_err());
+        let source_version: i64 = Connection::open_with_flags(
+            root.join("data/project.sqlite3"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap()
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
         drop(project);
         let registration = profile.join(format!("{id}.dev-project.json"));
         let before = fs::read(&registration).unwrap();
         let report = migrate(&profile, &selected, &id).unwrap();
-        assert_eq!((report.from_version, report.to_version), (4, 5));
-        assert!(report.backup.is_some());
-        assert_eq!(verify(&profile, &selected, &id).unwrap(), 5);
+        assert_eq!(
+            (report.from_version, report.to_version),
+            (source_version, desktop_development::MAXIMUM_SCHEMA)
+        );
+        assert_eq!(
+            report.backup.is_some(),
+            source_version < desktop_development::MAXIMUM_SCHEMA
+        );
+        assert_eq!(
+            verify(&profile, &selected, &id).unwrap(),
+            desktop_development::MAXIMUM_SCHEMA
+        );
         assert_eq!(before, fs::read(registration).unwrap());
         Binding::read(&profile, &id)
             .unwrap()
@@ -172,5 +236,48 @@ mod tests {
         let copied = temp.path().join("unregistered");
         fs::create_dir(&copied).unwrap();
         assert!(migrate(&profile, &FolderGuard::open(&copied).unwrap(), &id).is_err());
+    }
+
+    #[test]
+    fn new_project_candidate_initialization_never_enrolls_or_overwrites() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = FolderGuard::open(temp.path()).unwrap();
+        fs::create_dir(temp.path().join("data")).unwrap();
+        let _marker = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(temp.path().join("project.vss-dev.json"))
+            .unwrap();
+        let report = initialize(
+            &directory,
+            "79dcf915-3dd4-4d53-806c-bb7f8b95aa81",
+            "新建合成项目",
+        )
+        .unwrap();
+        assert_eq!(
+            (report.from_version, report.to_version),
+            (4, desktop_development::MAXIMUM_SCHEMA)
+        );
+        assert!(report.backup.is_some());
+        let before = fs::read(temp.path().join("data/project.sqlite3")).unwrap();
+        assert!(
+            initialize(
+                &directory,
+                "79dcf915-3dd4-4d53-806c-bb7f8b95aa81",
+                "覆盖被拒绝"
+            )
+            .is_err()
+        );
+        assert_eq!(
+            fs::read(temp.path().join("data/project.sqlite3")).unwrap(),
+            before
+        );
+        assert!(temp.path().read_dir().unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".dev-project.json")
+        }));
     }
 }

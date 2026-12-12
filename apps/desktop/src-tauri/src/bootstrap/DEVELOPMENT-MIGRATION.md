@@ -8,7 +8,7 @@ integration belong to A01.
   binding, Project ID, marker, pinned directory/database identity, existing lock,
   exact schema lineage, DELETE journal header, integrity and foreign keys are
   checked. Existing WAL/SHM/journal files stop admission without recovery writes.
-- The opt-in runner API is capped at fixed schema 005 and retains its existing
+- The initial `desktop-development-d09` API is capped at fixed schema 005 and retains its existing
   `0.1.0-d09.preview` registry marker. Stable product admission remains schema
   004. Managed packages, Staging and Production cannot use this new route.
 - A source 004 database receives a verified online 004 backup before 005 writes.
@@ -27,6 +27,41 @@ integration belong to A01.
 - A future 006 requires fixed reviewed SQL bytes, a registered checksum, exact
   schema reference and explicit route change. Callers cannot supply a target or
   SQL. The stable/managed caps must not rise as a side effect.
+
+## Fixed 006 extension
+
+`desktop-development-006` depends on the original feature and explicitly raises
+only this desktop route to 006. Its SQL is supplied and committed by A01;
+SHA-256 `e4be99109b3656c4e81cf3a95c582efe95c8d838d879013580a334fa1fbdfe93`.
+The 7 trigger definitions comprise 5 new guards and 2 replacements of the Work
+D10 lifecycle triggers. Original scripts 001–005 are unchanged. Registration of
+006 uses `0.1.0-desktop.preview`; it is not a stable release authorization.
+
+An explicit upgrade from 004 executes 005 and 006 in consecutive independently
+committed migration transactions, preserving the verified 004 backup. A failure
+of 006 can therefore leave verified 005, not 004. A subsequent explicit retry
+backs up 005 separately before running only 006, preserving the previous 004
+pair. Current rows and their history are preserved; no automatic down migration
+or identity replacement is attempted. Existing StoryNodes in a 004/005 source
+are rejected before any migration: the older Work table has no explicit template
+assignment, and inferring it would change business semantics.
+
+Candidate migration-backup creation/restore uses the explicit 006 admission
+limit and supports 004/005/006 offline files. Stable RestoreService still refuses
+005/006. Restoration remains a new offline file outside the original project;
+it does not enroll the recovered identity. A01 must separately adapt desktop
+project backup/full-package verification before exposing 006 package backups.
+
+`initialize(directory, project_id, title)` is exclusively for Project::create
+after reservation of its new marker and empty data folder. It first establishes
+004 through the existing initializer, then follows the same explicit candidate
+route. Both initialization and upgrade backups remain. Registration occurs only
+in the caller after successful initialization. Existing files cannot be reused.
+
+Additional synthetic tests cover actual 004→006, 006 precommit failure leaving
+005, 005 retry with a separate backup, 004/005/006 offline restore compatibility,
+explicit rejection of old StoryNodes, archived Work lifecycle, FK corruption,
+and fresh initialization without registration. All remain unexecuted here.
 
 Tests are isolated synthetic fixtures covering 004 upgrade/backup/idempotence,
 stable admission remaining at 004, foreign environments, candidate labels,

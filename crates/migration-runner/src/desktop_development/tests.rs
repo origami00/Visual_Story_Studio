@@ -1,11 +1,11 @@
 use super::*;
 
-struct Fixture {
+pub(super) struct Fixture {
     _temp: tempfile::TempDir,
-    ctx: MigrationContext,
+    pub(super) ctx: MigrationContext,
 }
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let temp = tempfile::tempdir().unwrap();
         let ctx = MigrationContext {
             environment: Environment::Development,
@@ -32,10 +32,10 @@ impl Fixture {
         MigrationRunner::default().migrate(&ctx).unwrap();
         Self { _temp: temp, ctx }
     }
-    fn bytes(&self) -> Vec<u8> {
+    pub(super) fn bytes(&self) -> Vec<u8> {
         fs::read(&self.ctx.database_path).unwrap()
     }
-    fn db(&self) -> Connection {
+    pub(super) fn db(&self) -> Connection {
         connect(&self.ctx.database_path, false).unwrap()
     }
 }
@@ -45,8 +45,11 @@ fn explicit_development_upgrade_preserves_004_and_does_not_replay_005() {
     let fixture = Fixture::new();
     assert_eq!(verify(&fixture.ctx, || Ok(())).unwrap().version, 4);
     let report = migrate(&fixture.ctx, || Ok(())).unwrap();
-    assert_eq!((report.from_version, report.to_version), (4, 5));
-    assert_eq!(report.applied.len(), 1);
+    assert_eq!(
+        (report.from_version, report.to_version),
+        (4, MAXIMUM_SCHEMA)
+    );
+    assert_eq!(report.applied.len(), (MAXIMUM_SCHEMA - 4) as usize);
     let backup = report.backup.unwrap();
     let snapshot =
         Connection::open_with_flags(&backup.backup_path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
@@ -75,7 +78,10 @@ fn explicit_development_upgrade_preserves_004_and_does_not_replay_005() {
             .unwrap(),
         lineage::D09_LABEL
     );
-    assert_eq!(verify(&fixture.ctx, || Ok(())).unwrap().version, 5);
+    assert_eq!(
+        verify(&fixture.ctx, || Ok(())).unwrap().version,
+        MAXIMUM_SCHEMA
+    );
     assert!(migrate(&fixture.ctx, || Ok(())).unwrap().backup.is_none());
     assert_eq!(
         MigrationRunner::default()
@@ -178,7 +184,10 @@ fn failed_005_rolls_back_and_retains_verified_004_backup() {
 #[test]
 fn foreign_identity_catalog_drift_and_unapproved_future_schema_fail_closed() {
     let fixture = Fixture::new();
-    fixture.db().pragma_update(None, "user_version", 6).unwrap();
+    fixture
+        .db()
+        .pragma_update(None, "user_version", MAXIMUM_SCHEMA + 1)
+        .unwrap();
     let before = fixture.bytes();
     assert_eq!(
         migrate(&fixture.ctx, || Ok(())).unwrap_err().code,

@@ -351,7 +351,22 @@ impl MigrationRunner {
             return Ok(report);
         }
 
-        report.backup = Some(backup::create(root, &db, ctx, state.version)?);
+        #[cfg(all(windows, feature = "desktop-development-006"))]
+        let candidate = limit == lineage::WORK_METADATA_SCHEMA;
+        #[cfg(not(all(windows, feature = "desktop-development-006")))]
+        let candidate = false;
+        report.backup = Some(if candidate {
+            #[cfg(all(windows, feature = "desktop-development-006"))]
+            {
+                backup::create_desktop(root, &db, ctx, state.version)?
+            }
+            #[cfg(not(all(windows, feature = "desktop-development-006")))]
+            {
+                unreachable!("desktop candidate is not enabled")
+            }
+        } else {
+            backup::create(root, &db, ctx, state.version)?
+        });
         drop(db);
         let result = (|| {
             revalidate()?;
@@ -500,6 +515,13 @@ impl MigrationRunner {
             Version::parse(lineage::D09_LABEL).expect("embedded D09 candidate marker is valid")
         } else {
             ctx.app_version.clone()
+        };
+        #[cfg(feature = "desktop-development-006")]
+        let app = if migration.version == lineage::WORK_METADATA_SCHEMA {
+            Version::parse(lineage::WORK_METADATA_LABEL)
+                .expect("embedded desktop candidate marker is valid")
+        } else {
+            app
         };
         lineage::register(tx, migration, &app)?;
         if lineage::read_state_at(tx, ctx, migration.version)?.version != migration.version {

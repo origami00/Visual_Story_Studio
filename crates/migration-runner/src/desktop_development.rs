@@ -8,7 +8,10 @@ use std::{
     io::{ErrorKind, Read},
 };
 
+#[cfg(not(feature = "desktop-development-006"))]
 pub const MAXIMUM_SCHEMA: i64 = lineage::D09_SCHEMA;
+#[cfg(feature = "desktop-development-006")]
+pub const MAXIMUM_SCHEMA: i64 = lineage::WORK_METADATA_SCHEMA;
 
 fn invalid(message: &str) -> MigrationError {
     MigrationError::new(ErrorCode::MigrationContextInvalid, message)
@@ -127,7 +130,13 @@ fn migrate_with_runner(
     };
     validate()?;
     let db = connect(&project.database, true)?;
-    state(&db, ctx)?;
+    let source = state(&db, ctx)?;
+    #[cfg(feature = "desktop-development-006")]
+    if source.version < 6 {
+        refuse_implicit_template_binding(&db)?;
+    }
+    #[cfg(not(feature = "desktop-development-006"))]
+    let _ = source;
     drop(db);
     let report = runner.migrate_at(
         ctx,
@@ -146,5 +155,69 @@ fn migrate_with_runner(
     Ok(report)
 }
 
+#[cfg(feature = "desktop-development-006")]
+fn refuse_implicit_template_binding(db: &Connection) -> Result<()> {
+    use rusqlite::OptionalExtension;
+    let node: Option<(String, String)> = db
+        .query_row("SELECT id,template_id FROM story_nodes LIMIT 1", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .optional()
+        .code(ErrorCode::MigrationIntegrityFailed)?;
+    if let Some((id, template)) = node {
+        let mut error = MigrationError::new(
+            ErrorCode::DocumentWorkScopeInvalid,
+            "006 cannot infer Work template assignment from existing StoryNodes; explicit mapping is required before upgrade",
+        );
+        error.scope_violations.push(ScopeViolation {
+            entity: "story_node".into(),
+            record_id: Some(id),
+            kind: ScopeViolationKind::Link,
+            related_id: Some(template),
+        });
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// Restore a migration backup as a new offline database outside the original
+/// project. This grants no registration or file-identity replacement authority.
+#[cfg(feature = "desktop-development-006")]
+pub fn restore_backup(
+    ctx: &MigrationContext,
+    backup: &Backup,
+    destination: &Path,
+    revalidate: impl Fn() -> Result<()>,
+) -> Result<PathBuf> {
+    admit(ctx)?;
+    revalidate()?;
+    clean_database(ctx)?;
+    let result = RestoreService.restore_desktop(ctx, backup, destination)?;
+    revalidate()?;
+    Ok(result)
+}
+
+#[cfg(feature = "desktop-development-006")]
+pub(crate) fn verify_work_metadata(db: &Connection) -> Result<()> {
+    let invalid: bool = db.query_row("SELECT EXISTS(
+        SELECT 1 FROM works w LEFT JOIN structure_templates t ON t.id=w.structure_template_id
+        WHERE w.structure_template_id IS NOT NULL AND (t.id IS NULL OR t.project_id IS NOT w.project_id OR t.deleted_at IS NOT NULL)
+        UNION ALL
+        SELECT 1 FROM story_nodes n JOIN works w ON w.id=n.work_id WHERE n.template_id IS NOT w.structure_template_id
+        UNION ALL
+        SELECT 1 FROM works w LEFT JOIN revision_subjects s ON s.subject_type='work' AND s.subject_id=w.id
+        WHERE s.lifecycle_state IS NOT CASE WHEN w.deleted_at IS NOT NULL THEN 'deleted' WHEN w.archived_at IS NOT NULL THEN 'archived' ELSE 'active' END
+    )", [], |r|r.get(0)).code(ErrorCode::MigrationIntegrityFailed)?;
+    if invalid {
+        return Err(MigrationError::new(
+            ErrorCode::DocumentWorkScopeInvalid,
+            "006 Work template or D10 lifecycle binding is inconsistent",
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, feature = "desktop-development-006"))]
+mod tests006;
