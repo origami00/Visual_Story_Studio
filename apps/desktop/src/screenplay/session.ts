@@ -113,6 +113,10 @@ interface Origin {
   sourceKeys?: readonly string[]
   characterId?: string
 }
+interface SourceAlias {
+  original: readonly string[]
+  normalized: readonly string[]
+}
 
 /** One instance per trusted document projection. No browser persistence or
  * fallback to the novel writer. Only a matching receipt advances the baseline. */
@@ -125,6 +129,8 @@ export class ScriptSession {
   private readonly origins = new Map<string, Origin>()
   private readonly inherited = new Set<string>()
   private readonly editableSources = new Set<string>()
+  private readonly uncommitted = new Map<string, Pick<Origin, 'region' | 'sourceKeys'>>()
+  private readonly aliases = new Map<string, SourceAlias>()
   private pendingKeys = new Set<string>()
   private referenceCount = 0
   private saved: Elements
@@ -155,7 +161,12 @@ export class ScriptSession {
   get revision() { return this.version }
   get pending() { return !!this.unresolved }
   get busy() { return this.writing }
-  isDirty(lines: Elements) { return this.pending || !same(this.saved, lines) }
+  isDirty(lines: Elements) {
+    if (this.pending) return true
+    if (!this.aliases.size) return !same(this.saved, lines)
+    return this.saved.length !== lines.length ||
+      this.saved.some((line, i) => !lines[i] || !sameLine(line, this.restoreAlias(lines[i])))
+  }
   // A new line in an unresolved request might already exist on disk. Preserve
   // its key through the read-only check and validate again after resolution.
   isKnownSource(key: string) {
@@ -166,6 +177,7 @@ export class ScriptSession {
     // Retain keys across undo/redo without keeping deleted editable text alive.
     let region = 0
     for (const line of lines) {
+      this.uncommitted.delete(line.key)
       this.origins.set(line.key, {
         region, reference: line.readOnly ? line : undefined,
         sourceKeys: line.sourceKeys, characterId: line.speech?.characterId,
@@ -179,18 +191,60 @@ export class ScriptSession {
     this.referenceCount = region
   }
 
+  // Only a definitive refusal or a negative receipt can retire an in-flight
+  // parent. Its request was already validated and contains normalized sources.
+  private notCommitted(request: SaveRequest) {
+    let region = 0
+    for (const line of request.lines) {
+      if (line.readOnly) region++
+      else if (!this.origins.has(line.key)) this.uncommitted.set(line.key, { region, sourceKeys: line.sourceKeys })
+    }
+    this.unresolved = undefined
+  }
+
+  // Undo frames keep their original keys. Bind the rewrite to the exact child
+  // and source list so that saving its parent later cannot reparent this child.
+  private restoreAlias(line: Element): Element {
+    const alias = this.aliases.get(line.key)
+    return alias && sameSources(alias.original, line.sourceKeys)
+      ? { ...line, sourceKeys: alias.normalized } : line
+  }
+
+  private normalize(lines: Elements): Elements {
+    if (!this.uncommitted.size && !this.aliases.size) return lines
+    let region = 0
+    return lines.map(line => {
+      if (line.readOnly) { region++; return line }
+      if (!line.sourceKeys?.length) return line
+      if (this.aliases.has(line.key) || this.origins.has(line.key) || this.uncommitted.has(line.key)) {
+        return this.restoreAlias(line)
+      }
+      const sources = new Set<string>()
+      let changed = false
+      for (const key of line.sourceKeys) {
+        const absent = !this.isKnownSource(key) && this.uncommitted.get(key)
+        if (!absent) { sources.add(key); continue }
+        if (absent.region !== region) fail('READ_ONLY')
+        changed = true
+        for (const ancestor of absent.sourceKeys ?? []) sources.add(ancestor)
+      }
+      return changed ? { ...line, sourceKeys: [...sources] } : line
+    })
+  }
+
   private verify(lines: Elements) {
     let region = 0
     for (const line of lines) {
       const origin = this.origins.get(line.key)
-      if (origin && origin.region !== region) fail('READ_ONLY')
+      const prior = origin ?? this.uncommitted.get(line.key)
+      if (prior && prior.region !== region) fail('READ_ONLY')
       if (origin?.reference) {
         if (!sameLine(line, origin.reference)) fail('READ_ONLY')
         region++
         continue
       }
       if (line.readOnly) fail('READ_ONLY')
-      if (origin && !sameSources(origin.sourceKeys, line.sourceKeys)) fail('INVALID_SOURCE')
+      if (prior && !sameSources(prior.sourceKeys, line.sourceKeys)) fail('INVALID_SOURCE')
       if (!origin) {
         if (this.inherited.has(line.key)) fail('INVALID_SOURCE')
         for (const key of line.sourceKeys ?? []) {
@@ -213,13 +267,15 @@ export class ScriptSession {
     this.writing = true
     try {
       validate(lines)
-      const draft = structuredClone(lines)
+      const submitted = structuredClone(lines)
+      let draft = this.normalize(submitted)
       this.verify(draft)
       if (this.unresolved) {
         // Never replay an abandoned draft after the author edits or undoes it.
         const retry = same(this.unresolved.lines, draft)
         await this.resolve(this.unresolved, retry ? 'retry' : 'check')
         if (retry) return
+        draft = this.normalize(submitted)
         this.verify(draft)
       }
       if (same(this.saved, draft)) return
@@ -227,6 +283,12 @@ export class ScriptSession {
       const commandId = this.newKey()
       if (!id(commandId) || this.commands.has(commandId)) fail('IDEMPOTENCY_KEY_REUSED')
       this.commands.add(commandId)
+      draft.forEach((line, i) => {
+        const original = submitted[i].sourceKeys
+        if (original && line.sourceKeys && line !== submitted[i]) {
+          this.aliases.set(line.key, { original, normalized: line.sourceKeys })
+        }
+      })
       this.pendingKeys = new Set(draft.map(line => line.key))
       this.unresolved = { ...this.identity, expectedRevision: this.version, commandId, lines: draft }
       await this.resolve(this.unresolved, 'write')
@@ -253,8 +315,9 @@ export class ScriptSession {
       const refused = denied || reason === 'PROJECT_BUSY' || reason === 'MIGRATION_SQL_FAILED' ||
         reason === 'COMMAND_INVALID' || reason === 'TARGET_NOT_FOUND'
       // A rejection on retry cannot establish that the first write failed.
-      if (mode === 'write' && (conflict || refused)) this.unresolved = undefined
+      if (mode === 'write' && refused) this.notCommitted(request)
       if (conflict) {
+        if (mode === 'write') this.unresolved = undefined
         this.locked = reason
         fail(reason)
       }
@@ -263,7 +326,7 @@ export class ScriptSession {
       fail(this.pending ? 'COMMIT_UNKNOWN' : 'SAVE_FAILED')
     }
     if (mode === 'check' && receipt === null) {
-      this.unresolved = undefined
+      this.notCommitted(request)
       return
     }
     if (!receipt || receipt.kind !== 'screenplay' || receipt.projectId !== request.projectId ||

@@ -176,17 +176,106 @@ it('retains accepted split keys through undo and rejects forged or rewritten sou
   expect(save).toHaveBeenCalledTimes(3)
 })
 
-it('validates sources from a lost first save again after checking the original command', async () => {
-  for (const committed of [false, true]) {
+function derived(key: string, ...sourceKeys: string[]): Element {
+  return { ...action(key, key), sourceKeys }
+}
+
+it('checks the missing receipt before committing children of a possibly persisted parent', async () => {
+  for (const committed of [false, true]) for (const sources of [[], ['a']]) {
     const { session, save, checkReceipt } = open()
     save.mockRejectedValueOnce('MIGRATION_COMMIT_UNKNOWN')
-    await expect(session.save([action('未决', 'x')])).rejects.toMatchObject({ code: 'COMMIT_UNKNOWN' })
+    await expect(session.save([derived('x', ...sources)])).rejects.toMatchObject({ code: 'COMMIT_UNKNOWN' })
     expect(session.isKnownSource('x')).toBe(true)
+    const draft = [derived('y', 'x'), derived('z', 'x')]
+    checkReceipt.mockRejectedValueOnce('PROJECT_BUSY')
+    await expect(session.save(draft)).rejects.toMatchObject({ code: 'RECEIPT_UNAVAILABLE' })
+    expect(session.pending).toBe(true)
+    expect(save).toHaveBeenCalledTimes(1)
     if (!committed) checkReceipt.mockResolvedValueOnce(null)
-    const draft = [{ ...action('拆分', 'y'), sourceKeys: ['x'] }]
-    if (committed) await session.save(draft)
-    else await expect(session.save(draft)).rejects.toMatchObject({ code: 'INVALID_SOURCE' })
+    await session.save(draft)
+    const expected = committed ? ['x'] : sources
+    expect(save.mock.calls[1][0]).toMatchObject({
+      expectedRevision: committed ? 8 : 7, commandId: 'command-2',
+      lines: [derived('y', ...expected), derived('z', ...expected)],
+    })
     expect(session.isKnownSource('x')).toBe(committed)
-    expect(save).toHaveBeenCalledTimes(committed ? 2 : 1)
+    expect(session.isDirty(draft)).toBe(false)
+    expect(session.isDirty(save.mock.calls[1][0].lines)).toBe(false)
+    await session.save(draft)
+    expect(save).toHaveBeenCalledTimes(2)
   }
+})
+
+it('resolves a rejected in-flight split without changing the editor frames or retry payload', async () => {
+  for (const parent of [action('新增', 'x'), derived('x', 'a')]) {
+    const { session, save, checkReceipt } = open()
+    save.mockRejectedValueOnce('PROJECT_BUSY')
+    const first = session.save([parent])
+    expect(session.isKnownSource('x')).toBe(true)
+    const split = [derived('y', 'x'), derived('z', 'x')]
+    await expect(first).rejects.toMatchObject({ code: 'SAVE_FAILED' })
+    expect(session.isKnownSource('x')).toBe(false)
+    save.mockRejectedValueOnce('MIGRATION_COMMIT_UNKNOWN')
+    await expect(session.save(split)).rejects.toMatchObject({ code: 'COMMIT_UNKNOWN' })
+    expect(session.isDirty(split)).toBe(true)
+    await session.save(split)
+    expect(checkReceipt).not.toHaveBeenCalled()
+    expect(save.mock.calls[2][0]).toEqual(save.mock.calls[1][0])
+    expect(save.mock.calls[2][0].lines.map(line => line.sourceKeys)).toEqual([
+      parent.sourceKeys ?? [], parent.sourceKeys ?? [],
+    ])
+    expect(split).toEqual([derived('y', 'x'), derived('z', 'x')])
+    expect(session.isDirty(split)).toBe(false)
+    expect(session.isDirty([derived('y', 'x'), { ...split[1], text: '改写' }])).toBe(true)
+  }
+})
+
+it('retains earlier undo projections but uses a later committed parent for fresh splits', async () => {
+  const { session, save } = open()
+  const parent = [derived('x', 'a')]
+  const previous = [derived('y', 'x'), derived('z', 'x')]
+  save.mockRejectedValueOnce('PROJECT_BUSY')
+  await expect(session.save(parent)).rejects.toMatchObject({ code: 'SAVE_FAILED' })
+  await expect(session.save([derived('x')])).rejects.toMatchObject({ code: 'INVALID_SOURCE' })
+  await session.save(previous)
+  await session.save(parent)
+  expect(session.isKnownSource('x')).toBe(true)
+  await session.save(previous)
+  expect(save.mock.calls[3][0].lines).toEqual([derived('y', 'a'), derived('z', 'a')])
+  expect(session.isDirty(previous)).toBe(false)
+  await session.save([derived('fresh', 'x')])
+  expect(save.mock.calls[4][0].lines).toEqual([derived('fresh', 'x')])
+})
+
+it('deduplicates merged ancestors in source order through multiple confirmed non-commits', async () => {
+  const { session, save, checkReceipt } = open({ ...initial, lines: [action('甲'), action('乙', 'b')] })
+  save.mockRejectedValueOnce('PROJECT_BUSY').mockRejectedValueOnce('MIGRATION_COMMIT_UNKNOWN')
+  await expect(session.save([derived('x', 'b', 'a'), derived('t', 'a')])).rejects.toMatchObject({ code: 'SAVE_FAILED' })
+  await expect(session.save([derived('y', 'x', 't', 'b')])).rejects.toMatchObject({ code: 'COMMIT_UNKNOWN' })
+  expect(save.mock.calls[1][0].lines).toEqual([derived('y', 'b', 'a')])
+  checkReceipt.mockResolvedValueOnce(null)
+  await session.save([derived('z', 'y')])
+  expect(save.mock.calls[2][0].lines).toEqual([derived('z', 'b', 'a')])
+})
+
+it('does not treat a refused retry as evidence of an earlier non-commit', async () => {
+  const { session, save } = open()
+  save.mockRejectedValueOnce('MIGRATION_COMMIT_UNKNOWN').mockRejectedValueOnce('PROJECT_BUSY')
+  for (let i = 0; i < 2; i++) {
+    await expect(session.save([derived('x', 'a')])).rejects.toMatchObject({ code: 'COMMIT_UNKNOWN' })
+  }
+  await session.save([derived('child', 'x')])
+  expect(save.mock.calls[2][0]).toMatchObject({ lines: [derived('child', 'x')], expectedRevision: 8 })
+})
+
+it('rejects unknown, unauthorized and cross-reference keys even alongside an absent parent', async () => {
+  const reference = { ...action('引用', 'r'), readOnly: true }
+  const { session, save } = open({ ...initial, lines: [action('甲'), reference] })
+  save.mockRejectedValueOnce('PROJECT_BUSY')
+  await expect(session.save([action('新增', 'x'), reference])).rejects.toMatchObject({ code: 'SAVE_FAILED' })
+  for (const key of ['fake', 'r']) {
+    await expect(session.save([derived('y', 'x', key), reference])).rejects.toMatchObject({ code: 'INVALID_SOURCE' })
+  }
+  await expect(session.save([reference, derived('y', 'x')])).rejects.toMatchObject({ code: 'READ_ONLY' })
+  expect(save).toHaveBeenCalledTimes(1)
 })
