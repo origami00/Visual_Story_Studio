@@ -385,16 +385,19 @@ pub(super) fn write(
     }
     // Park all sections outside the live range first, so unique ordering never
     // observes a collision during a swap or multi-section move.
+    let position = |index: usize| i64::try_from(index).map_err(|_| CONFLICT);
+    let offset = position(before.chapters.len())?;
+    let parked = |index: usize| position(index)?.checked_add(offset).ok_or(CONFLICT);
     for (index, chapter) in before.chapters.iter().enumerate() {
         one(tx.execute(
             "UPDATE document_sections SET sort_order=?1,updated_at=max(updated_at,?2)
              WHERE id=?3 AND document_id=?4 AND parent_section_id IS NULL AND sort_order=?5",
             params![
-                index + before.chapters.len(),
+                parked(index)?,
                 now,
                 chapter.section_id,
                 before.document_id,
-                index
+                position(index)?
             ],
         ))?;
     }
@@ -411,8 +414,8 @@ pub(super) fn write(
         one(tx.execute(
             "UPDATE document_sections SET sort_order=?1,title=?2,metadata_json=?3,updated_at=max(updated_at,?4)
              WHERE id=?5 AND document_id=?6 AND parent_section_id IS NULL AND sort_order=?7",
-            params![index,chapter.title,metadata,now,chapter.section_id,before.document_id,
-                old.sort_order+before.chapters.len()],
+            params![position(index)?,chapter.title,metadata,now,chapter.section_id,before.document_id,
+                parked(old.sort_order)?],
         ))?;
     }
     if let Some((left_id, right_id)) = cut_items(root)? {

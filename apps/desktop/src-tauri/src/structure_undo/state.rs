@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Placement {
+pub(crate) struct Placement {
     pub item_id: String,
     pub section_id: Option<String>,
     pub block_id: String,
@@ -18,7 +18,7 @@ pub(super) struct Placement {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub(super) struct State {
+pub(crate) struct State {
     pub document_id: String,
     pub revision: i64,
     pub chapters: Vec<Placement>,
@@ -108,7 +108,7 @@ struct Body {
     text: String,
 }
 
-pub(super) fn text(db: &Connection, document: &str, chapter: &Placement) -> Result<String, String> {
+pub(crate) fn text(db: &Connection, document: &str, chapter: &Placement) -> Result<String, String> {
     let body: String = db
         .query_row(
             "SELECT content_json FROM content_blocks b

@@ -4,9 +4,9 @@ use crate::chapters::ChapterAction;
 use rusqlite::types::Value;
 use std::collections::BTreeMap;
 
-type DatabaseState = BTreeMap<String, Vec<Vec<Value>>>;
+pub(super) type DatabaseState = BTreeMap<String, Vec<Vec<Value>>>;
 
-fn database_state(db: &Connection) -> DatabaseState {
+pub(super) fn database_state(db: &Connection) -> DatabaseState {
     // Compare schema and every row, since a failed history write can affect
     // live text, snapshots, operations, sessions, and receipts at once.
     let mut tables = db
@@ -39,7 +39,7 @@ fn database_state(db: &Connection) -> DatabaseState {
         .collect()
 }
 
-fn check_database(db: &Connection, expected: &DatabaseState) {
+pub(super) fn check_database(db: &Connection, expected: &DatabaseState) {
     let actual = database_state(db);
     assert!(actual.keys().eq(expected.keys()));
     for (table, rows) in expected {
@@ -47,7 +47,7 @@ fn check_database(db: &Connection, expected: &DatabaseState) {
     }
 }
 
-fn inject_damage(db: &mut Connection, trigger: &str, statement: &str, id: &str) {
+pub(super) fn inject_damage(db: &mut Connection, trigger: &str, statement: &str, id: &str) {
     // Reinstall the original schema protection in the same fixture transaction.
     let tx = db.transaction().unwrap();
     let definition: String = tx
@@ -273,9 +273,11 @@ fn root_snapshot_restores_only_its_promoted_chapter_and_the_previous_draft_stays
 
     let mut project = f.open().unwrap();
     let after_continue = database_state(&db);
-    project
+    let replayed = project
         .restore_version(doc, chapter, 7, &old, original, &restore_command)
         .unwrap();
+    assert_eq!(replayed.revision, 9);
+    assert_eq!(replayed.chapters[1].text, continued);
     check_database(&db, &after_continue);
     let reopened = project.current_work(doc).unwrap();
     assert_eq!(reopened.revision, 9);

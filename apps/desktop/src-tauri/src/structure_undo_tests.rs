@@ -126,6 +126,8 @@ fn database_state(f: &Fixture) -> Vec<(&'static str, Rows)> {
         "document_items",
         "content_blocks",
         "content_block_relations",
+        "revisions",
+        "save_checkpoints",
         "edit_sessions",
         "edit_operations",
         "command_receipts",
@@ -853,6 +855,16 @@ fn failures_at_each_compensation_stage_roll_back_all_rows_and_retry_after_reopen
                 target.operation_id
             );
             drop(project);
+            // The real open path rejects an unexpected trigger. Remove only
+            // our fault injector, then reopen against the original schema.
+            assert!(
+                f.open()
+                    .err()
+                    .is_some_and(|e| e.contains("MIGRATION_SCHEMA_MISMATCH"))
+            );
+            assert_eq!(database_state(&f), snapshot);
+            db.execute_batch("DROP TRIGGER test_abort_compensation")
+                .unwrap();
             let mut reopened = f.open().unwrap();
             same_chapters(&reopened.current_work(doc).unwrap(), &before, true);
             assert_eq!(database_state(&f), snapshot);
@@ -860,8 +872,6 @@ fn failures_at_each_compensation_stage_roll_back_all_rows_and_retry_after_reopen
                 candidate(&reopened, doc, redo, "拆分章节").operation_id,
                 target.operation_id
             );
-            db.execute_batch("DROP TRIGGER test_abort_compensation")
-                .unwrap();
             let retried = reopened
                 .undo_structure(doc, before.revision, &target.operation_id, &key)
                 .unwrap();

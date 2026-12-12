@@ -21,6 +21,7 @@ const CONFLICT: &str = "REVISION_CONFLICT";
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Draft {
     pub id: String,
+    pub document_id: String,
     pub chapter_id: String,
     pub text: String,
     pub base_revision: i64,
@@ -86,7 +87,7 @@ fn available(
     key: Option<&str>,
 ) -> Result<Vec<Checkpoint>, String> {
     const SELECT: &str =
-        "SELECT c.id, c.buffer_hash, c.base_revision, c.created_at, c.buffer_json,
+        "SELECT c.id, c.buffer_hash, c.base_revision, c.updated_at, c.buffer_json,
                 c.payload_schema_version, c.idempotency_key,
                 (s.document_id IS c.entity_id AND s.variant_id IS NULL AND s.status='closed') IS TRUE
          FROM save_checkpoints c
@@ -372,6 +373,7 @@ pub(crate) fn pending(db: &Connection, project: &str, work: &Work) -> Result<Vec
                     .is_ok_and(|chapter| buffer.matches_base(work, chapter));
             Draft {
                 id,
+                document_id: work.document_id.clone(),
                 chapter_id: buffer.chapter_id,
                 text: buffer.text,
                 base_revision: buffer.base_revision,

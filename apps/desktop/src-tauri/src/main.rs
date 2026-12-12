@@ -5,9 +5,11 @@ mod bootstrap;
 mod chapter_cut;
 mod chapter_store;
 mod chapters;
+mod checkpoints;
 mod copy_text;
 mod exit_guard;
 mod folder;
+mod history;
 mod host;
 mod ids;
 mod manuscripts;
@@ -16,6 +18,8 @@ mod project;
 #[cfg(test)]
 mod project_tests;
 mod save;
+mod snapshots;
+mod structure_undo;
 
 use folder::FolderGuard;
 use std::{fs, io, path::Path};
@@ -67,6 +71,14 @@ fn run() -> tauri::Result<()> {
             host::close_project,
             host::create_work,
             host::edit_chapters,
+            host::history::history_list,
+            host::history::history_preview,
+            host::history::name_version,
+            host::history::restore_version,
+            host::history::stage_checkpoint,
+            host::history::resolve_draft,
+            host::history::undo_candidate,
+            host::history::undo_structure,
             host::save_document,
             host::check_document_save,
             host::export_draft,
@@ -86,7 +98,7 @@ fn run() -> tauri::Result<()> {
             let webview_path = webview.path().to_owned();
             app.manage(webview);
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("vss  ·  写作工作台  ·  章节开发版")
+                .title("vss  ·  写作工作台  ·  版本历史开发版")
                 .theme(Some(Theme::Dark))
                 .inner_size(1320.0, 840.0)
                 .min_inner_size(750.0, 510.0)
