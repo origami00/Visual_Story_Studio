@@ -98,10 +98,10 @@ pub(crate) fn publish_rendered(
     if let Some(group) = group {
         name(group)?;
     }
-    if let Some(digest) = replace_digest {
-        if digest.len() != 64 || !digest.bytes().all(|c| c.is_ascii_hexdigit()) {
-            return Err(CONFLICT.into());
-        }
+    if let Some(digest) = replace_digest
+        && (digest.len() != 64 || !digest.bytes().all(|c| c.is_ascii_hexdigit()))
+    {
+        return Err(CONFLICT.into());
     }
     check_cancel(cancelled)?;
     folder.verify()?;

@@ -76,7 +76,7 @@ try{
           }
         }finally{await context.close()}
       }else{
-        const {stdout}=await run('F:\\anacoda\\Library\\bin\\pandoc.exe',['--sandbox','--preserve-tabs','--from',o.format==='markdown'?'markdown':'epub','--to','json',path],{windowsHide:true,maxBuffer:64*1024*1024,timeout:60000})
+        const {stdout}=await run('pandoc.exe',['--sandbox','--preserve-tabs','--from',o.format==='markdown'?'markdown':'epub','--to','json',path],{windowsHide:true,maxBuffer:64*1024*1024,timeout:60000})
         const ast=JSON.parse(stdout)
         const blocks=nodes=>nodes.flatMap(b=>b.t==='Div'?blocks(b.c[1]):[b])
         const headers=blocks(ast.blocks).filter(b=>b.t==='Header').map(b=>texts(b.c[2]))
