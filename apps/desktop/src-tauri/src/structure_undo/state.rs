@@ -33,7 +33,7 @@ impl State {
         {
             return Err(CONFLICT.into());
         }
-        let state: Self = serde_json::from_value(value.clone()).map_err(|_| CONFLICT)?;
+        let state = Self::deserialize(value).map_err(|_| CONFLICT)?;
         if !ids::valid_id(&state.document_id)
             || !(1..=serde_jcs::MAX_SAFE_INTEGER as i64).contains(&state.revision)
             || state.chapters.is_empty()

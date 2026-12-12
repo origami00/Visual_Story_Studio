@@ -14,8 +14,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-const EVENTS: &str =
-    "SELECT o.id,o.operation_type,o.created_at,o.operation_data_json,o.inverse_data_json,
+const EVENTS: &str = "SELECT o.id,o.operation_type,o.created_at,
             json_extract(r.result_json,'$.revision') AS rev,
             json_extract(r.result_json,'$.chapter_id'),
             json_extract(r.result_json,'$.selected_id')
@@ -249,6 +248,13 @@ fn walk(
         entries: Vec::new(),
     };
     let mut state = State::from_work(work)?;
+    // Sort the compact receipt metadata first. Payloads can be hundreds of
+    // KiB; do not materialize every structural JSON blob for a recent preview.
+    let mut payload = db
+        .prepare_cached(
+            "SELECT operation_data_json, inverse_data_json FROM edit_operations WHERE id=?1",
+        )
+        .map_err(sql_error)?;
     let mut statement = db.prepare_cached(EVENTS).map_err(sql_error)?;
     let mut rows = statement
         .query(params![project, work.document_id])
@@ -257,15 +263,16 @@ fn walk(
         let id: String = row.get(0).map_err(sql_error)?;
         let kind: String = row.get(1).map_err(sql_error)?;
         let now: i64 = row.get(2).map_err(sql_error)?;
-        let forward: String = row.get(3).map_err(sql_error)?;
-        let inverse: String = row.get(4).map_err(sql_error)?;
-        let revision: i64 = row.get(5).map_err(sql_error)?;
-        let addressed: Option<String> = row.get(6).map_err(sql_error)?;
-        let selected: Option<String> = row.get(7).map_err(sql_error)?;
+        let revision: i64 = row.get(3).map_err(sql_error)?;
+        let addressed: Option<String> = row.get(4).map_err(sql_error)?;
+        let selected: Option<String> = row.get(5).map_err(sql_error)?;
         if revision != state.revision || revision <= 1 || !ids::valid_id(&id) || now < 0 {
             return Err(INVALID.into());
         }
         let requested = target == Some(id.as_str());
+        let (forward, inverse): (String, String) = payload
+            .query_row([&id], |item| Ok((item.get(0)?, item.get(1)?)))
+            .map_err(sql_error)?;
         if matches!(
             kind.as_str(),
             "document.save" | "chapter.save" | "history.restore" | "draft.recover"

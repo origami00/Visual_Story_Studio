@@ -18,7 +18,7 @@ export async function readDisk(ctx) {
     'assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)',
     'assert not db.execute("PRAGMA foreign_key_check").fetchall()',
     'docs=db.execute("SELECT id,work_id,revision FROM documents WHERE deleted_at IS NULL ORDER BY id").fetchall()',
-    'works=db.execute("SELECT id,title FROM works WHERE deleted_at IS NULL ORDER BY id").fetchall()',
+    'works=db.execute("SELECT id,name FROM works WHERE deleted_at IS NULL ORDER BY id").fetchall()',
     'chapters=db.execute("""SELECT i.id,i.document_id,i.section_id,s.title,s.sort_order,s.metadata_json,',
     ' b.id,b.revision,b.content_json FROM document_items i',
     ' JOIN content_blocks b ON b.id=i.standalone_content_block_id AND b.owner_document_id=i.document_id',
@@ -110,7 +110,12 @@ export async function run(ctx, oldExe) {
       await pane.waitFor()
       // Read only original text nodes; margin labels and visible whitespace
       // indicators must not be mistaken for manuscript content.
-      assert.equal((await pane.locator('.hc-text').allTextContents()).join(''), text)
+      const raw=await pane.locator('.hc-text').evaluateAll(nodes=>nodes.map(node=>{
+        const copy=node.cloneNode(true)
+        copy.querySelectorAll('.hc-gap').forEach(gap=>gap.remove())
+        return copy.textContent
+      }).join(''))
+      assert.equal(raw,text)
       assert.ok(await pane.locator('[data-diff-kind]:not([data-diff-kind=equal])').count() > 0)
       assert.equal(await pane.locator('textarea,input,[contenteditable=true]').count(), 0)
     }
@@ -165,7 +170,7 @@ export async function run(ctx, oldExe) {
     const state = await disk('legacy-save-' + oldIds.length)
     const chapter = byChapter(state, chapterId)
     assert.equal(chapter.text, text)
-    const saved = commands(state, 'document.save').filter(item => item.result.chapter_id === chapterId)
+    const saved = commands(state, 'chapter.save').filter(item => item.result.chapter_id === chapterId)
       .sort((x, y) => x.result.revision - y.result.revision).at(-1)
     assert.ok(saved)
     oldIds.push('op:' + saved.operation)
@@ -189,8 +194,12 @@ export async function run(ctx, oldExe) {
   await preview(oldIds[0], a)
   const article = test('history-preview')
   assert.equal(await article.getAttribute('contenteditable'), null)
-  await article.focus()
-  await ctx.page.keyboard.insertText('禁止写入的预览文字')
+  await article.click()
+  assert.equal(await article.evaluate(el=>el===document.activeElement && !el.isContentEditable),true)
+  // Raw IME injection can target the last editable search field even when a
+  // read-only element is focused. Use real key events against the reader.
+  await ctx.page.keyboard.type('readonly')
+  assert.equal(await test('history-search').inputValue(),'')
   assert.equal(await article.textContent(), a)
   assert.equal(await ctx.draft().inputValue(), c)
   assert.deepEqual(await disk('legacy-preview-readonly'), legacy)

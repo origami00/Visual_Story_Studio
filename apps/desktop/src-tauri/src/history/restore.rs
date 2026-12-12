@@ -192,7 +192,7 @@ pub(crate) fn restore_version(
     }
     current(&before, expected)?;
     save::selected(&before, Some(chapter))?;
-    if !checkpoints::pending(&tx, project, &before)?.is_empty() {
+    if !checkpoints::pending(&tx, project, actor, &before)?.is_empty() {
         return Err("请先处理这部作品的未保存草稿。".into());
     }
     // UI text is a confirmation, never a source of authority.
@@ -249,7 +249,7 @@ pub(crate) fn resolve_draft(
     if work.revision != expected {
         return Err(CONFLICT.into());
     }
-    let draft = checkpoints::pending(&tx, project, &work)?
+    let draft = checkpoints::pending(&tx, project, actor, &work)?
         .into_iter()
         .find(|d| {
             d.id == request.checkpoint_id && d.chapter_id == *chapter && d.hash == request.hash

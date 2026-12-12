@@ -134,6 +134,10 @@ fn available(
             || buffer.work_id != work.id
             || buffer.document_id != work.document_id
             || !ids::valid_id(&buffer.chapter_id)
+            || !work
+                .chapters
+                .iter()
+                .any(|chapter| chapter.id == buffer.chapter_id)
             || !ids::valid_id(&buffer.block_id)
             || !ids::valid_id(&buffer.actor_id)
             || buffer.base_revision != base_revision
@@ -226,7 +230,15 @@ pub(crate) fn stage(
     if let Some(receipt) = command.replay(&tx)? {
         let valid_checkpoint = match receipt.get("checkpoint_id") {
             Some(Value::Null) => true,
-            Some(Value::String(id)) => ids::valid_id(id),
+            // An old stage may legitimately be superseded or retired. Its
+            // physical checkpoint and original binding must still exist.
+            Some(Value::String(id)) => ids::valid_id(id) && tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM save_checkpoints c JOIN edit_sessions s ON s.id=c.session_id
+                 AND s.document_id=c.entity_id AND c.environment_id=s.environment_id AND c.project_id=s.project_id
+                 WHERE c.id=?1 AND c.environment_id=?2 AND c.project_id=?3 AND c.entity_type='document'
+                 AND c.entity_id=?4 AND c.base_revision=?5 AND s.status='closed')",
+                params![id,ENVIRONMENT,project,edit.document,edit.expected],|row|row.get::<_,bool>(0)
+            ).map_err(sql_error)?,
             _ => false,
         };
         if receipt["document_id"].as_str() != Some(edit.document)
@@ -357,9 +369,14 @@ pub(crate) fn stage(
     }
 }
 
-pub(crate) fn pending(db: &Connection, project: &str, work: &Work) -> Result<Vec<Draft>, String> {
+pub(crate) fn pending(
+    db: &Connection,
+    project: &str,
+    actor: &str,
+    work: &Work,
+) -> Result<Vec<Draft>, String> {
     let checkpoints = available(db, project, work, None)?;
-    Ok(checkpoints
+    checkpoints
         .into_iter()
         .map(|checkpoint| {
             let Checkpoint {
@@ -368,10 +385,24 @@ pub(crate) fn pending(db: &Connection, project: &str, work: &Work) -> Result<Vec
                 created_at,
                 buffer,
             } = checkpoint;
-            let can_restore = work.revision < MAX_REVISION
+            if buffer.actor_id != actor {return Err("COMMAND_PERMISSION_DENIED".into());}
+            let linked:bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM edit_operations o JOIN command_receipts r
+                 ON r.command_id=o.command_id AND r.operation_id=o.id AND r.project_id=o.project_id
+                 AND r.environment_id=o.environment_id AND r.transaction_id=o.transaction_id
+                 AND r.session_id=o.session_id AND r.operation_group_id=o.operation_group_id
+                 JOIN edit_sessions s ON s.id=o.session_id AND s.status='closed' AND s.document_id=o.target_id
+                 WHERE o.environment_id=?1 AND o.project_id=?2 AND o.target_type='document' AND o.target_id=?3
+                 AND o.operation_type='checkpoint.stage' AND r.command_type=o.operation_type
+                 AND json_extract(r.result_json,'$.checkpoint_id')=?4
+                 AND json_extract(r.result_json,'$.chapter_id')=?5
+                 AND json_extract(o.operation_data_json,'$.buffer_hash')=?6)",
+                params![ENVIRONMENT,project,work.document_id,id,buffer.chapter_id,hash],
+                |row|row.get(0)).map_err(sql_error)?;
+            let can_restore = linked && work.revision < MAX_REVISION
                 && save::selected(work, Some(&buffer.chapter_id))
                     .is_ok_and(|chapter| buffer.matches_base(work, chapter));
-            Draft {
+            Ok(Draft {
                 id,
                 document_id: work.document_id.clone(),
                 chapter_id: buffer.chapter_id,
@@ -380,9 +411,9 @@ pub(crate) fn pending(db: &Connection, project: &str, work: &Work) -> Result<Vec
                 created_at,
                 hash,
                 can_restore,
-            }
+            })
         })
-        .collect())
+        .collect()
 }
 
 // The caller has committed the replacement text to its transaction, and passes
@@ -391,16 +422,18 @@ pub(crate) fn pending(db: &Connection, project: &str, work: &Work) -> Result<Vec
 pub(crate) fn retire(
     tx: &Transaction<'_>,
     project: &str,
+    actor: &str,
     work: &Work,
     chapter: &str,
     now: i64,
 ) -> Result<(), String> {
     let selected = save::selected(work, Some(chapter))?;
     let key = active_key(chapter);
-    if let Some(previous) = available(tx, project, work, Some(&key))?.pop() {
-        if previous.buffer.matches_base(work, selected) {
-            expire(tx, project, &previous, now, "saved")?;
-        }
+    if let Some(previous) = available(tx, project, work, Some(&key))?.pop()
+        && previous.buffer.actor_id == actor
+        && previous.buffer.matches_base(work, selected)
+    {
+        expire(tx, project, &previous, now, "saved")?;
     }
     Ok(())
 }

@@ -149,6 +149,12 @@ export async function run(ctx) {
     assert.ok(details[2]?.trim())
     assert.equal(details[3], '草稿基线 ' + draft.base_revision + ' · 当前磁盘 ' + state.chapter.revision)
     for (const [side, expected] of [['left', state.chapter.text], ['right', draft.buffer.text]]) {
+      const visibleHeight = await compare.getByTestId('history-compare-' + side).evaluate(pane => {
+        const a = pane.getBoundingClientRect()
+        const b = pane.closest('.recovery-body').getBoundingClientRect()
+        return Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+      })
+      assert.ok(visibleHeight >= 100, 'Recovery text must be visible without scrolling the outer dialog')
       const text = await compare.getByTestId('history-compare-' + side).locator('.hc-text').evaluateAll(rows =>
         rows.map(row => {
           const copy = row.cloneNode(true)

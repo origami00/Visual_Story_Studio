@@ -36,7 +36,8 @@ function Studio() {
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
   const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft
   function historyAction(intent:'toggle'|'name') {
-    if (!work || busy || writer.composing.current || modal || document.querySelector('dialog[open]')) return
+    if (!work || busy || writer.composing.current ||
+        (popup !== 'commands' && (modal || document.querySelector('dialog[open]')))) return
     solo(false)
     browse(false)
     search(false)

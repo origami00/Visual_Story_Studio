@@ -178,6 +178,7 @@
   border: none;
 }
 
+.hc-gap::before { content: "¦" }
 .hc-gap {
   display: inline-block;
   min-width: .45em;

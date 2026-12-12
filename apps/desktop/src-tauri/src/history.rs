@@ -228,6 +228,15 @@ pub(crate) fn on_save(
     now: i64,
     forward: &Value,
 ) -> Result<(), String> {
+    let removed = forward["delete_bytes"].as_u64().ok_or(INVALID)? as usize;
+    let inserted = forward["insert"].as_str().ok_or(INVALID)?.len();
+    // The first compact insertion into a blank section already contains its
+    // complete body in the reversible operation. Avoid serializing every
+    // section of a large work just to store that same short line twice.
+    let small_section = before.chapters.len() > 1 && inserted < 1024;
+    if small_section && chapter.text.is_empty() && chapter.block_revision == 1 {
+        return Ok(());
+    }
     let last = tx
         .query_row(
             "SELECT json_extract(operation_summary,'$.documentRevision'), created_at
@@ -242,8 +251,6 @@ pub(crate) fn on_save(
         )
         .optional()
         .map_err(sql_error)?;
-    let removed = forward["delete_bytes"].as_u64().ok_or(INVALID)? as usize;
-    let inserted = forward["insert"].as_str().ok_or(INVALID)?.len();
     let major = removed >= 512
         || (removed > 0
             && removed >= chapter.text.len().div_ceil(2)
@@ -255,6 +262,7 @@ pub(crate) fn on_save(
             ("milestone", "自动检查点", true)
         }
         Some(_) => return Ok(()),
+        None if small_section && !major && chapter.block_revision < 16 => return Ok(()),
         None if !chapter.text.is_empty() => ("initial", "首次修改前", false),
         None => ("initial", "首次保存", true),
     };

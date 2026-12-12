@@ -300,7 +300,12 @@ impl Project {
         let works = manuscripts::list(&tx, self.id())?;
         let mut drafts = Vec::new();
         for work in &works {
-            drafts.extend(crate::checkpoints::pending(&tx, self.id(), work)?);
+            drafts.extend(crate::checkpoints::pending(
+                &tx,
+                self.id(),
+                &self.binding.actor,
+                work,
+            )?);
         }
         tx.commit().map_err(save::sql_error)?;
         Ok(ProjectView {

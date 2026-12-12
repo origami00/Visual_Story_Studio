@@ -544,7 +544,7 @@ export async function run(ctx) {
     await ctx.pass('F03 second process reopens the complete normal long paragraph and retained named history')
   } catch(error) {
     report.status='blocked'
-    report.failure=String(error).slice(0,1200)
+    report.failure=String(error.stack??error).slice(0,1200)
     if(page()&&!page().isClosed()) {
       await screenshot('f03-diagnostic').catch(()=>{})
       await collectSession('failure observation').catch(()=>{})

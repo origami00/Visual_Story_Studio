@@ -398,7 +398,7 @@ pub fn save(
     if let Some(id) = edit.chapter {
         result["chapter_id"] = json!(id);
     }
-    crate::checkpoints::retire(&tx, project, &work, &chapter.id, now)?;
+    crate::checkpoints::retire(&tx, project, actor, &work, &chapter.id, now)?;
     crate::history::on_save(
         &tx,
         project,

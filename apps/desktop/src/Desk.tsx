@@ -198,7 +198,14 @@ export function Desk({ focus, blocked, render, resetKey, history }: Props) {
     maximize(canShow ? undefined : target.id)
     active.current = target.id
     if (history.intent==='name') nameIn(target.id)
-    else requestAnimationFrame(()=>desk.current?.querySelector<HTMLElement>('[data-kind=history]:not([hidden]) [data-testid=history-search]')?.focus())
+    else {
+      const source = document.activeElement
+      requestAnimationFrame(()=>{
+        if (source === document.activeElement && !document.querySelector('dialog[open]')) {
+          desk.current?.querySelector<HTMLElement>('[data-kind=history]:not([hidden]) [data-testid=history-search]')?.focus()
+        }
+      })
+    }
   }, [history.intent, width, focus, naming])
   useEffect(() => {
     try { localStorage.setItem(storageKey, JSON.stringify(root)) } catch { /* Use in-memory layout. */ }

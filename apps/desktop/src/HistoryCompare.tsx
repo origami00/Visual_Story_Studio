@@ -119,7 +119,7 @@ const whitespaceMarks: Record<string, [string, string]> = {
 }
 
 function ChangedText({ text }: { text: string }) {
-  if (!text) return <span className="hc-gap" aria-label="此处无文字" title="此处无文字">¦</span>
+  if (!text) return <span className="hc-gap" aria-label="此处无文字" title="此处无文字" />
   return text.split(/([\s\u200b\u2060]+)/u).map((run, index) => {
     if (!(index % 2)) return run
     const names = new Map<string, number>()

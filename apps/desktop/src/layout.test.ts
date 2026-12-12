@@ -21,3 +21,17 @@ it('never drops the manuscript when merging, closing a side pane or shrinking th
   expect(projected(layout, 600, 500, 'script')).toEqual(manuscript)
   expect(leaves(layout)).toEqual([manuscript, reference])
 })
+
+it('persists only history geometry and projects a usable manuscript and timeline in a narrow desk', () => {
+  const history: View = {kind:'history',id:'versions'}
+  const tree: View = {kind:'tree',id:'tree'}
+  const pair = splitView(manuscript, manuscript, 'x', .7, false, history, 'pair')
+  const desk = splitView(pair, manuscript, 'x', .22, true, tree, 'tree-script')
+  expect(validLayout(JSON.parse(JSON.stringify(desk)))).toBe(true)
+  expect(validLayout({...pair, second:{...history, text:'旧稿'}})).toBe(false)
+  const narrow = projected(desk, 740, 415, 'script')
+  expect(leaves(narrow)).toEqual([manuscript, history])
+  expect(arrange(narrow,740,415).areas[1].rect.width).toBeGreaterThanOrEqual(308)
+  expect(projected(desk,740,415,'script','versions')).toEqual(history)
+  expect(leaves(desk)).toEqual([tree,manuscript,history])
+})
