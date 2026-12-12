@@ -142,6 +142,28 @@ fn is_structural(kind: &str) -> bool {
     )
 }
 
+pub(super) fn command_kind(
+    db: &Connection,
+    project: &str,
+    command: &str,
+) -> Result<Option<&'static str>, String> {
+    let kind = db
+        .query_row(
+            "SELECT command_type FROM command_receipts
+         WHERE environment_id='development' AND project_id=?1 AND command_id=?2",
+            params![project, command],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(sql)?;
+    match kind.as_deref() {
+        None => Ok(None),
+        Some("chapter.undo") => Ok(Some("chapter.undo")),
+        Some("chapter.redo") => Ok(Some("chapter.redo")),
+        Some(_) => Err("IDEMPOTENCY_KEY_REUSED".into()),
+    }
+}
+
 pub(super) fn load(
     db: &Connection,
     project: &str,
@@ -192,7 +214,8 @@ pub(super) fn load(
     let after = State::parse(&forward)?;
     let chapter = forward["chapter_id"].as_str().ok_or(CONFLICT)?.to_owned();
     let selected = result["selected_id"].as_str().ok_or(CONFLICT)?.to_owned();
-    if !ids::valid_id(&chapter)
+    if !forward["action"].is_object()
+        || !ids::valid_id(&chapter)
         || !ids::valid_id(&selected)
         || before.document_id != document
         || after.document_id != document

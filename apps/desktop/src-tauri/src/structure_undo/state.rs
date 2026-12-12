@@ -26,7 +26,11 @@ pub(super) struct State {
 
 impl State {
     pub fn parse(value: &Value) -> Result<Self, String> {
-        if !value.is_object() {
+        if !value.is_object()
+            || !value["chapters"]
+                .as_array()
+                .is_some_and(|chapters| chapters.iter().all(Value::is_object))
+        {
             return Err(CONFLICT.into());
         }
         let state: Self = serde_json::from_value(value.clone()).map_err(|_| CONFLICT)?;

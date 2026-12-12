@@ -66,11 +66,19 @@ pub(crate) fn apply(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sql)?;
     let before = manuscripts::get(&tx, project, document)?;
-    let targeted = history::load(&tx, project, document, operation_id)?;
-    let kind = if targeted.kind == "chapter.undo" {
-        "chapter.redo"
-    } else {
-        "chapter.undo"
+    // A known command fixes its kind before looking up a possibly changed
+    // target. Otherwise a reused key could bypass the digest conflict by
+    // naming a nonexistent operation.
+    let kind = match history::command_kind(&tx, project, command)? {
+        Some(kind) => kind,
+        None => {
+            let targeted = history::load(&tx, project, document, operation_id)?;
+            if targeted.kind == "chapter.undo" {
+                "chapter.redo"
+            } else {
+                "chapter.undo"
+            }
+        }
     };
     let cmd = Command::new(
         project,
