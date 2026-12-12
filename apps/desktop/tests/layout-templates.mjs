@@ -90,6 +90,7 @@ try {
     await button('应用布局').click()
     await button('确认切换').click()
     await dialog.waitFor({ state: 'hidden' })
+    await page.waitForFunction(() => document.activeElement?.matches('textarea.prose'))
   }
   async function markDraft() {
     await editor.fill(draft)
@@ -170,6 +171,82 @@ try {
   assert.equal(await width(), adjustedWidth)
   await verifyDraft()
   await snap('03-restored')
+
+  // A double click must not accept a confirmation that just appeared.
+  await button('布局模板').click()
+  await button('对照写作').click()
+  await button('应用布局').dblclick()
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  assert.ok(await dialog.isVisible())
+  await panes(standard)
+  if (await button('确认切换').isVisible()) await button('取消').click()
+  await button(saved).click()
+  await button('删除模板').click()
+  await button('取消').click()
+  await button(saved).waitFor()
+  await button('删除模板').click()
+  await button('确认删除').click()
+  await button(saved).waitFor({ state: 'detached' })
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  await verifyDraft()
+
+  // Refusing a write must leave the old layout, editor and saved preferences untouched.
+  await open()
+  await button('对照写作').click()
+  await button('应用布局').click()
+  const before = await page.evaluate(() => {
+    const previous = Storage.prototype.setItem
+    Storage.prototype.setItem = function (...args) {
+      Storage.prototype.setItem = previous
+      throw new DOMException('Storage full', 'QuotaExceededError')
+    }
+    return JSON.stringify(localStorage)
+  })
+  await button('确认切换').click()
+  await dialog.getByRole('alert').waitFor()
+  await panes(standard)
+  assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), before)
+  await button('确认切换').click()
+  await dialog.waitFor({ state: 'hidden' })
+  await panes(['preview', 'script'])
+  await verifyDraft()
+  await page.reload()
+  await panes(['preview', 'script'])
+  await open()
+  assert.equal(await button(saved).count(), 0)
+  const input = dialog.getByLabel('模板名称', { exact: true })
+  await input.fill('夜写')
+  await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })
+  await page.keyboard.press('Tab')
+  assert.equal(await button('夜写').count(), 0)
+  await input.fill(' 标准写作 ')
+  await input.press('Enter')
+  await dialog.getByRole('alert').waitFor()
+  assert.equal(await button('标准写作').count(), 1)
+  await input.fill('夜写')
+  await input.press('Enter')
+  await button('夜写').waitFor()
+
+  // On a small, light-themed desktop all confirmation actions stay reachable.
+  await page.setViewportSize({ width: 420, height: 440 })
+  await page.locator('.studio').evaluate(el => el.setAttribute('data-theme', 'light'))
+  await button('标准写作').click()
+  await button('应用布局').click()
+  await button('确认切换').waitFor()
+  await snap('07-small-light')
+  const notice = await dialog.getByText(/窗口较小/).boundingBox()
+  const controls = await dialog.locator('.lt-actions').boundingBox()
+  assert.ok(notice && controls && notice.y + notice.height <= controls.y, 'visibility note behind action bar')
+  for (const label of ['确认切换', '取消']) {
+    const box = await button(label).boundingBox()
+    assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 420 && box.y + box.height <= 440)
+  }
+  await button('取消').click()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  await page.setViewportSize(wide)
+  await panes(['preview', 'script'])
   assert.deepEqual(errors, [])
   console.log('P1-08-LAYOUT · UI-AT-07/09 passed · synthetic Desk + Manuscript ·', browser.version())
 } finally {
