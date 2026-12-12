@@ -70,13 +70,15 @@ export function useWriter() {
     if (!selected) return
     const write = (text:string, revision:number, commandId:string) =>
       native.save(next.id, selected.documentId, text, revision, commandId)
+    const checkReceipt = (text:string, revision:number, commandId:string, previous:string) =>
+      native.checkReceipt(next.id, selected.documentId, text, revision, commandId, previous)
     current.saver = new Autosave(selected.text, selected.revision, write, state => {
       if (session.current !== current || !current.work) return
       setSaving(state)
       if (state.revision !== current.work.revision) {
         updateWork(current, { ...current.work, revision: state.revision, updatedAt: Date.now() })
       }
-    })
+    }, checkReceipt)
   }
   function updateWork(current: Session, updated: Work) {
     current.work = updated

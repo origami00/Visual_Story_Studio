@@ -248,6 +248,63 @@ fn abort_after_body_update_rolls_back_text_revision_and_receipt() {
 }
 
 #[test]
+fn checking_an_abandoned_deletion_never_applies_it_after_an_exclusive_lock() {
+    let f = Fixture::new();
+    let mut project = f.create().unwrap();
+    let work = project.create_work("撤销", &command()).unwrap();
+    let doc = &work.document_id;
+    let previous = "已保存的原稿";
+    project.save_text(doc, 1, previous, &command()).unwrap();
+    let attempt = command();
+    let db = f.database(OpenFlags::SQLITE_OPEN_READ_WRITE);
+    db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    assert_eq!(
+        project.save_text(doc, 2, "", &attempt).unwrap_err(),
+        "PROJECT_BUSY"
+    );
+    assert_eq!(
+        project
+            .check_save(doc, 2, "", &attempt, previous)
+            .unwrap_err(),
+        "PROJECT_BUSY"
+    );
+    db.execute_batch("ROLLBACK").unwrap();
+    assert!(!project.check_save(doc, 2, "", &attempt, previous).unwrap());
+    assert_eq!(
+        project
+            .check_save(doc, 2, "", &attempt, "别的原稿")
+            .unwrap_err(),
+        "REVISION_CONFLICT"
+    );
+    check_disk(&db, &work, 2, previous);
+
+    // If the earlier reply was lost after a real commit, observe it without
+    // changing the receipt or treating later edits as the same revision.
+    let saved = command();
+    project.save_text(doc, 2, "新稿", &saved).unwrap();
+    assert!(
+        project
+            .check_save(doc, 2, "新稿", &saved, previous)
+            .unwrap()
+    );
+    assert_eq!(
+        project
+            .check_save(doc, 2, "异稿", &saved, previous)
+            .unwrap_err(),
+        "IDEMPOTENCY_KEY_REUSED"
+    );
+    check_disk(&db, &work, 3, "新稿");
+    project.save_text(doc, 3, "更新的稿件", &command()).unwrap();
+    assert_eq!(
+        project
+            .check_save(doc, 2, "新稿", &saved, previous)
+            .unwrap_err(),
+        "REVISION_CONFLICT"
+    );
+    check_disk(&db, &work, 4, "更新的稿件");
+}
+
+#[test]
 fn unreadable_body_never_becomes_an_empty_draft_or_a_new_revision() {
     let f = Fixture::new();
     let mut project = f.create().unwrap();

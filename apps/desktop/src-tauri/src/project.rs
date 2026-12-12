@@ -266,7 +266,12 @@ impl Project {
                 ],
                 |row| row.get(0),
             )
-            .map_err(|_| MISMATCH)?;
+            .map_err(|error| match error.sqlite_error_code() {
+                Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
+                    "PROJECT_BUSY"
+                }
+                _ => MISMATCH,
+            })?;
         if !ok {
             return Err(MISMATCH.into());
         }
@@ -316,6 +321,34 @@ impl Project {
         )?;
         self.verify()?;
         Ok(work)
+    }
+
+    pub fn check_save(
+        &mut self,
+        doc: &str,
+        revision: i64,
+        text: &str,
+        command: &str,
+        previous: &str,
+    ) -> Result<bool, String> {
+        if !ids::valid_id(command) || !ids::valid_id(doc) {
+            return Err("文档或命令编号无效。".into());
+        }
+        self.verify()?;
+        let (current, saved) = save::observe_save(
+            &mut self.db,
+            &self.binding.id,
+            &self.binding.actor,
+            doc,
+            revision,
+            text,
+            command,
+        )?;
+        let expected_text = if saved.is_some() { text } else { previous };
+        if current.revision != saved.unwrap_or(revision) || current.text != expected_text {
+            return Err("REVISION_CONFLICT".into());
+        }
+        Ok(saved.is_some())
     }
 
     pub fn save_text(

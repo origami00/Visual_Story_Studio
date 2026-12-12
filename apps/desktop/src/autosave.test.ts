@@ -7,8 +7,9 @@ afterEach(() => { vi.useRealTimers(); });
 function editor() {
   const states: SaveState[] = [];
   const write = vi.fn<ConstructorParameters<typeof Autosave>[2]>(async (_, revision) => revision + 1);
-  const save = new Autosave("原文", 3, write, state => states.push(state));
-  return { save, write, states };
+  const checkReceipt = vi.fn<ConstructorParameters<typeof Autosave>[4]>(async () => false);
+  const save = new Autosave("原文", 3, write, state => states.push(state), checkReceipt);
+  return { save, write, states, checkReceipt };
 }
 
 it("debounces edits and skips a reverted draft", async () => {
@@ -44,19 +45,44 @@ it("shares in-flight writes and drains the newest draft before either flush succ
   expect(states.filter(s => s.status === "clean")).toEqual([{ status: "clean", revision: 8 }]);
 });
 
-it("replays a failed command before a later undo, preserving the original id and revision", async () => {
-  const { save, write } = editor();
+it("checks a lost receipt before undoing a committed write without applying it again", async () => {
+  const { save, write, checkReceipt } = editor();
+  checkReceipt.mockResolvedValueOnce(true);
   write.mockRejectedValueOnce(new Error("回执丢失"));
   save.change("可能已落盘");
   expect(await save.flush()).toBe(false);
   expect(save.state).toEqual({ status: "error", revision: 3, error: "回执丢失" });
   save.change("原文");
   expect(await save.flush()).toBe(true);
-  expect(write.mock.calls[1]).toEqual(write.mock.calls[0]);
+  expect(checkReceipt).toHaveBeenCalledWith(...write.mock.calls[0]!, "原文");
   expect(write).toHaveBeenLastCalledWith("原文", 4, expect.any(String));
-  expect(write.mock.calls[2]![2]).not.toBe(write.mock.calls[0]![2]);
+  expect(write.mock.calls[1]![2]).not.toBe(write.mock.calls[0]![2]);
   expect(save.state).toEqual({ status: "clean", revision: 5 });
 });
+
+it("retries unchanged text with the original key when the transport fails", async () => {
+  const { save, write, checkReceipt } = editor();
+  write.mockRejectedValueOnce("回执丢失");
+  save.change("继续保留的内容");
+  expect(await save.flush()).toBe(false);
+  expect(await save.flush()).toBe(true);
+  expect(write.mock.calls[1]).toEqual(write.mock.calls[0]);
+  expect(checkReceipt).not.toHaveBeenCalled();
+});
+
+it.each(["无法访问作品数据，请检查项目文件和磁盘空间。", "MIGRATION_COMMIT_UNKNOWN"])(
+  "never writes an abandoned deletion after %s if it has no receipt", async error => {
+    const { save, write, checkReceipt } = editor();
+    write.mockRejectedValueOnce(error);
+    save.change("");
+    expect(await save.flush()).toBe(false);
+    save.change("原文");
+    expect(await save.flush()).toBe(true);
+    expect(checkReceipt).toHaveBeenCalledWith(...write.mock.calls[0]!, "原文");
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(save.state).toEqual({ status: "clean", revision: 3 });
+  },
+);
 
 it.each(["PROJECT_BUSY", "MIGRATION_SQL_FAILED"])(
   "does not put an undone draft back on disk after an initial %s rejection", async error => {
@@ -98,23 +124,26 @@ it("recognizes an undo made while a definitively rejected write is in flight", a
 });
 
 it("retains an uncertain commit across a busy retry before saving the latest draft", async () => {
-  const { save, write } = editor();
-  write.mockRejectedValueOnce("MIGRATION_COMMIT_UNKNOWN").mockRejectedValueOnce("PROJECT_BUSY");
+  const { save, write, checkReceipt } = editor();
+  write.mockRejectedValueOnce("MIGRATION_COMMIT_UNKNOWN");
+  checkReceipt.mockRejectedValueOnce("PROJECT_BUSY").mockResolvedValueOnce(true);
   save.change("可能已落盘");
   expect(await save.flush()).toBe(false);
   save.change("最新稿");
   expect(await save.flush()).toBe(false);
   expect(save.state.status).toBe("error");
   expect(await save.flush()).toBe(true);
-  expect(write.mock.calls[1]).toEqual(write.mock.calls[0]);
-  expect(write.mock.calls[2]).toEqual(write.mock.calls[0]);
+  expect(checkReceipt.mock.calls[0]).toEqual([...write.mock.calls[0]!, "原文"]);
+  expect(checkReceipt.mock.calls[1]).toEqual(checkReceipt.mock.calls[0]);
+  expect(write).toHaveBeenCalledTimes(2);
   expect(write).toHaveBeenLastCalledWith("最新稿", 4, expect.any(String));
   expect(save.state).toEqual({ status: "clean", revision: 5 });
 });
 
 it("does not mark a local undo clean after a revision conflict", async () => {
-  const { save, write } = editor();
+  const { save, write, checkReceipt } = editor();
   write.mockRejectedValue("REVISION_CONFLICT");
+  checkReceipt.mockRejectedValue("REVISION_CONFLICT");
   save.change("与磁盘冲突");
   expect(await save.flush()).toBe(false);
   save.change("原文");

@@ -4,7 +4,7 @@ import { chromium } from 'playwright'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
-import { access, mkdir, readFile, writeFile, readdir } from 'node:fs/promises'
+import { access, lstat, mkdir, readFile, realpath, writeFile, readdir } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { randomUUID, createHash } from 'node:crypto'
@@ -117,32 +117,55 @@ async function exited() {
   page=null
 }
 const database=join(location,'data','project.sqlite3')
+const identities=new Map()
+async function verifyFixture() {
+  // Keep a stable identity across launches and never operate on redirected files.
+  assert.equal(basename(root),'vss-writing-'+exercise)
+  for (const path of [root,location,join(location,'data'),database]) {
+    const info=await lstat(path,{bigint:true})
+    assert.ok(!info.isSymbolicLink())
+    assert.equal((await realpath(path)).toLowerCase(),path.toLowerCase())
+    if (path===database) assert.ok(info.isFile() && info.nlink===1n)
+    else assert.ok(info.isDirectory())
+    const id=String(info.dev)+'/'+info.ino
+    if (!identities.has(path)) identities.set(path,id)
+    assert.equal(identities.get(path),id,'exercise path identity changed')
+  }
+}
+async function inspectDatabase(lines) {
+  await verifyFixture()
+  const inspect=spawn('python',['-I','-B','-c',lines.join('\n'),database],{windowsHide:true,timeout:30000})
+  let value=''
+  inspect.stdout.on('data',d=>{value+=d})
+  inspect.stderr.on('data',d=>{value+=d})
+  const [code]=await once(inspect,'close')
+  assert.equal(code,0,value)
+  return value.trim()
+}
 async function databaseCheck(expected) {
-  const inspect=spawn('python',['-B','-c',[
+  const value=await inspectDatabase([
     'import sqlite3,sys,json,pathlib,hashlib',
     "db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=ro',uri=True,timeout=5)",
     'assert db.execute("PRAGMA application_id").fetchone()[0]==0x56535344',
     'assert db.execute("PRAGMA user_version").fetchone()[0]==4',
     'assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)',
     'assert not db.execute("PRAGMA foreign_key_check").fetchall()',
-    'rows=db.execute("SELECT content_json FROM content_blocks WHERE deleted_at IS NULL").fetchall()',
+    'rows=db.execute("SELECT content_json,revision FROM content_blocks WHERE deleted_at IS NULL").fetchall()',
     'assert len(rows)==1',
-    'print(hashlib.sha256(json.loads(rows[0][0])["text"].encode()).hexdigest())',
+    'print(hashlib.sha256(json.loads(rows[0][0])["text"].encode()).hexdigest(),rows[0][1],db.execute("SELECT count(*) FROM command_receipts").fetchone()[0])',
     'db.close()',
-  ].join('\n'),database],{windowsHide:true})
-  let value=''
-  inspect.stdout.on('data',d=>{value+=d})
-  inspect.stderr.on('data',d=>{value+=d})
-  const [code]=await once(inspect,'close')
-  assert.equal(code,0,value)
-  assert.equal(value.trim(),createHash('sha256').update(expected).digest('hex'))
-  evidence.reads.push({at:new Date().toISOString(),pid:app.pid,bytes:Buffer.byteLength(expected),sha256:value.trim()})
+  ])
+  const [sha256,revision,commands]=value.split(' ')
+  assert.equal(sha256,createHash('sha256').update(expected).digest('hex'))
+  evidence.reads.push({at:new Date().toISOString(),pid:app.pid,bytes:Buffer.byteLength(expected),sha256,revision,commands})
+  return value
 }
-async function denyWrites() {
-  hold=spawn('python',['-B','-c',[
+async function denyWrites(exclusive=false) {
+  await verifyFixture()
+  hold=spawn('python',['-I','-B','-c',[
     'import sqlite3,sys,pathlib',
     "db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=rw',uri=True,timeout=5)",
-    "db.execute('BEGIN IMMEDIATE')",
+    exclusive ? "db.execute('BEGIN EXCLUSIVE')" : "db.execute('BEGIN IMMEDIATE')",
     "print('LOCKED',flush=True)",
     'sys.stdin.readline()',
     'db.rollback()',
@@ -186,8 +209,39 @@ async function editingChecks() {
   assert.equal(await draft().inputValue(),one)
   await page.locator('.save-state.clean').waitFor()
   assert.equal(await page.getByRole('alert').filter({hasText:'输入法'}).count(),0)
-  await databaseCheck(one)
+  const prior=await databaseCheck(one)
   await pass('WebView2 composition blocks exit and partial saves until a Chinese character commits once')
+
+  await denyWrites(true)
+  await draft().fill('')
+  await page.keyboard.press('Control+s')
+  await page.locator('.save-state.error').waitFor()
+  await draft().fill(one)
+  await release()
+  await page.keyboard.press('Control+s')
+  await page.locator('.save-state.clean').waitFor()
+  assert.equal(await databaseCheck(one),prior)
+
+  // A row update error follows a different path from SQLITE_BUSY. An undo
+  // after the error must not write a transient deletion, even for one revision.
+  const changeFixture = async statement => inspectDatabase([
+    'import sqlite3,sys,pathlib',
+    "db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=rw',uri=True,timeout=5)",
+    'assert db.execute("PRAGMA application_id").fetchone()[0]==0x56535344',
+    'assert db.execute("SELECT count(*) FROM works").fetchone()[0]==1',
+    'db.execute('+JSON.stringify(statement)+')',
+    'db.close()',
+  ])
+  await changeFixture("CREATE TRIGGER exercise_deny_body BEFORE UPDATE OF content_json ON content_blocks BEGIN SELECT RAISE(ABORT, 'exercise'); END")
+  await draft().fill('')
+  await page.keyboard.press('Control+s')
+  await page.locator('.save-state.error').waitFor()
+  await changeFixture('DROP TRIGGER exercise_deny_body')
+  await draft().fill(one)
+  await page.keyboard.press('Control+s')
+  await page.locator('.save-state.clean').waitFor()
+  assert.equal(await databaseCheck(one),prior)
+  await pass('Undo after exclusive locking and an aborted update preserves the exact body, revision and receipt count')
 
   await page.locator('[data-kind=tree] .desk-label').click()
   await page.getByRole('menuitem',{name:'最大化区域',exact:true}).click()
@@ -234,18 +288,16 @@ async function editingChecks() {
 
   // Corrupt only the fresh exercise database after the test process has exited.
   // A failed open must keep its bytes exactly as they were and never offer an empty editor.
-  const fault=spawn('python',['-B','-c',[
+  await inspectDatabase([
     'import sqlite3,sys,pathlib',
     "db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=rw',uri=True)",
     'assert db.execute("PRAGMA application_id").fetchone()[0]==0x56535344',
     'assert db.execute("SELECT count(*) FROM works").fetchone()[0]==2',
-    'assert db.execute("UPDATE content_blocks SET content_json=? WHERE id=(SELECT min(id) FROM content_blocks)",(\'{"text":null}\',)).rowcount==1',
+    'changed=db.execute("UPDATE content_blocks SET content_json=? WHERE id=(SELECT min(id) FROM content_blocks)",(\'{"text":null}\',)).rowcount',
+    'if changed!=1: raise ValueError("expected one fixture row")',
     'db.commit()',
     'db.close()',
-  ].join('\n'),database],{windowsHide:true})
-  let err=''
-  fault.stderr.on('data',chunk=>{err+=chunk})
-  assert.equal((await once(fault,'close'))[0],0,err)
+  ])
   const before=await readFile(database)
   await launch()
   await page.getByRole('button',{name:/^写作专项/}).first().click()

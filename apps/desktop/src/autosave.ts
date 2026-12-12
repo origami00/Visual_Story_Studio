@@ -5,6 +5,7 @@ export interface SaveState {
 }
 
 type Write = (text: string, expectedRevision: number, commandId: string) => Promise<number>;
+type CheckReceipt = (text: string, expectedRevision: number, commandId: string, previous: string) => Promise<boolean>;
 
 /** One coordinator per open document. Flush before switching documents or disposing. */
 export class Autosave {
@@ -25,6 +26,7 @@ export class Autosave {
     revision: number,
     write: Write,
     notify: (state: SaveState) => void,
+    private readonly checkReceipt: CheckReceipt,
     delayMs = 650,
   ) {
     this.saved = this.draft = initialText;
@@ -73,11 +75,17 @@ export class Autosave {
   }
 
   private async send() {
-    // A rejected call may already have committed. Replay the exact command before
-    // sending newer edits, even if the user reverted to the last acknowledged text.
+    // Retrying identical text can reuse its idempotency key. Once the author has
+    // changed or undone it, resolve the receipt without ever writing that old draft.
     const command = this.pending ??= {
       text: this.draft, expectedRevision: this.current.revision, commandId: crypto.randomUUID(),
     };
+    if (command.text !== this.draft) {
+      const committed = await this.checkReceipt(command.text, command.expectedRevision, command.commandId, this.saved);
+      return committed
+        ? { text: command.text, revision: command.expectedRevision + 1 }
+        : { text: this.saved, revision: command.expectedRevision };
+    }
     const revision = await this.write(command.text, command.expectedRevision, command.commandId);
     return { text: command.text, revision };
   }

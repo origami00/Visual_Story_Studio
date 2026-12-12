@@ -4,6 +4,11 @@ export function editorText(text: string): string {
   return text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text
 }
 
+function joinLines(left: string, right: string): string {
+  // Keep a lone CR and the next LF as two visible lines after a cut.
+  return left.endsWith('\r') && right.startsWith('\n') ? left + '\n' + right : left + right
+}
+
 export function applyEditorChange(original: string, value: string): string {
   if (!original.includes('\r')) return value
   const before = editorText(original)
@@ -24,7 +29,5 @@ export function applyEditorChange(original: string, value: string): string {
   }
   const eol = original.match(/\r\n?|\n/)![0]
   const inserted = value.slice(left, end).replace(/\n/g, eol)
-  const merged = original.slice(0, from) + inserted + original.slice(until)
-  // A cut can put a lone CR next to LF. Never collapse two author-visible lines.
-  return editorText(merged) === value ? merged : value
+  return joinLines(joinLines(original.slice(0, from), inserted), original.slice(until))
 }

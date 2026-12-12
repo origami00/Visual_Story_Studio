@@ -49,6 +49,8 @@ export const native = {
     invoke<Work>('create_work', { projectId, name, commandId }),
   save: (projectId: string, documentId: string, text: string, expectedRevision: number, commandId: string) =>
     invoke<number>('save_document', { projectId, documentId, expectedRevision, text, commandId }),
+  checkReceipt: (projectId: string, documentId: string, text: string, expectedRevision: number, commandId: string, previous: string) =>
+    invoke<boolean>('check_document_save', { projectId, documentId, expectedRevision, text, commandId, previous }),
   export: (title: string, text: string) => invoke<string | null>('export_draft', { title, text }),
   requestExit: () => invoke<void>('request_exit'),
   closeReady: () => invoke<void>('confirm_close'),

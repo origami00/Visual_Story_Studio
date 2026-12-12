@@ -269,6 +269,30 @@ pub async fn save_document(
         .await
 }
 
+// A changed draft must never cause a previous failed request to execute again.
+#[tauri::command]
+pub async fn check_document_save(
+    store: State<'_, Desktop>,
+    project_id: String,
+    document_id: String,
+    expected_revision: i64,
+    text: String,
+    command_id: String,
+    previous: String,
+) -> Result<bool, String> {
+    store
+        .run(move |s| {
+            s.active(&project_id)?.check_save(
+                &document_id,
+                expected_revision,
+                &text,
+                &command_id,
+                &previous,
+            )
+        })
+        .await
+}
+
 // A replay acknowledges the original command, even if later edits have replaced
 // its result. Only tell the editor "saved" when the current draft still matches.
 fn save_current(

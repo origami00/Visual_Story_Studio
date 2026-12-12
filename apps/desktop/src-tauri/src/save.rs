@@ -259,6 +259,55 @@ pub fn create_work(
     Ok(work)
 }
 
+fn saved_revision(
+    command: &Command<'_>,
+    tx: &Transaction<'_>,
+    document: &str,
+    expected: i64,
+) -> Result<Option<i64>, String> {
+    let Some(reply) = command.replay(tx)? else {
+        return Ok(None);
+    };
+    let revision = reply["revision"].as_i64().ok_or(SQL_FAILED)?;
+    if reply["document_id"].as_str() != Some(document)
+        || revision != expected + 1
+        || revision > MAX_REVISION
+    {
+        return Err(SQL_FAILED.into());
+    }
+    Ok(Some(revision))
+}
+
+/// Observe both receipt and body in a single read snapshot. No missing receipt
+/// can cause execution of the old command here, even after a transport failure.
+pub fn observe_save(
+    db: &mut Connection,
+    project: &str,
+    actor: &str,
+    document: &str,
+    expected: i64,
+    text: &str,
+    command_id: &str,
+) -> Result<(Work, Option<i64>), String> {
+    let command = Command::new(
+        project,
+        actor,
+        command_id,
+        Action::Save {
+            document,
+            expected,
+            text,
+        },
+    )?;
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Deferred)
+        .map_err(sql_error)?;
+    let current = manuscripts::get(&tx, project, document)?;
+    let saved = saved_revision(&command, &tx, document, expected)?;
+    tx.commit().map_err(sql_error)?;
+    Ok((current, saved))
+}
+
 /// Retry an uncertain commit with the same command ID, text and base revision.
 pub fn save(
     db: &mut Connection,
@@ -284,14 +333,7 @@ pub fn save(
         .map_err(sql_error)?;
     // Recheck the active Document -> Work -> Project chain before any replay.
     let current = manuscripts::get(&tx, project, document)?;
-    if let Some(reply) = command.replay(&tx)? {
-        let revision = reply["revision"].as_i64().ok_or(SQL_FAILED)?;
-        if reply["document_id"].as_str() != Some(document)
-            || revision != expected + 1
-            || revision > MAX_REVISION
-        {
-            return Err(SQL_FAILED.into());
-        }
+    if let Some(revision) = saved_revision(&command, &tx, document, expected)? {
         tx.commit().map_err(sql_error)?;
         return Ok(revision);
     }

@@ -64,6 +64,7 @@ fn run() -> tauri::Result<()> {
             host::close_project,
             host::create_work,
             host::save_document,
+            host::check_document_save,
             host::export_draft,
             host::request_exit,
             exit_guard::mark_editor_ready,
