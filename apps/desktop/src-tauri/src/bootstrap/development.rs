@@ -152,6 +152,13 @@ pub(crate) fn initialize(
     title: &str,
 ) -> Result<vss_migration_runner::MigrationReport, String> {
     directory.verify()?;
+    let marker = directory.path().join("project.vss-dev.json");
+    verify_regular(&marker)?;
+    // Project::create reserves an empty descriptor before initialization and
+    // writes its identity only after all initialization succeeds.
+    if fs::metadata(&marker).map_err(|_| INVALID)?.len() != 0 {
+        return Err(INVALID.into());
+    }
     let data = FolderGuard::open(&directory.path().join("data"))?;
     if fs::read_dir(data.path())
         .map_err(|_| INVALID)?
