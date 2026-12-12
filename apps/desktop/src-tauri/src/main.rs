@@ -86,7 +86,7 @@ fn run() -> tauri::Result<()> {
             let webview_path = webview.path().to_owned();
             app.manage(webview);
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("vss  ·  写作工作台  ·  开发版")
+                .title("vss  ·  写作工作台  ·  章节开发版")
                 .theme(Some(Theme::Dark))
                 .inner_size(1320.0, 840.0)
                 .min_inner_size(750.0, 510.0)

@@ -12,6 +12,7 @@ function active(s: Session) {
 type Leave = 'quit' | 'library'
 const fresh: SaveState = { status: 'clean', revision: 0 }
 const finishComposition = '请先完成输入法组词，再保存或切换。'
+const chapterPending = '章名尚未提交。请先完成操作，或取消本次修改后再关闭窗口。'
 
 // Serialise all transitions that can retire an editor. No change in visibility
 // or native binding is allowed to race a pending save or an unfinished IME input.
@@ -40,6 +41,7 @@ export function useWriter() {
   const composing = useRef(false)
   const transition = useRef(false)
   const queuedExit = useRef(false)
+  const pendingChapterName = useRef(false)
   const quitConfirmed = useRef(false)
   const close = useRef<() => void>(() => {})
 
@@ -285,12 +287,19 @@ export function useWriter() {
   close.current = () => {
     if (quitConfirmed.current) return
     if (transition.current) { queuedExit.current = true; return }
+    // A clean manuscript says nothing about an edited title in a modal. Keep
+    // the dialog mounted, including after a failed structural transaction.
+    if (pendingChapterName.current) {
+      setError(chapterPending)
+      return
+    }
     if (!blockedExit) void leave('quit')
   }
 
   return {
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit,
     open, run, select, selectChapter, editChapter, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary,
+    markChapterName: (pending:boolean) => { pendingChapterName.current = pending },
     clearError: () => setError(''), fail: setError, notice: setMessage,
     cancelExit: () => { setBlockedExit(null); setError('') },
   }

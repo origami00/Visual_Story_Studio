@@ -69,6 +69,7 @@ function Studio() {
     setForm({kind,id,offset:writer.field.current?.selectionStart ?? 0})
   }
   function dismissChapter() {
+    writer.markChapterName(false)
     writer.clearError()
     setForm(undefined)
     if (!overview) activateEditor()
@@ -226,7 +227,7 @@ function Studio() {
         <span role="status">{saveLabels[saving.status]}</span>
         {saving.status==='clean' && <time>{stamp(work.updatedAt)}</time>}
       </button>}
-      <span className="scope">vss　·　开发版</span>
+      <span className="scope">vss　·　章节开发版</span>
     </footer>
 
     {/* Keep any form beneath the close prompt mounted, including its retry key. */}
@@ -246,8 +247,9 @@ function Studio() {
       {busy && <p className="dialog-message" role="status">{busy}…</p>}
     </Dialog>}
     {chapterForm && work && <ChapterDialog {...chapterForm} work={work} busy={!!busy || !!blockedExit}
-      error={blockedExit?'':error} close={dismissChapter} submit={action=>{
-        void writer.editChapter(chapterForm.id,action,()=>{ setForm(undefined); enterChapter() })
+      error={blockedExit?'':error} close={dismissChapter} onEdit={()=>{writer.markChapterName(true);writer.clearError()}} submit={action=>{
+        if ('title' in action) writer.markChapterName(true)
+        void writer.editChapter(chapterForm.id,action,()=>{ writer.markChapterName(false);setForm(undefined); enterChapter() })
       }}/>}
     {blockedExit && <Dialog key={confirmLoss?'discard':'unsaved'} title={confirmLoss?'放弃未保存的修改？':'正文还没有保存'} busy={!!busy} error={error} close={writer.cancelExit}>
       {confirmLoss ? <p>上次成功保存之后的输入会丢失。请先确认需要的内容已经另存。</p> :

@@ -127,6 +127,13 @@ export async function run(ctx) {
     await editor(ctx, saved.chapters, a, revised)
     assert.deepEqual(await snapshot(ctx), saved)
     await ctx.snap('chapter-split-blocked')
+    await ctx.nativeControl('close').completed
+    await form.getByRole('alert').filter({hasText:'章名尚未提交'}).waitFor()
+    assert.equal(await title.inputValue(), middle)
+    assert.equal(await ctx.page.locator('textarea[aria-label="正文"]').inputValue(), revised)
+    assert.deepEqual(await snapshot(ctx), saved)
+    await ctx.snap('chapter-title-exit-guard')
+    await ctx.pass('A second OS close during the failed split cannot discard the unsubmitted title or alter the source text')
   } finally {
     await ctx.release()
   }
