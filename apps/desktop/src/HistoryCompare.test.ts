@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { DiffPart, DiffRow } from './historyDiff'
+import { diffText, type DiffPart, type DiffRow } from './historyDiff'
 import { paginateHistoryDiff } from './HistoryCompare'
 
 const same = (text: string): DiffPart => ({ text, changed: false })
@@ -71,4 +71,32 @@ it('keeps combined and joined glyphs together at normal page seams', () => {
     const parts = pages.map(page => page.flatMap(row => row.pieces.map(piece => piece.left)).join(''))
     expect(parts).toEqual([prefix, glyph + '尾'])
   }
+})
+
+it('keeps the two pages paired when a full rewrite has thousands of unmatched lines opposite one paragraph', () => {
+  const many = '旧稿的原句，先前的场景。\r\n\r\n'.repeat(3000)
+  const one = '潮'.repeat(many.length)
+  for (const [left,right] of [[many,one],[one,many]]) {
+    const {rows,coarse}=diffText(left,right)
+    expect(coarse).toBe(true)
+    const {pages}=paginateHistoryDiff(rows)
+    expect(pages.length).toBeLessThanOrEqual(Math.ceil(left.length / 4096)+1)
+    for(const side of ['left','right'] as const) {
+      const pieces=pages.map(page=>page.flatMap(r=>r.pieces.map(p=>p[side])).join(''))
+      expect(pieces.every(part=>part.length>0)).toBe(true)
+      expect(pieces.join('')).toBe(side==='left'?left:right)
+    }
+  }
+})
+
+it('does not tear a grapheme longer than the page or a flag chain beyond a fixed context window', () => {
+  const joined = 'e'+'\u0301'.repeat(9000)
+  const text='甲'+joined+'乙'
+  const collect=(s:string)=>paginateHistoryDiff([{kind:'equal',left:[same(s)],right:[same(s)]}])
+    .pages.map(page=>page.flatMap(row=>row.pieces.map(piece=>piece.left)).join(''))
+  expect(collect(text)).toEqual(['甲',joined,'乙'])
+  const flags='🇨🇳'.repeat(2400)
+  const chunks=collect('甲'+flags+'乙')
+  expect(chunks.join('')).toBe('甲'+flags+'乙')
+  expect(chunks.slice(0,-1).every(chunk=>chunk.endsWith('🇨🇳'))).toBe(true)
 })

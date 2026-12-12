@@ -336,6 +336,20 @@ export function diffText(left: string, right: string): DiffResult {
   };
 
   const paired = (a: number, b: number, c: number, d: number) => {
+    // No matching lines here. A wholesale reflow (many short paragraphs
+    // versus one long draft) should not pair the entire new text with just
+    // the first line and then leave alternating columns empty for pages.
+    const shorter = Math.min(b - a, d - c)
+    const longer = Math.max(b - a, d - c)
+    if (shorter > 0 && longer >= 32 && longer >= shorter * 8) {
+      const oldBlock = leftLines.slice(a, b).join('')
+      const newBlock = rightLines.slice(c, d).join('')
+      if (Math.min(oldBlock.length, newBlock.length) >= 4096) {
+        coarse = true
+        emit('change', part(oldBlock, true), part(newBlock, true))
+        return
+      }
+    }
     while (a < b && c < d) change(leftLines[a++], rightLines[c++]);
     if (a < b) emit('delete', part(leftLines.slice(a, b).join(''), true), []);
     if (c < d) emit('insert', [], part(rightLines.slice(c, d).join(''), true));

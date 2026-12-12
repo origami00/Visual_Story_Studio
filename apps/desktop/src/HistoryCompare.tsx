@@ -29,20 +29,29 @@ function editOffsets(parts: DiffPart[]) {
 const pageSize = 4096
 const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : undefined
 
-function pageEnd(text: string, from: number, limit: number) {
-  const end = Math.min(text.length, from + limit)
-  if (end === text.length) return end
-  const pair = text.slice(end - 1, end + 1)
-  const splitUnit = /\r\n|[\ud800-\udbff][\udc00-\udfff]/
-  if (/^[\x20-\x7e\u3400-\u9fff]{2}$/.test(pair)) return end
-  // Inspect just the page seam; segmenting the entire manuscript on the UI
-  // thread would defeat the worker budget. Keep typical joined glyphs intact.
-  const start = Math.max(from, end - 64)
-  const region = graphemes?.segment(text.slice(start, end + 8)).containing(end - start)
-  let cut = region ? start + region.index : end
-  if (cut === from && limit === pageSize) cut = end
-  if (cut > from && splitUnit.test(text.slice(cut - 1, cut + 1))) cut--
-  return cut
+function pageBoundary(text: string) {
+  let segments: Intl.Segments | undefined
+  const simple = (at:number) => /^[\x20-\x7e\u3400-\u9fff]{2}$/.test(text.slice(at - 1, at + 1))
+  return (from: number, limit: number) => {
+    const end = Math.min(text.length, from + limit)
+    if (end === text.length || simple(end)) return end
+    // Lazily index this run once and query just the page seams. A fixed
+    // surrounding slice can begin inside a joined glyph or regional-indicator
+    // chain, which changes where Unicode says the next boundary is.
+    const region = graphemes && (segments ??= graphemes.segment(text)).containing(end)
+    if (region) {
+      if (region.index > from) return region.index
+      // A single grapheme longer than a page gets one intact page of its own.
+      return limit === pageSize ? region.index + region.segment.length : from
+    }
+    // On older runtimes without segment data never guess a Unicode seam.
+    let cut=end
+    while (cut>from && !simple(cut)) cut--
+    if (cut>from || limit<pageSize) return cut
+    cut=end
+    while (cut<text.length && !simple(cut)) cut++
+    return cut
+  }
 }
 
 // Index worker runs by length. Only the open page is formatted and mounted.
@@ -58,14 +67,16 @@ export function paginateHistoryDiff(rows: DiffRow[]): Model {
     function append(left: string, right: string, change?: number) {
       let l = 0
       let r = 0
+      const leftCut = pageBoundary(left)
+      const rightCut = change === undefined ? leftCut : pageBoundary(right)
       while (l < left.length || r < right.length) {
         if (room < 2 || pieces >= 96) {
           pages.push([])
           room = pageSize
           pieces = 0
         }
-        const leftEnd = pageEnd(left, l, room)
-        const rightEnd = change === undefined ? leftEnd : pageEnd(right, r, room)
+        const leftEnd = leftCut(l, room)
+        const rightEnd = change === undefined ? leftEnd : rightCut(r, room)
         if (leftEnd === l && rightEnd === r) { room = 0; continue }
         const pageIndex = pages.length - 1
         const page = pages[pageIndex]

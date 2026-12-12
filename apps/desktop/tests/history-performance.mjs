@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { stat, writeFile } from 'node:fs/promises'
 import { basename, join, relative, resolve } from 'node:path'
-import { cpus, release, totalmem } from 'node:os'
+import { cpus, freemem, release, totalmem } from 'node:os'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -118,8 +118,10 @@ function installProbe(editorSelector) {
     },
     current:()=>current,
     snapshot:()=>({at:performance.now(),...dom()}),
-    read:()=>({
-      ...state,
+    read:(full=false)=>({
+      // Long multiline inserts yield thousands of browser events. Transfer
+      // the full trace once per session, not on every layout and scroll step.
+      ...(full?state:{states:state.states}),
       // Direct reads include entries not delivered to PerformanceObserver yet.
       applicationMeasures:performance.getEntriesByType('measure').filter(e=>e.name.startsWith('vss:')).map(e=>({
         name:e.name,startTime:e.startTime,duration:e.duration,entryType:e.entryType,
@@ -166,15 +168,16 @@ export async function run(ctx) {
   const page=()=>ctx.page
   const byId=id=>page().getByTestId(id)
   const now=()=>page().evaluate(()=>performance.now())
-  const browserState=()=>page().evaluate(()=>window.__vssHistoryPerformance.read())
+  const browserState=(full=false)=>page().evaluate(value=>window.__vssHistoryPerformance.read(value),full)
   const frames=()=>page().evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(performance.now())))))
-  async function persist() { await writeFile(reportPath,JSON.stringify(report,null,2),'utf8') }
+  async function persist() { await writeFile(reportPath,JSON.stringify(report),'utf8') }
   async function screenshot(name) {
     await ctx.snap(name)
-    report.screenshots.push({name,path:join(ctx.root,name+'.png'),at:new Date().toISOString()})
+    report.screenshots.push({name,path:join(ctx.root,name+'.png'),at:new Date().toISOString(),
+      freePhysicalMiB:Math.round(freemem()/1048576), runnerWorkingMiB:Math.round(process.memoryUsage().rss/1048576)})
   }
   async function collectSession(label) {
-    if(page() && !page().isClosed()) report.rendererSessions.push({label,...await browserState()})
+    if(page() && !page().isClosed()) report.rendererSessions.push({label,...await browserState(true)})
     await persist()
   }
   async function install() {
@@ -345,7 +348,22 @@ export async function run(ctx) {
         clientHeight:el.clientHeight,scrollHeight:el.scrollHeight,
       })),
     }))
-    if(config) { assert.equal(geometry.innerWidth,config.width); assert.equal(geometry.devicePixelRatio,config.deviceScaleFactor) }
+    if(config) {
+      assert.equal(geometry.innerWidth,config.width)
+      assert.equal(geometry.innerHeight,config.height)
+      // WebView2 can expose a device ratio of 1.0000000298023224 for 1x on a
+      // 144-DPI host. Require equal scale at float precision AND equal device
+      // pixel counts on both axes. Preserve the unrounded reading in evidence.
+      assert.equal(Math.fround(geometry.devicePixelRatio),Math.fround(config.deviceScaleFactor))
+      for(const length of [config.width,config.height]) {
+        assert.equal(Math.round(length*geometry.devicePixelRatio),Math.round(length*config.deviceScaleFactor))
+      }
+    }
+    assert.equal(geometry.theme,targetTheme)
+    for(const area of geometry.regions){
+      assert.ok(area.clientWidth>0 && area.clientHeight>0,label+': '+area.name+' must be visible')
+      assert.ok(area.scrollWidth<=area.clientWidth+1,label+': '+area.name+' overflowed horizontally')
+    }
     report.layouts.push({label,simulation:config??'original metrics',...geometry})
     await screenshot(label)
   }
@@ -382,7 +400,7 @@ export async function run(ctx) {
     const during=await disk('composition remains uncommitted',base)
     assert.equal(during.revision,baseline.revision)
     assert.equal(during.receipts,baseline.receipts)
-    const composingState=await browserState()
+    const composingState=await browserState(true)
     assert.ok(composingState.events.some(event=>event.at>=compositionStart&&event.type==='compositionstart'&&event.isTrusted))
     assert.equal(composingState.applicationMeasures.filter(entry=>entry.startTime>=compositionStart&&entry.name==='vss:save_document').length,0)
     report.history.push({label:'composition guard',heldMs:1100,compositionStart,revisionBefore:baseline.revision,
@@ -392,7 +410,7 @@ export async function run(ctx) {
     await screenshot('f03-02-composition-held')
     insertion=await inputOperation('Chinese composition commit','你好')
     await saved('Chinese composition commit','automatic',insertion)
-    const compositionEvents=(await browserState()).events.filter(event=>event.at>=compositionStart)
+    const compositionEvents=(await browserState(true)).events.filter(event=>event.at>=compositionStart)
     const ends=compositionEvents.filter(event=>event.type==='compositionend')
     assert.equal(ends.length,1,'the composition must finish exactly once')
     assert.equal(ends[0].committedHello,true,'the final composition must match the committed text')
@@ -413,7 +431,7 @@ export async function run(ctx) {
     await saved('native undo automatic save','automatic',insertion)
     insertion=await inputOperation('native Control+Y',composed,{replace:true,action:async()=>page().keyboard.press('Control+y')})
     await saved('native redo automatic save','automatic',insertion)
-    const nativeEvents=(await browserState()).events
+    const nativeEvents=(await browserState(true)).events
     assert.ok(nativeEvents.some(event=>event.type==='input'&&event.inputType==='historyUndo'))
     assert.ok(nativeEvents.some(event=>event.type==='input'&&event.inputType==='historyRedo'))
     await nameVersion('F03 中文与撤销基线')
@@ -495,6 +513,10 @@ export async function run(ctx) {
     const compare=byId('history-compare')
     assert.equal(await compare.getByRole('alert').count(),0)
     const left=byId('history-compare-left'),right=byId('history-compare-right')
+    for (const pane of [left,right]) {
+      const visible=await pane.locator('.hc-text').allTextContents()
+      assert.ok(visible.join('').length>1000,'Unmatched long drafts must show substantial text together on page one')
+    }
     report.history.push({label:'diff rendered page scope',leftMountedCodeUnits:(await left.textContent()).length,
       rightMountedCodeUnits:(await right.textContent()).length,sourceLeftCodeUnits:hardBreaks.length,
       sourceRightCodeUnits:normal.length,pages:await compare.locator('.hc-pages').count()?await compare.locator('.hc-pages').textContent():null,
