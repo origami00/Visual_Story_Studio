@@ -71,7 +71,7 @@ pub(super) struct CommandAccess<'a> {
     pub target: CommandTarget<'a>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub(super) struct CommandReply {
     pub result_json: String,
     pub result_schema_version: i64,
