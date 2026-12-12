@@ -35,7 +35,7 @@ impl Project {
         flag: &AtomicBool,
     ) -> Result<BackupReport, String> {
         cancelled(flag)?;
-        self.verify_backup(profile, backup)?;
+        self.verify_backup_cancelled(profile, backup, flag)?;
         destination.require_creation_access()?;
         if within(destination.path(), self.directory.path())?
             || within(destination.path(), backup.path())?
@@ -56,7 +56,7 @@ impl Project {
         let index: Index = serde_json::from_slice(&index_bytes).map_err(|_| INVALID)?;
         let source_root = FolderGuard::open(&backup.path().join(PAYLOAD))?;
         let source = inventory(&source_root, false)?;
-        self.verify_backup(profile, backup)?;
+        self.verify_backup_cancelled(profile, backup, flag)?;
         if source
             .files
             .iter()
@@ -100,7 +100,7 @@ impl Project {
         }
         // Reject additions/removals made to either source tree during copying;
         // existing source bytes are pinned and cannot be replaced or written.
-        self.verify_backup(profile, backup)?;
+        self.verify_backup_cancelled(profile, backup, flag)?;
         let actual = inventory(&payload, false)?;
         if actual
             .files
@@ -128,7 +128,7 @@ impl Project {
             .and_then(|()| completion.sync_all())
             .map_err(|_| RESTORE_FAILED)?;
         drop(completion);
-        let mut report = self.verify_backup(profile, &restored)?;
+        let mut report = self.verify_backup_cancelled(profile, &restored, flag)?;
         report.path = payload.path().to_owned();
         Ok(report)
     }

@@ -55,7 +55,7 @@ struct Inventory {
 
 fn cancelled(flag: &AtomicBool) -> Result<(), String> {
     if flag.load(Ordering::Relaxed) {
-        Err("备份已取消；未完成目录保留供检查。".into())
+        Err("备份操作已取消；已写入的独立目录保留供检查。".into())
     } else {
         Ok(())
     }
@@ -338,7 +338,7 @@ impl Project {
             .and_then(|()| output.sync_all())
             .map_err(|_| FAILED)?;
         drop(output);
-        self.verify_backup(profile, &bundle)
+        self.verify_backup_cancelled(profile, &bundle, flag)
     }
 
     pub(crate) fn verify_backup(
@@ -346,6 +346,16 @@ impl Project {
         profile: &Path,
         bundle: &FolderGuard,
     ) -> Result<BackupReport, String> {
+        self.verify_backup_cancelled(profile, bundle, &AtomicBool::new(false))
+    }
+
+    pub(crate) fn verify_backup_cancelled(
+        &self,
+        profile: &Path,
+        bundle: &FolderGuard,
+        flag: &AtomicBool,
+    ) -> Result<BackupReport, String> {
+        cancelled(flag)?;
         self.authorize(profile)?;
         self.verify()?;
         bundle.verify()?;
@@ -388,10 +398,9 @@ impl Project {
         {
             return Err(INVALID.into());
         }
-        let flag = AtomicBool::new(false);
         let mut total = 0u64;
         for ((_, input), expected) in actual.files.iter().zip(&index.files) {
-            let (bytes, hash) = digest(input, None, &flag)?;
+            let (bytes, hash) = digest(input, None, flag)?;
             if bytes != expected.bytes || hash != expected.sha256 {
                 return Err(INVALID.into());
             }
@@ -419,7 +428,9 @@ impl Project {
         .map_err(|_| INVALID)?;
         db.execute_batch("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;")
             .map_err(|_| INVALID)?;
+        cancelled(flag)?;
         validate_db(&db, self.id())?;
+        cancelled(flag)?;
         let marker = read_manifest(&regular(&payload.path().join(MARKER), false)?)?;
         if marker.project_id != self.id() {
             return Err(INVALID.into());
