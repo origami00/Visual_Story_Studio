@@ -433,7 +433,7 @@ async function conflict(ctx, book) {
   assert.deepEqual((await readdir(folder)).sort(), ['unrelated.txt', names[0]].sort())
   await inspectLayout(ctx, 'conflict')
   await ctx.snap('export-03-conflict')
-  if (ctx.evidence.mode === 'export') {
+  if (ctx.evidence.mode === 'export' || ctx.evidence.mode === 'export-scale') {
     await inspectLayout(ctx, 'export-04-conflict-narrow', {width: 750, height: 510, deviceScaleFactor: 1})
     await inspectLayout(ctx, 'export-05-conflict-zoom', {width: 1180, height: 720, deviceScaleFactor: 2})
   }
@@ -609,6 +609,14 @@ async function verifyOutputTree(ctx, manifest) {
 }
 
 async function verifyPreferences(ctx) {
+  const theme=ctx.page.locator('.studio').first()
+  const wasDark=await theme.getAttribute('data-theme')==='dark'
+  if (wasDark) {
+    await ctx.button('视图').click()
+    await by(ctx.page, 'menuitem', '切换浅色主题').click()
+    await ctx.page.locator('.studio[data-theme=light]').waitFor()
+  }
+  await ctx.draft().focus()
   const modal = await openDialog(ctx, true)
   assert.equal(await by(modal, 'combobox', '导出格式').inputValue(), 'epub')
   await modal.getByText('尚未选择文件夹', { exact: true }).waitFor()
@@ -616,7 +624,27 @@ async function verifyPreferences(ctx) {
   const expected = options('', { format: 'epub' })
   delete expected.fileStem
   assert.deepEqual(prefs, expected)
+  await modal.locator('[data-testid=export-summary][data-source-hash]').waitFor()
+  await inspectLayout(ctx, 'export-light-narrow', { width:790, height:550, deviceScaleFactor:1 })
+  const filename = by(modal, 'textbox', '文件名')
+  await filename.focus()
+  const cdp=await ctx.page.context().newCDPSession(ctx.page)
+  try {
+    await cdp.send('Input.imeSetComposition',{text:'gao', selectionStart:3, selectionEnd:3})
+    await by(modal,'button','关闭').click()
+    assert.equal(await filename.inputValue(), 'gao')
+    assert.ok(await modal.isVisible())
+    await cdp.send('Input.insertText', {text:'稿'})
+    assert.equal(await filename.inputValue(), '稿')
+  } finally { await cdp.detach() }
   await closeDialog(modal)
+  await ctx.page.waitForFunction(()=>document.activeElement?.matches('textarea[data-document]'))
+  await ctx.pass('Filename composition cannot be discarded by clicking Close. Keyboard-open returns focus to the editor')
+  if (wasDark) {
+    await ctx.button('视图').click()
+    await by(ctx.page, 'menuitem', '切换深色主题').click()
+    await ctx.page.locator('.studio[data-theme=dark]').waitFor()
+  }
 }
 
 export async function run(ctx) {
