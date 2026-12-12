@@ -1,10 +1,10 @@
 //! Schema 004 standalone prose. The command adapter owns the transaction and history.
-use crate::ids::new_id;
-use rusqlite::{Connection, Transaction, params};
+use crate::ids::{new_id, valid_id};
+use rusqlite::{Connection, Row, Transaction, params};
 
 const BLOCK_TYPE: &str = "vss.plain_text.v1";
 const UNSUPPORTED: &str = "作品包含当前编辑器无法完整读取的内容，已停止操作。";
-const CONFLICT: &str = "正文版本已变更，请保留当前内容并重新打开作品。";
+const CONFLICT: &str = "REVISION_CONFLICT";
 const MAX_REVISION: i64 = serde_jcs::MAX_SAFE_INTEGER as i64;
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -13,9 +13,33 @@ pub struct Work {
     pub id: String,
     pub document_id: String,
     pub title: String,
-    pub text: String,
+    pub chapters: Vec<Chapter>,
     pub revision: i64,
     pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Chapter {
+    // The placement survives both promotion of a legacy draft and block replacement.
+    pub id: String,
+    pub title: String,
+    pub text: String,
+    pub archived: bool,
+    pub updated_at: i64,
+    #[serde(skip)]
+    pub section_id: Option<String>,
+    #[serde(skip)]
+    pub block_id: String,
+    #[serde(skip)]
+    pub block_revision: i64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ChapterMetadata {
+    vss_chapter: u8,
+    archived: bool,
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -29,6 +53,9 @@ fn database_error(_: rusqlite::Error) -> String {
 }
 
 fn require_project(db: &Connection, project: &str) -> Result<(), String> {
+    if !valid_id(project) {
+        return Err(UNSUPPORTED.into());
+    }
     let active: bool = db
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM projects WHERE id=?1 AND deleted_at IS NULL)",
@@ -45,84 +72,187 @@ fn require_project(db: &Connection, project: &str) -> Result<(), String> {
 // Keep unsupported works visible to validation. Filtering to the first matching
 // block would allow a partial read to replace a mixed or structured document.
 const SELECT_WORK: &str = "
-    SELECT w.id, d.id, w.name, d.revision, d.updated_at, b.id, b.content_json,
+    SELECT w.id, d.id, w.name, d.revision, d.updated_at,
+           (SELECT count(*) FROM document_sections WHERE document_id=d.id) AS sections,
+           (SELECT count(*) FROM document_items WHERE document_id=d.id) AS items,
            (w.work_type='novel' AND d.editor_type='novel' AND d.format='prose'
-            AND d.assembly_mode='custom' AND d.revision=b.revision
-            AND i.item_type='standalone_content'
-            AND b.origin_document_id=d.id AND b.owner_document_id=d.id
-            AND b.deleted_at IS NULL AND b.block_type=?3
-            AND t.category='text' AND t.is_container=0 AND t.schema_version=1
-            AND t.schema_json IS NULL AND json_type(b.content_json)='object'
+            AND d.assembly_mode='custom'
             AND NOT EXISTS (SELECT 1 FROM documents other WHERE other.work_id=w.id
                             AND other.deleted_at IS NULL AND other.id IS NOT d.id)
             AND NOT EXISTS (SELECT 1 FROM document_node_links WHERE document_id=d.id)
-            AND NOT EXISTS (SELECT 1 FROM document_sections WHERE document_id=d.id)
-            AND NOT EXISTS (SELECT 1 FROM document_items other WHERE other.document_id=d.id
-                            AND other.id IS NOT i.id)
-            AND NOT EXISTS (SELECT 1 FROM content_blocks other WHERE other.owner_document_id=d.id
-                            AND other.deleted_at IS NULL AND other.id IS NOT b.id)
            ) IS TRUE AS supported
     FROM projects p
     JOIN works w ON w.project_id=p.id AND w.deleted_at IS NULL
     LEFT JOIN documents d ON d.work_id=w.id AND d.deleted_at IS NULL
-    LEFT JOIN document_items i ON i.document_id=d.id AND i.section_id IS NULL AND i.sort_order=0
-    LEFT JOIN content_blocks b ON b.id=i.standalone_content_block_id
-    LEFT JOIN content_block_types t ON t.type_key=b.block_type
     WHERE p.id=?1 AND p.deleted_at IS NULL AND (?2 IS NULL OR d.id=?2)
     ORDER BY d.updated_at DESC, w.created_at DESC, w.id";
 
-fn read(
+// Start at today's placements and follow provenance backwards. Only a live
+// ancestor in this document can explain a block without a placement.
+const SELECT_BLOCKS: &str = "
+    WITH RECURSIVE lineage(id) AS (
+        SELECT standalone_content_block_id FROM document_items WHERE document_id=?1
+        UNION
+        SELECT r.source_block_id FROM lineage l
+        JOIN content_block_relations r ON r.target_block_id=l.id
+        JOIN content_blocks source ON source.id=r.source_block_id
+        WHERE r.relation_type IN ('split_from','merged_from')
+          AND source.origin_document_id=?1 AND source.owner_document_id=?1
+          AND source.deleted_at IS NULL
+    )
+    SELECT b.id AS block_id, b.revision, b.content_json, i.id AS item_id, i.section_id,
+           s.title, s.sort_order, s.metadata_json,
+           max(b.updated_at,i.updated_at,coalesce(s.updated_at,b.updated_at)) AS chapter_updated,
+           (b.origin_document_id=?1 AND b.origin_variant_id IS NULL AND b.owner_variant_id IS NULL
+            AND b.block_type=?2 AND t.category='text' AND t.is_container=0
+            AND t.schema_version=1 AND t.schema_json IS NULL
+            AND NOT EXISTS (SELECT 1 FROM content_variant_items WHERE content_block_id=b.id)
+            AND (CASE WHEN i.standalone_content_block_id IS NULL THEN
+                b.id IN (SELECT id FROM lineage)
+            ELSE
+                i.id IS NOT NULL AND i.document_id=?1 AND i.item_type='standalone_content'
+                AND i.sort_order=0 AND i.variant_id IS NULL AND i.content_variant_item_id IS NULL
+                AND i.document_node_link_id IS NULL
+                AND (i.section_id IS NULL OR (s.id IS NOT NULL AND s.parent_section_id IS NULL))
+                AND NOT EXISTS (SELECT 1 FROM document_items other
+                                WHERE other.standalone_content_block_id=b.id AND other.id IS NOT i.id)
+            END)) IS TRUE AS supported
+    FROM content_blocks b
+    LEFT JOIN content_block_types t ON t.type_key=b.block_type
+    LEFT JOIN document_items i ON i.standalone_content_block_id=b.id
+    LEFT JOIN document_sections s ON s.id=i.section_id AND s.document_id=?1
+    WHERE b.owner_document_id=?1 AND b.deleted_at IS NULL
+    ORDER BY s.sort_order";
+
+fn object<T: serde::de::DeserializeOwned>(row: &Row<'_>, column: &str) -> Result<T, String> {
+    let json = row
+        .get_ref(column)
+        .map_err(database_error)?
+        .as_str()
+        .map_err(|_| UNSUPPORTED)?;
+    // Derived struct deserializers also accept positional arrays.
+    if !json.trim_start().starts_with('{') {
+        return Err(UNSUPPORTED.into());
+    }
+    serde_json::from_str(json).map_err(|_| UNSUPPORTED.into())
+}
+
+fn chapters(
     db: &Connection,
-    project: &str,
-    document: Option<&str>,
-) -> Result<Vec<(Work, String)>, String> {
+    document: &str,
+    revision: i64,
+    sections: usize,
+) -> Result<Vec<Chapter>, String> {
+    let mut statement = db.prepare_cached(SELECT_BLOCKS).map_err(database_error)?;
+    let mut rows = statement
+        .query(params![document, BLOCK_TYPE])
+        .map_err(database_error)?;
+    let mut chapters = Vec::new();
+    while let Some(row) = rows.next().map_err(database_error)? {
+        let block_id: String = row.get("block_id").map_err(database_error)?;
+        let block_revision: i64 = row.get("revision").map_err(database_error)?;
+        if !row.get::<_, bool>("supported").map_err(database_error)?
+            || !valid_id(&block_id)
+            || !(1..=revision).contains(&block_revision)
+        {
+            return Err(UNSUPPORTED.into());
+        }
+        let body: Body<String> = object(row, "content_json")?;
+        let Some(id) = row
+            .get::<_, Option<String>>("item_id")
+            .map_err(database_error)?
+        else {
+            if sections == 0 {
+                return Err(UNSUPPORTED.into());
+            }
+            continue;
+        };
+        let section_id: Option<String> = row.get("section_id").map_err(database_error)?;
+        let (title, archived) = match &section_id {
+            None if sections == 0 => ("第一章".to_owned(), false),
+            Some(section) if sections > 0 && valid_id(section) => {
+                let metadata: ChapterMetadata = object(row, "metadata_json")?;
+                let title: String = row.get("title").map_err(database_error)?;
+                if metadata.vss_chapter != 1
+                    || row.get::<_, usize>("sort_order").map_err(database_error)? != chapters.len()
+                    || title.trim().is_empty()
+                    || title.trim().chars().count() > 100
+                    || title.chars().any(char::is_control)
+                {
+                    return Err(UNSUPPORTED.into());
+                }
+                (title, metadata.archived)
+            }
+            _ => return Err(UNSUPPORTED.into()),
+        };
+        if !valid_id(&id) {
+            return Err(UNSUPPORTED.into());
+        }
+        chapters.push(Chapter {
+            id,
+            title,
+            text: body.text,
+            archived,
+            updated_at: row.get("chapter_updated").map_err(database_error)?,
+            section_id,
+            block_id,
+            block_revision,
+        });
+    }
+    if chapters.len() != sections.max(1) || chapters.iter().all(|chapter| chapter.archived) {
+        return Err(UNSUPPORTED.into());
+    }
+    Ok(chapters)
+}
+
+fn read(db: &Connection, project: &str, document: Option<&str>) -> Result<Vec<Work>, String> {
+    if !valid_id(project) || document.is_some_and(|id| !valid_id(id)) {
+        return Err(UNSUPPORTED.into());
+    }
     let mut statement = db.prepare_cached(SELECT_WORK).map_err(database_error)?;
     let mut rows = statement
-        .query(params![project, document, BLOCK_TYPE])
+        .query(params![project, document])
         .map_err(database_error)?;
     let mut results = Vec::new();
     while let Some(row) = rows.next().map_err(database_error)? {
-        if !row.get::<_, bool>("supported").map_err(database_error)? {
+        let sections = row.get::<_, usize>("sections").map_err(database_error)?;
+        if !row.get::<_, bool>("supported").map_err(database_error)?
+            || row.get::<_, usize>("items").map_err(database_error)? != sections.max(1)
+        {
             return Err(UNSUPPORTED.into());
         }
-        let json = row
-            .get_ref(6)
-            .map_err(database_error)?
-            .as_str()
-            .map_err(|_| UNSUPPORTED)?;
-        let body: Body<String> = serde_json::from_str(json).map_err(|_| UNSUPPORTED)?;
-        let work = Work {
-            id: row.get(0).map_err(database_error)?,
-            document_id: row.get(1).map_err(database_error)?,
-            title: row.get(2).map_err(database_error)?,
-            revision: row.get(3).map_err(database_error)?,
+        let id: String = row.get(0).map_err(database_error)?;
+        let document_id: String = row.get(1).map_err(database_error)?;
+        let title: String = row.get(2).map_err(database_error)?;
+        let revision: i64 = row.get(3).map_err(database_error)?;
+        if !valid_id(&id)
+            || !valid_id(&document_id)
+            || title.trim().is_empty()
+            || !(1..=MAX_REVISION).contains(&revision)
+        {
+            return Err(UNSUPPORTED.into());
+        }
+        results.push(Work {
+            chapters: chapters(db, &document_id, revision, sections)?,
+            id,
+            document_id,
+            title,
+            revision,
             updated_at: row.get(4).map_err(database_error)?,
-            text: body.text,
-        };
-        if work.title.trim().is_empty() || !(1..=MAX_REVISION).contains(&work.revision) {
-            return Err(UNSUPPORTED.into());
-        }
-        results.push((work, row.get(5).map_err(database_error)?));
+        });
     }
     Ok(results)
 }
 
 pub fn list(db: &Connection, project: &str) -> Result<Vec<Work>, String> {
     require_project(db, project)?;
-    Ok(read(db, project, None)?
-        .into_iter()
-        .map(|(work, _)| work)
-        .collect())
-}
-
-fn selected(db: &Connection, project: &str, document: &str) -> Result<(Work, String), String> {
-    read(db, project, Some(document))?
-        .pop()
-        .ok_or_else(|| "当前项目中找不到这份正文。".into())
+    read(db, project, None)
 }
 
 pub fn get(db: &Connection, project: &str, document: &str) -> Result<Work, String> {
-    selected(db, project, document).map(|(work, _)| work)
+    read(db, project, Some(document))?
+        .pop()
+        .ok_or_else(|| "当前项目中找不到这份正文。".into())
 }
 
 pub fn create(tx: &Transaction<'_>, project: &str, name: &str, now: i64) -> Result<Work, String> {
@@ -180,43 +310,71 @@ pub fn create(tx: &Transaction<'_>, project: &str, name: &str, now: i64) -> Resu
     get(tx, project, &document)
 }
 
+/// The command adapter has already loaded this work in the same write transaction.
 pub fn set_text(
     tx: &Transaction<'_>,
-    project: &str,
-    document: &str,
-    expected: i64,
+    work: &Work,
+    chapter: &Chapter,
     text: &str,
     now: i64,
 ) -> Result<i64, String> {
-    let (work, block) = selected(tx, project, document)?;
-    if work.revision != expected || expected >= MAX_REVISION {
+    if !(1..MAX_REVISION).contains(&work.revision)
+        || !(1..=work.revision).contains(&chapter.block_revision)
+        || !valid_id(&work.id)
+        || !valid_id(&work.document_id)
+        || !valid_id(&chapter.id)
+        || !valid_id(&chapter.block_id)
+        || chapter
+            .section_id
+            .as_deref()
+            .is_some_and(|id| !valid_id(id))
+        || chapter.archived
+        || !work.chapters.contains(chapter)
+    {
         return Err(CONFLICT.into());
     }
     let json = serde_json::to_string(&Body { text }).map_err(|_| "正文编码失败。")?;
-    let updated = now.max(work.updated_at);
+    let updated = now.max(work.updated_at).max(chapter.updated_at);
     let blocks = tx
         .execute(
             "UPDATE content_blocks SET content_json=?1,updated_at=?2,revision=revision+1
-             WHERE id=?3 AND owner_document_id=?4 AND revision=?5 AND deleted_at IS NULL",
-            params![json, updated, block, document, expected],
+             WHERE id=?3 AND owner_document_id=?4 AND origin_document_id=?4
+               AND revision=?5 AND deleted_at IS NULL AND block_type=?6
+               AND EXISTS (SELECT 1 FROM document_items
+                           WHERE id=?7 AND document_id=?4 AND section_id IS ?8 AND sort_order=0
+                             AND item_type='standalone_content' AND standalone_content_block_id=?3)
+               AND NOT EXISTS (SELECT 1 FROM document_items
+                               WHERE standalone_content_block_id=?3 AND id IS NOT ?7)
+               AND NOT EXISTS (SELECT 1 FROM content_variant_items WHERE content_block_id=?3)",
+            params![
+                json,
+                updated,
+                chapter.block_id,
+                work.document_id,
+                chapter.block_revision,
+                BLOCK_TYPE,
+                chapter.id,
+                chapter.section_id
+            ],
         )
         .map_err(database_error)?;
     let documents = tx
         .execute(
             "UPDATE documents SET updated_at=?1,revision=revision+1
              WHERE id=?2 AND work_id=?3 AND revision=?4 AND deleted_at IS NULL",
-            params![updated, document, work.id, expected],
+            params![updated, work.document_id, work.id, work.revision],
         )
         .map_err(database_error)?;
     let works = tx
         .execute(
             "UPDATE works SET updated_at=max(updated_at,?1)
-             WHERE id=?2 AND project_id=?3 AND deleted_at IS NULL",
-            params![updated, work.id, project],
+             WHERE id=?2 AND deleted_at IS NULL
+               AND EXISTS (SELECT 1 FROM projects WHERE id=works.project_id AND deleted_at IS NULL)",
+            params![updated, work.id],
         )
         .map_err(database_error)?;
     if (blocks, documents, works) != (1, 1, 1) {
         return Err(CONFLICT.into());
     }
-    Ok(expected + 1)
+    Ok(work.revision + 1)
 }
