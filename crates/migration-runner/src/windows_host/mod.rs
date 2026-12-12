@@ -278,6 +278,7 @@ pub struct ProjectBatch {
 pub struct WindowsProjectHost {
     application: Application,
     release: Release,
+    capture_commands: relocate::CommandHistory,
     root: PathBuf,
     owner: String,
     root_pin: Pin,
@@ -336,6 +337,7 @@ impl WindowsProjectHost {
         let host = Self {
             application,
             release,
+            capture_commands: relocate::CommandHistory::Empty,
             root,
             owner,
             root_pin,

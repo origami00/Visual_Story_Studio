@@ -11,6 +11,10 @@ use crate::{Environment, ErrorCode, MigrationError, Result, WithCode, lineage};
 
 const MAX_REVISION: i64 = serde_jcs::MAX_SAFE_INTEGER as i64;
 
+fn valid_title(value: &str) -> bool {
+    !value.trim().is_empty() && value.len() <= 4096 && !value.contains('\0')
+}
+
 #[cfg(test)]
 pub(super) enum EditOperationFault {
     RejectInsert,
@@ -67,7 +71,7 @@ pub(super) struct CommandAccess<'a> {
     pub target: CommandTarget<'a>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub(super) struct CommandReply {
     pub result_json: String,
     pub result_schema_version: i64,
@@ -275,9 +279,7 @@ impl Request {
                 if !identifier(&rename.document_id)
                     || !identifier(&rename.session_id)
                     || !(1..=MAX_REVISION).contains(&rename.expected_revision)
-                    || rename.title.trim().is_empty()
-                    || rename.title.len() > 4096
-                    || rename.title.contains('\0')
+                    || !valid_title(&rename.title)
                 {
                     return Err(invalid_command());
                 }
@@ -571,6 +573,111 @@ impl<'a> PlannedRename<'a> {
         ).code(SQL)?;
         Ok(())
     }
+}
+
+impl WindowsProjectHost {
+    /// Opt the synthetic schema-4 host into the typed package recovery trial.
+    pub(super) fn with_inline_rename_recovery(mut self) -> Result<Self> {
+        if self.application.environment == Environment::Production
+            || self.release.maximum_schema != SCHEMA
+        {
+            return Err(super::invalid(
+                "inline rename recovery requires a nonproduction schema-4 host",
+            ));
+        }
+        self.capture_commands = super::relocate::CommandHistory::InlineDocumentRenames;
+        Ok(self)
+    }
+}
+
+/// Prove that every command payload in this snapshot has the inline meaning
+/// defined by document.rename v1. Never resolve strings in a title as paths.
+pub(super) fn verify_inline_rename_history(
+    db: &Connection,
+    context: &crate::MigrationContext,
+) -> Result<()> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Title {
+        title: String,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct RenameResult {
+        document_id: String,
+        title: String,
+        revision: i64,
+    }
+    let unsupported = || super::invalid("capture cannot prove inline document.rename history");
+    let schema: i64 = db
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .code(SQL)?;
+    if context.environment == Environment::Production || schema != SCHEMA {
+        return Err(unsupported());
+    }
+    let (receipts, operations, orphan_session): (i64, i64, bool) = db.query_row(
+        "SELECT (SELECT count(*) FROM command_receipts), (SELECT count(*) FROM edit_operations),
+                EXISTS(SELECT 1 FROM edit_sessions s WHERE NOT EXISTS
+                    (SELECT 1 FROM edit_operations o WHERE o.session_id=s.id))",
+        [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    ).code(SQL)?;
+    if receipts == 0 || operations != receipts || orphan_session {
+        return Err(unsupported());
+    }
+    // The unique receipt.operation_id and operation.id make this join one-to-one.
+    // Comparing the matched row count with *both* tables rejects unrelated rows.
+    let mut query = db
+        .prepare(
+            "SELECT o.target_id, r.result_json, o.operation_data_json, o.inverse_data_json,
+                d.revision, d.title
+           FROM command_receipts r
+           JOIN edit_operations o ON o.id=r.operation_id AND o.command_id=r.command_id
+                AND o.environment_id=r.environment_id AND o.project_id=r.project_id
+                AND o.session_id=r.session_id AND o.transaction_id=r.transaction_id
+                AND o.operation_group_id=r.operation_group_id AND o.operation_type=r.command_type
+           JOIN edit_sessions s ON s.id=o.session_id AND s.environment_id=o.environment_id
+                AND s.project_id=o.project_id AND s.document_id=o.target_id
+           JOIN documents d ON d.id=o.target_id JOIN works w ON w.id=d.work_id
+          WHERE r.environment_id=?1 AND r.project_id=?2 AND w.project_id=r.project_id
+            AND r.command_type='document.rename' AND r.result_schema_version=1
+            AND o.source='user' AND o.target_type='document' AND o.status='applied'
+            AND o.created_at=r.completed_at AND o.inverse_data_json IS NOT NULL
+            AND json(s.metadata_json)='{}'
+            AND (s.variant_id IS NULL OR EXISTS (
+                 SELECT 1 FROM content_variants v JOIN story_nodes n ON n.id=v.node_id
+                  WHERE v.id=s.variant_id AND n.work_id=d.work_id))",
+        )
+        .code(SQL)?;
+    let mut rows = query
+        .query(params![context.environment.id(), context.project_id])
+        .code(SQL)?;
+    let mut matched = 0;
+    while let Some(row) = rows.next().code(SQL)? {
+        let target: String = row.get(0).code(SQL)?;
+        let result: String = row.get(1).code(SQL)?;
+        let forward: String = row.get(2).code(SQL)?;
+        let inverse: String = row.get(3).code(SQL)?;
+        let document_revision: i64 = row.get(4).code(SQL)?;
+        let result: RenameResult = parse_object(result.as_bytes()).map_err(|_| unsupported())?;
+        let forward: Title = parse_object(forward.as_bytes()).map_err(|_| unsupported())?;
+        let inverse: Title = parse_object(inverse.as_bytes()).map_err(|_| unsupported())?;
+        if result.document_id != target
+            || result.title != forward.title
+            || !(2..=MAX_REVISION).contains(&result.revision)
+            || result.revision > document_revision
+            || (result.revision == document_revision
+                && result.title != row.get::<_, String>(5).code(SQL)?)
+            || !valid_title(&forward.title)
+            || forward.title == inverse.title
+        {
+            return Err(unsupported());
+        }
+        matched += 1;
+    }
+    if matched != receipts {
+        return Err(unsupported());
+    }
+    Ok(())
 }
 
 fn parse_object<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T> {

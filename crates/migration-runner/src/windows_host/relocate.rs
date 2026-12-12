@@ -6,6 +6,13 @@ use rusqlite::{Connection, OptionalExtension, params};
 use super::{native_files, project::ManagedProject, *};
 use crate::{backup, lineage};
 
+#[derive(Clone, Copy)]
+pub(super) enum CommandHistory {
+    Empty,
+    #[cfg(all(test, feature = "command-preview"))]
+    InlineDocumentRenames,
+}
+
 pub(super) const MOVES: &str = "
 CREATE TABLE move_operations (
     operation_id TEXT PRIMARY KEY,
@@ -909,12 +916,13 @@ pub(super) fn inventory(project: &ManagedProject<'_>, owner: &str) -> Result<Inv
     let asset_root = project.root_path().join("assets");
     let _assets = Pin::dir(&asset_root, owner)?;
     exact_inventory(&asset_root, &[])?;
-    inventory_for_restore(project, owner)
+    package_inventory(project, owner, CommandHistory::Empty)
 }
 
-pub(super) fn inventory_for_restore(
+pub(super) fn package_inventory(
     project: &ManagedProject<'_>,
     owner: &str,
+    commands: CommandHistory,
 ) -> Result<Inventory> {
     let root = project.root_path();
     for entry in entries(root)? {
@@ -931,7 +939,7 @@ pub(super) fn inventory_for_restore(
     {
         let db = project.connection(true)?;
         project.verify(&db)?;
-        verify_no_external_loads(&db)?;
+        verify_no_external_loads(&db, project.context(), commands)?;
     }
     let backups = root.join("backups");
     let _backups = Pin::dir(&backups, owner)?;
@@ -987,18 +995,17 @@ pub(super) fn inventory_for_restore(
     })
 }
 
-pub(super) fn verify_no_external_loads(db: &Connection) -> Result<()> {
-    // This first slice supports unambiguous inline content. Leave payload forms
-    // whose external reference semantics require a later parser for diagnosis.
-    let external = db
+pub(super) fn verify_no_external_loads(
+    db: &Connection,
+    _context: &crate::MigrationContext,
+    commands: CommandHistory,
+) -> Result<()> {
+    let (external, has_commands) = db
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM story_nodes WHERE cover_asset_id IS NOT NULL)
              OR EXISTS(SELECT 1 FROM revisions)
              OR EXISTS(SELECT 1 FROM save_checkpoints)
              OR EXISTS(SELECT 1 FROM content_blocks)
-             OR EXISTS(SELECT 1 FROM command_receipts)
-             OR EXISTS(SELECT 1 FROM edit_sessions)
-             OR EXISTS(SELECT 1 FROM edit_operations)
              OR EXISTS(SELECT 1 FROM story_nodes WHERE json(metadata_json)<>'{}')
              OR EXISTS(SELECT 1 FROM structure_templates WHERE json(settings_json)<>'{}')
              OR EXISTS(SELECT 1 FROM structure_levels
@@ -1012,17 +1019,30 @@ pub(super) fn verify_no_external_loads(db: &Connection) -> Result<()> {
              OR EXISTS(SELECT 1 FROM content_block_relations WHERE json(metadata_json)<>'{}')
              OR EXISTS(SELECT 1 FROM document_node_links WHERE json(metadata_json)<>'{}')
              OR EXISTS(SELECT 1 FROM document_sections WHERE json(metadata_json)<>'{}')
-             OR EXISTS(SELECT 1 FROM document_items WHERE json(display_settings_json)<>'{}')",
+             OR EXISTS(SELECT 1 FROM document_items WHERE json(display_settings_json)<>'{}'),
+             EXISTS(SELECT 1 FROM command_receipts) OR EXISTS(SELECT 1 FROM edit_sessions)
+             OR EXISTS(SELECT 1 FROM edit_operations)",
             [],
-            |row| row.get::<_, bool>(0),
+            |row| Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?)),
         )
         .code(SQL)?;
     if external {
         return Err(invalid(
-            "MOVE cannot prove absence of external references in these business payloads",
+            "package cannot prove absence of external references in these business payloads",
         ));
     }
-    Ok(())
+    if !has_commands {
+        return Ok(());
+    }
+    match commands {
+        CommandHistory::Empty => Err(invalid(
+            "package cannot prove absence of external references in command history",
+        )),
+        #[cfg(all(test, feature = "command-preview"))]
+        CommandHistory::InlineDocumentRenames => {
+            command::verify_inline_rename_history(db, _context)
+        }
+    }
 }
 
 pub(super) fn ensure_no_target_alias(path: &Path) -> Result<()> {
