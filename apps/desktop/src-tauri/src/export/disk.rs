@@ -150,7 +150,14 @@ mod native {
         getrandom::fill(&mut bytes).map_err(|_| IO)?;
         Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
     }
-    fn inspect(file: &File, directory: bool) -> Result<(), String> {
+    #[derive(PartialEq, Eq)]
+    struct FileIdentity {
+        volume: u32,
+        index: (u32, u32),
+        created: (u32, u32),
+    }
+
+    fn inspect(file: &File, directory: bool) -> Result<FileIdentity, String> {
         let mut info = BY_HANDLE_FILE_INFORMATION::default();
         // SAFETY: output storage and file handle remain alive throughout the call.
         if unsafe {
@@ -164,7 +171,14 @@ mod native {
         {
             return Err(CONFLICT.into());
         }
-        Ok(())
+        Ok(FileIdentity {
+            volume: info.dwVolumeSerialNumber,
+            index: (info.nFileIndexHigh, info.nFileIndexLow),
+            created: (
+                info.ftCreationTime.dwHighDateTime,
+                info.ftCreationTime.dwLowDateTime,
+            ),
+        })
     }
     fn digest(file: &mut File) -> Result<String, String> {
         file.seek(SeekFrom::Start(0)).map_err(|_| IO)?;
@@ -354,6 +368,46 @@ mod native {
         Ok(owned)
     }
 
+    // On NTFS the parent directory cannot be renamed while a child is open.
+    // Once closed, a path alone no longer proves we own a staged file.
+    struct Member {
+        name: String,
+        identity: FileIdentity,
+        sha256: String,
+    }
+
+    impl Member {
+        fn reopen(&self, root: &Path) -> Result<File, String> {
+            let mut file = open_existing(&root.join(&self.name))?.ok_or(CONFLICT)?;
+            if inspect(&file, false)? != self.identity || digest(&mut file)? != self.sha256 {
+                return Err(CONFLICT.into());
+            }
+            Ok(file)
+        }
+    }
+
+    fn verify_group(
+        root: &Path,
+        members: &[Member],
+        cancelled: Option<&AtomicBool>,
+    ) -> Result<(), String> {
+        let mut count = 0;
+        for entry in std::fs::read_dir(root).map_err(|_| IO)? {
+            entry.map_err(|_| IO)?;
+            count += 1;
+        }
+        if count != members.len() {
+            return Err(CONFLICT.into());
+        }
+        for member in members {
+            if let Some(flag) = cancelled {
+                check_cancel(flag)?;
+            }
+            member.reopen(root)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn publish(
         folder: &crate::folder::FolderGuard,
         files: &[(String, Vec<u8>)],
@@ -376,24 +430,47 @@ mod native {
         let temporary = format!(".vss-export-{}.tmp", nonce()?);
         if group.is_some() {
             let mut directory = stage_directory(folder, &temporary)?;
-            // Children drop before the directory, including on partial write failures.
-            let mut children = Vec::new();
-            for (filename, data) in files {
-                children.push(stage_file(
-                    &folder.path().join(&temporary).join(filename),
-                    data,
-                    cancelled,
-                )?);
+            let staging = folder.path().join(&temporary);
+            let mut members = Vec::with_capacity(files.len());
+            let publication = (|| {
+                for (filename, data) in files {
+                    check_cancel(cancelled)?;
+                    let mut child = stage_file(&staging.join(filename), data, cancelled)?;
+                    members.push(Member {
+                        name: filename.clone(),
+                        identity: inspect(&child.file, false)?,
+                        sha256: format!("{:x}", Sha256::digest(data)),
+                    });
+                    child.remove = false;
+                }
+                folder.verify()?;
+                before_commit();
+                verify_group(&staging, &members, Some(cancelled))?;
+                check_cancel(cancelled)?;
+                rename(&directory.file, &target)
+            })();
+            if let Err(error) = publication {
+                // The directory itself remains pinned by our original handle.
+                // Remove only unchanged members by verified handle. Unexpected
+                // children or competing replacements are deliberately retained.
+                let mut preserved = false;
+                for member in &members {
+                    match member.reopen(&staging) {
+                        Ok(file) => drop(Owned { file, remove: true }),
+                        Err(_) => preserved = true,
+                    }
+                }
+                if preserved
+                    || std::fs::read_dir(&staging)
+                        .map_or(true, |mut entries| entries.next().is_some())
+                {
+                    return Err(format!("{error} 暂存内容有变动，已保留在 {temporary}。"));
+                }
+                return Err(error);
             }
-            folder.verify()?;
-            check_cancel(cancelled)?;
-            before_commit();
-            check_cancel(cancelled)?;
-            rename(&directory.file, &target)?;
             directory.remove = false;
-            for child in &mut children {
-                child.remove = false;
-            }
+            verify_group(&target, &members, None)
+                .map_err(|_| "文件夹已发布，但回读内容有变化。请保留该目录并核对文件。")?;
             return Ok(target);
         }
         let mut staged = stage_file(&folder.path().join(&temporary), &files[0].1, cancelled)?;
@@ -434,6 +511,56 @@ mod native {
     #[cfg(test)]
     mod fault_tests {
         use super::*;
+        #[test]
+        fn a_staged_member_replaced_by_another_writer_survives_cleanup() {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();
+            let result = publish_with_hook(
+                &folder,
+                &[
+                    ("one.txt".into(), b"first".to_vec()),
+                    ("two.txt".into(), b"second".to_vec()),
+                ],
+                Some("book"),
+                None,
+                &AtomicBool::new(false),
+                || {
+                    let staging = std::fs::read_dir(dir.path())
+                        .unwrap()
+                        .next()
+                        .unwrap()
+                        .unwrap()
+                        .path();
+                    std::fs::write(staging.join("one.txt"), b"changed").unwrap();
+                },
+            );
+            assert!(result.unwrap_err().contains("已保留"));
+            assert!(!dir.path().join("book").exists());
+            let stage = std::fs::read_dir(dir.path())
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path();
+            assert_eq!(std::fs::read(stage.join("one.txt")).unwrap(), b"changed");
+            assert!(!stage.join("two.txt").exists());
+        }
+        #[test]
+        fn cancelling_a_closed_group_with_verified_members_cleans_only_that_group() {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();
+            let cancelled = AtomicBool::new(false);
+            let result = publish_with_hook(
+                &folder,
+                &[("one.txt".into(), vec![1; 65537])],
+                Some("book"),
+                None,
+                &cancelled,
+                || cancelled.store(true, Ordering::Release),
+            );
+            assert!(result.unwrap_err().contains("取消"));
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        }
         #[test]
         fn competing_creator_wins_without_being_overwritten() {
             let dir = tempfile::tempdir().unwrap();
