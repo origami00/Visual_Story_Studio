@@ -1,0 +1,82 @@
+// Test-only host. No IPC, project files, browser storage or real manuscript.
+import { createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import '../src/studio.css'
+import { ScreenplayStudio } from '../src/screenplay/ScreenplayStudio'
+import type { SaveRequest, SaveReceipt, ScriptHost, ScriptSnapshot } from '../src/screenplay/session'
+
+if (!import.meta.env.DEV || location.hostname !== '127.0.0.1' ||
+    location.pathname !== '/tests/screenplay-fixture.html') {
+  throw Error('The screenplay fixture requires its dedicated loopback test URL')
+}
+
+const identity = {
+  kind: 'screenplay' as const, projectId: 'test-project', workId: 'test-work', documentId: 'test-script',
+}
+const characters = [{ id: 'test-lin', name: '林遥' }]
+const speaker = { characterId: characters[0].id, characterNameSnapshot: characters[0].name }
+let saved: ScriptSnapshot = {
+  ...identity, revision: 1, title: '末班渡轮',
+  lines: [
+    { key: 'first', kind: 'scene_heading', text: '售票室', scene: { setting: 'interior', time: '凌晨' } },
+    { key: 'rain', kind: 'action', text: '　雨敲着玻璃。\r\n值班员合上账本。  ' },
+    { key: 'cue', kind: 'character_cue', text: '林遥', speech: speaker },
+    { key: 'paper', kind: 'action', text: '她把船票按在窗口。' },
+    { key: 'second', kind: 'scene_heading', text: '河湾站台', scene: { setting: 'exterior', number: '2A' } },
+    { key: 'locked', kind: 'action', text: '渡轮从雾里露出一盏绿灯。', readOnly: true },
+    { key: 'voice', kind: 'voice_over', text: '等灯灭了，就开船。', speech: { ...speaker, dialogueType: 'voice_over' } },
+    { key: 'log', kind: 'action', text: Array.from({ length: 74 }, (_, i) =>
+      '航次 ' + (i + 1) + '　𠮷野递来一张船票，背面画着 e\u0301 和一片 🪶。').join('\n') },
+    { key: 'cut', kind: 'transition', text: '淡出' },
+  ],
+}
+const attempts: SaveRequest[] = []
+const commits = new Map<string, { request: SaveRequest; receipt: SaveReceipt }>()
+let loseReceipt = true
+
+function lookup(request: SaveRequest) {
+  const existing = commits.get(request.commandId)
+  if (existing && JSON.stringify(existing.request) !== JSON.stringify(request)) {
+    throw Error('IDEMPOTENCY_KEY_REUSED')
+  }
+  return existing ? structuredClone(existing.receipt) : null
+}
+
+const host: ScriptHost = {
+  async checkReceipt(request) { return lookup(request) },
+  async save(request) {
+    attempts.push(structuredClone(request))
+    if (request.kind !== identity.kind || request.projectId !== identity.projectId ||
+        request.workId !== identity.workId || request.documentId !== identity.documentId || !request.commandId) {
+      throw Error('COMMAND_PERMISSION_DENIED')
+    }
+    const replay = lookup(request)
+    if (replay) return replay
+    if (request.expectedRevision !== saved.revision) throw Error('REVISION_CONFLICT')
+    const receipt = { ...identity, commandId: request.commandId, revision: saved.revision + 1 }
+    saved = { ...saved, revision: receipt.revision, lines: structuredClone(request.lines) }
+    commits.set(request.commandId, { request: structuredClone(request), receipt })
+    // Lose only the reply. A new command ID on retry must fail the revision check.
+    if (loseReceipt) {
+      loseReceipt = false
+      throw Error('MIGRATION_COMMIT_UNKNOWN')
+    }
+    return structuredClone(receipt)
+  },
+}
+
+const root = createRoot(document.getElementById('studio')!)
+let generation = 0
+function reopen() {
+  root.render(createElement(ScreenplayStudio, {
+    key: ++generation, initial: structuredClone(saved), host, characters, onClose: () => root.render(null),
+  }))
+}
+
+Object.assign(window, {
+  screenplayFixture: {
+    reopen,
+    state: () => structuredClone({ saved, attempts, commits: commits.size }),
+  },
+})
+reopen()
