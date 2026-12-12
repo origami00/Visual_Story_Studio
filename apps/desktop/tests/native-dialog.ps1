@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][ValidateRange(1,2147483647)][int]$AppPid,
     [Parameter(Mandatory)][guid]$Exercise,
-    [Parameter(Mandatory)][ValidateSet('folder','cancel','close')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('folder','cancel','close','identify')][string]$Action,
     [switch]$AwaitInput,
     [string]$Folder,
     [string]$Title,
@@ -50,12 +50,21 @@ try {
     if (!$target -or $target.CommandLine -notmatch ('(?:^|\s)"?--exercise=' + $Exercise.ToString('D') + '"?(?:\s|$)')) {
         Stop-DialogTest 'not the isolated exercise process'
     }
+    if ($Action -eq 'identify') {
+        $root = Get-TestFolder $env:VSS_NATIVE_TEST_ROOT
+        if ([IO.Path]::GetFileName($root) -ne ('vss-writing-' + $Exercise.ToString('D')) -or
+            $app.Path -ne $env:VSS_TEST_EXE -or $target.ExecutablePath -ne $app.Path -or
+            $target.ParentProcessId -ne [int]$env:VSS_TEST_PARENT) {
+            Stop-DialogTest 'executable, exercise folder or parent mismatch'
+        }
+    }
     $stage = 'Win32 setup'
     Add-Type -TypeDefinition @'
 using System;
 using System.Text;
 using System.Runtime.InteropServices;
 public static class VssDialog {
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     delegate bool Visit(IntPtr h, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumThreadWindows(uint tid, Visit visit, IntPtr data);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -131,6 +140,11 @@ public static class VssDialog {
     } while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds)
     if (![VssDialog]::Owned($main, $AppPid)) { Stop-DialogTest 'timeout' }
 
+    if ($Action -eq 'identify') {
+        if ($app.HasExited) { Stop-DialogTest 'unexpected exit' }
+        Write-Output ("FIXTURE {0} {1} {2} {3}" -f $AppPid, $main.ToInt64(), [VssDialog]::GetDpiForWindow($main), $app.StartTime.ToUniversalTime().Ticks)
+        exit 0
+    }
     if ($Action -eq 'close') {
         $stage = 'WM_CLOSE'
         if ($AwaitInput) {

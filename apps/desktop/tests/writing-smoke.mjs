@@ -19,7 +19,8 @@ await access(exe)
 const helper = fileURLToPath(new URL('./native-dialog.ps1', import.meta.url))
 const exercise = randomUUID()
 const mode = (process.argv[4] || '--core').replace(/^--/, '')
-assert.ok(['core','editing','chapters','chapter-failure','chapter-legacy','chapter-layout'].includes(mode),'Unknown mode')
+assert.ok(['core','editing','chapters','chapter-failure','chapter-legacy','chapter-layout',
+  'history','history-structure','history-recovery','history-performance'].includes(mode),'Unknown mode')
 const root = resolve(process.argv[3] || tmpdir(), 'vss-writing-' + exercise)
 const location = join(root,'中文测试 01')
 const existing = join(root,'已有内容')
@@ -31,7 +32,10 @@ const receipts = []
 const errors = []
 const evidence = {exercise, mode, exeSha256:createHash('sha256').update(await readFile(exe)).digest('hex'),receipts, errors, exits:[], reads:[]}
 console.log('Evidence:',root)
-let app, browser, page, hold, launchedAt
+let app, browser, page, hold, launchedAt, verifiedChild
+const crashes = []
+evidence.crashes = crashes
+evidence.launches = []
 const button = name => page.getByRole('button', {name, exact:true})
 const input = name => page.getByRole('textbox', {name,exact:true})
 const draft = () => input('正文')
@@ -56,6 +60,8 @@ async function until(get, limit, label) {
   throw Error('Timeout waiting for ' + label + (failure?' '+failure.message:''))
 }
 async function launch(program=exe) {
+  assert.ok(!app || app.exitCode!==null || app.signalCode!==null,'The previous exercise must exit first')
+  verifiedChild=undefined
   assert.equal(basename(program),'vss-desktop-dev.exe')
   if (program!==exe) evidence.legacySha256=createHash('sha256').update(await readFile(program)).digest('hex')
   const server=createServer()
@@ -69,7 +75,8 @@ async function launch(program=exe) {
     WEBVIEW2_USER_DATA_FOLDER:join(root,'isolated-webview')}
   launchedAt=Date.now()
   app=spawn(program,['--exercise='+exercise],{env,stdio:'ignore',cwd:root})
-  app.once('exit',code=>evidence.exits.push({pid:app.pid,code,at:new Date().toISOString()}))
+  const child=app
+  child.once('exit',(code,signal)=>evidence.exits.push({pid:child.pid,code,signal,at:new Date().toISOString()}))
   console.log('Launched own process',app.pid)
   const conn = await until(async()=>{
     const r=await fetch(base+'/json/version',{signal:AbortSignal.timeout(1500)})
@@ -85,6 +92,17 @@ async function launch(program=exe) {
   await page.waitForFunction(()=>!document.querySelector('.launch')?.disabled)
   await page.evaluate(()=>Promise.all([...document.images].map(img=>img.decode())))
   evidence.webview=await page.evaluate(()=>({width:innerWidth,height:innerHeight,scale:devicePixelRatio,agent:navigator.userAgent}))
+  const launchRecord={pid:child.pid,exe:program,readyMs:Date.now()-launchedAt,
+    sha256:program===exe?evidence.exeSha256:evidence.legacySha256,webview:evidence.webview}
+  evidence.launches.push(launchRecord)
+  if (mode==='history-recovery') {
+    assert.equal(program,exe)
+    const identity=await nativeControl('identify').completed
+    const info=/FIXTURE (\d+) (\d+) (\d+) (\d+)/.exec(identity)
+    assert.ok(info && Number(info[1])===child.pid && Number(info[2])>0 && child.exitCode===null)
+    Object.assign(launchRecord,{hwnd:info[2],dpi:Number(info[3]),startTicks:info[4],parent:process.pid})
+    verifiedChild=child
+  }
   console.log('Native window ready',Date.now()-launchedAt,'ms')
 }
 function nativeControl(action, title, folder, arm=false) {
@@ -92,13 +110,15 @@ function nativeControl(action, title, folder, arm=false) {
   if (folder) args.push('-Folder',folder)
   if (title) args.push('-Title',title)
   if (arm) args.push('-AwaitInput')
-  const child=spawn('powershell.exe',args,{windowsHide:true,env:{...process.env,VSS_NATIVE_TEST_ROOT:root},timeout:150000})
+  const child=spawn('powershell.exe',args,{windowsHide:true,env:{...process.env,VSS_NATIVE_TEST_ROOT:root,
+    VSS_TEST_EXE:app.spawnfile,VSS_TEST_PARENT:String(process.pid)},timeout:150000})
   let out=''
   child.stdout.on('data',d=>{out+=d})
   child.stderr.on('data',d=>{out+=d})
   const completed=once(child,'close').then(([code])=>{
     if (code!==0) throw Error('Dialog '+action+' '+code+' '+out)
     console.log(out.trim())
+    return out.trim()
   })
   return { completed, async arm(){
     await Promise.race([until(()=>out.includes('ARMED'),120000,'armed native close'),completed])
@@ -117,6 +137,32 @@ async function exited() {
   assert.equal(app.exitCode,0)
   await browser.close().catch(()=>{})
   page=null
+}
+// Never look up and kill a process by name or PID. The original child handle
+// must still be live, and must match the one validated by the native helper.
+function ownedChild(child) {
+  assert.ok(child && child===app && child.exitCode===null && child.signalCode===null && !child.killed)
+  assert.deepEqual(child.spawnargs,[child.spawnfile,'--exercise='+exercise])
+  assert.equal(basename(root),'vss-writing-'+exercise)
+  assert.equal(basename(child.spawnfile),'vss-desktop-dev.exe')
+}
+async function crashFixture() {
+  assert.equal(mode,'history-recovery')
+  const child=verifiedChild
+  ownedChild(child)
+  assert.equal(child.spawnfile,exe)
+  assert.equal(child.pid,evidence.launches.at(-1).pid)
+  await verifyFixture()
+  ownedChild(child)
+  const done=once(child,'exit')
+  assert.ok(child.kill('SIGKILL'))
+  const [code,signal]=await Promise.race([done,delay(15000,undefined,{ref:false}).then(()=>{throw Error('Exercise did not terminate')})])
+  assert.ok(signal==='SIGKILL' || (code!==null && code!==0))
+  crashes.push({pid:child.pid,code,signal,at:new Date().toISOString(),launch:evidence.launches.length})
+  verifiedChild=undefined
+  await browser.close().catch(()=>{})
+  page=null
+  await persist()
 }
 const database=join(location,'data','project.sqlite3')
 const identities=new Map()
@@ -457,7 +503,7 @@ async function openProject() {
   await draft().waitFor()
 }
 const ctx={
-  launch,exited,pass,button,input,draft,snap,folderDialog,nativeControl,
+  launch,exited,pass,button,input,draft,snap,folderDialog,nativeControl,crashFixture,
   databaseCheck,denyWrites,release,inspectDatabase,location,root,exportsDir,database,
   openProject,createProject,closeWindow,verifyFixture,evidence,
   get page() {return page},
@@ -471,14 +517,28 @@ try {
   if (mode==='chapter-failure') await (await import('./chapter-failure.mjs')).run(ctx)
   if (mode==='chapter-legacy') await (await import('./chapter-legacy.mjs')).run(ctx,resolve(process.argv[5]||''))
   if (mode==='chapter-layout') await (await import('./chapter-layout.mjs')).run(ctx)
-  const expected={'chapter-failure':2,'chapter-legacy':5,'chapter-layout':2}
+  if (mode==='history') await (await import('./history-flow.mjs')).run(ctx,resolve(process.argv[5]||''))
+  if (mode==='history-structure') await (await import('./history-structure.mjs')).run(ctx)
+  if (mode==='history-recovery') await (await import('./history-recovery.mjs')).run(ctx)
+  if (mode==='history-performance') await (await import('./history-performance.mjs')).run(ctx)
+  const expected={'chapter-failure':2,'chapter-legacy':5,'chapter-layout':2,
+    history:3,'history-structure':2,'history-recovery':7,'history-performance':2}
   assert.equal(evidence.exits.length,expected[mode]??3)
   assert.ok(receipts.length>0)
-  assert.equal(evidence.exits.every(item=>item.code===0),true)
+  assert.equal(crashes.length,mode==='history-recovery'?3:0)
+  for (const [index,item] of evidence.exits.entries()) {
+    const crash=crashes.find(c=>c.launch===index+1)
+    assert.equal(item.pid,evidence.launches[index].pid)
+    if (crash) {
+      assert.equal(item.pid,crash.pid)
+      assert.equal(item.code,crash.code)
+      assert.equal(item.signal,crash.signal)
+    } else assert.equal(item.code,0)
+  }
   assert.deepEqual(errors,[])
   evidence.complete=true
   await persist()
-  console.log('PASS',evidence.exits.length,'processes exited with code 0, disk checks complete')
+  console.log('PASS',evidence.exits.length-crashes.length,'normal exits,',crashes.length,'verified exercise crashes, disk checks complete')
 } catch(error) {
   evidence.failure=String(error).split('\n').slice(0,4).join('\n').slice(0,480)
   console.error(evidence.failure)
@@ -490,6 +550,12 @@ try {
 } finally {
   await release()
   await persist()
-  if (app && app.exitCode===null) app.kill()
+  if (app && app.exitCode===null && app.signalCode===null && !app.killed) {
+    ownedChild(app)
+    const done=once(app,'exit')
+    app.kill()
+    await done
+    await persist()
+  }
   if (browser?.isConnected()) await browser.close().catch(()=>{})
 }
