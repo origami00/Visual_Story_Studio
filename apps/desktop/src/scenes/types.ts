@@ -52,7 +52,19 @@ export interface SceneClue {
   targetId: string | null
 }
 
+export interface ChapterLink {
+  id: string
+  nodeId: string
+  documentId: string
+  chapterId: string
+  chapterTitle: string
+  chapterArchived: boolean
+}
+
 export interface SceneBoardData extends SceneScope {
+  /** StructureView does not carry scene metadata. Never expose placeholders as author data. */
+  structureOnly?: true
+  chapterLinks?: readonly ChapterLink[]
   nodes: readonly SceneNode[]
   characters: readonly SceneReference[]
   events: readonly SceneReference[]
