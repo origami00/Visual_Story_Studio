@@ -137,16 +137,40 @@ pub(crate) fn diagnose(profile: &Path, id: &str) -> Result<Report, String> {
 }
 
 fn unavailable(path: &Path) -> Status {
-    // Never use exists() on a path rejected by the native guard. Only probe a
-    // single missing component after pinning its parent, without following it.
-    if let Some(parent) = path.parent()
-        && let Ok(_pin) = FolderGuard::open(parent)
-        && fs::symlink_metadata(path).is_err_and(|e| e.kind() == ErrorKind::NotFound)
+    use std::path::{Component, Prefix};
+    // A shorter prefix must never legitimize a rejected device or relative path.
+    if !path.is_absolute()
+        || !matches!(path.components().next(), Some(Component::Prefix(p))
+            if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+        || path
+            .as_os_str()
+            .as_encoded_bytes()
+            .split(|c| br"\/".contains(c))
+            .any(|part| part == b"." || part == b"..")
     {
-        Status::Missing
-    } else {
-        Status::Inaccessible
+        return Status::Inaccessible;
     }
+    // Walk upwards using the normal native checks. Inspect only the immediate
+    // child of the nearest pinned parent. An existing child is never followed.
+    for child in path.ancestors() {
+        let (Some(parent), Some(name)) = (child.parent(), child.file_name()) else {
+            break;
+        };
+        let name = name.as_encoded_bytes();
+        if name.ends_with(b".")
+            || name.ends_with(b" ")
+            || name.iter().any(|c| *c < 32 || b"\"*/:<>?\\|".contains(c))
+        {
+            break;
+        }
+        if let Ok(_pin) = FolderGuard::open(parent) {
+            if fs::symlink_metadata(child).is_err_and(|e| e.kind() == ErrorKind::NotFound) {
+                return Status::Missing;
+            }
+            break;
+        }
+    }
+    Status::Inaccessible
 }
 
 #[derive(Deserialize)]

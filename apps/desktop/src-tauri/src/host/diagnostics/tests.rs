@@ -13,9 +13,9 @@ impl Fixture {
     fn new() -> Self {
         let temp = tempfile::tempdir().unwrap();
         let profile = temp.path().join("bindings");
-        let root = temp.path().join("合成项目");
+        let root = temp.path().join("工作区").join("长篇").join("合成项目");
         fs::create_dir(&profile).unwrap();
-        fs::create_dir(&root).unwrap();
+        fs::create_dir_all(&root).unwrap();
         let project =
             Project::create(&profile, FolderGuard::open(&root).unwrap(), "合成作品").unwrap();
         let id = project.id().to_owned();
@@ -89,6 +89,20 @@ fn lists_all_native_bindings_without_opening_a_missing_project() {
     assert!(!f.root.exists());
     assert!(diagnose(&f.profile, "../invalid").is_err());
     assert!(diagnose(&f.profile, &ids::new_id().unwrap()).is_err());
+}
+
+#[test]
+fn distinguishes_a_moved_grandparent_from_an_existing_unusable_ancestor() {
+    let f = Fixture::new();
+    let workspace = f.temp.path().join("工作区");
+    fs::rename(&workspace, f.temp.path().join("moved")).unwrap();
+    f.assert_withheld(Status::Missing);
+    assert!(!workspace.exists());
+
+    // A non-directory now occupies the old name. Never probe beneath it.
+    fs::write(&workspace, b"unrelated").unwrap();
+    f.assert_withheld(Status::Inaccessible);
+    assert_eq!(fs::read(&workspace).unwrap(), b"unrelated");
 }
 
 #[test]
