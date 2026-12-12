@@ -1,7 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon, type IconName } from '../Icons'
 import { ElementInspector } from './ElementInspector'
 import { SceneNavigator } from './SceneNavigator'
+import { SceneReferences } from './SceneReferences'
+import type { ScriptReferences } from './references'
+import { sceneIndex } from './scenes'
 import { ScriptBody } from './ScriptBody'
 import { ScriptExchange, type FountainFiles } from './ScriptExchange'
 import { ScriptProof } from './ScriptProof'
@@ -13,6 +16,7 @@ import './screenplay.css'
 export interface ScreenplayProps {
   initial: ScriptSnapshot
   host: ScriptHost
+  references?: ScriptReferences
   characters?: readonly CharacterOption[]
   files?: FountainFiles
   onGuardChange?: (guard: ScriptGuard) => void
@@ -61,10 +65,11 @@ function Tool({ title, icon, disabled, action }: {
   </button>
 }
 
-function Workspace({ initial, characters, session, switched, files, onClose, onGuardChange, autoSaveMs }:
+function Workspace({ initial, characters, session, switched, files, references, onClose, onGuardChange, autoSaveMs }:
   ScreenplayProps & OpenDocument & { switched: boolean }) {
   const draft = useScriptDraft(session, initial.lines)
   const { frame, guard, history, composing, save } = draft
+  const scenes = useMemo(() => sceneIndex(frame.lines), [frame.lines])
   const index = frame.lines.findIndex(line => line.key === frame.selection.key)
   const active = frame.lines[index]
   const [mode, setMode] = useState<Mode>('edit')
@@ -129,8 +134,8 @@ function Workspace({ initial, characters, session, switched, files, onClose, onG
     if (composing() || next === mode) return
     setConfirm(null)
     setSide(null)
-    if (next === 'edit') jump(active.key, frame.selection.start)
-    else setMode(next)
+    if (next === 'edit') draft.restoreFocus()
+    setMode(next)
   }
   function close() {
     if (composing() || busy) return
@@ -245,11 +250,15 @@ function Workspace({ initial, characters, session, switched, files, onClose, onG
       <button type="button" onClick={() => setConfirm(null)}>取消</button>
     </div>}
     {editMode ? <div className="sp-desk" data-side={side || ''}>
-      <SceneNavigator lines={frame.lines} activeKey={active.key} onJump={jump}
+      <SceneNavigator lines={frame.lines} index={scenes} activeKey={active.key} onJump={jump}
         onReorder={draft.reorder} disabled={false}/>
-      <ScriptBody lines={frame.lines} activeIndex={index} focus={draft.focus} composing={composing}
+      <ScriptBody lines={frame.lines} scenes={scenes} activeIndex={index} focus={draft.focus} composing={composing}
         onSelect={draft.select} onInput={draft.input} onJump={jump} onEdit={draft.structural}/>
-      <ElementInspector line={active} characters={characters} onChange={draft.changeDetails} disabled={false}/>
+      <ElementInspector line={active} characters={characters} onChange={draft.changeDetails} disabled={false}>
+        {!switched && references && active.kind === 'scene_heading' &&
+          <SceneReferences source={initial} revision={guard.revision} references={references}
+            line={active} blocked={busy || guard.composing || guard.dirty || guard.pending}/>}
+      </ElementInspector>
     </div> : <div className="sp-proof-wrap">
       <ScriptProof lines={frame.lines} title={initial.title} mode={mode} onJump={jump}/>
     </div>}

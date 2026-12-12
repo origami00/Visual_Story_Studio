@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { editorText, applyEditorChange } from '../lineEndings'
 import { characterChoices, linkCharacter, sceneDetail, speechDetail } from './details'
 import {
@@ -11,6 +12,7 @@ type Props = {
   characters: readonly CharacterOption[]
   onChange: (line: Element) => void
   disabled: boolean
+  children?: ReactNode
 }
 
 type TextFieldProps = {
@@ -55,25 +57,28 @@ function SpeakerFields({ line, characters, onChange }: Omit<Props, 'disabled'>) 
   const linked = choices.find(option => option.id === id)
   const name = speakerText(line)
   const snapshot = speech?.characterNameSnapshot
+  const anonymous = isDialogue(line.kind) && speech?.dialogueType === 'anonymous'
   const renamed = linked && (name !== linked.name || snapshot !== linked.name)
   return <>
     <label>关联人物
-      <select value={linked?.id ?? ''} disabled={!choices.length}
+      <select value={linked?.id ?? ''} disabled={anonymous || !choices.length}
         onChange={e => onChange(linkCharacter(line, characters, e.currentTarget.value))}>
         <option value="" disabled>{id ? '原档案不可用' : '未关联'}</option>
         {choices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
       </select>
     </label>
-    <TextField label="台本名" value={name}
-      update={value => onChange(speechDetail(line, 'characterNameSnapshot', value))}/>
-    {snapshot && snapshot !== name && <p>保留的人物名为「{snapshot}」。</p>}
+    {anonymous
+      ? <p>本段不显示署名。切回其他对白类型可继续编辑原有的台本名。</p>
+      : <TextField label="台本名" value={name}
+          update={value => onChange(speechDetail(line, 'characterNameSnapshot', value))}/>}
+    {!anonymous && snapshot && snapshot !== name && <p>保留的人物名为「{snapshot}」。</p>}
     {id && !linked && <p className="sp-details-warning">找不到唯一对应的人物档案，已保留原关联。</p>}
-    {linked && renamed && <p>档案名为「{linked.name}」。台本名可单独修改。</p>}
+    {!anonymous && linked && renamed && <p>档案名为「{linked.name}」。台本名可单独修改。</p>}
     {id && <div className="sp-details-controls">
-      {linked && renamed && <button type="button" onClick={() => onChange(linkCharacter(line, characters, linked.id))}>采用档案名</button>}
+      {!anonymous && linked && renamed && <button type="button" onClick={() => onChange(linkCharacter(line, characters, linked.id))}>采用档案名</button>}
       <button type="button" onClick={() => onChange(linkCharacter(line, characters, null))}>解除关联</button>
     </div>}
-    {!id && <p>{choices.length ? '填写台本名不会自动关联同名人物。' : '暂无可关联的档案，可直接填写台本名。'}</p>}
+    {!anonymous && !id && <p>{choices.length ? '填写台本名不会自动关联同名人物。' : '暂无可关联的档案，可直接填写台本名。'}</p>}
     {isDialogue(line.kind) && <>
       <label>对白类型
         <select value={speech?.dialogueType ?? ''}
@@ -98,7 +103,7 @@ function characterCount(text: string) {
   return count
 }
 
-export function ElementInspector({ line, characters, disabled, onChange }: Props) {
+export function ElementInspector({ line, characters, disabled, onChange, children }: Props) {
   const locked = disabled || !!line.readOnly
   function update(next: Element) {
     if (!locked && next !== line) onChange(next)
@@ -111,5 +116,6 @@ export function ElementInspector({ line, characters, disabled, onChange }: Props
         : speaker ? <SpeakerFields line={line} characters={characters} onChange={update}/>
         : <p>本段共 {characterCount(line.text)} 个字符，含空白。</p>}
     </fieldset>
+    {children}
   </aside>
 }

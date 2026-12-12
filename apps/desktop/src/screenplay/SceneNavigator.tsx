@@ -1,11 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon } from '../Icons'
 import type { Elements } from './model'
-import { canMoveScene, filterScenes, moveScene, sceneIndex } from './scenes'
+import { canMoveScene, filterScenes, moveScene, type SceneRange } from './scenes'
 import './scenes.css'
 
 interface Props {
   lines: Elements
+  index: readonly SceneRange[]
   activeKey: string
   disabled: boolean
   onJump: (key: string) => void
@@ -15,12 +16,11 @@ interface Props {
 // Bound the number of buttons in long productions, including when filtering.
 const pageSize = 60
 
-export function SceneNavigator({ lines, activeKey, disabled, onJump, onReorder }: Props) {
+export function SceneNavigator({ lines, index, activeKey, disabled, onJump, onReorder }: Props) {
   const [filter, setFilter] = useState('')
   const [page, setPage] = useState(0)
   const list = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
-  const index = useMemo(() => sceneIndex(lines), [lines])
   const matches = useMemo(() => filterScenes(index, filter), [index, filter])
   const filtering = !!filter.trim()
   const count = index.length - (index[0]?.preamble ? 1 : 0)

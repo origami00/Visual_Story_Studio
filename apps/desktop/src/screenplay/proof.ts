@@ -50,9 +50,10 @@ export function proofRuns(lines: Elements): ProofRun[] {
     }
 
     const name = speakerText(line)
-    const id = speech?.characterId
+    const anonymous = isDialogue(kind) && speech?.dialogueType === 'anonymous'
+    const id = anonymous ? undefined : speech?.characterId
     const label = cueLabel(line)
-    if (speech?.dialogueType === 'anonymous' && !name && !id && (cue?.name || cue?.id)) cue = undefined
+    if (anonymous && (cue?.name || cue?.id)) cue = undefined
     const changed = cue && ((id && id !== cue.id && (cue.id || !name)) || (name && name !== cue.name))
     if (cue?.spoken && cue.label !== label && !name && !id && !label) cue = undefined
     const needsCue = kind === 'character_cue' || changed || (!cue && (name || id || label)) ||

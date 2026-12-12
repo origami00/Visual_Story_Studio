@@ -50,6 +50,7 @@ export function useScriptDraft(session: ScriptSession, original: Elements) {
   function select(selection: Selection) {
     const previous = current.current
     if (previous.selection.key !== selection.key) {
+      if (!previous.lines.some(line => line.key === selection.key)) return
       history.separate()
       display({ ...previous, selection }, false)
     } else {
@@ -62,6 +63,9 @@ export function useScriptDraft(session: ScriptSession, original: Elements) {
     if (composing() || !lines.some(line => line.key === key)) return
     history.separate()
     display({ lines, selection: caret(key, offset) }, true)
+  }
+  function restoreFocus() {
+    display(current.current, true)
   }
   function input(field: HTMLTextAreaElement) {
     const { selectionStart: start, selectionEnd: end } = field
@@ -176,6 +180,6 @@ export function useScriptDraft(session: ScriptSession, original: Elements) {
   }, [composing, session])
 
   return { frame, focus, history, guard, failure, message, notify, composing,
-    input, select, jump, structural, changeDetails, reorder, append, step, save,
+    input, select, jump, restoreFocus, structural, changeDetails, reorder, append, step, save,
     startComposition, endComposition }
 }

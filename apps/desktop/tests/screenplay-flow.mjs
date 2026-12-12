@@ -57,6 +57,18 @@ async function exercise(page) {
   const original = (await state()).saved
   const dark = await geometry(page, field('first'))
   await snap(page, '01-editor-dark')
+  await button('临开船前').click()
+  await button('交班').click()
+  assert.equal(await button('旧版交班（已归档）').isDisabled(), true)
+  const refs = await page.evaluate(() => window.screenplayFixture.inspected())
+  assert.equal(refs.length, 2)
+  assert.equal(refs[0].documentNodeLinkId, 'script-first')
+  assert.equal(refs[0].nodeId, 'node')
+  assert.equal(refs[0].chapter, undefined)
+  assert.deepEqual(refs[1].chapter, { linkId: 'l-0', chapterId: 'c-0', variantId: 'v',
+    documentId: 'novel', documentRevision: 23 })
+  assert.equal((await state()).attempts.length, 0)
+  pass('Verified scene links open the correct outline node and chapter, with archived chapters disabled')
 
   await field('cue').press('End')
   await field('cue').press('Enter')
@@ -228,7 +240,7 @@ async function exercise(page) {
 
 const server = createServer()
 const vite = await createVite({
-  root, configFile: false, envFile: false, envDir: false, logLevel: 'error', appType: 'mpa',
+  root, configFile: false, envDir: false, logLevel: 'error', appType: 'mpa',
   optimizeDeps: { entries: [fixture] },
   server: { middlewareMode: true, watch: null, hmr: { server }, cors: false },
 })

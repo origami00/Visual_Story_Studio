@@ -1,14 +1,15 @@
-import { memo, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from 'react'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, type ChangeEvent, type KeyboardEvent } from 'react'
 import { editorText } from '../lineEndings'
 import type { Edit, Selection } from './edit'
 import { dialogueLabels, headingText, isDialogue, kindLabels, speakerText, type Element, type Elements } from './model'
-import { sceneIndex } from './scenes'
+import type { SceneRange } from './scenes'
 
 interface RowProps {
   line: Element
   index: number
   number?: string
   active: boolean
+  onChange: (event: ChangeEvent<HTMLTextAreaElement>) => void
 }
 
 function annotation(line: Element) {
@@ -20,7 +21,7 @@ function annotation(line: Element) {
     .filter(Boolean).join(' · ')
 }
 
-const Paragraph = memo(function Paragraph({ line, index, number, active }: RowProps) {
+const Paragraph = memo(function Paragraph({ line, index, number, active, onChange }: RowProps) {
   const area = useRef<HTMLTextAreaElement>(null)
   const note = annotation(line)
   const label = kindLabels[line.kind]
@@ -53,15 +54,11 @@ const Paragraph = memo(function Paragraph({ line, index, number, active }: RowPr
           aria-label={label + '，第 ' + (index + 1) + ' 段' + (line.readOnly ? '，只读' : '')}
           spellCheck={false} readOnly={!!line.readOnly}
           placeholder={line.kind === 'scene_heading' && note ? '补充场景标题' : label}
-          value={value} onChange={ignoreDelegatedChange} />
+          value={value} onChange={onChange} />
       </span>
     </label>
   </div>
 })
-
-// The parent receives React's bubbled change event once, independent of the
-// number of paragraphs. Stable row props avoid invalidating every textarea.
-function ignoreDelegatedChange() {}
 
 export function selectionOf(field: HTMLTextAreaElement): Selection {
   return { key: field.dataset.spKey!, start: field.selectionStart, end: field.selectionEnd }
@@ -69,6 +66,7 @@ export function selectionOf(field: HTMLTextAreaElement): Selection {
 
 interface Props {
   lines: Elements
+  scenes: readonly SceneRange[]
   activeIndex: number
   focus: Selection | null
   composing: () => boolean
@@ -80,11 +78,14 @@ interface Props {
 
 const pageSize = 96
 
-export function ScriptBody({ lines, activeIndex, focus, composing, onSelect, onInput, onJump, onEdit }: Props) {
+export function ScriptBody({ lines, scenes, activeIndex, focus, composing, onSelect, onInput, onJump, onEdit }: Props) {
   const body = useRef<HTMLDivElement>(null)
+  const handler = useRef(onInput)
+  useLayoutEffect(() => { handler.current = onInput }, [onInput])
+  const change = useCallback((event: ChangeEvent<HTMLTextAreaElement>) => handler.current(event.currentTarget), [])
   const first = Math.floor(activeIndex / pageSize) * pageSize
   const limit = Math.min(lines.length, first + pageSize)
-  const numbers = useMemo(() => new Map(sceneIndex(lines).map(s => [s.key, s.number])), [lines])
+  const numbers = useMemo(() => new Map(scenes.map(s => [s.key, s.number])), [scenes])
   useLayoutEffect(() => {
     if (!focus || composing()) return
     const fields = body.current!.querySelectorAll<HTMLTextAreaElement>('textarea[data-sp-key]')
@@ -128,12 +129,18 @@ export function ScriptBody({ lines, activeIndex, focus, composing, onSelect, onI
 
   return <div className="sp-paper-well" ref={body} onKeyDown={key}
     onFocus={event => select(event.target)} onSelect={event => select(event.target)}
-    onChange={event => { if (event.target instanceof HTMLTextAreaElement) onInput(event.target) }}>
+    onBlur={event => {
+      // A toolbar click can move focus before React publishes the final
+      // selectionchange. Read the old textarea directly while it still exists.
+      const field = event.target
+      if (field instanceof HTMLTextAreaElement && field.isConnected &&
+          field.dataset.spKey === lines[activeIndex].key && !composing()) onSelect(selectionOf(field))
+    }}>
     <div className="sp-page">
       {first > 0 && <button type="button" className="sp-pager"
         onClick={() => onJump(lines[first - 1].key)}>上一段 · {first}</button>}
       {lines.slice(first, limit).map((line, i) => <Paragraph key={line.key}
-        line={line} index={first + i} active={first + i === activeIndex} number={numbers.get(line.key)}/>)}
+        line={line} index={first + i} active={first + i === activeIndex} number={numbers.get(line.key)} onChange={change}/>)}
       {limit < lines.length && <button type="button" className="sp-pager"
         onClick={() => onJump(lines[limit].key)}>下一段 · {limit + 1}</button>}
     </div>

@@ -2,9 +2,8 @@
 import { createElement, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '../src/studio.css'
-import { ScreenplayStudio } from '../src/screenplay/ScreenplayStudio'
-import type { SaveRequest, SaveReceipt, ScriptHost, ScriptSnapshot } from '../src/screenplay/session'
-import type { ScriptGuard } from '../src/screenplay/useScriptDraft'
+import { ScreenplayStudio, type SaveRequest, type ScriptHost, type ScriptSnapshot,
+  type SaveReceipt, type ScriptGuard, type ScriptReferenceTarget, type ScriptReferences } from '../src/screenplay'
 
 if (!import.meta.env.DEV || location.hostname !== '127.0.0.1' ||
     location.pathname !== '/tests/screenplay-fixture.html') {
@@ -73,24 +72,48 @@ let gate: Promise<void> | undefined
 let closeCount = 0
 let fileCount = 0
 let guard: ScriptGuard | undefined
+let conflict = false
 let route = saved
+const inspected: ScriptReferenceTarget[] = []
+function references(initial: ScriptSnapshot): ScriptReferences {
+  return {
+    projectId: initial.projectId, workId: initial.workId, documentId: initial.documentId,
+    revision: initial.revision, levelId: 'scene',
+    structure: {
+      workId: initial.workId, revision: 6, documentId: 'novel', documentRevision: 23, templateId: 'outline',
+      templates: [{ id: 'outline', levels: [{ id: 'scene' }] }],
+      nodes: [{ id: 'node', title: '临开船前', revision: 9, archived: false, levelId: 'scene' }],
+      links: ['交班', '旧版交班'].map((chapterTitle, i) => ({
+        id: 'l-' + i, nodeId: 'node', documentId: 'novel', chapterId: 'c-' + i, variantId: 'v',
+        chapterTitle, chapterArchived: i === 1,
+      })),
+    },
+    placements: [{ headingKey: 'first', nodeId: 'node', documentNodeLinkId: 'script-first' }],
+    inspect: target => { inspected.push(structuredClone(target)) },
+  }
+}
 const delayed: ScriptHost = {
   async save(request) {
     if (gate) await gate
     return host.save(request)
   },
-  checkReceipt: host.checkReceipt,
+  async checkReceipt(request) {
+    if (conflict) throw Error('REVISION_CONFLICT')
+    return lookup(request)
+  },
 }
-function GuardHarness({ initial }: { initial: ScriptSnapshot }) {
+function GuardHarness({ initial, autoSaveMs }: { initial: ScriptSnapshot; autoSaveMs?: number }) {
   const [, report] = useState<ScriptGuard>()
-  return <ScreenplayStudio initial={initial} host={delayed} characters={characters}
+  return <ScreenplayStudio initial={initial} host={delayed} characters={characters} autoSaveMs={autoSaveMs}
     files={{ write: async () => { fileCount++; return true } }}
     onGuardChange={next => { guard = next; report(next) }} onClose={() => closeCount++}/>
 }
-function guards() {
+function guards(autoSaveMs?: number) {
   loseReceipt = false
+  guard = undefined
+  conflict = false
   route = structuredClone(saved)
-  root.render(<GuardHarness key={++generation} initial={route}/>)
+  root.render(<GuardHarness key={++generation} initial={route} autoSaveMs={autoSaveMs}/>)
 }
 function changeProject() {
   root.render(<GuardHarness key={generation} initial={{ ...route, projectId: 'test-other-project' }}/>)
@@ -111,7 +134,8 @@ function longPassages() {
 }
 function reopen() {
   root.render(createElement(ScreenplayStudio, {
-    key: ++generation, initial: structuredClone(saved), host, characters, onClose: () => root.render(null),
+    key: ++generation, initial: structuredClone(saved), host, characters, references: references(saved),
+    onClose: () => root.render(null),
   }))
 }
 
@@ -119,6 +143,8 @@ Object.assign(window, {
   screenplayFixture: {
     reopen,
     guards, changeProject, longPassages,
+    inspected: () => structuredClone(inspected),
+    loseThenConflict: () => { loseReceipt = true; conflict = true },
     pause: () => { gate = new Promise<void>(done => { release = done }) },
     resume: () => { release?.(); gate = undefined },
     signals: () => structuredClone({ guard, closeCount, fileCount }),

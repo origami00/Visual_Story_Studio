@@ -55,6 +55,9 @@ export function headingText(line: Element) {
     .filter(Boolean).join(' · ')
 }
 export function speakerText(line: Element) {
+  // Switching a line to an anonymous voice does not erase the author's
+  // previous link. Keep it out of the public script and scene navigation.
+  if (isDialogue(line.kind) && line.speech?.dialogueType === 'anonymous') return ''
   return (line.kind === 'character_cue' && line.text) || line.speech?.characterNameSnapshot || ''
 }
 export function voiceSuffix(kind: Kind) {

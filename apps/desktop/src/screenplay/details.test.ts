@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest'
 import { characterChoices, linkCharacter, sceneDetail, speechDetail } from './details'
 import { speakerText, type Element } from './model'
+import { proofRuns } from './proof'
+import { sceneIndex } from './scenes'
+import { toFountain } from './fountain'
 
 const people = [{ id: 'one', name: '舟' }, { id: 'two', name: '舟' }, { id: 'three', name: '雪' }]
 const cue: Element = { key: 'cue', kind: 'character_cue', text: '舟' }
@@ -97,4 +100,15 @@ it('refuses changes on read-only references and inapplicable elements', () => {
   expect(linkCharacter(heading, people, 'two')).toBe(heading)
   expect(speechDetail(heading, 'delivery', '轻声')).toBe(heading)
   expect(speechDetail(cue, 'dialogueType', 'group')).toBe(cue)
+})
+
+it('keeps a reversible local link out of an anonymous voice, in navigation, proof and exchange', () => {
+  const linked = linkCharacter(line, people, 'three')
+  const anonymous = speechDetail(linked, 'dialogueType', 'anonymous')
+  expect(anonymous.speech?.characterId).toBe('three')
+  expect(speakerText(anonymous)).toBe('')
+  expect(sceneIndex([heading, anonymous])[0].speakers).toEqual([])
+  expect(proofRuns([anonymous]).map(run => run.text)).toEqual(['无身份声音', '（低声）', '（转身）', line.text])
+  expect(toFountain([anonymous]).text).not.toContain('雪')
+  expect(speechDetail(anonymous, 'dialogueType', 'phone')).toEqual(linked)
 })
