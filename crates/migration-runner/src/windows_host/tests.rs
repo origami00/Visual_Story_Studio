@@ -434,6 +434,53 @@ fn setup_gate_and_preflight_do_not_create_or_repair() {
 }
 
 #[test]
+fn incomplete_first_setup_claim_preserves_evidence_and_refuses_retry() {
+    for proof_consumed in [false, true] {
+        let fixture = Fixture::new(Environment::Development);
+        let ledger_dir = fixture.scope.path().join("ledger");
+        let proof_path = ledger_dir.join("setup");
+        let claim_path = ledger_dir.join("anchor");
+        let original_proof;
+        {
+            let host = fixture.host();
+            fixture.seed(&host);
+            assert_eq!(host.ledger.setup().unwrap(), Some(host.setup_identity()));
+            assert!(host.ledger.anchor().unwrap().is_none());
+            assert!(!fixture.projects().exists());
+            original_proof = fs::read(&proof_path).unwrap();
+
+            // Leave the persistent state at a first-setup boundary, before registry creation.
+            host.ledger.claim().unwrap();
+            if proof_consumed {
+                host.ledger.consume_setup().unwrap();
+            }
+        }
+
+        let original_claim = fs::read(&claim_path).unwrap();
+        assert!(original_claim.is_empty());
+        let reopened = fixture.host();
+        assert_eq!(
+            reopened.initialize_registry_from_setup().unwrap_err().code,
+            IDENTITY,
+        );
+        assert_eq!(
+            reopened
+                .read_project(&new_operation_id().unwrap(), 1)
+                .unwrap_err()
+                .code,
+            IDENTITY,
+        );
+        assert_eq!(fs::read(&claim_path).unwrap(), original_claim);
+        if proof_consumed {
+            assert!(native_files::absent(&proof_path).unwrap());
+        } else {
+            assert_eq!(fs::read(&proof_path).unwrap(), original_proof);
+        }
+        assert!(native_files::absent(&fixture.projects()).unwrap());
+    }
+}
+
+#[test]
 fn identity_and_sidecars_rejected_before_writes() {
     let fixture = Fixture::new(Environment::Production);
     let host = fixture.initialize();
