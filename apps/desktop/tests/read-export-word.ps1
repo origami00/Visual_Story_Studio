@@ -1,7 +1,8 @@
 #requires -Version 7.0
 param(
     [Parameter(Mandatory=$true)][string]$Manifest,
-    [ValidatePattern('^[a-zA-Z0-9-]*$')][string]$RunSuffix=''
+    [ValidatePattern('^[a-zA-Z0-9-]*$')][string]$RunSuffix='',
+    [ValidatePattern('^[a-zA-Z0-9-]*$')][string]$ReuseParagraphRun=''
 )
 # Read-only consumer verification, never run against a real project.
 # First save verify-export.py stdout as export-verification.json beside Manifest.
@@ -100,6 +101,13 @@ try {
     Assert-That ($parsed.complete -eq $true -and $parsed.uiRunComplete -eq $true -and $parsed.exercise -ceq $m.exercise -and $parsed.exeSha256 -ceq $ui.exeSha256) 'Independent parser verification required'
     $reportPath = Join-Path $root ('word-export-verification' + $RunSuffix + '.json')
     Assert-That (-not (Test-Path -LiteralPath $reportPath)) 'Refuse overwriting existing Word evidence'
+    $prior = $null
+    if ($ReuseParagraphRun) {
+        $priorPath = Join-Path $root ('word-export-verification' + $ReuseParagraphRun + '.json')
+        Assert-OrdinaryPath $priorPath $true
+        $prior = Get-Content -LiteralPath $priorPath -Raw -Encoding utf8 | ConvertFrom-Json
+        Assert-That ($prior.complete -eq $true -and $prior.exercise -ceq $m.exercise -and $prior.reader -ceq 'Microsoft Word COM') 'No verified Word paragraph baseline for these bytes'
+    }
     $queue = [Collections.Generic.List[object]]::new()
     $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -126,7 +134,7 @@ try {
                 }
             } finally { $zip.Dispose() }
             $chapters = if ($case.options.split) { @($case.chapters[$index]) } else { @($case.chapters) }
-            $queue.Add(@{path=$path; relative=$entry.path; sha256=$entry.sha256; expected=(Expected-Paragraphs $m.work $chapters $case.options)})
+            $queue.Add(@{path=$path; relative=$entry.path; sha256=$entry.sha256; expected=(Expected-Paragraphs $m.work $chapters $case.options); minPages=$(if($case.options.separation -eq 'page'){$chapters.Count}else{1})})
         }
     }
     Assert-That ($queue.Count -gt 0) 'No DOCX evidence'
@@ -168,12 +176,22 @@ try {
             try {
                 [void][VssExportWordWindow]::GetWindowThreadProcessId([IntPtr]$activeWindow.Hwnd, [ref]$windowPid)
                 Assert-That ($windowPid -eq $wordProcessId) 'Unexpected document window owner'
+                $view = $activeWindow.View
+                try { $view.Type = 3 } finally { Release-Com $view }
             } finally { Release-Com $activeWindow }
             $paragraphs = $document.Paragraphs
             $observed = [Collections.Generic.List[object]]::new()
             try {
                 Assert-That ($paragraphs.Count -eq $item.expected.Count) 'Word paragraph count mismatch'
-                for ($i=1; $i -le $paragraphs.Count; $i++) {
+                if ($null -ne $prior) {
+                    $verified = @($prior.files | Where-Object { $_.valid -and $_.sha256 -ceq $item.sha256 -and $_.path -ceq $item.relative })
+                    Assert-That ($verified.Count -eq 1 -and $verified[0].paragraphs.Count -eq $item.expected.Count) 'Reused Word paragraph evidence does not match the input'
+                    for ($i=0; $i -lt $item.expected.Count; $i++) {
+                        $previous = $verified[0].paragraphs[$i]
+                        Assert-That ($previous.text -ceq $item.expected[$i].text -and $previous.outline -eq $item.expected[$i].level) 'Previously verified Word text differs from manifest'
+                        $observed.Add($previous)
+                    }
+                } else { for ($i=1; $i -le $paragraphs.Count; $i++) {
                     $p = $paragraphs.Item($i)
                     $range = $null; $font = $null
                     try {
@@ -189,12 +207,23 @@ try {
                         $eastAsian = if ($expected.level -eq 10) {@('宋体','SimSun')} else {@('黑体','SimHei')}
                         Assert-That ($font.Size -eq $expectedSize -and [string]$font.NameAscii -eq 'Calibri' -and [string]$font.NameFarEast -in $eastAsian) ('Word font/size mismatch at paragraph '+$i+' '+$font.Name+' / '+$font.NameAscii+' / '+$font.NameFarEast+' '+$font.Size)
                     } finally { Release-Com $font; Release-Com $range; Release-Com $p }
-                }
+                } }
             } finally { Release-Com $paragraphs }
             $document.Repaginate()
-            $pages = $document.ComputeStatistics(2, $false)
-            Assert-That ($pages -ge 1) 'Word pagination failed'
-            $report.files += [ordered]@{path=$item.relative; sha256=$item.sha256; pages=$pages; paragraphs=$observed; valid=$true}
+            # A background Word session can report a stale statistic before
+            # the print layout has actually been materialized. Render all pages.
+            $rendered = Join-Path $root ('word-print-' + [guid]::NewGuid().ToString('N') + '.pdf')
+            Assert-That (-not (Test-Path -LiteralPath $rendered)) 'Output already exists'
+            $document.ExportAsFixedFormat($rendered, 17, $false)
+            Assert-OrdinaryPath $rendered $true
+            $statistics = $document.ComputeStatistics(2, $false)
+            $pdfInfo = & pdfinfo.exe $rendered
+            Assert-That ($LASTEXITCODE -eq 0) 'Cannot independently read the rendered Word layout'
+            $pageLine = @($pdfInfo | Where-Object { $_ -match '^Pages:\s+\d+' })
+            Assert-That ($pageLine.Count -eq 1) 'Missing page count'
+            $pages = [int]([regex]::Match($pageLine[0], '\d+').Value)
+            $report.files += [ordered]@{path=$item.relative; sha256=$item.sha256; pages=$pages; statistics=$statistics; rendered=[IO.Path]::GetFileName($rendered); renderedSha256=(Get-FileHash -LiteralPath $rendered).Hash.ToLowerInvariant(); reusedParagraphs=$ReuseParagraphRun; paragraphs=$observed; valid=($pages -ge $item.minPages)}
+            Assert-That ($pages -ge $item.minPages) 'Word pagination lost a chapter break'
         } finally {
             try {
                 if ($null -ne $document) {
