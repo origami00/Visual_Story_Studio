@@ -21,6 +21,19 @@ function assertLossless(left: string, right: string, result = diffText(left, rig
   return result;
 }
 
+function assertGraphemeBoundaries(left: string, right: string, result: DiffResult): void {
+  const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  for (const [side, text] of [['left', left], ['right', right]] as const) {
+    const segments = segmenter.segment(text);
+    let offset = 0;
+    for (const item of result.rows.flatMap(row => row[side])) {
+      if (offset < text.length) expect(segments.containing(offset)?.index).toBe(offset);
+      offset += item.text.length;
+    }
+    expect(offset).toBe(text.length);
+  }
+}
+
 describe('history text diff', () => {
   it('handles empty, identical, added and removed texts', () => {
     expect(assertLossless('', '')).toEqual({ rows: [], coarse: false });
@@ -96,6 +109,75 @@ describe('history text diff', () => {
     expect(result.coarse).toBe(true);
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0].left).toHaveLength(1);
+  });
+
+  it('precisely locates a single edit in a hundred-thousand-character paragraph', () => {
+    const prefix = '甲'.repeat(50_000);
+    const suffix = '乙'.repeat(50_000);
+    for (const [oldText, newText] of [['旧', '新'], ['', '👩🏽‍💻'], ['e\u0301', ''], ['e\u0301', 'e\u0300']]) {
+      const left = prefix + oldText + suffix;
+      const right = prefix + newText + suffix;
+      const result = assertLossless(left, right);
+      expect(result.coarse).toBe(false);
+      expect(result.rows.flatMap(row => row.left).filter(item => item.changed).map(item => item.text).join('')).toBe(oldText);
+      expect(result.rows.flatMap(row => row.right).filter(item => item.changed).map(item => item.text).join('')).toBe(newText);
+      assertGraphemeBoundaries(left, right, result);
+    }
+  });
+
+  it('uses bounded blocks to isolate several widely separated paragraph edits', () => {
+    const shared = '甲'.repeat(100_000);
+    const replace = (edits: [number, string][]) => {
+      let text = shared;
+      for (const [index, value] of [...edits].reverse()) text = text.slice(0, index) + value + text.slice(index + 1);
+      return text;
+    };
+    const left = replace([[20_000, '旧'], [50_000, '句'], [80_000, '原']]);
+    const right = replace([[20_000, '新'], [50_000, '文'], [80_000, '改']]);
+    const result = assertLossless(left, right);
+    expect(result.coarse).toBe(false);
+    expect(result.rows.flatMap(row => row.left).filter(item => item.changed).map(item => item.text).join('')).toBe('旧句原');
+    expect(result.rows.flatMap(row => row.right).filter(item => item.changed).map(item => item.text).join('')).toBe('新文改');
+    assertGraphemeBoundaries(left, right, result);
+  });
+
+  it('isolates a distant replacement, deletion and insertion in repetitive paragraph text', () => {
+    const base = '甲乙丙丁'.repeat(25_000);
+    const left = base.slice(0, 20_000) + '旧' + base.slice(20_001, 50_000) + '删' + base.slice(50_001);
+    const right = base.slice(0, 20_000) + '新' + base.slice(20_001, 50_000)
+      + base.slice(50_001, 80_000) + '添👩‍💻' + base.slice(80_000);
+    const result = assertLossless(left, right);
+    expect(result.coarse).toBe(false);
+    expect(result.rows.flatMap(row => row.left).filter(item => item.changed).map(item => item.text).join('')).toBe('旧删');
+    expect(result.rows.flatMap(row => row.right).filter(item => item.changed).map(item => item.text).join('')).toBe('新添👩‍💻');
+    assertGraphemeBoundaries(left, right, result);
+  });
+
+  it('protects enormous combining and ZWJ graphemes while keeping their common surroundings', () => {
+    for (const [oldCluster, newCluster] of [
+      ['e' + '\u0301'.repeat(30_000), 'e' + '\u0301'.repeat(15_000) + '\u0300' + '\u0301'.repeat(14_999)],
+      ['👩' + '‍👩'.repeat(10_000), '👩' + '‍👩'.repeat(5_000) + '‍👨' + '‍👩'.repeat(4_999)],
+    ]) {
+      const left = '前'.repeat(10_000) + oldCluster + '后'.repeat(10_000);
+      const right = '前'.repeat(10_000) + newCluster + '后'.repeat(10_000);
+      const result = assertLossless(left, right);
+      expect(result.coarse).toBe(true);
+      expect(result.rows.flatMap(row => row.left).filter(item => item.changed).map(item => item.text).join('')).toBe(oldCluster);
+      expect(result.rows.flatMap(row => row.right).filter(item => item.changed).map(item => item.text).join('')).toBe(newCluster);
+      assertGraphemeBoundaries(left, right, result);
+    }
+  });
+
+  it('bounds scattered edits and preserves boundaries even when regional-indicator parity differs', () => {
+    const left = Array.from({ length: 500 }, () => '甲'.repeat(199) + '旧').join('');
+    const right = Array.from({ length: 500 }, () => '甲'.repeat(199) + '新').join('');
+    const scattered = assertLossless(left, right);
+    expect(scattered.coarse).toBe(true);
+    assertGraphemeBoundaries(left, right, scattered);
+    const flagsLeft = '前'.repeat(10_000) + '🇨🇳'.repeat(3_000) + '尾'.repeat(10_000);
+    const flagsRight = '前'.repeat(10_000) + '🇯' + '🇨🇳'.repeat(3_000) + '尾'.repeat(10_000);
+    const flags = assertLossless(flagsLeft, flagsRight);
+    assertGraphemeBoundaries(flagsLeft, flagsRight, flags);
   });
 
   it('bounds dense local edits, many changed lines and total input size', () => {

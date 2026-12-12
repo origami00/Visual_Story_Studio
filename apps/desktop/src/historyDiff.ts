@@ -18,6 +18,11 @@ const MAX_LINE_CELLS = 120_000;
 const MAX_LOCAL_CELLS = 180_000;
 const MAX_TOTAL_LOCAL_CELLS = 800_000;
 const MAX_SEGMENTED_CODE_UNITS = 256_000;
+const MAX_LONG_SCAN_UNITS = 16 * 1024 * 1024;
+const MAX_BOUNDARY_UNITS = 32 * 1024 * 1024;
+const MAX_ANCHOR_SEARCH_UNITS = 8 * 1024 * 1024;
+const MAX_BLOCK_ANCHORS = 32;
+const MAX_BLOCK_DEPTH = 8;
 const exhausted = Symbol('diff budget exhausted');
 const segmenter = typeof Intl.Segmenter === 'function'
   ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
@@ -135,6 +140,10 @@ export function diffText(left: string, right: string): DiffResult {
   let lineCells = MAX_LINE_CELLS;
   let localCells = MAX_TOTAL_LOCAL_CELLS;
   let segmentationUnits = MAX_SEGMENTED_CODE_UNITS;
+  let scanUnits = MAX_LONG_SCAN_UNITS;
+  let boundaryUnits = MAX_BOUNDARY_UNITS;
+  let searchUnits = MAX_ANCHOR_SEARCH_UNITS;
+  let blockAnchors = MAX_BLOCK_ANCHORS;
   let partCount = 0;
   const rows: DiffRow[] = [];
 
@@ -153,7 +162,130 @@ export function diffText(left: string, right: string): DiffResult {
     if (rows.length > MAX_ROWS || partCount > MAX_PARTS) throw exhausted;
   };
 
-  const change = (oldLine: string, newLine: string) => {
+  // Sparse changes in a giant paragraph must not require iterating all its
+  // graphemes. Native random-access segmentation repairs the UTF-16 trim points.
+  // Boundary queries are conservatively charged the entire queried string, so
+  // even a single enormous combining/ZWJ/RI run cannot multiply unbounded work.
+  const longChange = (oldLine: string, newLine: string, depth: number): void => {
+    const fallback = () => {
+      coarse = true;
+      emit('change', part(oldLine, true), part(newLine, true));
+    };
+    if (!segmenter || depth > MAX_BLOCK_DEPTH || boundaryUnits < oldLine.length + newLine.length) return fallback();
+    boundaryUnits -= oldLine.length + newLine.length;
+    const bounds = (text: string) => {
+      const segments = segmenter.segment(text);
+      return (index: number, ceil: boolean): number | undefined => {
+        if (index <= 0) return 0;
+        if (index >= text.length) return text.length;
+        if (boundaryUnits < text.length) return undefined;
+        boundaryUnits -= text.length;
+        const item = segments.containing(index);
+        if (!item) return undefined;
+        return ceil && item.index < index ? item.index + item.segment.length : item.index;
+      };
+    };
+    const oldBound = bounds(oldLine);
+    const newBound = bounds(newLine);
+    let prefix = 0;
+    while (prefix < oldLine.length && prefix < newLine.length && scanUnits > 0
+      && oldLine.charCodeAt(prefix) === newLine.charCodeAt(prefix)) {
+      prefix++;
+      scanUnits--;
+    }
+    const oldPrefix = oldBound(prefix, false);
+    const newPrefix = newBound(prefix, false);
+    if (oldPrefix === undefined || newPrefix === undefined) return fallback();
+    prefix = Math.min(oldPrefix, newPrefix);
+    let suffix = 0;
+    while (suffix < oldLine.length - prefix && suffix < newLine.length - prefix && scanUnits > 0
+      && oldLine.charCodeAt(oldLine.length - suffix - 1) === newLine.charCodeAt(newLine.length - suffix - 1)) {
+      suffix++;
+      scanUnits--;
+    }
+    // RI pairing can give two identical suffixes different boundary parity.
+    // Seek a common boundary a fixed number of times; otherwise keep no suffix.
+    for (let attempt = 0; suffix > 0; attempt++) {
+      const oldStart = oldBound(oldLine.length - suffix, true);
+      const newStart = newBound(newLine.length - suffix, true);
+      if (oldStart === undefined || newStart === undefined) return fallback();
+      const safe = Math.min(oldLine.length - oldStart, newLine.length - newStart);
+      if (safe === suffix) break;
+      suffix = attempt < 3 ? safe : 0;
+    }
+    if (prefix) emit('equal', part(oldLine.slice(0, prefix), false), part(newLine.slice(0, prefix), false));
+    const oldEnd = oldLine.length - suffix;
+    const newEnd = newLine.length - suffix;
+    const oldMiddle = oldLine.slice(prefix, oldEnd);
+    const newMiddle = newLine.slice(prefix, newEnd);
+    if (!oldMiddle || !newMiddle) {
+      emit(!oldMiddle ? 'insert' : 'delete', part(oldMiddle, true), part(newMiddle, true));
+    } else if (prefix || suffix) {
+      change(oldMiddle, newMiddle, depth + 1);
+    } else {
+      let anchor: [number, number, number] | undefined;
+      // Three bounded probes favor a nearby occurrence, avoiding arbitrary
+      // first-occurrence alignment in repetitive Chinese prose. Every accepted
+      // block begins and ends at a real grapheme boundary on both sides.
+      if (depth < MAX_BLOCK_DEPTH && blockAnchors > 0 && scanUnits > 0) {
+        for (const fraction of [0.5, 0.33, 0.67]) {
+          if (searchUnits < newMiddle.length * 2) break;
+          const start = oldBound(Math.floor(oldMiddle.length * fraction), true);
+          if (start === undefined || start + 128 >= oldMiddle.length) continue;
+          const end = oldBound(start + 128, false);
+          if (end === undefined || end - start < 32) continue;
+          const sample = oldMiddle.slice(start, end);
+          searchUnits -= newMiddle.length * 2;
+          const expected = Math.floor(start * newMiddle.length / oldMiddle.length);
+          const following = newMiddle.indexOf(sample, expected);
+          const preceding = newMiddle.lastIndexOf(sample, expected);
+          const candidates = [...new Set([following, preceding])].filter(index => index >= 0)
+            .sort((a, b) => Math.abs(a - expected) - Math.abs(b - expected));
+          let bestCost = Infinity;
+          const edgeCost = (a: string, b: string): number => {
+            let start = 0;
+            let end = 0;
+            while (start < a.length && start < b.length && a.charCodeAt(start) === b.charCodeAt(start)) {
+              if (scanUnits <= 0) return Infinity;
+              scanUnits--;
+              start++;
+            }
+            while (end < a.length - start && end < b.length - start
+              && a.charCodeAt(a.length - end - 1) === b.charCodeAt(b.length - end - 1)) {
+              if (scanUnits <= 0) return Infinity;
+              scanUnits--;
+              end++;
+            }
+            return a.length + b.length - 2 * (start + end);
+          };
+          for (const index of candidates) {
+            if (newBound(index, false) === index && newBound(index + sample.length, false) === index + sample.length) {
+              const cost = edgeCost(oldMiddle.slice(0, start), newMiddle.slice(0, index))
+                + edgeCost(oldMiddle.slice(end), newMiddle.slice(index + sample.length));
+              if (!anchor || cost < bestCost) {
+                anchor = [start, index, sample.length];
+                bestCost = cost;
+              }
+            }
+          }
+          if (anchor) break;
+        }
+      }
+      if (anchor) {
+        blockAnchors--;
+        const [oldStart, newStart, length] = anchor;
+        change(oldMiddle.slice(0, oldStart), newMiddle.slice(0, newStart), depth + 1);
+        emit('equal', part(oldMiddle.slice(oldStart, oldStart + length), false), part(newMiddle.slice(newStart, newStart + length), false));
+        change(oldMiddle.slice(oldStart + length), newMiddle.slice(newStart + length), depth + 1);
+      } else {
+        coarse = true;
+        emit('change', part(oldMiddle, true), part(newMiddle, true));
+      }
+    }
+    if (suffix) emit('equal', part(oldLine.slice(oldEnd), false), part(newLine.slice(newEnd), false));
+  };
+
+  const change = (oldLine: string, newLine: string, depth = 0): void => {
     if (oldLine === newLine) {
       emit('equal', part(oldLine, false), part(newLine, false));
       return;
@@ -163,11 +295,12 @@ export function diffText(left: string, right: string): DiffResult {
       emit('change', part(oldLine, true), part(newLine, true));
     };
     const units = oldLine.length + newLine.length;
-    if (units > MAX_LOCAL_CODE_UNITS || units > segmentationUnits || localCells <= 0) return fallback();
+    if (units > MAX_LOCAL_CODE_UNITS) return longChange(oldLine, newLine, depth);
+    if (units > segmentationUnits || localCells <= 0) return fallback();
     segmentationUnits -= units;
     const oldTokens = graphemes(oldLine);
     const newTokens = graphemes(newLine);
-    if (!oldTokens || !newTokens) return fallback();
+    if (!oldTokens || !newTokens) return longChange(oldLine, newLine, depth);
     let prefix = 0;
     while (prefix < oldTokens.length && prefix < newTokens.length && oldTokens[prefix] === newTokens[prefix]) prefix++;
     let oldEnd = oldTokens.length;
