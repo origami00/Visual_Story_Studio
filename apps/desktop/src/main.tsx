@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useWriter } from './useWriter'
-import { explain, native } from './native'
+import { explain, native, type ChapterDialogKind } from './native'
+import { ChapterDialog } from './ChapterDialog'
 import { defaultPreferences, limit, stamp, usePreferences } from './settings'
 import { Icon, Mark } from './Icons'
 import { CommandList, Dialog, Help, Menu, type Action } from './UI'
@@ -15,7 +16,7 @@ const titles = {project:'新建项目',work:'新建作品',commands:'搜索命�
 
 function Studio() {
   const writer = useWriter()
-  const { project, work, busy, ready, error, saving, blockedExit } = writer
+  const { project, work, chapter, busy, ready, error, saving, blockedExit } = writer
   const [prefs, set] = usePreferences()
   const [popup,show] = useState<Popup>()
   const [focus, solo] = useState(false)
@@ -24,7 +25,8 @@ function Studio() {
   const [activation, activate] = useState({ sequence: 0, find: false })
   const [overview, browse] = useState(false)
   const [confirmLoss, askDiscard] = useState(false)
-  const modal = !!popup || !!blockedExit
+  const [chapterForm, setForm] = useState<{kind:ChapterDialogKind;id:string;offset:number}>()
+  const modal = !!popup || !!blockedExit || !!chapterForm
   function activateEditor(find = false) {
     browse(false)
     activate(last => ({ sequence: last.sequence + 1, find }))
@@ -37,7 +39,7 @@ function Studio() {
       else writer.field.current?.focus({preventScroll:true})
     })
     return () => cancelAnimationFrame(frame)
-  }, [activation, work?.documentId, writer.field])
+  }, [activation, work?.documentId, chapter?.id, writer.field])
   function open(kind:Popup) {
     if (busy || writer.composing.current) return
     writer.clearError()
@@ -51,6 +53,34 @@ function Studio() {
   function visit(id: string) {
     if (work?.id === id) activateEditor()
     else void writer.select(id, () => { search(false); activateEditor() })
+  }
+  function enterChapter() {
+    search(false)
+    activateEditor()
+  }
+  function visitChapter(id:string) {
+    if (writer.composing.current || busy) return
+    if (chapter?.id === id) enterChapter()
+    else void writer.selectChapter(id, enterChapter)
+  }
+  function chapterAction(kind:ChapterDialogKind, id=chapter?.id) {
+    if (!id || !work || busy || writer.composing.current) return
+    writer.clearError()
+    setForm({kind,id,offset:writer.field.current?.selectionStart ?? 0})
+  }
+  function dismissChapter() {
+    writer.clearError()
+    setForm(undefined)
+    if (!overview) activateEditor()
+  }
+  function moveChapter(id:string,index:number) {
+    void writer.editChapter(id,{kind:'move',index},enterChapter)
+  }
+  const active = work?.chapters.filter(c=>!c.archived) ?? []
+  const index = active.findIndex(c=>c.id===chapter?.id)
+  function jump(delta:number) {
+    const target = active[index + delta]
+    if (target) visitChapter(target.id)
   }
   function focusWriting() {
     if (writer.composing.current || !work) return
@@ -66,9 +96,9 @@ function Studio() {
     void writer.leave('library')
   }
   useEffect(()=>{
-    if (!project) { browse(false); search(false); solo(false); askDiscard(false) }
-    document.title = (work?.title ? work.title + ' · ' : '') + (project ? project.title + ' · ' : '') + 'vss'
-  },[project?.id, work?.id])
+    if (!project) { browse(false); search(false); solo(false); askDiscard(false); setForm(undefined) }
+    document.title = (chapter ? chapter.title + ' · ' : '') + (work?.title ? work.title + ' · ' : '') + (project ? project.title + ' · ' : '') + 'vss'
+  },[project?.id, work?.id, chapter?.title])
   useEffect(()=>{ if(!blockedExit) askDiscard(false) },[blockedExit])
 
   const file: Action[] = [
@@ -76,10 +106,21 @@ function Studio() {
     ...(!project ? [{label:'打开项目',icon:'folderOpen' as const, key:'Ctrl O',execute:()=>void writer.open(native.open), disabled:!ready}] : []),
     ...(work ? [
       {label:'保存正文',icon:'save' as const,key:'Ctrl S',execute:()=>void writer.saveNow(), separate:true},
-      {label:'另存正文副本',icon:'download' as const,key:'Ctrl Shift S',execute:()=>void writer.exportDraft()},
+      {label:'另存本章副本',icon:'download' as const,key:'Ctrl Shift S',execute:()=>void writer.exportDraft()},
     ] : []),
     ...(project ? [{label:'关闭项目',icon:'folder' as const, separate:true, execute:leaveProject}] : []),
     {label:'退出 vss',icon:'close',key:'Alt F4',execute:()=>void native.requestExit().catch(e=>writer.fail(explain(e))),separate:true},
+  ]
+  const chapterActions:Action[] = [
+    {label:'新建章节',icon:'filePlus',key:'Ctrl Shift N',execute:()=>chapterAction('create')},
+    {label:'重命名章节',icon:'pencil',key:'F2',execute:()=>chapterAction('rename')},
+    {label:'从光标拆分',icon:'splitY',key:'Ctrl Shift Enter',execute:()=>chapterAction('split'),disabled:overview},
+    {label:'合并到上一章',icon:'merge',execute:()=>chapterAction('merge'),disabled:index<1},
+    {label:'上一章',icon:'chevronLeft',key:'Alt PgUp',execute:()=>jump(-1),disabled:index<1,separate:true},
+    {label:'下一章',icon:'chevronRight',key:'Alt PgDn',execute:()=>jump(1),disabled:index===active.length-1},
+    {label:'本章上移',icon:'up',execute:()=>chapter && moveChapter(chapter.id,index-1),disabled:index<1,separate:true},
+    {label:'本章下移',icon:'down',execute:()=>chapter && moveChapter(chapter.id,index+1),disabled:index===active.length-1},
+    {label:'移入回收站',icon:'trash',execute:()=>chapterAction('archive'),disabled:active.length<2,separate:true},
   ]
   const view:Action[]=[
     {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work},
@@ -93,7 +134,7 @@ function Studio() {
     {label:'搜索命令',icon:'search',key:'F3',execute:()=>open('commands')},
     {label:'操作与快捷键',icon:'keyboard',key:'F1',execute:()=>open('help')},
   ]
-  const commandList:Action[]=[...file,...view,help[1]]
+  const commandList:Action[]=[...file,...(work?chapterActions:[]),...view,help[1]]
   useEffect(()=>{
     function onKey(e:KeyboardEvent) {
       const code=e.code
@@ -109,9 +150,13 @@ function Studio() {
       let execute:(()=>void)|undefined
       if (code==='F1') execute=help[1].execute
       if (code==='F3' || (e.ctrlKey && code==='KeyK')) execute=help[0].execute
-      if (e.ctrlKey && code==='KeyN') execute=create
+      if (e.ctrlKey && code==='KeyN') execute=work && e.shiftKey ? ()=>chapterAction('create') : create
       if (e.ctrlKey && code==='KeyO' && !project) execute=()=>void writer.open(native.open)
       if (work) {
+        if (code==='F2') execute=()=>chapterAction('rename')
+        if (e.ctrlKey && e.shiftKey && code==='Enter' && !overview) execute=()=>chapterAction('split')
+        if (e.altKey && code==='PageUp') execute=()=>jump(-1)
+        if (e.altKey && code==='PageDown') execute=()=>jump(1)
         if (e.ctrlKey && code==='KeyS') execute=e.shiftKey?()=>void writer.exportDraft():()=>void writer.saveNow()
         if (e.ctrlKey && code==='KeyF') execute=()=>findInText(true)
         if (e.ctrlKey && ['Equal','NumpadAdd'].includes(code)) execute=view[2].execute
@@ -144,6 +189,7 @@ function Studio() {
         onClick={()=>project?leaveProject():void writer.refreshLibrary()} disabled={!!busy}>
         <Mark/><b>vss</b></button>
       <Menu title="文件" commands={file} busy={!!busy}/>
+      {work && <Menu title="章节" commands={chapterActions} busy={!!busy}/>}
       <Menu title="视图" commands={view} busy={!!busy}/>
       <Menu title="帮助" commands={help} busy={!!busy}/>
       {project && <nav aria-label="工作区">
@@ -161,7 +207,7 @@ function Studio() {
       {!project ? <Library writer={writer} create={create} help={()=>open('help')}/> : !work ?
         <Empty create={create} writer={writer}/> :
         <EditorActivation.Provider value={activation.sequence}>
-          <Writing writer={writer} prefs={prefs} set={set} create={create} focus={focus} blocked={modal||!!busy||find}
+          <Writing chapterAction={chapterAction} visitChapter={visitChapter} moveChapter={moveChapter} writer={writer} prefs={prefs} set={set} create={create} focus={focus} blocked={modal||!!busy||find}
             reset={reset} find={find} search={findInText} onFocus={focusWriting} choose={visit} overview={overview}/>
         </EditorActivation.Provider>}
     </div>
@@ -171,7 +217,7 @@ function Studio() {
     <footer>
       {focus && <button onClick={focusWriting} aria-label="退出专注模式"><Icon name="unfocus" size={14}/>退出专注</button>}
       {busy || writer.message ? <span className="foot-message" role="status" title={busy||writer.message}>{busy || writer.message}</span> :
-        work ? <div className="hints"><Icon name="mouse" size={14}/>右键 区域菜单<span>·</span>拖角 拆分 / 合并<span>·</span><kbd>Ctrl Space</kbd>最大化区域</div> :
+        work ? <div className="hints"><Icon name="mouse" size={14}/><kbd>Ctrl Shift N</kbd>新建章节<span>·</span><kbd>F2</kbd>重命名<span>·</span>右键 区域菜单</div> :
         <span className="hints"><Icon name="keyboard" size={14}/>Ctrl N　新建{project?'作品':'项目'}{!project&&'　　 Ctrl O　打开项目'}</span>}
       <span className="spacer"/>
       {work && <button className={'save-state ' + saving.status} aria-label="立即保存" onClick={()=>void writer.saveNow()}
@@ -199,6 +245,10 @@ function Studio() {
       </>}
       {busy && <p className="dialog-message" role="status">{busy}…</p>}
     </Dialog>}
+    {chapterForm && work && <ChapterDialog {...chapterForm} work={work} busy={!!busy || !!blockedExit}
+      error={blockedExit?'':error} close={dismissChapter} submit={action=>{
+        void writer.editChapter(chapterForm.id,action,()=>{ setForm(undefined); enterChapter() })
+      }}/>}
     {blockedExit && <Dialog key={confirmLoss?'discard':'unsaved'} title={confirmLoss?'放弃未保存的修改？':'正文还没有保存'} busy={!!busy} error={error} close={writer.cancelExit}>
       {confirmLoss ? <p>上次成功保存之后的输入会丢失。请先确认需要的内容已经另存。</p> :
         <p>{explain(saving.error)} 窗口将保留当前正文。</p>}

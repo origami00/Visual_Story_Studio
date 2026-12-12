@@ -18,7 +18,7 @@ type Props = {
   render: (kind: Pane, id: string, toolbar: boolean) => ReactNode
   resetKey: number
 }
-const names = { tree: '作品列表', script: '正文', properties: '属性', preview: '对照阅读' }
+const names = { tree: '作品目录', script: '正文', properties: '属性', preview: '对照阅读' }
 const icons: Record<Pane, IconName> = { tree: 'outline', script: 'pen', properties: 'settings', preview: 'book' }
 const storageKey = 'vss.writer.areas.v1'
 const initial: Node = {

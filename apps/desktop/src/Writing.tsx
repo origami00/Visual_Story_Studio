@@ -4,8 +4,10 @@ import { editorText } from './lineEndings'
 import { FindBar } from './FindBar'
 import { Icon } from './Icons'
 import { Desk, type Pane } from './Desk'
-import { explain, type Work } from './native'
+import { explain, type Chapter, type ChapterDialogKind, type Work } from './native'
 import { count, stamp, type Preferences } from './settings'
+import { ChapterList } from './ChapterList'
+import './chapter-writing.css'
 import type { Writer } from './useWriter'
 
 export const saveLabels = { clean: '已保存', dirty: '未保存', saving: '保存中', error: '保存失败' }
@@ -23,43 +25,36 @@ type Props = {
   onFocus: () => void
   choose: (id:string) => void
   overview: boolean
-}
-function Tree({writer, choose, create}: Pick<Props,'writer'|'choose'|'create'>) {
-  const [filter, search] = useState('')
-  const [show, toggle] = useState(true)
-  const project = writer.project!
-  const all = project.works
-  const visible = all.filter(w => w.title.toLowerCase().includes(filter.trim().toLowerCase()))
-  return <div className="project-tree pane-fill">
-    <label className="search">
-      <Icon name="search" size={14}/><input type="search" value={filter} placeholder="查找作品" aria-label="查找作品"
-        onChange={e=>{search(e.target.value);toggle(true)}}
-        onKeyDown={e=>{if(!e.nativeEvent.isComposing && e.key==='Enter' && visible.length) choose(visible[0].id)}}/>
-    </label>
-    <button className="project-root" aria-expanded={show} title={project.title} onClick={()=>toggle(!show)}>
-      <Icon name={show?'down':'right'} size={13}/><Icon name="folderOpen"/><b>{project.title}</b><small>{all.length}</small>
-    </button>
-    <div className="scroll works">
-      {show && visible.map(w=><button key={w.id} className="work-row" title={w.title}
-        aria-pressed={w.id===writer.work?.id} onClick={()=>choose(w.id)}>
-        <Icon name="document" size={15}/><span>{w.title}</span>
-        {w.id===writer.work?.id && writer.saving.status!=='clean' && <i className="modified"/>}
-      </button>)}
-      {show && !visible.length && <div className="empty-message">找不到作品<button onClick={()=>search('')}>清空搜索</button></div>}
-    </div>
-    <button className="create-row" onClick={create}><Icon name="plus" size={14}/>新建作品<kbd>Ctrl N</kbd></button>
-  </div>
+  chapterAction: (kind:ChapterDialogKind,id:string)=>void
+  visitChapter:(id:string)=>void
+  moveChapter:(id:string,index:number)=>void
 }
 
+// Chapter values are immutable. Recount just the edited chapter on each input.
+const cachedCounts = new WeakMap<Chapter,ReturnType<typeof count>>()
+function chapterCount(item: Chapter) {
+  let result=cachedCounts.get(item)
+  if (!result) {
+    result=count(item.text)
+    cachedCounts.set(item,result)
+  }
+  return result
+}
+function total(work:Work) {
+  return work.chapters.reduce((sum,c)=>c.archived ? sum : sum+chapterCount(c).characters,0)
+}
 function Stats({writer, prefs, set}: Pick<Props,'writer'|'prefs'|'set'>) {
-  const item = writer.work!
-  const numbers = useMemo(()=>count(item.text),[item.text])
+  const work = writer.work!
+  const item = writer.chapter!
+  const numbers = chapterCount(item)
   const saved = writer.saving.status === 'clean'
   return <div className="property-scroll scroll pane-fill">
     <details open>
       <summary><Icon name="down" size={13}/>文稿信息</summary>
       <dl className="details">
-        <div><dt>作品</dt><dd>{item.title}</dd></div>
+        <div><dt>作品</dt><dd>{work.title}</dd></div>
+        <div><dt>全书</dt><dd>{work.chapters.filter(c=>!c.archived).length} 章 · {total(work).toLocaleString('zh-CN')} 字符</dd></div>
+        <div><dt>本章</dt><dd>{item.title}</dd></div>
         <div><dt>字符</dt><dd>{numbers.characters.toLocaleString('zh-CN')}</dd></div>
         <div><dt>段落</dt><dd>{numbers.paragraphs}</dd></div>
         <div><dt>上次保存</dt><dd>{stamp(item.updatedAt,true)}</dd></div>
@@ -86,17 +81,25 @@ function Stats({writer, prefs, set}: Pick<Props,'writer'|'prefs'|'set'>) {
         <label className="check"><input type="checkbox" checked={prefs.stats} onChange={e=>set({stats:e.target.checked})}/>显示正文状态栏</label>
       </div>
     </details>
-    <button className="subtle export" onClick={()=>void writer.exportDraft()}><Icon name="download" size={15}/>另存正文副本</button>
+    <button className="subtle export" onClick={()=>void writer.exportDraft()}><Icon name="download" size={15}/>另存本章副本</button>
   </div>
 }
-function Reference({ project, current, initial }: {project:Work[];current:Work;initial?:string}) {
-  const [selected, select] = useState(initial ?? current.id)
-  const item = project.find(w=> w.id===selected) ?? current
+function Reference({project,initial}: {project:Work[];initial:string}) {
+  const [selected, select] = useState(initial)
+  const item = project.find(w=>w.chapters.some(c=>c.id===selected && !c.archived)) ?? project.find(w=>w.chapters.some(c=>c.id===initial)) ?? project[0]
+  const active=item.chapters.filter(c=>!c.archived)
+  const chapter=active.find(c=>c.id===selected) ?? active.find(c=>c.id===initial) ?? active[0]
   return <div className="reference pane-fill">
-    <div><select aria-label="对照作品" value={item.id} onChange={e=>select(e.target.value)}>
-      {project.map(w=><option key={w.id} value={w.id}>{w.title}</option>)}
-    </select><small>只读</small></div>
-    <article key={item.id} className="scroll" tabIndex={0}>{item.text || '这部作品还没有正文。'}</article>
+    <div className="reading-selectors">
+      <select aria-label="对照作品" value={item.id} onChange={e=>{
+        const target=project.find(w=>w.id===e.target.value)?.chapters.find(c=>!c.archived)
+        if (target) select(target.id)
+      }}>{project.map(w=><option key={w.id} value={w.id}>{w.title}</option>)}</select>
+      <select aria-label="对照章节" value={chapter.id} onChange={e=>select(e.target.value)}>
+        {active.map((c,i)=><option key={c.id} value={c.id}>{i+1} · {c.title}</option>)}
+      </select>
+    </div>
+    <article key={chapter.id} className="scroll" tabIndex={0}>{chapter.text || '这一章还没有正文。'}</article>
   </div>
 }
 function Overview({ writer, choose, create }: Pick<Props,'writer'|'choose'|'create'>) {
@@ -109,8 +112,8 @@ function Overview({ writer, choose, create }: Pick<Props,'writer'|'choose'|'crea
       <div className="project-location">{project.path}</div>
       <div className="overview-top"><b>作品</b><span>字符</span><span>上次保存</span><span/></div>
       {project.works.map(item=><button className="overview-row" key={item.id} onClick={()=>choose(item.id)}>
-        <span><strong><Icon name="document"/>{item.title}</strong><small>{item.text.trim().split('\n',1)[0] || '空白正文'}</small></span>
-        <small>{count(item.text).characters.toLocaleString('zh-CN')}</small>
+        <span><strong><Icon name="document"/>{item.title}</strong><small>{item.chapters.filter(c=>!c.archived).length} 章 · {item.chapters.find(c=>!c.archived)?.title}</small></span>
+        <small>{total(item).toLocaleString('zh-CN')}</small>
         <small>{stamp(item.updatedAt,true)}</small>
         <Icon name="right" size={14}/>
       </button>)}
@@ -122,9 +125,11 @@ export function Writing(props:Props) {
   const work = writer.work!
   const project = writer.project!
   const [cursor,position] = useState({line:1,column:1,selected:0})
-  const amount = useMemo(()=>count(work.text).characters,[work.text])
-  const inputText = useMemo(()=>editorText(work.text),[work.text])
-  const initial = work.id
+  const chapter = writer.chapter!
+  const active = work.chapters.filter(c=>!c.archived)
+  const index = active.findIndex(c=>c.id===chapter.id)
+  const amount = chapterCount(chapter).characters
+  const inputText = useMemo(()=>editorText(chapter.text),[chapter.text])
   function render(kind:Pane, id:string, tools:boolean) {
     if (tools) {
       if (kind==='tree') return <button className="tool" title="新建作品   Ctrl+N" aria-label="添加作品" onClick={create}><Icon name="plus"/></button>
@@ -139,21 +144,34 @@ export function Writing(props:Props) {
           </select>
         </label>
         <span className="spacer"/>
+        <button className="tool" aria-label="从光标拆分" title="从光标拆分章节　Ctrl+Shift+Enter"
+          onClick={()=>props.chapterAction('split',chapter.id)}><Icon name="splitY" size={15}/></button>
         <button className="tool" aria-label="在正文中查找" title="查找正文   Ctrl+F" aria-pressed={find} onClick={()=>search(!find)}><Icon name="search" size={14}/></button>
         <button className="tool" aria-label={focus?'退出专注':'专注写作'} title="切换专注   Alt+Shift+F" onClick={onFocus}>
           <Icon name={focus?'unfocus':'focus'} size={15}/></button>
       </>
     }
-    if (kind==='tree') return <Tree writer={writer} choose={choose} create={create}/>
+    if (kind==='tree') return <ChapterList work={work} works={project.works} currentId={chapter.id}
+      disabled={!!writer.busy} modified={writer.saving.status!=='clean'} onSelect={props.visitChapter}
+      onAction={props.chapterAction} onMove={props.moveChapter} onSwitchWork={choose} onNewWork={create}/>
     if (kind==='properties') return <Stats writer={writer} prefs={prefs} set={set}/>
-    if (kind==='preview') return <Reference key={id} project={project.works} current={work} initial={initial}/>
+    if (kind==='preview') return <Reference key={id} project={project.works} initial={chapter.id}/>
     return <div className="paper pane-fill">
-      {find && <FindBar docId={work.documentId} field={writer.field} value={inputText} onClose={()=>search(false)}/>}
+      {find && <FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>}
       <div className="manuscript-head">
-        <div className="work-path"><Icon name="book" size={14}/><span>{project.title}</span><Icon name="right" size={12}/>正文</div>
-        <h1 title={work.title}>{work.title}</h1>
+        <div className="work-path"><Icon name="book" size={14}/><span>{work.title}</span><Icon name="right" size={12}/>
+          <span className="chapter-index">{index+1} / {active.length} 章</span>
+          <div className="page-switch">
+            <button className="tool" aria-label="上一章" title="上一章　Alt+PageUp" disabled={index<=0} onClick={()=>props.visitChapter(active[index-1].id)}><Icon name="chevronLeft" size={14}/></button>
+            <button className="tool" aria-label="下一章" title="下一章　Alt+PageDown" disabled={index>=active.length-1} onClick={()=>props.visitChapter(active[index+1].id)}><Icon name="chevronRight" size={14}/></button>
+          </div>
+        </div>
+        <div className="chapter-heading">
+          <h1 title={chapter.title}>{chapter.title}</h1>
+          <button className="tool" aria-label="重命名本章" title="重命名本章　F2" onClick={()=>props.chapterAction('rename',chapter.id)}><Icon name="pencil" size={14}/></button>
+        </div>
       </div>
-      <Manuscript id={work.documentId} field={writer.field} value={inputText} fontSize={prefs.font}
+      <Manuscript id={chapter.id} view={writer.view} field={writer.field} value={inputText} fontSize={prefs.font}
         onChange={writer.change} onComposition={writer.composition} onCursor={position}/>
       {writer.saving.status==='error' && <div className="save-alert" role="alert">
         <Icon name="warning"/><span>{explain(writer.saving.error)}</span>

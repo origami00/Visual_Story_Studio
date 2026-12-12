@@ -107,6 +107,7 @@ function ChapterForm({ work, kind, offset, busy, error, close, submit, title, in
           onChange={e => change(e.target.value)}/>
       </label>}
       <div id={hint}>
+        {!work.sectioned && <p className="form-hint chapter-compatibility">首次整理章节后，整个项目需要用章节版打开。旧稿会保留在第一章。</p>}
         {invalid && <p className="danger" role="alert">{invalid}</p>}
         {kind === 'create' && <p className="form-hint">在{source}之后插入空白章节。</p>}
         {kind === 'rename' && <p className="form-hint">重命名{source}，正文和顺序保持不变。</p>}

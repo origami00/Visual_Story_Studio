@@ -6,7 +6,7 @@ function work(id: string): Work {
   const chapter = (id: string, updatedAt: number, archived = false): Chapter =>
     ({ id, title: '同名章', text: '试写正文', updatedAt, archived })
   return {
-    id, documentId: 'doc-' + id, title: '试写作品', revision: 1, updatedAt: 10,
+    id, documentId: 'doc-' + id, title: '试写作品', revision: 1, updatedAt: 10, sectioned: true,
     chapters: [chapter('archived', 30, true), chapter('old', 1), chapter('new', 10), chapter('tie', 10)],
   }
 }

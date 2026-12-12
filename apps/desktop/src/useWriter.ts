@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Autosave, type SaveState } from './autosave'
 import { applyEditorChange } from './lineEndings'
-import { explain, native, type Project, type ProjectSummary, type Work } from './native'
+import { explain, native, type Project, type ProjectSummary, type Work, type ChapterAction } from './native'
 
-type Session = { project: Project; work: Work | null; saver: Autosave | null }
+import { lastChapter, lastWork, rememberChapter } from './readingPosition'
+
+type Session = { project: Project; work: Work | null; chapterId: string; view: number; saver: Autosave | null }
+function active(s: Session) {
+  return s.work?.chapters.find(c => c.id === s.chapterId && !c.archived)
+}
 type Leave = 'quit' | 'library'
 const fresh: SaveState = { status: 'clean', revision: 0 }
 const finishComposition = '请先完成输入法组词，再保存或切换。'
@@ -15,6 +20,10 @@ export function useWriter() {
   const [library, setLibrary] = useState<ProjectSummary[]>([])
   const [project, setProject] = useState<Project | null>(null)
   const [work, setWork] = useState<Work | null>(null)
+  const [selectedId, setSelectedId] = useState('')
+  const [view, setView] = useState(0)
+  const chapter = work?.chapters.find(c => c.id === selectedId && !c.archived)
+  const retry = useRef<{ fingerprint:string; key:string } | null>(null)
   const [saving, setSaving] = useState<SaveState>(fresh)
   const [busy, setBusy] = useState('')
   const [problem, setError] = useState<string | SaveState>('')
@@ -59,24 +68,31 @@ export function useWriter() {
     catch (reason) { setError(explain(reason)) }
   }
 
-  function choose(next: Project, selected: Work | null) {
+  function choose(next: Project, selected: Work | null, preferred?: string) {
+    const item = selected && (selected.chapters.find(c => c.id === preferred && !c.archived) ?? lastChapter(next.id, selected))
+    const view = (session.current?.view ?? 0) + 1
     session.current?.saver?.dispose()
     composing.current = false
-    const current: Session = { project: next, work: selected, saver: null }
+    const current: Session = { project: next, work: selected, chapterId: item?.id ?? '', view, saver: null }
+    setView(view)
+    setSelectedId(current.chapterId)
     session.current = current
     setProject(next)
     setWork(selected)
     setSaving(selected ? { status: 'clean', revision: selected.revision } : fresh)
-    if (!selected) return
+    if (!selected || !item) return
+    rememberChapter(next.id, selected.id, item.id)
     const write = (text:string, revision:number, commandId:string) =>
-      native.save(next.id, selected.documentId, text, revision, commandId)
+      native.save(next.id, selected.documentId, item.id, text, revision, commandId)
     const checkReceipt = (text:string, revision:number, commandId:string, previous:string) =>
-      native.checkReceipt(next.id, selected.documentId, text, revision, commandId, previous)
-    current.saver = new Autosave(selected.text, selected.revision, write, state => {
+      native.checkReceipt(next.id, selected.documentId, item.id, text, revision, commandId, previous)
+    current.saver = new Autosave(item.text, selected.revision, write, state => {
       if (session.current !== current || !current.work) return
       setSaving(state)
       if (state.revision !== current.work.revision) {
-        updateWork(current, { ...current.work, revision: state.revision, updatedAt: Date.now() })
+        const now = Date.now()
+        updateWork(current, { ...current.work, revision: state.revision, updatedAt: now,
+          chapters: current.work.chapters.map(c => c.id === item.id ? {...c,updatedAt:now} : c) })
       }
     }, checkReceipt)
   }
@@ -88,10 +104,12 @@ export function useWriter() {
   }
   function change(value: string) {
     const current = session.current
-    if (!current?.work || current.work.text === value) return
-    const text = applyEditorChange(current.work.text, value)
-    if (current.work.text === text) return
-    updateWork(current, { ...current.work, text })
+    if (!current?.work) return
+    const item = active(current)
+    if (!item || item.text === value) return
+    const text = applyEditorChange(item.text, value)
+    if (item.text === text) return
+    updateWork(current, { ...current.work, chapters:current.work.chapters.map(c=>c.id===item.id ? {...c,text} : c) })
     setMessage('')
     current.saver?.change(text)
   }
@@ -108,7 +126,10 @@ export function useWriter() {
       setError(finishComposition)
       return false
     }
-    if (field.current && field.current.dataset.document === session.current?.work?.documentId) change(field.current.value)
+    // A queued native close can run between a chapter mutation and React's next commit.
+    // Never flush an old DOM value over a newly merged manuscript with the same item ID.
+    if (session.current && field.current && field.current.dataset.document === session.current.chapterId &&
+        field.current.dataset.view === String(session.current.view)) change(field.current.value)
     const saver = session.current?.saver
     if (!saver) return true
     const saved = await saver.flush()
@@ -157,7 +178,7 @@ export function useWriter() {
     return run('正在打开项目', async () => {
       const next = await action()
       if (!next) return false
-      choose(next, next.works[0] ?? null)
+      choose(next, lastWork(next))
       return true
     }, after)
   }
@@ -180,6 +201,37 @@ export function useWriter() {
       return true
     }, after)
   }
+  function selectChapter(id:string, after:()=>void) {
+    return run('正在切换章节', async () => {
+      const current = session.current
+      if (!current?.work || !await flush()) return false
+      if (!current.work.chapters.some(c=>c.id===id && !c.archived)) throw new Error('该章节不可用。')
+      if (current.chapterId !== id) choose(current.project, current.work, id)
+      return true
+    }, after)
+  }
+  function editChapter(id:string, action:ChapterAction, after:()=>void) {
+    return run('正在保存章节', async () => {
+      const current = session.current
+      if (!current?.work || !await flush(true)) return false
+      const previous = current.work
+      const fingerprint = JSON.stringify([current.project.id,previous.documentId,previous.revision,id,action])
+      if (retry.current?.fingerprint !== fingerprint) retry.current = {fingerprint,key:crypto.randomUUID()}
+      const result = await native.editChapters(current.project.id,previous.documentId,previous.revision,id,action,retry.current.key)
+      if (result.work.documentId !== previous.documentId || result.work.id !== previous.id ||
+          result.work.revision !== previous.revision + 1 || !result.work.chapters.some(c=>c.id===result.selectedId && !c.archived)) {
+        throw new Error('未能确认章节修改。请保留当前输入，重新打开项目核实。')
+      }
+      const keep = ['move','rename','archive'].includes(action.kind) && id !== current.chapterId
+      const updated = { ...current.project, works:current.project.works.map(w=>w.id===previous.id?result.work:w) }
+      choose(updated, result.work, keep ? current.chapterId : result.selectedId)
+      retry.current = null
+      if (action.kind==='archive') setMessage('章节已移入回收站，可从章节目录恢复。')
+      if (action.kind==='restore') setMessage('已恢复章节和正文。')
+      if (action.kind==='merge') setMessage('已合并到上一章，原章保留在回收站。')
+      return true
+    }, after)
+  }
   async function saveNow() {
     if (transition.current) return false
     // Manual saves share the autosave queue. Never steal focus or swallow
@@ -195,9 +247,11 @@ export function useWriter() {
   }
   function exportDraft() {
     return run('正在另存副本', async () => {
-      const item = session.current?.work
+      const current = session.current
+      if (!current?.work) return false
+      const item = active(current)
       if (!item) return false
-      const path = await native.export(item.title, item.text)
+      const path = await native.export(current.work.title + ' - ' + item.title, item.text)
       if (path) setMessage('已另存 UTF-8 副本　' + path)
       return !!path
     })
@@ -235,8 +289,8 @@ export function useWriter() {
   }
 
   return {
-    ready, library, project, work, field, composing, busy, saving, error, message, blockedExit,
-    open, run, select, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary,
+    ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit,
+    open, run, select, selectChapter, editChapter, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary,
     clearError: () => setError(''), fail: setError, notice: setMessage,
     cancelExit: () => { setBlockedExit(null); setError('') },
   }
