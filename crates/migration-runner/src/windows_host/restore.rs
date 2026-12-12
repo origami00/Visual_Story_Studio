@@ -7,7 +7,7 @@ use super::native_files::{self, require_no_sidecars};
 use super::project::ManagedProject;
 use super::relocate::{
     Inventory, Location, MoveParent, Pair, copy_exclusive, ensure_no_target_alias, exact_inventory,
-    inventory_for_restore, overlaps, seal_db, verify_no_external_loads, version,
+    overlaps, package_inventory, seal_db, verify_no_external_loads, version,
 };
 use super::*;
 use crate::{backup, lineage};
@@ -386,7 +386,7 @@ impl WindowsProjectHost {
         let genesis = self.require_new_origin(&registry, &binding)?;
         let _sealed = seal_db(&source, &self.owner)?;
         let handles = seal_package_assets(&source, binding.verified_schema_version, &self.owner)?;
-        let source_inventory = inventory_for_restore(&source, &self.owner)?;
+        let source_inventory = package_inventory(&source, &self.owner, self.capture_commands)?;
         let original = Pair {
             name: genesis.initial_pair_directory,
             database_sha256: genesis.initial_pair_db_sha256,
@@ -446,7 +446,8 @@ impl WindowsProjectHost {
             &capture.source_inventory.pairs,
             &self.owner,
         )?;
-        if inventory_for_restore(&source, &self.owner)? != capture.source_inventory
+        if package_inventory(&source, &self.owner, self.capture_commands)?
+            != capture.source_inventory
             || seal_package_assets(&source, capture.source.verified_schema_version, &self.owner)?
                 .manifest
                 != capture.assets
@@ -640,7 +641,7 @@ impl WindowsProjectHost {
         let hash =
             backup::verify_captured_pair(&db_path, &root.join(PAIR_MANIFEST), &context, schema)?;
         let db = crate::connect(&db_path, true)?;
-        verify_no_external_loads(&db)?;
+        verify_no_external_loads(&db, &context, self.capture_commands)?;
         if capture.assets.is_some() {
             let assets = assets::seal(
                 &db,
@@ -1120,7 +1121,7 @@ impl WindowsProjectHost {
             &intent.stage,
             Some(Rc::clone(parent)),
         )?;
-        let (proof, pins) = candidate_proof(&candidate, intent, &self.owner)?;
+        let (proof, pins) = candidate_proof(&candidate, intent, self)?;
         let tx = registry.transaction()?;
         update_one(
             &tx,
@@ -1158,7 +1159,7 @@ impl WindowsProjectHost {
             Some(Rc::clone(parent)),
         )?;
         candidate.match_binding(&expected.binding)?;
-        let (observed, pins) = candidate_proof(&candidate, intent, &self.owner)?;
+        let (observed, pins) = candidate_proof(&candidate, intent, self)?;
         if observed != *expected {
             return Err(invalid(
                 "offline package differs from the registered candidate proof",
@@ -1282,8 +1283,9 @@ fn record_asset_files(
 fn candidate_proof(
     candidate: &ManagedProject<'_>,
     intent: &OfflineIntent,
-    owner: &str,
+    host: &WindowsProjectHost,
 ) -> Result<(CandidateProof, Vec<Pin>)> {
+    let owner = &host.owner;
     let root = candidate.root_path();
     exact_inventory(
         root,
@@ -1293,7 +1295,7 @@ fn candidate_proof(
     let schema = intent.capture.source.verified_schema_version;
     let assets = seal_package_assets(candidate, schema, owner)?;
     assets.compare_rows(intent.capture.assets.as_ref())?;
-    let contents = inventory_for_restore(candidate, owner)?;
+    let contents = package_inventory(candidate, owner, host.capture_commands)?;
     if contents.database_sha256 != intent.capture.source_inventory.database_sha256
         || contents.pairs != intent.capture.source_inventory.pairs
     {
