@@ -327,6 +327,15 @@ impl Registry<'_> {
 }
 
 impl OfflineIntent {
+    fn require_current_binding(&self, current: &Binding) -> Result<()> {
+        if current != &self.old {
+            return Err(invalid(
+                "expected active generation changed after offline restore",
+            ));
+        }
+        Ok(())
+    }
+
     fn validate(&self, host: &WindowsProjectHost, operation: &str) -> Result<()> {
         validate_uuid(operation)?;
         validate_uuid(&self.capture.id)?;
@@ -917,6 +926,7 @@ impl WindowsProjectHost {
             .ok_or_else(|| invalid("published restore has no trusted candidate proof"))?;
         let (_package, _pins) = self.verify_offline_candidate(&registry, &parent, intent, proof)?;
         if record.ready {
+            intent.require_current_binding(&registry.binding(&intent.target.registration_id)?)?;
             return Ok(OfflineRecovery::Ready(Box::new(
                 OfflineRestoreReceipt::from(intent),
             )));
@@ -968,11 +978,7 @@ impl WindowsProjectHost {
             }
             _ => (),
         }
-        if current != intent.old {
-            return Err(invalid(
-                "expected active generation changed after offline restore",
-            ));
-        }
+        intent.require_current_binding(&current)?;
         let _archive = self.require_archive_for_intent(&registry, intent)?;
         let parent = MoveParent::reopen(self, &intent.parent)?;
         let (mut candidate, _files) =
