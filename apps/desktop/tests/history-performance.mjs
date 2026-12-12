@@ -530,6 +530,27 @@ export async function run(ctx) {
       await interaction('diff next text page',()=>nextPage.click())
       await interaction('diff previous text page',()=>compare.getByRole('button',{name:'上一页正文',exact:true}).click())
     }
+    // Check the text that really made it through the worker and each mounted
+    // WebView page, including whitespace hidden behind visible glyphs.
+    const pageLengths=[]
+    let oldText='',newText=''
+    for (;;) {
+      const oldPage=(await left.locator('.hc-text').allTextContents()).join('')
+      const newPage=(await right.locator('.hc-text').allTextContents()).join('')
+      assert.ok(oldPage.length && newPage.length,'A full rewrite must not strand a column on page '+(pageLengths.length+1))
+      oldText+=oldPage
+      newText+=newPage
+      pageLengths.push([oldPage.length,newPage.length])
+      assert.ok(oldText.length<=hardBreaks.length && newText.length<=normal.length,'Unexpected repeated diff page')
+      if(await nextPage.isDisabled()) break
+      await nextPage.click()
+    }
+    assert.equal(sha256(oldText),sha256(hardBreaks))
+    assert.equal(sha256(newText),sha256(normal))
+    report.history.push({label:'all diff pages in WebView',pageLengths,leftSha256:sha256(oldText),rightSha256:sha256(newText)})
+    await screenshot('f03-09-compare-last-page')
+    await left.press('F7')
+    await compare.locator('.hc-pages span').filter({hasText:/^第 1 \//}).waitFor()
     await left.hover()
     await interaction('diff synchronized wheel scroll',()=>page().mouse.wheel(0,420))
     report.history.push({label:'diff synchronized scroll positions',left:await left.evaluate(el=>({top:el.scrollTop,max:el.scrollHeight-el.clientHeight})),

@@ -5,6 +5,7 @@ export type DiffRow = {
   right: DiffPart[];
 };
 export type DiffResult = { rows: DiffRow[]; coarse: boolean };
+export const HISTORY_PAGE_UNITS = 4096;
 
 // Limits cover both computation and the eventual DOM. Input strings are never
 // truncated: a budget exhaustion produces one lossless, coarse replacement.
@@ -336,18 +337,22 @@ export function diffText(left: string, right: string): DiffResult {
   };
 
   const paired = (a: number, b: number, c: number, d: number) => {
-    // No matching lines here. A wholesale reflow (many short paragraphs
-    // versus one long draft) should not pair the entire new text with just
-    // the first line and then leave alternating columns empty for pages.
-    const shorter = Math.min(b - a, d - c)
-    const longer = Math.max(b - a, d - c)
-    if (shorter > 0 && longer >= 32 && longer >= shorter * 8) {
-      const oldBlock = leftLines.slice(a, b).join('')
-      const newBlock = rightLines.slice(c, d).join('')
-      if (Math.min(oldBlock.length, newBlock.length) >= 4096) {
-        coarse = true
-        emit('change', part(oldBlock, true), part(newBlock, true))
-        return
+    // Measure how much padding line-by-line pairing would add to an
+    // unmatched block. Even two paragraphs can strand pages of text.
+    // Keep sparse edits and shared prefixes/suffixes via the bounded diff.
+    if (a < b && c < d && (b - a > 1 || d - c > 1)) {
+      let oldUnits = 0, newUnits = 0, pairedUnits = 0;
+      for (let i = 0; a + i < b || c + i < d; i++) {
+        const oldSize = a + i < b ? leftLines[a + i].length : 0;
+        const newSize = c + i < d ? rightLines[c + i].length : 0;
+        oldUnits += oldSize;
+        newUnits += newSize;
+        pairedUnits += Math.max(oldSize, newSize);
+      }
+      const padding = pairedUnits - Math.max(oldUnits, newUnits);
+      if (Math.min(oldUnits, newUnits) >= HISTORY_PAGE_UNITS && padding >= HISTORY_PAGE_UNITS / 2) {
+        change(leftLines.slice(a, b).join(''), rightLines.slice(c, d).join(''));
+        return;
       }
     }
     while (a < b && c < d) change(leftLines[a++], rightLines[c++]);

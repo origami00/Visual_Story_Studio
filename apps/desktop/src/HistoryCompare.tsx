@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Icon } from './Icons'
-import type { DiffPart, DiffResult, DiffRow } from './historyDiff'
+import { HISTORY_PAGE_UNITS as pageSize, type DiffPart, type DiffResult, type DiffRow } from './historyDiff'
 import './history-compare.css'
 
 type Side = 'left' | 'right'
@@ -26,13 +26,12 @@ function editOffsets(parts: DiffPart[]) {
   return edits
 }
 
-const pageSize = 4096
 const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : undefined
 
 function pageBoundary(text: string) {
   let segments: Intl.Segments | undefined
   const simple = (at:number) => /^[\x20-\x7e\u3400-\u9fff]{2}$/.test(text.slice(at - 1, at + 1))
-  return (from: number, limit: number) => {
+  function cut(from: number, limit: number, takeFirstGlyph: boolean) {
     const end = Math.min(text.length, from + limit)
     if (end === text.length || simple(end)) return end
     // Lazily index this run once and query just the page seams. A fixed
@@ -41,17 +40,43 @@ function pageBoundary(text: string) {
     const region = graphemes && (segments ??= graphemes.segment(text)).containing(end)
     if (region) {
       if (region.index > from) return region.index
-      // A single grapheme longer than a page gets one intact page of its own.
-      return limit === pageSize ? region.index + region.segment.length : from
+      // A whole glyph may exceed a fresh page or a proportional target, but
+      // never overflow the unused bottom of a partially filled page.
+      return takeFirstGlyph ? region.index + region.segment.length : from
     }
     // On older runtimes without segment data never guess a Unicode seam.
-    let cut=end
-    while (cut>from && !simple(cut)) cut--
-    if (cut>from || limit<pageSize) return cut
-    cut=end
-    while (cut<text.length && !simple(cut)) cut++
-    return cut
+    let seam = end
+    while (seam > from && !simple(seam)) seam--
+    if (seam > from || !takeFirstGlyph) return seam
+    seam = end
+    while (seam < text.length && !simple(seam)) seam++
+    return seam
   }
+
+  // Index at most one trailing grapheme per remaining page, not the entire
+  // manuscript. A long glyph at the end can skew a UTF-16 proportion enough
+  // to use up a short draft while the other column still has pages to show.
+  const tail = [text.length]
+  return (from: number, limit: number, reserve = 0) => {
+    if (!reserve) return cut(from, limit, limit === pageSize)
+    while (tail.length <= reserve && tail.at(-1)! > 0) {
+      tail.push(cut(0, tail.at(-1)! - 1, false))
+    }
+    const latest = tail[reserve] ?? 0
+    if (latest <= from) return cut(from, 1, true)
+    return Math.min(latest, cut(from, limit, true))
+  }
+}
+
+// A CRLF or a joined glyph can add a page even at an exact multiple of
+// pageSize. Count real seams once per replacement, without scanning each glyph.
+function pagesAfter(from: number, length: number, cut: ReturnType<typeof pageBoundary>) {
+  let count = 0
+  while (from < length) {
+    from = cut(from, pageSize)
+    count++
+  }
+  return count
 }
 
 // Index worker runs by length. Only the open page is formatted and mounted.
@@ -69,14 +94,33 @@ export function paginateHistoryDiff(rows: DiffRow[]): Model {
       let r = 0
       const leftCut = pageBoundary(left)
       const rightCut = change === undefined ? leftCut : pageBoundary(right)
+      let remainingPages: number | undefined
       while (l < left.length || r < right.length) {
         if (room < 2 || pieces >= 96) {
           pages.push([])
           room = pageSize
           pieces = 0
         }
-        const leftEnd = leftCut(l, room)
-        const rightEnd = change === undefined ? leftEnd : rightCut(r, room)
+        let leftEnd = leftCut(l, room)
+        let rightEnd = change === undefined ? leftEnd : rightCut(r, room)
+        if (change !== undefined && l < left.length && r < right.length) {
+          // If a glyph doesn't fit the remainder, start this replacement on
+          // the next page together. A fresh page always takes a whole glyph.
+          if (leftEnd === l || rightEnd === r) { room = 0; continue }
+          // Advance both drafts by the smaller fraction that fits. Recheck
+          // the shortened cut on its own grapheme boundaries, including CRLF.
+          // A single indivisible glyph must still make progress.
+          const a = left.length - l, b = right.length - r
+          const leftBudget = Math.max(1, Math.floor((rightEnd - r) * a / b))
+          const rightBudget = Math.max(1, Math.floor((leftEnd - l) * b / a))
+          if (leftEnd < left.length || rightEnd < right.length) {
+            remainingPages ??= Math.max(pagesAfter(leftEnd, left.length, leftCut),
+              pagesAfter(rightEnd, right.length, rightCut))
+            if (leftBudget < leftEnd - l) leftEnd = leftCut(l, leftBudget, remainingPages)
+            else if (rightBudget < rightEnd - r) rightEnd = rightCut(r, rightBudget, remainingPages)
+            remainingPages = Math.max(1, remainingPages - 1)
+          }
+        }
         if (leftEnd === l && rightEnd === r) { room = 0; continue }
         const pageIndex = pages.length - 1
         const page = pages[pageIndex]

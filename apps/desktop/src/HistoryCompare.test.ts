@@ -89,6 +89,71 @@ it('keeps the two pages paired when a full rewrite has thousands of unmatched li
   }
 })
 
+function pairedPages(left: string, right: string) {
+  const { pages, changePages } = paginateHistoryDiff(diffText(left, right).rows)
+  expect(changePages).toEqual([0])
+  for (const side of ['left', 'right'] as const) {
+    const text = side === 'left' ? left : right
+    const chunks = pages.map(page => page.flatMap(row => row.pieces.map(piece => piece[side])).join(''))
+    expect(chunks.join('')).toBe(text)
+    expect(chunks.every(chunk => chunk.length > 0 && chunk.length <= 4096)).toBe(true)
+    const segments = new Intl.Segmenter(undefined, {granularity: 'grapheme'}).segment(text)
+    let offset = 0
+    for (const chunk of chunks) {
+      expect(segments.containing(offset)?.index).toBe(offset)
+      offset += chunk.length
+    }
+  }
+  return pages.length
+}
+
+it('keeps both sides visible for a complete rewrite of fewer than 32 long lines', () => {
+  const lines = ('甲'.repeat(511) + '\n').repeat(31)
+  const paragraph = '乙'.repeat(lines.length)
+  expect(pairedPages(lines, paragraph)).toBe(4)
+  expect(pairedPages(paragraph, lines)).toBe(4)
+})
+
+it('reserves text on both sides of a replacement when a CRLF pushes the last page across a seam', () => {
+  const lines = '甲'.repeat(4095) + '\r\n' + '甲\n'.repeat(2047) + '尾'
+  const paragraph = '乙'.repeat(lines.length)
+  expect(pairedPages(lines, paragraph)).toBe(3)
+  expect(pairedPages(paragraph, lines)).toBe(3)
+})
+
+it('shares a multi-page replacement between unequal drafts without splitting joined glyphs', () => {
+  const short = '女👩🏽‍💻'.repeat(1070)
+  const long = '乙'.repeat(21000)
+  expect(pairedPages(short, long)).toBe(6)
+  expect(pairedPages(long, short)).toBe(6)
+})
+
+it('reserves a whole glyph for every page when uneven clusters occupy the start or end of a draft', () => {
+  const clusters = 'a' + '\u0301'.repeat(1001) + ('b' + '\u0301'.repeat(999)).repeat(4)
+  for (const short of ['👩🏽‍💻甲乙丙丁', '甲乙丙丁👩🏽‍💻', '甲乙👩🏽‍💻丙丁', clusters]) {
+    const long = '乙'.repeat(20480)
+    expect(pairedPages(short, long)).toBe(5)
+    expect(pairedPages(long, short)).toBe(5)
+  }
+  const joined = '乙'.repeat(8191) + '🚴🏽‍♀️' + '乙'.repeat(8186)
+  expect(joined.length).toBe(4 * 4096)
+  expect(pairedPages('甲乙丙丁👩🏽‍💻', joined)).toBe(5)
+  expect(pairedPages(joined, '甲乙丙丁👩🏽‍💻')).toBe(5)
+})
+
+it('keeps a single new paragraph break precise even when the surrounding text spans pages', () => {
+  const left = '首'.repeat(4300) + '尾'.repeat(9200)
+  const right = '首'.repeat(4300) + '\r\n' + '尾'.repeat(9200)
+  const result = diffText(left, right)
+  expect(result.coarse).toBe(false)
+  const { pages, changePages } = paginateHistoryDiff(result.rows)
+  expect(changePages).toEqual([1])
+  const pieces = pages.flatMap(page => page.flatMap(row => row.pieces))
+  expect(pieces.map(piece => piece.left).join('')).toBe(left)
+  expect(pieces.map(piece => piece.right).join('')).toBe(right)
+  expect(pieces.filter(piece => piece.change !== undefined)).toEqual([{left: '', right: '\r\n', change: 0}])
+})
+
 it('does not tear a grapheme longer than the page or a flag chain beyond a fixed context window', () => {
   const joined = 'e'+'\u0301'.repeat(9000)
   const text='甲'+joined+'乙'
