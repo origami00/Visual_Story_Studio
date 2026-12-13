@@ -206,9 +206,19 @@ pub(crate) struct Page {
     pub skipped: usize,
     pub catalog: Catalog,
 }
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkRelationEvidence {
+    pub id: String,
+    pub revision: i64,
+    pub source_work_id: String,
+    pub target_work_id: String,
+}
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Reference {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work_relation: Option<WorkRelationEvidence>,
     pub id: String,
     pub relation: String,
     pub title: String,

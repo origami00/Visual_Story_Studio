@@ -2,15 +2,27 @@
 //! is loaded through the same active-target reader before it can be followed.
 use super::*;
 mod time;
+mod works;
 use rusqlite::{Connection, params};
 use std::collections::HashSet;
 const LIMIT: usize = 100;
 struct Edge {
+    work_relation: Option<WorkRelationEvidence>,
     id: String,
     key: Key,
     relation: String,
     context: String,
 }
+fn read_context(row: &rusqlite::Row, column: usize) -> Result<String, String> {
+    Ok(match row.get_ref(column).map_err(sql_error)? {
+        rusqlite::types::ValueRef::Null => String::new(),
+        rusqlite::types::ValueRef::Text(bytes) if bytes.len() <= 64 * 1024 => {
+            std::str::from_utf8(bytes).map_err(|_| INVALID)?.to_owned()
+        }
+        _ => return Err("SEARCH_REFERENCE_LIMIT".into()),
+    })
+}
+
 fn query(
     db: &Connection,
     project: &str,
@@ -27,14 +39,9 @@ fn query(
         if edges.len() > LIMIT * 3 {
             break;
         }
-        let context = match row.get_ref(2).map_err(sql_error)? {
-            rusqlite::types::ValueRef::Null => String::new(),
-            rusqlite::types::ValueRef::Text(bytes) if bytes.len() <= 64 * 1024 => {
-                std::str::from_utf8(bytes).map_err(|_| INVALID)?.to_owned()
-            }
-            _ => return Err("SEARCH_REFERENCE_LIMIT".into()),
-        };
+        let context = read_context(row, 2)?;
         edges.push(Edge {
+            work_relation: None,
             id: row.get(0).map_err(sql_error)?,
             key: Key {
                 kind,
@@ -63,6 +70,9 @@ pub(super) fn read_budget(
 ) -> Result<(Vec<Reference>, bool), String> {
     let source = records::get(db, project, key)?;
     let mut edges = vec![];
+    if key.kind == Kind::Work && works::read(db, project, &key.id, &mut edges, bytes)? {
+        return Ok((Vec::new(), true));
+    }
     let mut add = |sql: &str, kind: Kind, label: &str| {
         query(db, project, &key.id, sql, kind, label, &mut edges)
     };
@@ -365,6 +375,7 @@ pub(super) fn read_budget(
     time::read(db, project, key, &mut edges)?;
     if key.kind == Kind::Character && key.occurrence.is_some() {
         edges.push(Edge {
+            work_relation: None,
             id: format!("canonical:{}", source.occurrence.as_deref().unwrap_or("")),
             key: Key {
                 kind: Kind::Character,
@@ -379,6 +390,7 @@ pub(super) fn read_budget(
         && key.kind != Kind::World
     {
         edges.push(Edge {
+            work_relation: None,
             id: format!("world:{world}"),
             key: Key {
                 kind: Kind::World,
@@ -393,6 +405,7 @@ pub(super) fn read_budget(
         && key.kind != Kind::Work
     {
         edges.push(Edge {
+            work_relation: None,
             id: format!("work:{work}"),
             key: Key {
                 kind: Kind::Work,
@@ -457,6 +470,7 @@ pub(super) fn read_budget(
         }
         let signature = format!("{signature}:{}:{}", target.revision, target.sha256);
         result.push(Reference {
+            work_relation: edge.work_relation,
             id: digest(signature),
             relation: edge.relation,
             title: record.title.clone(),

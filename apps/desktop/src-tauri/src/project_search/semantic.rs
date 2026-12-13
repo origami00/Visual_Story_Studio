@@ -62,6 +62,12 @@ pub(super) fn filter_references(
     }
     let mut result = vec![];
     for reference in references {
+        // Literal hits retain their existing document/usage navigation. An
+        // explicit cross-work relationship always respects the selected scope.
+        if query.mode == Mode::Literal && reference.work_relation.is_none() {
+            result.push(reference);
+            continue;
+        }
         match records::allows(db, query, &reference.target) {
             Ok(true) => result.push(reference),
             Ok(false) => {}
@@ -202,6 +208,7 @@ pub(super) fn verify(
         if current.target != expected.target
             || current.relation != expected.relation
             || current.context != expected.context
+            || current.work_relation != expected.work_relation
             || !seen.insert(identity(&current.target))
         {
             return Err(STALE.into());
