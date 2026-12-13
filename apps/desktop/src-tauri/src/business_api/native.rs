@@ -94,8 +94,8 @@ fn open(profile: &Path, id: &str) -> Result<(Project, Binding), String> {
             DENIED
         }
     })?;
-    project.authorize(profile).map_err(|_| DENIED)?;
-    Ok((project, binding))
+    let approved_scope = project.cli_binding(profile).map_err(|_| DENIED)?;
+    Ok((project, approved_scope))
 }
 
 fn label(binding: &Binding) -> String {
