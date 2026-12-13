@@ -219,3 +219,38 @@ fn refuses_unresolved_database_journals_and_incomplete_bundles() {
             .is_err()
     );
 }
+
+#[test]
+fn repeated_backups_copy_the_locked_file_without_releasing_it() {
+    let fixture = Fixture::new();
+    let project = fixture.project();
+    let lock = fixture.root.join(MIGRATION_LOCK);
+    let probe = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&lock)
+        .unwrap();
+    let mut owner = &project._migration_lock;
+    let sentinel = b"synthetic lock bytes";
+    owner.write_all(sentinel).unwrap();
+    owner.sync_all().unwrap();
+    for _ in 0..2 {
+        let report = project
+            .create_backup(
+                &fixture.profile,
+                &fixture.destination(),
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+        assert_eq!(
+            fs::read(report.path.join(PAYLOAD).join(MIGRATION_LOCK)).unwrap(),
+            sentinel
+        );
+        assert!(matches!(
+            probe.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
+    }
+    drop(project);
+    probe.try_lock().unwrap();
+}
