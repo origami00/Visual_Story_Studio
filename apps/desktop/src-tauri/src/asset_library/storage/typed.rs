@@ -13,7 +13,9 @@ struct Source {
 const SOURCES:&[Source]=&[
     Source{kind:"storyNode",links:"asset_story_node_links",column:"node_id",scope:Some("work_id"),
       targets:"SELECT t.id,w.name||' / '||t.title AS title,t.revision AS revision,t.work_id AS parent
-           FROM story_nodes t JOIN works w ON w.id=t.work_id WHERE w.project_id=?1 AND w.archived_at IS NULL AND w.deleted_at IS NULL AND t.deleted_at IS NULL"},
+           FROM story_nodes t JOIN works w ON w.id=t.work_id AND w.structure_template_id=t.template_id
+           JOIN structure_templates f ON f.id=t.template_id AND f.project_id=w.project_id AND f.status='active' AND f.deleted_at IS NULL
+           WHERE w.project_id=?1 AND w.archived_at IS NULL AND w.deleted_at IS NULL AND t.deleted_at IS NULL AND t.status<>'archived'"},
     Source{kind:"storyEvent",links:"asset_story_event_links",column:"event_id",scope:None,
       targets:"SELECT t.id,t.title AS title,t.revision AS revision,NULL AS parent
            FROM story_events t  WHERE t.project_id=?1 AND t.deleted_at IS NULL AND t.status<>'archived'"},
