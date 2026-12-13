@@ -404,3 +404,12 @@ pub(crate) fn mutate(
         record_id: changed.id,
     })
 }
+
+/// The diagnostic caller owns a consistent, read-only transaction.
+pub(crate) fn diagnostic_view(
+    db: &Connection,
+    project: &str,
+    document: &str,
+) -> Result<Catalog, String> {
+    read::catalog(db, project, document)
+}

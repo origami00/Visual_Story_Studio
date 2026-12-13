@@ -16,6 +16,7 @@ mod export;
 mod history;
 #[cfg(windows)]
 mod maps;
+mod narrative_diagnostics;
 mod presentations;
 pub(crate) mod replace;
 mod shots;
