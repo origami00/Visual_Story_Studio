@@ -505,6 +505,88 @@ fn manual_status_cannot_create_evidence_and_only_current_sealed_reviews_apply() 
 }
 
 #[test]
+fn reads_all_approved_evidence_in_one_lookup_and_preserves_shot_order() {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    let mut scene = Scene::new();
+    let mut shots = Vec::new();
+    for i in 0..6 {
+        let mut shot = scene.shot();
+        shot.production_status = "approved".into();
+        let save = scene.req(Action::Put {
+            shot: Box::new(shot.clone()),
+        });
+        scene.run(&save).unwrap();
+        if i != 2 {
+            let review = scene.req(Action::Review {
+                id: shot.id.clone(),
+                production_status: "approved".into(),
+                pin: Some(shot.pins[0].clone()),
+            });
+            scene.run(&review).unwrap();
+        }
+        shots.push(shot);
+    }
+    let last = shots.pop().unwrap();
+    let move_first = scene.req(Action::Move {
+        id: last.id.clone(),
+        before_id: Some(shots[0].id.clone()),
+    });
+    scene.run(&move_first).unwrap();
+    scene.f.reopen();
+
+    let reads = Arc::new(AtomicUsize::new(0));
+    let observed = Arc::clone(&reads);
+    scene
+        .f
+        .db
+        .trace_v2(
+            TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(move |event: TraceEvent<'_>| {
+                if let TraceEvent::Stmt(_, sql) = event
+                    && sql.contains("FROM json_each(")
+                    && sql.contains("idx_edit_operations_target_created")
+                {
+                    observed.fetch_add(1, Ordering::Relaxed);
+                }
+            }),
+        )
+        .unwrap();
+    let graph = scene.graph();
+    assert_eq!(reads.load(Ordering::Relaxed), 1);
+    let ordered: Vec<_> = [
+        last.id.as_str(),
+        &shots[0].id,
+        &shots[1].id,
+        &shots[3].id,
+        &shots[4].id,
+    ]
+    .into();
+    assert_eq!(
+        graph
+            .review_evidence
+            .iter()
+            .map(|record| record.shot_id.as_str())
+            .collect::<Vec<_>>(),
+        ordered
+    );
+
+    let mut shot = shots[0].clone();
+    shot.brief.notes = "批准后的非审片字段编辑".into();
+    let edit = scene.req(Action::Put {
+        shot: Box::new(shot),
+    });
+    reads.store(0, Ordering::Relaxed);
+    let saved = scene.run(&edit).unwrap();
+    assert_eq!(reads.load(Ordering::Relaxed), 1);
+    assert_eq!(saved.review_evidence, graph.review_evidence);
+}
+
+#[test]
 fn edit_exchange_seals_real_saved_shots_and_reports_offline_media() {
     use super::exchange::{self, Rate};
     let mut scene = Scene::new();
