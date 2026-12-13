@@ -473,3 +473,6 @@ mod tests {
         assert!(state.snapshot(&project).unwrap().is_empty());
     }
 }
+#[cfg(test)]
+#[path = "workspace_windows/delivery_tests.rs"]
+mod delivery_tests;
