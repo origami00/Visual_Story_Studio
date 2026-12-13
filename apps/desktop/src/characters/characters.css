@@ -113,6 +113,7 @@
   overflow-y: auto; border: none; margin: 0; padding: 15px 16px 20px; overscroll-behavior: contain;
 }
 .cast-editor-fields > * { flex: none }
+.cast-work-fields { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) }
 .cast-editor-fields h3 { margin: 5px 0 -6px; font-size: 14px; font-weight: 600; color: var(--strong) }
 .cast-editor-fields p { color: var(--soft) }
 .cast-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }

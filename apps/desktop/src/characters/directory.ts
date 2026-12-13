@@ -91,7 +91,12 @@ export function directory(data: CharacterData) {
       (!['storyNode', 'chapter', 'document', 'block'].includes(ref.type) || ref.workId !== null) &&
       (ref.type !== 'event' || events.has(ref.targetId)), '引用缺失、类型未知或所属作品无效。')
   }
-  return { data, people, works, links, byWork, events, relations, refs, changes }
+  const counts = new Map<string, number>()
+  for (const ch of people.values()) counts.set(fold(ch.name), (counts.get(fold(ch.name)) ?? 0) + 1)
+  const captions = new Map(data.characters.map((ch, i) => [
+    ch.id, counts.get(fold(ch.name)) === 1 ? ch.name : ch.name + ' · ' + (i + 1),
+  ]))
+  return { data, people, works, links, byWork, events, relations, refs, changes, captions }
 }
 export type Directory = ReturnType<typeof directory>
 

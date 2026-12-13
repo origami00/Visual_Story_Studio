@@ -6,6 +6,7 @@ import type { Character, Relation } from './types'
 
 interface Group {
   person: Character
+  caption: string
   incoming: boolean
   outgoing: boolean
   labels: string[]
@@ -16,7 +17,7 @@ export function connectedPeople(book: Directory, id: string, edges: readonly Rel
   for (const edge of edges) {
     const other = otherEnd(edge, id)
     const group: Group = grouped.get(other) ?? {
-      person: book.people.get(other)!, incoming: false, outgoing: false, labels: [],
+      person: book.people.get(other)!, caption: book.captions.get(other)!, incoming: false, outgoing: false, labels: [],
     }
     if (edge.targetCharacterId === id) group.incoming = true
     else group.outgoing = true
@@ -28,7 +29,7 @@ export function connectedPeople(book: Directory, id: string, edges: readonly Rel
 
 // Each neighbor occupies one of six distinct slots. Keep parallel edges as
 // separate history records even when the compact map uses a shared path.
-function Network({ focus, people, onPick }: { focus: Character; people: Group[]; onPick: (id: string) => void }) {
+function Network({ focus, people, onPick }: { focus: string; people: Group[]; onPick: (id: string) => void }) {
   const marker = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const arrow = 'url(#arrow-' + marker + ')'
   const slots = people.map((p, index) => {
@@ -51,12 +52,12 @@ function Network({ focus, people, onPick }: { focus: Character; people: Group[];
             d={right ? 'M390 150 C433 150 430 ' + y + ' 478 ' + y :
               'M250 150 C207 150 210 ' + y + ' 162 ' + y}/>)}
       </svg>
-      <div className="cast-focus" title={focus.name}>{focus.name}</div>
-      {slots.map(({ person, right, y, labels }) =>
+      <div className="cast-focus" title={focus}>{focus}</div>
+      {slots.map(({ person, caption, right, y, labels }) =>
         <button type="button" className={'cast-neighbor ' + (right ? 'cast-east' : 'cast-west')}
-          key={person.id} style={{ top: y / 3 + '%' }} title={person.name + ' · ' + labels.join('、')}
+          key={person.id} style={{ top: y / 3 + '%' }} title={caption + ' · ' + labels.join('、')}
           onClick={() => onPick(person.id)}>
-          <strong>{person.name}{person.archived && '（已归档）'}</strong>
+          <strong>{caption}{person.archived && '（已归档）'}</strong>
           <small>{labels.join('、')}</small>
         </button>)}
     </div>
@@ -95,9 +96,9 @@ export function Relations({ book, person, onPick, onEdit }: {
     {!people.length && <p className="cast-muted">{query ? '没有匹配的关系。' :
       history ? '尚未记录人物关系。' : '没有当前关系。可勾选「显示已结束」查看历史。'}</p>}
     {!!people.length && <>
-      <Network focus={person} people={visible} onPick={onPick}/>
+      <Network focus={book.captions.get(person.id)!} people={visible} onPick={onPick}/>
       <div className="cast-inline">
-        <small>{people.length} 人 · {filtered.length} 条关系　箭头从发起方指向对方</small>
+        <small>{people.length} 人 · {filtered.length} 条关系　箭头表示关系方向，同名人物附档案序号</small>
         {pages > 1 && <>
           <button type="button" disabled={!current} onClick={() => setPage(current - 1)}>上一组</button>
           <span>{current + 1} / {pages}</span>
@@ -112,7 +113,7 @@ export function Relations({ book, person, onPick, onEdit }: {
           const end = edge.validToEventId && book.events.get(edge.validToEventId)!.title
           return <li key={edge.id}>
             <div>
-              <strong>{from.name} → {to.name}　{edge.relationType}</strong>
+              <strong>{book.captions.get(from.id)} → {book.captions.get(to.id)}　{edge.relationType}</strong>
               <small>{start || '未指定起点'} 至 {end || '未指定终点'}{edge.ended ? ' · 已结束' : ''}</small>
               {edge.description && <p>{edge.description}</p>}
             </div>

@@ -251,7 +251,7 @@ export function CharacterWorkspace({ data, initialCharacterId, initialWorkId, on
   return <section className="cast-workspace" aria-label="人物工作区" onKeyDown={event => event.stopPropagation()}>
     <DirectoryPane key={JSON.stringify([book.data.projectId, added?.count])} book={book}
       initialCharacterId={added?.id || initialCharacterId} initialWorkId={added ? undefined : initialWorkId}
-      edit={onCommit && !editing ? intent => setEditing({ base: book, intent }) : undefined}
+      edit={onCommit ? intent => { if (!editing) setEditing({ base: book, intent }) } : undefined}
       onInspect={onInspect}/>
     {editing && <CharacterEditor editing={editing} latest={latest} commit={onCommit}
       onCancel={() => setEditing(undefined)} onSaved={id => {
