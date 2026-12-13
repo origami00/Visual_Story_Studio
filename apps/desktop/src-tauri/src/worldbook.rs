@@ -1,6 +1,7 @@
 //! Development world and lore transactions. Proposal and canonical rows have separate lifecycles.
 mod changes;
 mod read;
+mod rules;
 #[cfg(test)]
 mod tests;
 mod types;
@@ -49,6 +50,7 @@ pub(crate) fn commit(
     }
     let kind = match &request.edit {
         Edit::SaveWorld { .. } => "worldbook.save_world",
+        Edit::SaveRule { .. } => "worldbook.save_rule",
         Edit::Propose { .. } => "worldbook.propose",
         Edit::RequestReview(_) => "worldbook.request_review",
         Edit::Confirm(_) => "worldbook.confirm",

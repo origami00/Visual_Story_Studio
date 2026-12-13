@@ -144,6 +144,19 @@ pub(super) fn projection(db: &Connection, project: &str) -> Result<Data, String>
         }),
     )?;
     let history = history(db, project)?;
+    let version: i64 = db
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(sql_error)?;
+    let (calendars, timelines) = if version >= 11 {
+        super::rules::scopes(db, project)?
+    } else {
+        (vec![], vec![])
+    };
+    let rules = if version >= 12 {
+        super::rules::load(db, project)?
+    } else {
+        vec![]
+    };
     let mut data = Data {
         project_id: project.into(),
         snapshot: String::new(),
@@ -154,9 +167,9 @@ pub(super) fn projection(db: &Connection, project: &str) -> Result<Data, String>
         usages,
         proposals,
         history,
-        calendars: [],
-        timelines: [],
-        rules: [],
+        calendars,
+        timelines,
+        rules,
     };
     let bytes = serde_json::to_vec(&data).map_err(|_| SQL_FAILED)?;
     data.snapshot = seal(&bytes);

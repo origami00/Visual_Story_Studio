@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-use super::INVALID;
+use super::{
+    INVALID,
+    rules::{Calendar, Rule, RuleFields, Timeline},
+};
 
 pub(super) fn checked(condition: bool) -> Result<(), String> {
     condition.then_some(()).ok_or_else(|| INVALID.into())
@@ -110,6 +113,11 @@ pub(super) struct ReviewRequest {
     deny_unknown_fields
 )]
 pub(super) enum Edit {
+    SaveRule {
+        rule_id: Option<String>,
+        revision: Option<i64>,
+        fields: RuleFields,
+    },
     SaveWorld {
         world_id: Option<String>,
         revision: Option<i64>,
@@ -267,13 +275,13 @@ pub(crate) struct Data {
     pub(super) project_id: String,
     pub(super) snapshot: String,
     pub(super) worlds: Vec<World>,
-    pub(super) calendars: [(); 0],
-    pub(super) timelines: [(); 0],
+    pub(super) calendars: Vec<Calendar>,
+    pub(super) timelines: Vec<Timeline>,
     pub(super) entities: Vec<Lore>,
     pub(super) relations: Vec<Relation>,
     pub(super) targets: Vec<UsageTarget>,
     pub(super) usages: Vec<Usage>,
-    pub(super) rules: [(); 0],
+    pub(super) rules: Vec<Rule>,
     pub(super) proposals: Vec<Proposal>,
     pub(super) history: Vec<History>,
 }

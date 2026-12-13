@@ -99,6 +99,19 @@ impl Data {
     ) -> Result<Change, String> {
         let project = &self.project_id;
         let change = match edit {
+            Edit::SaveRule {
+                rule_id,
+                revision,
+                fields,
+            } => super::rules::apply(
+                self,
+                tx,
+                rule_id.as_deref(),
+                *revision,
+                fields,
+                transaction,
+                now,
+            )?,
             Edit::SaveWorld {
                 world_id,
                 revision,
