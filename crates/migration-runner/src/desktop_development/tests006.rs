@@ -187,3 +187,76 @@ fn typed_story_subjects_must_match_the_fact_and_its_lifecycle() {
         ErrorCode::DocumentWorkScopeInvalid
     );
 }
+
+#[cfg(feature = "desktop-development-story")]
+#[test]
+fn atlas_022_before_commit_failure_restores_021_schema_and_retries_registration() {
+    let fixture = Fixture::new();
+    let locked = paths::LockedProject::open(&fixture.ctx, false).unwrap();
+    MigrationRunner::default()
+        .migrate_at(
+            &fixture.ctx,
+            &locked.root,
+            &locked.database,
+            21,
+            || Ok(()),
+            None,
+        )
+        .unwrap();
+    drop(locked);
+    let schema = |db: &Connection| {
+        db.query_row(
+            "SELECT sql FROM sqlite_schema WHERE type='table' AND name='atlas_features'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    let before = schema(&fixture.db());
+    let interrupted = MigrationRunner {
+        hook: Some(|db, version, phase| {
+            if version == 22 && phase == crate::tests::Phase::BeforeCommit {
+                assert_eq!(
+                    db.pragma_query_value(None, "foreign_keys", |r| r.get::<_, i64>(0))
+                        .unwrap(),
+                    1
+                );
+                assert_eq!(
+                    db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+                        .unwrap(),
+                    22
+                );
+                assert!(
+                    db.prepare(
+                        "SELECT 1 FROM sqlite_schema WHERE name='atlas_features'
+              AND instr(sql,'atlas_feature_type')>0"
+                    )
+                    .unwrap()
+                    .exists([])
+                    .unwrap()
+                );
+                return Err(invalid("synthetic interruption after 022 registration"));
+            }
+            Ok(())
+        }),
+    };
+    let failure = migrate_with_runner(&interrupted, &fixture.ctx, || Ok(()), None).unwrap_err();
+    assert_eq!(failure.last_confirmed_version, Some(21));
+    assert_eq!(failure.backup_version, Some(21));
+    assert_eq!(verify(&fixture.ctx, || Ok(())).unwrap().version, 21);
+    assert_eq!(schema(&fixture.db()), before);
+    assert!(
+        !fixture
+            .db()
+            .prepare("SELECT 1 FROM schema_migrations WHERE version=22")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+    let retried = migrate(&fixture.ctx, || Ok(())).unwrap();
+    assert_eq!(
+        (retried.from_version, retried.to_version),
+        (21, MAXIMUM_SCHEMA)
+    );
+    assert_ne!(schema(&fixture.db()), before);
+}

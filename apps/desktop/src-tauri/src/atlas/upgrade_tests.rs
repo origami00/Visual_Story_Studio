@@ -1,5 +1,11 @@
 use super::{tests::geography, types::*, *};
-use crate::{bootstrap, characters::tests::connect, manuscripts::Work, maps::tests::asset, save};
+use crate::{
+    asset_library::fixture::{Picker, pin_image},
+    bootstrap,
+    characters::tests::connect,
+    manuscripts::Work,
+    maps, save,
+};
 use rusqlite::{OpenFlags, TransactionBehavior};
 use serde_json::{Value, json};
 use vss_migration_runner::{ErrorCode, MigrationError, desktop_development};
@@ -10,6 +16,7 @@ const MIGRATION: &str = include_str!(
 
 struct Session {
     project: String,
+    root: std::path::PathBuf,
     actor: String,
     work: Work,
 }
@@ -32,7 +39,7 @@ impl Session {
             &self.actor,
             &self.work.document_id,
             request,
-            |_, _, _| Ok(()),
+            |db, a, v| pin_image(db, &self.root, &self.project, a, v),
         )
         .unwrap()
     }
@@ -74,13 +81,15 @@ fn evidence(db: &Connection) -> Vec<Vec<Vec<Value>>> {
         "SELECT command_id,request_hash,result_json,session_id,operation_id,transaction_id FROM command_receipts ORDER BY command_id",
         "SELECT name,sql FROM sqlite_schema WHERE tbl_name='atlas_features'
          AND (type='trigger' OR (type='index' AND sql IS NOT NULL)) ORDER BY name",
+        "SELECT * FROM edit_operations WHERE target_type LIKE 'atlas_%' OR target_type='map_atlas' ORDER BY id",
     ].iter().map(|q|rows(db,q)).collect()
 }
 
 #[test]
 fn populated_021_rebuild_rolls_back_mid_swap_then_upgrades_and_restores_original_history() {
     let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("project.sqlite3");
+    std::fs::create_dir(tmp.path().join("data")).unwrap();
+    let path = tmp.path().join("data/project.sqlite3");
     let project = ids::new_id().unwrap();
     bootstrap::initialize(tmp.path(), &path, &project, "海岸升级").unwrap();
     let ctx = bootstrap::context(tmp.path(), &path, &project).unwrap();
@@ -117,17 +126,37 @@ fn populated_021_rebuild_rolls_back_mid_swap_then_upgrades_and_restores_original
         save::create_work(&mut db, &project, &actor, "旧稿", &ids::new_id().unwrap()).unwrap();
     let s = Session {
         project,
+        root: tmp.path().to_owned(),
         actor,
         work,
     };
-    let image = asset(&db, &s.project, None);
-    let map = ids::new_id().unwrap();
-    db.execute(
-        "INSERT INTO image_maps(id,project_id,asset_id,asset_version_id,name,created_at,updated_at)
-        VALUES(?,?,?,?,'旧图',1,1)",
-        params![map, s.project, image.asset_id, image.asset_version_id],
+    let mut picker = Picker::default();
+    let token = picker.choose().unwrap();
+    let import = serde_json::from_value(
+        json!({"projectId":s.project,"documentId":s.work.document_id,
+        "token":token["token"],"expectedRevision":0,"commandId":ids::new_id().unwrap()}),
     )
     .unwrap();
+    let library = json!(picker.import(&mut db, &s.root, &s.actor, &import).unwrap());
+    let snapshot = json!(maps::load(&db, &s.project).unwrap())["snapshot"].clone();
+    let request=serde_json::from_value(json!({"projectId":s.project,"workId":s.work.id,
+        "snapshot":snapshot,"commandId":ids::new_id().unwrap(),
+        "edit":{"kind":"createMap","fields":{"name":"旧图","description":"","worldId":null,"loreEntityId":null},
+        "image":{"assetId":library["selectedAssetId"],"assetVersionId":library["selectedVersionId"]}}})).unwrap();
+    let map = json!(
+        maps::commit(
+            &mut db,
+            &s.project,
+            &s.actor,
+            &s.work.document_id,
+            request,
+            |tx, a, v| pin_image(tx, &s.root, &s.project, a, v)
+        )
+        .unwrap()
+    )["receipt"]["recordId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let atlas = s
         .edit(
             &mut db,
@@ -232,29 +261,6 @@ fn populated_021_rebuild_rolls_back_mid_swap_then_upgrades_and_restores_original
     drop(db);
     let db = connect(&path);
     assert_eq!(evidence(&db), before);
-    // Registration follows the DDL in the Runner's same SQLite transaction.
-    db.execute_batch(
-        "CREATE TRIGGER synthetic_stop_022 BEFORE INSERT ON schema_migrations
-        WHEN NEW.version=22 BEGIN SELECT RAISE(ABORT,'synthetic interrupted registration'); END;",
-    )
-    .unwrap();
-    drop(db);
-    let rejected = desktop_development::migrate(&ctx, || Ok(())).unwrap_err();
-    assert_eq!(rejected.last_confirmed_version, Some(21));
-    let db = connect(&path);
-    assert_eq!(evidence(&db), before);
-    assert_eq!(
-        db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
-            .unwrap(),
-        21
-    );
-    assert!(
-        !db.prepare("SELECT 1 FROM sqlite_schema WHERE name='atlas_features_v022'")
-            .unwrap()
-            .exists([])
-            .unwrap()
-    );
-    db.execute_batch("DROP TRIGGER synthetic_stop_022").unwrap();
     drop(db);
 
     let report = desktop_development::migrate(&ctx, || Ok(())).unwrap();
@@ -308,16 +314,50 @@ fn populated_021_rebuild_rolls_back_mid_swap_then_upgrades_and_restores_original
             Edit::SaveFeature {
                 atlas_id: atlas.clone(),
                 feature_id: None,
-                fields,
+                fields: fields.clone(),
+            },
+        );
+        let feature_id = created.receipt.record_id;
+        let original = created
+            .data
+            .history
+            .iter()
+            .find(|h| h.feature_id == feature_id)
+            .unwrap();
+        let mut edited = fields.clone();
+        edited.vertices[0][0] += 0.01;
+        s.edit(
+            &mut db,
+            Edit::SaveFeature {
+                atlas_id: atlas.clone(),
+                feature_id: Some(feature_id.clone()),
+                fields: edited,
+            },
+        );
+        s.edit(
+            &mut db,
+            Edit::RestoreVersion {
+                atlas_id: atlas.clone(),
+                feature_id: feature_id.clone(),
+                version_id: original.id.clone(),
             },
         );
         let checked = connect(&path);
-        assert!(
-            load(&checked, &s.project)
-                .unwrap()
-                .features
+        let persisted = load(&checked, &s.project).unwrap();
+        let feature = persisted
+            .features
+            .iter()
+            .find(|f| f.id == feature_id)
+            .unwrap();
+        assert_eq!(feature.revision, 3);
+        assert_eq!(json!(feature.fields), json!(fields));
+        assert_eq!(
+            persisted
+                .history
                 .iter()
-                .any(|f| f.id == created.receipt.record_id && f.fields.feature_type == kind)
+                .filter(|h| h.feature_id == feature_id)
+                .count(),
+            3
         );
     }
 }

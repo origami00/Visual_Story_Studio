@@ -28,6 +28,9 @@ export async function comparePersistedGeography({page,open,visual,click,field,ch
   await visual('地理图集')
   await check(frame,1)
   await page.locator('.map-marker-row').filter({hasText:'支流水道'}).click()
+  await field('定位对象顶点').selectOption('1')
+  await click('在图面定位顶点 2')
+  assert.match(await page.locator('.atlas-position').textContent(),/X 0\.900000 · Y 0\.500000/)
   const before=commands.filter(c=>c==='atlas_commit').length
   await page.getByText('跨对象空间分析',{exact:true}).click()
   const other=field('空间比较对象')
