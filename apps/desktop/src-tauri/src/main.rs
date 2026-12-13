@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod advanced_history;
 mod binding;
 mod bootstrap;
 mod chapter_cut;
@@ -76,6 +77,11 @@ fn run() -> tauri::Result<()> {
             host::open_recent,
             host::close_project,
             host::create_work,
+            host::merge_sources,
+            host::merge_preview,
+            host::merge_review,
+            host::merge_current,
+            host::merge_commit,
             host::list_creative_drafts,
             host::stage_creative_draft,
             host::resolve_creative_draft,

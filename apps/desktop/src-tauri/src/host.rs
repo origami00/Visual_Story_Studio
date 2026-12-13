@@ -563,3 +563,56 @@ pub async fn restore_screenplay(
         .run(move |s| s.active(&request.project_id)?.restore_script(&request))
         .await
 }
+
+#[tauri::command]
+pub async fn merge_sources(
+    store: State<'_, Desktop>,
+    request: crate::advanced_history::SourceRequest,
+) -> Result<crate::advanced_history::Sources, String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.merge_sources(&request))
+        .await
+}
+#[tauri::command]
+pub async fn merge_preview(
+    store: State<'_, Desktop>,
+    request: crate::advanced_history::Selection,
+) -> Result<crate::advanced_history::Plan, String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.merge_preview(&request))
+        .await
+}
+#[tauri::command]
+pub async fn merge_review(
+    store: State<'_, Desktop>,
+    request: crate::advanced_history::ReviewRequest,
+) -> Result<crate::advanced_history::Review, String> {
+    store
+        .run(move |s| {
+            s.active(&request.selection.project_id)?
+                .merge_review(&request)
+        })
+        .await
+}
+#[tauri::command]
+pub async fn merge_current(
+    store: State<'_, Desktop>,
+    project_id: String,
+    target: crate::advanced_history::Target,
+) -> Result<crate::advanced_history::Outcome, String> {
+    store
+        .run(move |s| s.active(&project_id)?.merge_current(&target))
+        .await
+}
+#[tauri::command]
+pub async fn merge_commit(
+    store: State<'_, Desktop>,
+    request: crate::advanced_history::Commit,
+) -> Result<crate::advanced_history::Outcome, String> {
+    store
+        .run(move |s| {
+            s.active(&request.review.selection.project_id)?
+                .merge_commit(&request)
+        })
+        .await
+}
