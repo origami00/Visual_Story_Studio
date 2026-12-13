@@ -44,8 +44,10 @@ class PanelBoundary extends Component<{children: ReactNode; close: () => void}> 
   }
 }
 
+type StoryPage = {tool:StoryTool;id?:string;cardId?:string;traceEventId?:string}
+
 export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate, notice}: Props) {
-  const [{tool,id,cardId},setPage] = useState<{tool:StoryTool;id?:string;cardId?:string}>({tool:initial})
+  const [{tool,id,cardId,traceEventId},setPage] = useState<StoryPage>({tool:initial})
   const ref = useRef<HTMLDialogElement>(null)
   const dirty = useRef(false)
   const composing = useRef(false)
@@ -67,13 +69,16 @@ export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate
     dirty.current = value
     if (!value) warn('')
   }
-  function navigate(tool:StoryTool,id?:string,cardId?:string) {
+  function route(next:StoryPage) {
     if (composing.current || dirty.current) {
       warn('请先保存修改或取消本次编辑。')
       return
     }
     warn('')
-    setPage({tool,id,cardId})
+    setPage(next)
+  }
+  function navigate(tool:StoryTool,id?:string,cardId?:string) {
+    route({tool,id,cardId})
   }
   function targetWork(target:UsageTarget) {
     return project.works.find(w=>target.type==='work' ? w.id===target.id
@@ -121,7 +126,7 @@ export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate
             else jump({projectId:project.id,type:'storyNode',id:source.id,workId:source.workId,worldId:null,name:''})
           }} onInspectLore={key=>navigate('lore',key)}/>}
         {tool==='lore' && <Lore key={id} projectId={project.id} documentId={work.documentId}
-          initialEntityId={id} onProtectedChange={changed} canJump={canJump} onJump={jump}/>}
+          initialEntityId={id} initialEventTraceId={traceEventId} onProtectedChange={changed} canJump={canJump} onJump={jump}/>}
         {tool==='boards' && <Boards {...shared} workId={work.id}
           onOpenShots={(board,card)=>navigate('shots',board,card)}/>}
         {tool==='shots' && <Shots {...shared} workId={work.id} initialBoardId={id} initialCardId={cardId}/>}
@@ -133,7 +138,7 @@ export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate
           onOpenNode={node=>{if(!dirty.current && !composing.current) onNavigate(work,node)}}/>}
         {tool==='timelines' && <Timelines {...shared} onOpenEvent={id=>navigate('events',id)}
           onOpenNode={(workId,id)=>jump({projectId:project.id,type:'storyNode',id,workId,worldId:null,name:''})}/>}
-        {tool==='events' && <Events {...shared} initialEventId={id} works={project.works}/>}
+        {tool==='events' && <Events {...shared} initialEventId={id} works={project.works} onTrace={event=>route({tool:'lore',traceEventId:event})}/>}
       </Suspense>
     </PanelBoundary>
     {(warning || notice) && <div className="story-panel-notice" role="status">{warning || notice}</div>}

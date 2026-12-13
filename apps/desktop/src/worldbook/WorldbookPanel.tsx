@@ -16,6 +16,7 @@ interface Props {
   projectId: string
   documentId?: string
   initialEntityId?: string
+  initialEventTraceId?: string
   onProtectedChange: (draft: boolean) => void
   onJump?: (target: UsageTarget) => void
   canJump?: (target: UsageTarget) => boolean
@@ -44,7 +45,7 @@ function published(data: WorldbookData, change: WorldbookCommand, id: string) {
   }
 }
 
-export function WorldbookPanel({ projectId, documentId, initialEntityId, onProtectedChange, onJump, canJump }: Props) {
+export function WorldbookPanel({ projectId, documentId, initialEntityId, initialEventTraceId, onProtectedChange, onJump, canJump }: Props) {
   const [version, refresh] = useState(0)
   const [data, setData] = useState<WorldbookData>()
   const [failure, setFailure] = useState('')
@@ -126,7 +127,7 @@ export function WorldbookPanel({ projectId, documentId, initialEntityId, onProte
   return <>
     {!documentId && <p className="cast-session-note">新建作品并打开正文后可以编辑世界观资料。</p>}
     {failure && <p role="alert" className="wb-notice">{failure}</p>}
-    <Worldbook data={data} initialEntityId={initialEntityId} documentId={documentId}
+    <Worldbook data={data} initialEntityId={initialEntityId} initialEventTraceId={initialEventTraceId} documentId={documentId}
       refreshDirectory={async () => {
         const scope = current.current
         const next = await load(projectId)

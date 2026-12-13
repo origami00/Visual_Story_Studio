@@ -54,6 +54,7 @@ export interface EventRequest {
 
 export interface EventWorkspaceProps {
   initialEventId?: string
+  onTrace?: (eventId:string)=>void
   projectId: string
   documentId: string
   works: Pick<Work, 'id' | 'title'>[]

@@ -12,6 +12,7 @@ type Props = {
   onSubmit: (change: WorldChange) => void
   onDirtyChange: (dirty: boolean) => void
   initialId?: string
+  onTrace?: (id:string)=>void
 }
 type Draft = { id: string | null, fields: WorldFields, base: WorldbookData }
 
@@ -31,7 +32,7 @@ function Calendars({ items, id }: { items: readonly CalendarView[], id: string |
   </section>
 }
 
-export function WorldPanel({ data, disabled, readOnly, onSubmit, onDirtyChange, initialId }: Props) {
+export function WorldPanel({ data, disabled, readOnly, onSubmit, onDirtyChange, onTrace, initialId }: Props) {
   const [selected, select] = useState<string | undefined>(initialId)
   const [draft, setDraft] = useState<Draft>()
   const [error, setError] = useState('')
@@ -160,6 +161,7 @@ export function WorldPanel({ data, disabled, readOnly, onSubmit, onDirtyChange, 
         {current ? <>
           <div className="wbw-tools">
             <h2>{current.name}</h2>
+            {onTrace && <button type="button" disabled={disabled} onClick={()=>onTrace(current.id)}>追溯此世界</button>}
             {!readOnly && !current.archived && <button type="button" disabled={disabled} onClick={() => begin(current)}>
               <Icon name="pencil" size={14}/>编辑世界
             </button>}

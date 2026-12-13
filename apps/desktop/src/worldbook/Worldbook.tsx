@@ -5,7 +5,7 @@ import { validateLore, worldNames } from './catalog'
 import { Library } from './Library'
 import { validateLinks } from './links'
 import { decideProposal, findPublished, validateReview } from './review'
-import { TraceDesk } from './TraceDesk'
+import { TraceDesk, type TraceLocation } from './TraceDesk'
 import { ReviewDesk } from './ReviewDesk'
 import { resolveRules } from './rules'
 import { RulePanel } from './RulePanel'
@@ -17,6 +17,7 @@ import './worldbook.css'
 export interface WorldbookProps {
   data: WorldbookData
   initialEntityId?: string
+  initialEventTraceId?: string
   documentId?: string
   refreshDirectory?: () => Promise<WorldbookData>
   /** Resolve on durable acceptance and publish a new immutable data snapshot. */
@@ -45,8 +46,9 @@ const sections = [
 type Section = typeof sections[number][0]
 type Pending = { source: WorldbookData, command: WorldbookCommand, accepted: boolean, createdId?: string }
 
-export function Worldbook({ data, initialEntityId, documentId, refreshDirectory, onCommit, onProtectedChange, onJump, canJump }: WorldbookProps) {
+export function Worldbook({ data, initialEntityId, initialEventTraceId, documentId, refreshDirectory, onCommit, onProtectedChange, onJump, canJump }: WorldbookProps) {
   const [section, setSection] = useState<Section>('library')
+  const [traceStart,setTraceStart]=useState<TraceLocation>()
   const [draft, pin] = useState<WorldbookData>()
   const [sending, setSending] = useState<Pending>()
   const [generation, reset] = useState(0)
@@ -69,11 +71,12 @@ export function Worldbook({ data, initialEntityId, documentId, refreshDirectory,
 
   useLayoutEffect(() => { onProtectedChange?.(protectedInput) }, [protectedInput, onProtectedChange])
   useLayoutEffect(() => {
-    setSection('library')
+    setSection(initialEventTraceId ? 'trace' : 'library')
+    setTraceStart(initialEventTraceId ? {kind:'event',id:initialEventTraceId} : undefined)
     setFocus({ entity: initialEntityId })
     setError('')
     setIme(false)
-  }, [base.projectId, initialEntityId])
+  }, [base.projectId, initialEntityId, initialEventTraceId])
   useLayoutEffect(() => {
     if (!sending?.accepted || (!different && sending.source.snapshot === data.snapshot)) return
     // The host may publish before or after the native acknowledgment. Never move
@@ -134,6 +137,11 @@ export function Worldbook({ data, initialEntityId, documentId, refreshDirectory,
   const locked = !!sending || different
   const readOnly = !onCommit || stale
   const common = { data: base, disabled: locked, readOnly, onDirtyChange: dirty, onSubmit: submit }
+  const inspect = (kind:TraceLocation['kind']) => documentId ? (id:string,versionId?:string) => {
+    if (protectedInput) return
+    setTraceStart({kind,id,versionId})
+    setSection('trace')
+  } : undefined
   const waiting = base.proposals.filter(p => p.stage === 'pending').length
 
   return <>
@@ -163,7 +171,7 @@ export function Worldbook({ data, initialEntityId, documentId, refreshDirectory,
         <span>{error}</span><button type="button" aria-label="关闭提示" onClick={() => setError('')}><Icon name="close"/></button>
       </div>}
       <div className="wb-body" key={JSON.stringify([base.projectId, base.snapshot, generation])}>
-        {section === 'trace' && documentId && <TraceDesk projectId={base.projectId} documentId={documentId}
+        {section === 'trace' && documentId && <TraceDesk initial={traceStart} projectId={base.projectId} documentId={documentId}
           onJump={onJump} canJump={canJump} onOpen={async (kind,id,stillSelected) => {
             const next = refreshDirectory ? await refreshDirectory() : base
             if (!stillSelected()) return
@@ -174,11 +182,11 @@ export function Worldbook({ data, initialEntityId, documentId, refreshDirectory,
             setFocus({[kind]:id})
             setSection(sectionFor[kind])
           }}/>}
-        {section === 'library' && <Library {...common} guarded={!!draft || !!sending} onJump={onJump} canJump={canJump}
+        {section === 'library' && <Library {...common} onTrace={inspect('entity')} guarded={!!draft || !!sending} onJump={onJump} canJump={canJump}
           initialId={focus.entity} initialLinks={focus.links}/>}
-        {section === 'worlds' && <WorldPanel {...common} initialId={focus.world}/>}
-        {section === 'rules' && <RulePanel {...common} initialRuleId={focus.rule}/>}
-        {section === 'review' && <ReviewDesk data={base} disabled={locked} initialId={focus.proposal}
+        {section === 'worlds' && <WorldPanel {...common} onTrace={inspect('world')} initialId={focus.world}/>}
+        {section === 'rules' && <RulePanel {...common} onTrace={inspect('rule')} initialRuleId={focus.rule}/>}
+        {section === 'review' && <ReviewDesk data={base} disabled={locked} onTrace={inspect('proposal')} initialId={focus.proposal}
           onDecide={readOnly ? undefined : (id, action) => {
             try { void submit(decideProposal(base, id, action)) }
             catch (cause) { setError(explain(cause)) }

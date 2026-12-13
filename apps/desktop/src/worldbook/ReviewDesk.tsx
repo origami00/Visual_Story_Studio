@@ -21,8 +21,8 @@ function Comparison({ data, from, to, left, right }: {
   </div>
 }
 
-export function VersionDesk({ data, entity, onReuse }: {
-  data: WorldbookData, entity: LoreEntity, onReuse?: (fields: LoreFields) => void
+export function VersionDesk({ data, entity, onReuse, onTrace }: {
+  data: WorldbookData, entity: LoreEntity, onTrace?: (versionId:string)=>void, onReuse?: (fields: LoreFields) => void
 }) {
   const history = data.history.filter(row => row.entityId === entity.id).sort((a, b) => b.revision - a.revision)
   const [selected, select] = useState('')
@@ -33,6 +33,7 @@ export function VersionDesk({ data, entity, onReuse }: {
       <label>对照版本 <select value={record.id} onChange={event => select(event.target.value)}>
         {history.map(h => <option key={h.id} value={h.id}>版本 {h.revision}</option>)}
       </select></label>
+      {onTrace && <button type="button" onClick={()=>onTrace(record.id)}>追溯此版本</button>}
       {onReuse && <button type="button" onClick={() => onReuse(record.fields)}><Icon name="copy"/>基于此版本提案</button>}
     </div>
     <p className="wb-reason">{record.reason}</p>
@@ -41,8 +42,8 @@ export function VersionDesk({ data, entity, onReuse }: {
   </div>
 }
 
-export function ReviewDesk({ data, disabled, onDecide, initialId }: {
-  data: WorldbookData, disabled: boolean, onDecide?: (id: string, action: Decision) => void, initialId?: string
+export function ReviewDesk({ data, disabled, onDecide, initialId, onTrace }: {
+  data: WorldbookData, disabled: boolean, onTrace?: (id:string)=>void, onDecide?: (id: string, action: Decision) => void, initialId?: string
 }) {
   const [selected, select] = useState(initialId ?? '')
   const [confirm, setConfirm] = useState<Decision>()
@@ -68,6 +69,7 @@ export function ReviewDesk({ data, disabled, onDecide, initialId }: {
       <div className="wb-heading">
         <div><small>{pending ? '待确认' : '提案'} · {item.fields.entityType}</small>
           <h2>{item.fields.name}</h2></div>
+        {onTrace && <button type="button" disabled={disabled} onClick={()=>onTrace(item.id)}>追溯此提案</button>}
         <span>{source ? '基于版本 ' + item.baseRevision : item.entityId ? '原设定不可用' : '新增设定'}</span>
       </div>
       {problem && <p role="alert" className="wb-notice">{problem}</p>}

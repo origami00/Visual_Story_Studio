@@ -7,7 +7,7 @@ import './trace.css'
 const kinds = { entity: '设定实体', world: '世界', rule: '运行规则', event: '故事事件', proposal: '原始提案' } as const
 export type TraceKind = keyof typeof kinds
 interface Choice { id: string; title: string; revision: number; archived: boolean }
-interface Location { kind: TraceKind; id: string | null; versionId?:string }
+export interface TraceLocation { kind: TraceKind; id: string | null; versionId?:string }
 interface Version {
   id: string; source: string; transactionId: string; revision: number | null
   proposalId: string | null; verified: boolean; createdAt: number; fields: string | null
@@ -21,6 +21,7 @@ interface Trace {
   selectedId: string | null; current: string | null; versions: Version[]; links: Link[]
 }
 interface Props {
+  initial?: TraceLocation
   projectId: string; documentId: string
   onOpen: (kind: TraceKind, id: string, stillSelected:()=>boolean) => Promise<void>
   onJump?: (target: UsageTarget, stillSelected:()=>boolean) => void
@@ -75,9 +76,9 @@ function sameLink(a:Link,b:Link) {
     a.targetKind===b.targetKind && a.workId===b.workId && a.archived===b.archived
 }
 
-export function TraceDesk({projectId,documentId,onOpen,onJump,canJump}:Props) {
-  const [place,setPlace]=useState<Location>({kind:'entity',id:null})
-  const [back,setBack]=useState<Location[]>([])
+export function TraceDesk({initial,projectId,documentId,onOpen,onJump,canJump}:Props) {
+  const [place,setPlace]=useState<TraceLocation>(initial ?? {kind:'entity',id:null})
+  const [back,setBack]=useState<TraceLocation[]>([])
   const [trace,setTrace]=useState<Trace>()
   const [error,setError]=useState('')
   const [attempt,retry]=useState(0)
@@ -87,7 +88,7 @@ export function TraceDesk({projectId,documentId,onOpen,onJump,canJump}:Props) {
   useEffect(()=>{
     if(trace && place.versionId) selectedVersion.current?.focus()
   },[trace,place.versionId])
-  async function read(where:Location) {
+  async function read(where:TraceLocation) {
     const next=await invoke<Trace>('worldbook_trace',{projectId,documentId,kind:where.kind,id:where.id})
     if(next.projectId!==projectId||next.documentId!==documentId||next.kind!==where.kind||
        (where.id!==null && next.selectedId!==where.id)||
@@ -97,7 +98,11 @@ export function TraceDesk({projectId,documentId,onOpen,onJump,canJump}:Props) {
   useEffect(()=>{
     const number=++ticket.current
     setTrace(undefined);setError('');setChecking(false)
-    read(place).then(next=>{if(number===ticket.current)setTrace(next)}).catch(e=>{if(number===ticket.current)setError(explain(e))})
+    read(place).then(next=>{
+      if(number!==ticket.current)return
+      setTrace(next)
+      if(place.versionId && !next.versions.some(v=>v.id===place.versionId && v.verified))setError('指定的封存版本无法核对。')
+    }).catch(e=>{if(number===ticket.current)setError(explain(e))})
     return ()=>{++ticket.current}
   },[projectId,documentId,place,attempt])
   const duplicateTitles=useMemo(()=>{
@@ -106,7 +111,7 @@ export function TraceDesk({projectId,documentId,onOpen,onJump,canJump}:Props) {
     return duplicates
   },[trace])
   const choice=trace?.choices.find(c=>c.id===trace.selectedId)
-  function navigate(next:Location, remember=true) {
+  function navigate(next:TraceLocation, remember=true) {
     ++ticket.current
     if(remember && trace?.selectedId) setBack(prev=>[...prev,{kind:trace.kind,id:trace.selectedId}])
     setTrace(undefined);setPlace(next)
@@ -131,7 +136,12 @@ export function TraceDesk({projectId,documentId,onOpen,onJump,canJump}:Props) {
       else if(!active.archived)onJump?.(target(projectId,active),stillSelected)
     })
   }
-  const live=choice && !choice.archived && (trace?.kind!=='proposal' || ['proposal','pending'].includes(JSON.parse(trace.current ?? '{}').stage))
+  const canOpen=(record:Trace)=>{
+    const value=JSON.parse(record.current ?? '{}')
+    if(record.kind==='proposal')return ['proposal','pending'].includes(value.stage)
+    return !['event','rule'].includes(record.kind) || value.status==='active'
+  }
+  const live=trace && choice && !choice.archived && canOpen(trace)
   const eventTarget:UsageTarget|undefined=choice ? {id:choice.id,projectId,type:'storyEvent',name:choice.title,workId:null,worldId:null,archived:choice.archived} : undefined
   return <section className="wb-trace" aria-label="版本与来源">
     <header><h2>版本与来源</h2><div className="wb-trace-controls">
@@ -155,7 +165,7 @@ export function TraceDesk({projectId,documentId,onOpen,onJump,canJump}:Props) {
         {live && (trace.kind!=='event' || (onJump && eventTarget && (!canJump || canJump(eventTarget)))) &&
         <button type="button" disabled={checking} onClick={()=>void verify(async (next,stillSelected)=>{
           const fresh=next.choices.find(c=>c.id===choice.id)
-          if(!fresh||fresh.archived)throw new Error('当前档案已经归档。')
+          if(!fresh||fresh.archived||!canOpen(next))throw new Error('当前档案状态已变化，请核对最新记录。')
           if(next.kind==='event' && eventTarget)onJump?.(eventTarget,stillSelected)
           else await onOpen(next.kind,choice.id,stillSelected)
         })}>打开{trace.kind==='proposal'?'提案中心':'当前档案'}</button>}

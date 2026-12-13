@@ -10,6 +10,7 @@ import type { LoreEntity, LoreFields, UsageTarget, WorldbookCommand, WorldbookDa
 type Props = {
   data: WorldbookData
   initialId?: string
+  onTrace?: (id:string,versionId?:string)=>void
   initialLinks?: boolean
   guarded: boolean
   disabled: boolean
@@ -38,7 +39,7 @@ const tabs = [['detail', '档案'], ['links', '关联与引用'], ['history', '�
 const defaults = { query: '', entityType: '', worldId: undefined, workId: null }
 type Filter = Parameters<typeof searchLore>[1]
 
-export function Library({ data, guarded, disabled, readOnly, onDirtyChange, onSubmit, onJump, canJump, initialId, initialLinks }: Props) {
+export function Library({ data, guarded, disabled, readOnly, onDirtyChange, onSubmit, onJump, canJump, onTrace, initialId, initialLinks }: Props) {
   const [filter, setFilter] = useState<Filter>(defaults)
   const [selected, select] = useState(initialId ?? '')
   const [section, setSection] = useState<typeof tabs[number][0]>(initialLinks ? 'links' : 'detail')
@@ -142,6 +143,7 @@ export function Library({ data, guarded, disabled, readOnly, onDirtyChange, onSu
         <div className="wb-heading">
           <div><small>{worldLabel(data, item.worldId)} · {item.entityType}</small><h2>{item.name}</h2></div>
           <span className="wb-confirmed"><Icon name="checkCircle" size={14}/>{item.archived ? '已归档' : '已确认'} · 版本 {item.revision}</span>
+          {onTrace && <button type="button" disabled={guarded} onClick={()=>onTrace(item.id)}>追溯此设定</button>}
           {!readOnly && !item.archived && <button type="button" disabled={guarded} onClick={() => begin(item)}>
             <Icon name="pen" size={14}/>拟定修改</button>}
         </div>
@@ -153,7 +155,7 @@ export function Library({ data, guarded, disabled, readOnly, onDirtyChange, onSu
         {section === 'links' && <LinkPanel key={item.id} data={data} entity={item} readOnly={readOnly || !!item.archived}
           disabled={disabled} onSubmit={onSubmit} onDirtyChange={onDirtyChange}
           onSelect={openEntity} onJump={guarded ? undefined : onJump} canJump={canJump}/>}
-        {section === 'history' && <VersionDesk key={item.id} data={data} entity={item}
+        {section === 'history' && <VersionDesk onTrace={onTrace && !guarded ? versionId=>onTrace(item.id,versionId) : undefined} key={item.id} data={data} entity={item}
           onReuse={readOnly || item.archived ? undefined : fields => begin(item, fields)}/>}
       </>}
     </div>

@@ -11,7 +11,7 @@ export function EventWorkspace(props: EventWorkspaceProps) {
   return <Workspace key={JSON.stringify([props.projectId, props.documentId])} {...props}/>
 }
 
-function Workspace({projectId, documentId, works, onDirtyChange, onClose, initialEventId}: EventWorkspaceProps) {
+function Workspace({projectId, documentId, works, onDirtyChange, onClose, initialEventId, onTrace}: EventWorkspaceProps) {
   const [graph, setGraph] = useState<EventGraph | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -109,6 +109,8 @@ function Workspace({projectId, documentId, works, onDirtyChange, onClose, initia
     </aside>
     {selected ? <div className="ev-detail">
       <div className="ev-fact"><div className="ev-fact-top"><span className="ev-category">{selected.eventCategory}</span>
+        {onTrace && <button type="button" className="ev-text-action" disabled={!writable || eventProtected}
+          onClick={()=>onTrace(selected.id)}>追溯此事件</button>}
         <span className="ev-importance">重要性 {selected.importance}/5</span>
         <button type="button" className="ev-text-action" disabled={!writable}
           onClick={() => edit({kind: 'putEvent', event: selected})}><Icon name="pen" size={14}/>编辑事实</button></div>
