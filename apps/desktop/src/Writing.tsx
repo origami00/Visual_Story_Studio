@@ -125,7 +125,7 @@ export function Writing(props:Props) {
       if (kind==='tree') return <button className="tool" title="新建作品   Ctrl+N" aria-label="添加作品" onClick={create}><Icon name="plus"/></button>
       if (kind==='properties') return <button className="tool" title="切换主题" aria-label="切换主题" onClick={()=>set({light:!prefs.light})}>
         <Icon name={prefs.light?'moon':'sun'} size={15}/></button>
-      if (kind==='preview') return <><button type="button" className="linked-toggle" aria-pressed={linkedViews.linked.has(id)} disabled={!!writer.busy||linkedViews.composing} onClick={()=>linkedViews.toggle(id)}>{linkedViews.linked.has(id)?'返回对照阅读':'联动编辑当前章节'}</button>{linkedViews.linked.has(id)&&<button className="tool" aria-label={focus?'退出专注':'专注当前视图'} onClick={onFocus}><Icon name={focus?'unfocus':'focus'} size={15}/></button>}</>
+      if (kind==='preview') return <><button type="button" className="linked-toggle" aria-pressed={linkedViews.linked.has(id)} disabled={!!writer.busy||linkedViews.composing} onClick={()=>linkedViews.toggle(id)}>{linkedViews.linked.has(id)?'返回对照阅读':'联动编辑当前章节'}</button>{linkedViews.linked.has(id)&&<button className="tool" aria-label={focus?'退出专注':'专注当前视图'} onClick={()=>{if(linkedViews.session.focusPane(id))onFocus()}}><Icon name={focus?'unfocus':'focus'} size={15}/></button>}</>
       if (kind==='history') return <><small>只读预览</small>
         <button className="tool" aria-label="切换主题" title="切换主题" onClick={()=>set({light:!prefs.light})}>
           <Icon name={prefs.light?'moon':'sun'} size={15}/></button></>

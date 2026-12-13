@@ -14,7 +14,7 @@ function fixture(){
 }
 it('binds one Writer field alias while each view retains its own textarea',()=>{
  const f=fixture();expect(f.field.current).toBe(f.primary);expect(f.second.readOnly).toBe(true)
- expect(f.session.activate(f.second)).toBe(true);expect(f.field.current).toBe(f.second);expect(f.primary.readOnly).toBe(true)
+ expect(f.session.focusPane('other-pane')).toBe(true);expect(f.field.current).toBe(f.second);expect(f.primary.readOnly).toBe(true)
  f.session.beforeInput(f.second,'insertText');f.second.value='来自联动视图';f.session.edit(f.second,f.second.value)
  expect(f.writes).toEqual(['来自联动视图']);f.paint();expect(f.primary.value).toBe(f.second.value)
  f.session.detach(f.second);expect(f.field.current).toBe(f.primary);expect(f.current.text).toBe('来自联动视图')
@@ -31,6 +31,8 @@ it('rejects old document, chapter, revision and view bindings without guessing b
 })
 it('pins composition ownership even when another readonly view receives focus',()=>{
  const f=fixture();f.session.enable();f.session.composition(f.second,true)
+ expect(f.session.key(f.second,{code:'KeyS',ctrlKey:true,metaKey:false,altKey:false,shiftKey:false,isComposing:true})).toBe(true)
+ expect(f.session.beforeInput(f.second,'historyUndo')).toBe(false);expect(f.writes).toEqual([])
  expect(f.compose).toBe(true);expect(f.field.current).toBe(f.second);expect(f.session.activate(f.primary)).toBe(false)
  f.second.value='组词完成';f.session.edit(f.second,f.second.value);f.session.composition(f.second,false)
  expect(f.compose).toBe(false);expect(f.writes.at(-1)).toBe('组词完成');f.paint()
@@ -64,4 +66,12 @@ it('bounds retained undo deltas and rejects a changed base rather than applying 
  h.record('','甲乙','one','insertFromPaste',sel,sel);h.record('甲乙','甲乙丙丁','two','insertFromPaste',sel,sel);h.record('甲乙丙丁','甲乙丙丁戊己','one','insertFromPaste',sel,sel)
  expect(h.step('甲乙丙丁戊己')?.text).toBe('甲乙丙丁');expect(h.step('甲乙丙丁')?.text).toBe('甲乙');expect(h.step('甲乙')).toBeUndefined()
  h.record('甲','乙','one','insertFromPaste',sel,sel);expect(h.step('外部变化')).toBeUndefined()
+})
+
+it('keeps a final composition input arriving after compositionend in the same undo step',()=>{
+ const history=new LinkedHistory(),selection={start:3,end:3}
+ history.record('old','old灯','one','composition',selection,{start:4,end:4},1)
+ history.record('old灯','old灯塔','one','insertFromComposition',{start:4,end:4},{start:5,end:5},2)
+ expect(history.step('old灯塔')?.text).toBe('old')
+ expect(history.step('old')).toBeUndefined()
 })

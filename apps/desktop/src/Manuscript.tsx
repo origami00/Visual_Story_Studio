@@ -4,7 +4,7 @@ import {difference,mapOffset} from './linkedViews/history'
 export interface ManuscriptControl {
  activate:(area:HTMLTextAreaElement)=>boolean
  beforeInput:(area:HTMLTextAreaElement,kind:string)=>boolean
- change:(area:HTMLTextAreaElement,text:string)=>void
+ change:(area:HTMLTextAreaElement,text:string,kind?:string)=>void
  key:(area:HTMLTextAreaElement,event:{code:string;ctrlKey:boolean;metaKey:boolean;altKey:boolean;shiftKey:boolean;isComposing:boolean})=>boolean
 }
 
@@ -226,7 +226,7 @@ export function Manuscript({ id, view, value, onChange, onComposition, onCursor,
       onFocus={event=>{control?.activate(event.currentTarget)}}
       onKeyDownCapture={event=>{if(control?.key(event.currentTarget,event.nativeEvent)){event.preventDefault();event.stopPropagation()}}}
       onChange={event => {
-        if (field.current === event.currentTarget){if(control)control.change(event.currentTarget,event.currentTarget.value);else onChange(event.currentTarget.value)}
+        if (field.current === event.currentTarget){if(control)control.change(event.currentTarget,event.currentTarget.value,(event.nativeEvent as InputEvent).inputType);else onChange(event.currentTarget.value)}
       }} />
     <div ref={mirror} className="prose mirror" aria-hidden="true" />
   </div>

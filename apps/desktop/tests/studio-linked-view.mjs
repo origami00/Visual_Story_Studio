@@ -9,7 +9,7 @@ await runStudio(async({page,open,schema,commands})=>{
  const linked=()=>page.getByRole('textbox',{name:'联动正文',exact:true})
  const menu=async(title,item)=>{await button(title).click();await page.getByRole('menuitem',{name:item,exact:true}).click()}
  const settle=async()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
- await page.evaluate(()=>{
+ const installProof=async()=>page.evaluate(()=>{
   const invoke=window.__TAURI_INTERNALS__.invoke
   window.linkedProof={saves:[],results:[],failures:[]}
   window.__TAURI_INTERNALS__.invoke=async(command,args)=>{
@@ -18,6 +18,7 @@ await runStudio(async({page,open,schema,commands})=>{
    catch(error){window.linkedProof.failures.push({command,error:String(error)});throw error}
   }
  })
+ await installProof()
  const text=Array.from({length:220},(_,i)=>`第${i+1}段　灯塔🌊照着海面，记下独立位置。`).join('\n\n')
  await main().fill(text);await main().press('ControlOrMeta+s')
  await page.waitForFunction(()=>window.linkedProof.results.length>0)
@@ -70,6 +71,17 @@ await runStudio(async({page,open,schema,commands})=>{
  const local=await linked().inputValue();await linked().press('ControlOrMeta+End');await linked().pressSequentially('窄屏补写');await settle()
  assert.equal(await linked().inputValue(),local+'窄屏补写')
  await page.setViewportSize({width:1580,height:940});await settle();assert.equal(await main().inputValue(),await linked().inputValue())
+ // A real chapter command retires both old DOM generations; the linked view follows only the new source.
+ const firstChapterText=await main().inputValue(),retiredChapter=await linked().elementHandle()
+ await button('新建章节').click();await page.getByLabel('章节名称',{exact:true}).fill('联动第二章');await page.getByLabel('章节名称',{exact:true}).press('Enter')
+ await page.waitForFunction(()=>document.querySelector('textarea[aria-label="正文"]')?.value==='')
+ assert.equal(await retiredChapter.evaluate(area=>area.isConnected),false)
+ await retiredChapter.evaluate(area=>area.dispatchEvent(new InputEvent('input',{bubbles:true,data:'旧章事件'})))
+ await linked().click();await linked().pressSequentially('只属于第二章的文字🌊')
+ const secondChapter=await linked().getAttribute('data-document'),secondChapterText=await linked().inputValue()
+ await linked().press('ControlOrMeta+s');await page.waitForFunction(id=>window.linkedProof.results.at(-1)?.request.chapterId===id,secondChapter)
+ await button('第一章').click();await page.waitForFunction(text=>document.querySelector('textarea[aria-label="正文"]')?.value===text,firstChapterText)
+ assert.equal(await linked().inputValue(),firstChapterText)
  // Removing the editable view transfers the alias, preserving the sole dirty session.
  await page.locator('[data-kind=preview] .desk-label').click();await page.getByRole('menuitem',{name:'关闭区域',exact:true}).click()
  await button('确认关闭').click();await linked().waitFor({state:'detached'})
@@ -83,7 +95,7 @@ await runStudio(async({page,open,schema,commands})=>{
  assert.ok(other);await page.getByLabel('当前作品',{exact:true}).selectOption(other);await linked().waitFor({state:'detached'})
  assert.equal(await old.evaluate(area=>area.isConnected),false);await old.evaluate(area=>area.dispatchEvent(new InputEvent('input',{bubbles:true,data:'旧视图事件'})))
  await page.getByLabel('当前作品',{exact:true}).selectOption(origin);await page.waitForFunction(text=>document.querySelector('textarea[aria-label="正文"]')?.value===text,retained)
- await open();await main().waitFor();assert.equal(await main().inputValue(),retained)
+ await open();await main().waitFor();assert.equal(await main().inputValue(),retained);await installProof()
  // Another genuine native commit advances SQLite while this one Writer retains its old revision.
  await button('联动编辑当前章节').click();await linked().click()
  const external='磁盘上的较新正文。灯塔🌊仍在。'
@@ -97,8 +109,11 @@ await runStudio(async({page,open,schema,commands})=>{
  assert.equal(await linked().inputValue(),unsaved)
  const proof=await page.evaluate(async()=>{const api=window.__TAURI_INTERNALS__.invoke,p=await api('list_projects',{}),project=await api('refresh_project',{projectId:p[0].id});return {project,external:window.externalProof,failures:window.linkedProof.failures}})
  const actual=proof.project.works.find(w=>w.documentId===proof.external.request.documentId)
+ assert.equal(actual.chapters.find(c=>c.id===secondChapter).text,secondChapterText)
  assert.equal(actual.revision,proof.external.revision);assert.equal(actual.chapters.find(c=>c.id===proof.external.request.chapterId).text,external)
  assert.ok(proof.failures.some(x=>x.command==='save_document'&&x.error==='REVISION_CONFLICT'))
+ const storage=await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))
+ assert.ok(!storage.includes(unsaved)&&!storage.includes(retained),'layout/preferences never persist manuscript text')
  await page.screenshot({path:'/tmp/vss-linked-view-studio.png'})
  await page.evaluate(()=>window.synthetic.close());await page.getByRole('dialog',{name:'正文还没有保存',exact:true}).waitFor();await button('放弃修改…').click();await button('确认放弃并关闭').click();await page.waitForFunction(()=>window.synthetic.closed)
  await open();assert.equal(await main().inputValue(),external)

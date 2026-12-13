@@ -57,17 +57,18 @@ export class LinkedSession {
   const changed=this.activePane!==binding.pane||this.host.field.current!==area
   this.activePane=binding.pane;this.host.field.current=area;this.reconcile();if(changed)this.host.changed();return true
  }
+ focusPane(pane:string){const binding=[...this.bindings.values()].find(b=>b.pane===pane);if(!binding||!this.activate(binding.area))return false;binding.area.focus({preventScroll:true});return true}
  beforeInput(area:HTMLTextAreaElement,kind:string){
   if(!this.activate(area)){this.host.notice('该视图已变化或输入尚未完成，已停止旧视图写入。请回到当前正文后重试。');return false}
   const binding=this.bindings.get(area)!
   binding.kind=kind;binding.selection=selection(area)
-  if(this.enabled&&!this.owner&&(kind==='historyUndo'||kind==='historyRedo')){this.undo(area,kind==='historyRedo');return false}
+  if(this.enabled&&(kind==='historyUndo'||kind==='historyRedo')){this.undo(area,kind==='historyRedo');return false}
   return true
  }
- edit(area:HTMLTextAreaElement,text:string){
+ edit(area:HTMLTextAreaElement,text:string,kind?:string){
   if(!this.activate(area))return false
   const binding=this.bindings.get(area)!,before=this.source!.text
-  if(this.enabled&&!this.owner)this.history.record(before,text,binding.pane,binding.kind,binding.selection??selection(area),selection(area))
+  if(this.enabled&&!this.owner)this.history.record(before,text,binding.pane,kind||binding.kind,binding.selection??selection(area),selection(area))
   this.host.change(text)
   const current=this.host.current();if(current){this.source=current;binding.source=current}
   binding.selection=undefined;binding.kind='';return true
@@ -89,6 +90,7 @@ export class LinkedSession {
   this.reconcile();this.host.changed()
  }
  key(area:HTMLTextAreaElement,event:{code:string;ctrlKey:boolean;metaKey:boolean;altKey:boolean;shiftKey:boolean;isComposing:boolean}){
+  if((this.owner||event.isComposing)&&(event.ctrlKey||event.metaKey)&&['KeyS','KeyF','KeyH'].includes(event.code))return true
   if(this.owner||event.isComposing||!this.enabled||event.altKey||!(event.ctrlKey||event.metaKey)||!['KeyZ','KeyY'].includes(event.code))return false
   if(!event.isComposing&&!this.owner)this.undo(area,event.code==='KeyY'||event.shiftKey)
   return true

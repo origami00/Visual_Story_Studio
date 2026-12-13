@@ -22,7 +22,8 @@ export class LinkedHistory {
   if(before===after)return
   this.entries.splice(this.cursor)
   const patch=difference(before,after),last=this.entries.at(-1)
-  if(last&&kind==='insertText'&&last.kind===kind&&last.pane===pane&&at-last.at<750&&!patch.removed&&!last.removed&&patch.start===last.start+last.inserted.length){last.inserted+=patch.inserted;last.after=result;last.at=at}
+  if(last&&last.kind==='composition'&&['insertCompositionText','insertFromComposition'].includes(kind)&&last.pane===pane&&at-last.at<750&&patch.start>=last.start&&patch.start+patch.removed.length<=last.start+last.inserted.length){const offset=patch.start-last.start;last.inserted=last.inserted.slice(0,offset)+patch.inserted+last.inserted.slice(offset+patch.removed.length);last.after=result;last.at=at}
+  else if(last&&kind==='insertText'&&last.kind===kind&&last.pane===pane&&at-last.at<750&&!patch.removed&&!last.removed&&patch.start===last.start+last.inserted.length){last.inserted+=patch.inserted;last.after=result;last.at=at}
   else this.entries.push({...patch,pane,kind,before:selection,after:result,at})
   let size=this.entries.reduce((n,e)=>n+e.removed.length+e.inserted.length,0)
   while(this.entries.length&&(size>this.budget||this.entries.length>this.limit)){const removed=this.entries.shift()!;size-=removed.removed.length+removed.inserted.length}

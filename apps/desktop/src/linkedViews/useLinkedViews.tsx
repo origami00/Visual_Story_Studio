@@ -24,7 +24,7 @@ interface Props {session:LinkedSession;source:Source;pane:string;field:RefObject
 export function SessionManuscript({session,source,pane,field,fontSize,layoutKey,onCursor,label='正文'}:Props){
  useLayoutEffect(()=>{const area=field.current!;session.bind(pane,area,source);return()=>session.detach(area)},[session,field,source.chapterId,source.view])
  useLayoutEffect(()=>{if(field.current)session.paint(field.current,source)})
- const control:ManuscriptControl={activate:area=>session.activate(area),beforeInput:(area,kind)=>session.beforeInput(area,kind),change:(area,value)=>{session.edit(area,value)},key:(area,event)=>session.key(area,event)}
+ const control:ManuscriptControl={activate:area=>session.activate(area),beforeInput:(area,kind)=>session.beforeInput(area,kind),change:(area,value,kind)=>{session.edit(area,value,kind)},key:(area,event)=>session.key(area,event)}
  return <Manuscript key={source.view} id={source.chapterId} view={source.view} field={field} value={source.text} fontSize={fontSize}
   label={label} control={control} onChange={()=>{}} onComposition={active=>{if(field.current)session.composition(field.current,active)}} onCursor={onCursor} layoutKey={layoutKey}/>
 }
