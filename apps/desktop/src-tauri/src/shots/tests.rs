@@ -69,7 +69,21 @@ impl Scene {
         }
     }
     fn run(&mut self, r: &Request) -> Result<Graph, String> {
-        mutate(&mut self.f.db, &self.f.project, &self.f.actor, r)
+        mutate(
+            &mut self.f.db,
+            &self.f.project,
+            &self.f.actor,
+            r,
+            |tx, a, v| {
+                crate::asset_library::fixture::pin_version(
+                    tx,
+                    self.f.root.path(),
+                    &self.f.project,
+                    a,
+                    v,
+                )
+            },
+        )
     }
 }
 #[test]
@@ -225,4 +239,72 @@ fn chromium_transport() {
             Err(e) => json!({"id":msg["id"],"error":e}),
         });
     }
+}
+
+#[test]
+fn shot_holds_distinct_new_versions_once_and_preserves_existing_offline_roles() {
+    use sha2::{Digest, Sha256};
+    let mut scene = Scene::new();
+    let bytes = b"synthetic continuity notes";
+    let hash = format!("{:x}", Sha256::digest(bytes));
+    let rel = format!("assets/vss-{hash}.bin");
+    let file = scene.f.root.path().join(&rel);
+    let asset = id();
+    let version = id();
+    scene.f.db.execute("INSERT INTO assets(id,project_id,asset_type,file_name,relative_path,mime_type,file_size,hash,availability_status,created_at,updated_at)
+        VALUES(?1,?2,'attachment','notes.bin',?3,'application/octet-stream',?4,?5,'available',1,1)",
+        params![asset,scene.f.project,rel,bytes.len() as i64,hash]).unwrap();
+    scene.f.db.execute("INSERT INTO asset_library_items(asset_id,project_id,title,created_at,updated_at) VALUES(?1,?2,'合成笔记',1,1)",params![asset,scene.f.project]).unwrap();
+    scene.f.db.execute("INSERT INTO asset_library_versions(id,asset_id,project_id,file_asset_id,version_no,source_name,created_at) VALUES(?1,?2,?3,?2,1,'notes.bin',1)",params![version,asset,scene.f.project]).unwrap();
+    let mut shot = scene.shot();
+    let pin = |role: &str| Pin {
+        asset_id: asset.clone(),
+        version_id: version.clone(),
+        usage_role: role.into(),
+    };
+    shot.pins = vec![pin("场记"), pin("连续性")];
+    let request = scene.req(Action::Put {
+        shot: Box::new(shot.clone()),
+    });
+    assert!(scene.run(&request).is_err());
+    assert_eq!(scene.graph().revision, 0);
+    std::fs::write(&file, bytes).unwrap();
+    let mut reads = 0;
+    let result = mutate(
+        &mut scene.f.db,
+        &scene.f.project,
+        &scene.f.actor,
+        &request,
+        |db, a, v| {
+            reads += 1;
+            crate::asset_library::fixture::pin_version(
+                db,
+                scene.f.root.path(),
+                &scene.f.project,
+                a,
+                v,
+            )
+        },
+    )
+    .unwrap();
+    assert_eq!(reads, 1);
+    assert_eq!(result.shots[0].pins.len(), 2);
+    std::fs::remove_file(file).unwrap();
+    scene.f.reopen();
+    assert_eq!(scene.run(&request).unwrap().revision, 1);
+    shot.title = "调整场次标题".into();
+    scene
+        .run(&scene.req(Action::Put {
+            shot: Box::new(shot.clone()),
+        }))
+        .unwrap();
+    shot.pins.push(pin("交付副本"));
+    assert!(
+        scene
+            .run(&scene.req(Action::Put {
+                shot: Box::new(shot)
+            }))
+            .is_err()
+    );
+    assert_eq!(scene.graph().revision, 2);
 }

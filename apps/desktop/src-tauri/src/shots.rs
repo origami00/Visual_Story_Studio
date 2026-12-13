@@ -226,11 +226,12 @@ pub(crate) fn read(db: &Connection, p: &str, w: &str) -> Result<Graph, String> {
     Ok(g)
 }
 
-pub(crate) fn mutate(
+pub(crate) fn mutate<VersionPin>(
     db: &mut Connection,
     p: &str,
     actor: &str,
     r: &Request,
+    mut pin_version: impl FnMut(&Connection, &str, &str) -> Result<VersionPin, String>,
 ) -> Result<Graph, String> {
     let target = match &r.action {
         Action::Put { shot } => &shot.id,
@@ -255,7 +256,7 @@ pub(crate) fn mutate(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sql_error)?;
     let graph = store::load(&tx, p, &r.work_id)?;
-    let context:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM documents WHERE id=? AND work_id=? AND deleted_at IS NULL)",
+    let context:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM documents WHERE id=? AND work_id=? AND deleted_at IS NULL AND status<>'archived')",
         params![r.document_id,r.work_id],|r|r.get(0)).map_err(sql_error)?;
     if !context {
         return Err(SCOPE.into());
@@ -277,12 +278,21 @@ pub(crate) fn mutate(
     let index = graph.shots.iter().position(|s| &s.id == target);
     let old = index.map(|i| &graph.shots[i]);
     let now = ids::now_ms();
+    let mut held = Vec::new();
     match &r.action {
         Action::Put { shot } => {
             if !shot.valid() {
                 return Err(INVALID.into());
             }
             shot.validate_references(&graph, old)?;
+            let mut checked = HashSet::new();
+            for pin in &shot.pins {
+                if old.is_none_or(|previous| !previous.pins.contains(pin))
+                    && checked.insert((&pin.asset_id, &pin.version_id))
+                {
+                    held.push(pin_version(&tx, &pin.asset_id, &pin.version_id)?);
+                }
+            }
             store::put(&tx, p, &r.work_id, shot, now)?;
         }
         Action::Remove { id } => {
@@ -316,5 +326,6 @@ pub(crate) fn mutate(
         result:json!({"revision":after.revision}),forward:json!({"action":r.action,"revision":after.revision}),
         inverse:json!({"shot":old,"beforeId":index.and_then(|i|graph.shots.get(i+1)).map(|s|&s.id)}),group:ids::new_id()?
     })?;
+    drop(held);
     Ok(after)
 }

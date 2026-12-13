@@ -11,7 +11,7 @@ use crate::{
     ids,
     save::{Command, Effect, sql_error},
 };
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::json;
 use types::{Edit, Receipt};
 
@@ -52,32 +52,13 @@ pub(crate) fn preview(
     tx.commit().map_err(sql_error)?;
     Ok(preview)
 }
-pub(crate) fn image_for_new_atlas(
-    db: &Connection,
-    project: &str,
-    request: &Request,
-) -> Result<Option<(String, String)>, String> {
-    let Edit::CreateAtlas { map_id, .. } = &request.edit else {
-        return Ok(None);
-    };
-    db.query_row(
-        "SELECT asset_id,asset_version_id FROM image_maps WHERE project_id=?1 AND id=?2",
-        params![project, map_id],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )
-    .optional()
-    .map_err(sql_error)?
-    .ok_or_else(|| MISSING.into())
-    .map(Some)
-}
-
-pub(crate) fn commit(
+pub(crate) fn commit<Pin>(
     db: &mut Connection,
     project: &str,
     actor: &str,
     document_id: &str,
     request: Request,
-    verified_frame: Result<Option<(String, String)>, String>,
+    pin_image: impl FnOnce(&Connection, &str, &str) -> Result<Pin, String>,
 ) -> Result<Response, String> {
     if request.project_id != project
         || !ids::valid_id(document_id)
@@ -132,11 +113,10 @@ pub(crate) fn commit(
         tx.commit().map_err(sql_error)?;
         return Ok(Response { receipt, data });
     }
-    let verified_frame = verified_frame?;
     let work_matches: bool = tx
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id
-         WHERE d.id=?1 AND w.id=?2 AND w.project_id=?3)",
+         WHERE d.id=?1 AND w.id=?2 AND w.project_id=?3 AND d.deleted_at IS NULL AND d.status<>'archived' AND w.deleted_at IS NULL AND w.archived_at IS NULL)",
             params![document_id, request.work_id, project],
             |row| row.get(0),
         )
@@ -149,9 +129,18 @@ pub(crate) fn commit(
         return Err(CONFLICT.into());
     }
     let now = ids::now_ms();
-    let frame = verified_frame
-        .as_ref()
-        .map(|(a, b)| (a.as_str(), b.as_str()));
+    let frame = match &request.edit {
+        Edit::CreateAtlas { map_id, .. } => {
+            let map = before
+                .maps
+                .iter()
+                .find(|m| m.id == *map_id)
+                .ok_or(MISSING)?;
+            Some((map.asset_id.as_str(), map.asset_version_id.as_str()))
+        }
+        _ => None,
+    };
+    let held = frame.map(|(a, v)| pin_image(&tx, a, v)).transpose()?;
     let change = changes::apply(
         &before,
         &tx,
@@ -172,5 +161,6 @@ pub(crate) fn commit(
         result:json!(receipt),forward:json!({"edit":request.edit,"previousSnapshot":receipt.previous_snapshot,"snapshot":receipt.snapshot}),
         inverse:change.prior,group:ids::new_id()?,
     })?;
+    drop(held);
     Ok(Response { receipt, data })
 }
