@@ -62,6 +62,7 @@ export function useWriter() {
   const pendingPlanning = useRef(false)
   const quitConfirmed = useRef(false)
   const close = useRef<() => void>(() => {})
+  const externalClose = useRef<(() => void) | null>(null)
 
   // Read the candidate once per editor binding. A later text commit retires
   // it; no history scan needs to run on each keystroke or idle save.
@@ -122,7 +123,7 @@ export function useWriter() {
     setWork(selected)
     setSaving(selected ? { status: 'clean', revision: selected.revision } : fresh)
     if (!selected || !item) return
-    rememberChapter(next.id, selected.id, item.id)
+    rememberChapter(next.id, selected.documentId, item.id)
     const write = (text:string, revision:number, commandId:string) =>
       native.save(next.id, selected.documentId, item.id, text, revision, commandId)
     const checkReceipt = (text:string, revision:number, commandId:string, previous:string) =>
@@ -145,7 +146,7 @@ export function useWriter() {
   }
   function updateWork(current: Session, updated: Work) {
     current.work = updated
-    current.project = { ...current.project, works: current.project.works.map(w => w.id === updated.id ? updated : w) }
+    current.project = { ...current.project, works: current.project.works.map(w => w.documentId === updated.documentId ? updated : w) }
     setWork(updated)
     setProject(current.project)
   }
@@ -301,7 +302,7 @@ export function useWriter() {
     const updated = await native.refreshProject(current.project.id)
     if (session.current !== current || current.saver && current.saver.state.status !== 'clean')
       throw new Error('当前项目已变化，请重新打开核对。')
-    const selected = updated.works.find(w => w.id === current.work?.id)
+    const selected = updated.works.find(w => w.documentId === current.work?.documentId)
     const next = selected ?? lastWork(updated)
     if (selected && current.work && selected.revision===current.work.revision &&
         selected.documentId===current.work.documentId) {
@@ -320,13 +321,13 @@ export function useWriter() {
       return true
     }, after)
   }
-  function select(workId:string, after:()=>void) {
+  function select(documentId:string, after:()=>void) {
     return run('正在切换作品', async () => {
       const current = session.current
       if (!current || !await flush()) return false
-      const next = current.project.works.find(w => w.id === workId)
+      const next = current.project.works.find(w => w.documentId === documentId)
       if (!next) throw new Error('作品已不可用。')
-      if (current.work?.id !== next.id) choose(current.project, next)
+      if (current.work?.documentId !== next.documentId) choose(current.project, next)
       return true
     }, after)
   }
@@ -358,7 +359,7 @@ export function useWriter() {
         throw new Error('未能确认章节修改。请保留当前输入，重新打开项目核实。')
       }
       const keep = ['move','rename','archive'].includes(action.kind) && id !== current.chapterId
-      const updated = { ...current.project, works:current.project.works.map(w=>w.id===previous.id?result.work:w) }
+      const updated = { ...current.project, works:current.project.works.map(w=>w.documentId===previous.documentId?result.work:w) }
       choose(updated, result.work, keep ? current.chapterId : result.selectedId)
       retry.current = null
       if (action.kind==='archive') setMessage('章节已移入回收站，可从章节目录恢复。')
@@ -399,7 +400,7 @@ export function useWriter() {
     if (current !== session.current || updated.id !== previous.id || updated.documentId !== previous.documentId ||
         updated.revision !== previous.revision + delta || !updated.chapters.some(c => c.id === selectedId && !c.archived))
       throw new Error('正文版本已变化。请保留输入并重开项目核实结果。')
-    choose({ ...current.project, works:current.project.works.map(w=>w.id===previous.id?updated:w) }, updated, selectedId)
+    choose({ ...current.project, works:current.project.works.map(w=>w.documentId===previous.documentId?updated:w) }, updated, selectedId)
   }
 
   function replaceChapters(snapshot: WorkSearchSnapshot, replacement: string, confirmed: WorkSearchCount['chapters']) {
@@ -479,7 +480,7 @@ export function useWriter() {
           updated.chapters.find(c=>c.id===item.id)?.text!==(recovered?draft.text:item.text))
         throw new Error('磁盘状态已发生变化，请重新打开项目核对。')
       const remaining = s.project.drafts!.slice(1)
-      const next = { ...s.project, drafts:remaining, works:s.project.works.map(w=>w.id===updated.id?updated:w) }
+      const next = { ...s.project, drafts:remaining, works:s.project.works.map(w=>w.documentId===updated.documentId?updated:w) }
       choose(next, next.works.find(w=>w.documentId===remaining[0]?.documentId) ?? updated,
         remaining[0]?.chapterId ?? item.id)
       setMessage(recovered ? '已找回草稿。原稿可从版本历史中恢复。' :
@@ -568,6 +569,7 @@ export function useWriter() {
     })
   }
   close.current = () => {
+    if (externalClose.current) { externalClose.current(); return }
     if (quitConfirmed.current) return
     if (transition.current) { queuedExit.current = true; return }
     if (inStory.current) {
@@ -607,7 +609,8 @@ export function useWriter() {
     storyTool, enterStory, closeStory,
     enterOverview, prepareBackups, closeBackups, backups, applyUpgrade, dismissUpgrade, upgrade, reloadProject,
     prepareExport, finishExport, exporting,
-    ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit,
+    ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit, externalClose,
+    openDocument: (action:()=>Promise<void>) => run('正在打开文档',async()=>{ if (!await flush(true)) return false; await action(); return true }),
     checkpoint, historyRefresh, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
     undo: saving.status === 'clean' && reversible?.view===view && reversible.revision===work?.revision ? reversible.action : undefined,
     markHistoryDialog: (open:boolean) => { pendingHistory.current = open },

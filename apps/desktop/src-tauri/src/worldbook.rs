@@ -72,7 +72,15 @@ pub(crate) fn commit(
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sql_error)?;
-    if let Some(data) = command.replay(&tx)? {
+    let target = match &request.edit {
+        Edit::SaveWorld { .. } => "world",
+        Edit::SaveRule { .. } => "setting_rule",
+        Edit::Propose { .. } | Edit::RequestReview(_) | Edit::Reject(_) => "lore_proposal",
+        Edit::Confirm(_) => "lore_entity",
+        Edit::Relate { .. } => "lore_relation",
+        Edit::Use { .. } => "lore_usage_link",
+    };
+    if let Some(data) = command.replay_scoped(&tx, document_id, target, None)? {
         let receipt: Receipt = serde_json::from_value(data).map_err(|_| BAD_HISTORY)?;
         if receipt.project_id != project
             || receipt.command_id != request.command_id

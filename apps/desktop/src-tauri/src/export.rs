@@ -75,6 +75,7 @@ pub(crate) struct Options {
 pub(crate) struct Request {
     pub project_id: String,
     pub work_id: String,
+    pub document_id: String,
     pub revision: i64,
     pub chapter_ids: Vec<String>,
     pub options: Options,

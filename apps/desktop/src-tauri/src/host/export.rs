@@ -53,6 +53,7 @@ impl Store {
     fn source(&mut self, request: &Request) -> Result<Work, String> {
         self.active(&request.project_id)?.export_work(
             &request.work_id,
+            &request.document_id,
             request.revision,
             &request.chapter_ids,
         )

@@ -13,7 +13,8 @@ const CONFLICT: &str = "WORK_UPDATED_CONFLICT";
 const SELECT: &str = "
     SELECT w.id, w.name, w.work_type, w.updated_at, w.archived_at,
            (SELECT CASE WHEN count(*)=1 THEN min(d.id) END
-            FROM documents d WHERE d.work_id=w.id AND d.deleted_at IS NULL),
+            FROM documents d WHERE d.work_id=w.id AND d.deleted_at IS NULL
+            AND d.document_type IN ('notes','novel') AND d.format='prose' AND d.editor_type='novel' AND d.assembly_mode='custom'),
            w.description
     FROM works w JOIN projects p ON p.id=w.project_id
     WHERE w.project_id=?1 AND p.deleted_at IS NULL AND w.deleted_at IS NULL";

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useWriter } from './useWriter'
 import { explain, native, type ChapterDialogKind } from './native'
@@ -19,6 +19,10 @@ import { readWritingActivity } from './writingStats/activity'
 import { RecoveryDialog } from './RecoveryDialog'
 import type { StructuralChange } from './historyApi'
 import { deferredDialog } from './deferredDialog'
+import { ScreenplayStudio, type ScriptSnapshot } from './screenplay'
+import { screenplayHost, openScreenplay, createScreenplay } from './screenplay/native'
+import { VariantStudio } from './variants/VariantStudio'
+import { variantNative, type Catalog as VariantCatalog } from './variants/native'
 import './studio.css'
 
 const StructureWorkspace = deferredDialog('故事骨架', () => import('./structure/StructureWorkspace').then(m => m.StructureWorkspace))
@@ -50,6 +54,37 @@ function Studio() {
   const [historyIntent, requestHistory] = useState<'toggle'|'show'|'name'>()
   const annotations = useAnnotations(writer, enterChapter, writer.markHistoryDialog)
   const writingStats = useWritingStats(writer, writer.markHistoryDialog, readWritingActivity)
+  const [script, setScript] = useState<ScriptSnapshot>()
+  const [variantPanel,setVariantPanel] = useState<{workId:string;title:string;catalog:VariantCatalog}>()
+  const [closeScriptRequest, requestScriptClose] = useState(0)
+  const quitFromScript = useRef(false)
+  const scriptCreate = useRef<{workId:string;key:string} | undefined>(undefined)
+  const [createdScripts, setCreatedScripts] = useState<NonNullable<typeof project>['scripts']>([])
+  const scripts = [...(project?.scripts ?? []),...(createdScripts ?? []).filter(d=>project?.works.some(w=>w.id===d.workId) && !project?.scripts?.some(s=>s.documentId===d.documentId))]
+  writer.externalClose.current = (script || variantPanel) ? () => { quitFromScript.current = true; requestScriptClose(n=>n+1) } : null
+  function editScript(documentId?:string) {
+    if (!project || busy || writer.composing.current) return
+    if (!documentId && work && scriptCreate.current?.workId !== work.id) scriptCreate.current={workId:work.id,key:crypto.randomUUID()}
+    void writer.openDocument(async()=>{
+      const snapshot = documentId ? await openScreenplay(project.id,documentId) : work &&
+        await createScreenplay(project.id,work.id,'剧本',scriptCreate.current!.key)
+      if (!snapshot) return
+      if (!documentId) {
+        scriptCreate.current = undefined
+        setCreatedScripts(items=>[...(items ?? []),{documentId:snapshot.documentId,workId:snapshot.workId,title:snapshot.title,kind:'screenplay'}])
+      }
+      quitFromScript.current = false
+      setScript(snapshot)
+    })
+  }
+  function editVariants() {
+    if (!project || !work || busy || writer.composing.current) return
+    void writer.openDocument(async()=>{
+      const catalog=await variantNative.list(project.id,work.id)
+      quitFromScript.current=false
+      setVariantPanel({workId:work.id,title:work.title,catalog})
+    })
+  }
   const draft = project?.drafts?.[0]
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
@@ -129,7 +164,7 @@ function Studio() {
   }
   function create() { open(project?'work':'project') }
   function visit(id: string) {
-    if (work?.id === id) activateEditor()
+    if (work?.documentId === id) activateEditor()
     else void writer.select(id, () => { search(false); activateEditor() })
   }
   function enterChapter() {
@@ -269,13 +304,14 @@ function Studio() {
     function onKey(e:KeyboardEvent) {
       const code=e.code
       const composing = writer.composing.current || e.isComposing || e.keyCode === 229
+      if (script || variantPanel) return
       if (e.ctrlKey && ['KeyR','KeyP','KeyW'].includes(code) || code==='F5') {
         e.preventDefault()
         if (e.ctrlKey && code==='KeyW' && project && !busy && !modal && !composing && !e.repeat && !document.querySelector('dialog[open]'))
           leaveProject()
         return
       }
-      if (modal || busy || !ready || composing ||
+      if (script || modal || busy || !ready || composing ||
         document.querySelector('dialog[open]') || (e.target as HTMLElement)?.closest?.('.menu-list')) return
       let execute:(()=>void)|undefined
       if (code==='F1') execute=help[1].execute
@@ -310,6 +346,20 @@ function Studio() {
     }
   })
 
+  if (variantPanel && project) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
+    <VariantStudio projectId={project.id} workId={variantPanel.workId} title={variantPanel.title} initial={variantPanel.catalog}
+      closeRequest={closeScriptRequest} onClose={()=>{
+        setVariantPanel(undefined)
+        if (quitFromScript.current) {quitFromScript.current=false;void writer.leave('quit')}
+      }}/>
+  </div>
+  if (script) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
+    <ScreenplayStudio key={script.documentId} initial={script} host={screenplayHost} autoSaveMs={1200}
+      closeRequest={closeScriptRequest} onClose={()=>{
+        setScript(undefined)
+        if (quitFromScript.current) { quitFromScript.current=false; void writer.leave('quit') }
+      }}/>
+  </div>
   return <div className={'studio' + (focus?' focused':'')} data-theme={prefs.light?'light':'dark'}
     onPointerDownCapture={e=>{
       if (writer.composing.current && (e.target as HTMLElement).closest('button,select,summary')) {
@@ -336,6 +386,14 @@ function Studio() {
       </nav>}
       {project && <button className="tool backup-entry" aria-label="项目备份" data-testid="open-backup"
         title="项目备份与恢复" disabled={!!busy} onClick={()=>void writer.prepareBackups()}><Icon name="saved" size={15}/></button>}
+      {project && <div className="version-actions">
+        {work && <><button disabled={!!busy || modal} onClick={editVariants}>正文变体</button><button disabled={!!busy || modal} onClick={()=>editScript()}>新建剧本</button></>}
+        {!!scripts.length && <select aria-label="打开剧本" value="" disabled={!!busy || modal}
+          onChange={e=>{if(e.target.value)editScript(e.target.value)}}>
+          <option value="">打开剧本…</option>
+          {scripts.map(item=><option key={item.documentId} value={item.documentId}>{item.title}</option>)}
+        </select>}
+      </div>}
       {work && <div className="version-actions">
         <button data-testid="open-story" onClick={openStory} disabled={!!busy}><Icon name="layers" size={15}/>故事骨架</button>
         <button className="work-export" data-testid="open-export" aria-label="导出作品"
@@ -401,7 +459,7 @@ function Studio() {
     {writer.upgrade && <UpgradeDialog writer={writer} info={writer.upgrade}/>}
     {project && work && writer.storyTool && <StoryWorkspace tool={writer.storyTool} project={project} work={work}
       onClose={writer.closeStory} notice={error||writer.message}
-      onNavigate={(next,nodeId)=>void writer.select(next.id,()=>{
+      onNavigate={(next,nodeId)=>void writer.select(next.documentId,()=>{
         writer.closeStory()
         browse(false)
         search(false)

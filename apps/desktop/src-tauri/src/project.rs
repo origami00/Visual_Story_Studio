@@ -66,6 +66,7 @@ pub struct ProjectView {
     #[serde(flatten)]
     pub summary: Summary,
     pub works: Vec<Work>,
+    pub scripts: Vec<crate::documents::Entry>,
     pub drafts: Vec<crate::checkpoints::Draft>,
 }
 
@@ -319,6 +320,14 @@ impl Project {
     pub fn view(&self) -> Result<ProjectView, String> {
         self.verify()?;
         let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let catalog = crate::documents::list(&tx, self.id())?;
+        let scripts: Vec<_> = catalog
+            .into_iter()
+            .filter(|d| d.kind == "screenplay")
+            .collect();
+        for entry in &scripts {
+            crate::screenplay::get(&tx, self.id(), &entry.document_id)?;
+        }
         let works = manuscripts::list(&tx, self.id())?;
         let mut drafts = Vec::new();
         for work in &works {
@@ -333,6 +342,7 @@ impl Project {
         Ok(ProjectView {
             summary: Summary::from(&self.binding),
             works,
+            scripts,
             drafts,
         })
     }
@@ -448,5 +458,104 @@ impl Project {
         )?;
         self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
         Ok(updated)
+    }
+}
+
+impl Project {
+    pub(crate) fn script(&self, document: &str) -> Result<crate::screenplay::Snapshot, String> {
+        self.verify()?;
+        crate::screenplay::get(&self.db, self.id(), document)
+    }
+    pub(crate) fn create_script(
+        &mut self,
+        work: &str,
+        title: &str,
+        command: &str,
+    ) -> Result<crate::screenplay::Snapshot, String> {
+        self.verify()?;
+        let result = crate::screenplay::create(
+            &mut self.db,
+            &self.binding.id,
+            &self.binding.actor,
+            work,
+            title,
+            command,
+        )?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        Ok(result)
+    }
+    pub(crate) fn save_script(
+        &mut self,
+        request: &crate::screenplay::Request,
+    ) -> Result<crate::screenplay::Receipt, String> {
+        self.verify()?;
+        crate::screenplay::save(&mut self.db, &self.binding.id, &self.binding.actor, request)?;
+        crate::screenplay::check(&mut self.db, &self.binding.id, &self.binding.actor, request)?
+            .ok_or_else(|| "MIGRATION_COMMIT_UNKNOWN".into())
+    }
+    pub(crate) fn check_script(
+        &mut self,
+        request: &crate::screenplay::Request,
+    ) -> Result<Option<crate::screenplay::Receipt>, String> {
+        self.verify()?;
+        crate::screenplay::check(&mut self.db, &self.binding.id, &self.binding.actor, request)
+    }
+}
+
+impl Project {
+    pub(crate) fn variants(&self, work: &str) -> Result<crate::variants::Catalog, String> {
+        self.verify()?;
+        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let result = crate::variants::list(&tx, self.id(), work)?;
+        tx.commit().map_err(save::sql_error)?;
+        Ok(result)
+    }
+    pub(crate) fn variant_history(
+        &self,
+        work: &str,
+        id: &str,
+    ) -> Result<Vec<crate::variants::Version>, String> {
+        self.verify()?;
+        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let result = crate::variants::history(&tx, self.id(), work, id)?;
+        tx.commit().map_err(save::sql_error)?;
+        Ok(result)
+    }
+    pub(crate) fn create_variant(
+        &mut self,
+        request: &crate::variants::Create,
+    ) -> Result<crate::variants::Variant, String> {
+        self.verify()?;
+        let result =
+            crate::variants::create(&mut self.db, &self.binding.id, &self.binding.actor, request)?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        Ok(result)
+    }
+    pub(crate) fn save_variant(
+        &mut self,
+        request: &crate::variants::Edit,
+    ) -> Result<crate::variants::Variant, String> {
+        self.verify()?;
+        let result =
+            crate::variants::save(&mut self.db, &self.binding.id, &self.binding.actor, request)?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        Ok(result)
+    }
+    pub(crate) fn check_variant(
+        &mut self,
+        request: &crate::variants::Edit,
+    ) -> Result<Option<crate::variants::Variant>, String> {
+        self.verify()?;
+        crate::variants::check(&mut self.db, &self.binding.id, &self.binding.actor, request)
+    }
+    pub(crate) fn primary_variant(
+        &mut self,
+        request: &crate::variants::Primary,
+    ) -> Result<crate::variants::Variant, String> {
+        self.verify()?;
+        let result =
+            crate::variants::primary(&mut self.db, &self.binding.id, &self.binding.actor, request)?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        Ok(result)
     }
 }

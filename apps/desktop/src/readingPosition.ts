@@ -19,11 +19,11 @@ export function rememberChapter(projectId: string, workId: string, chapterId: st
 
 export function lastWork(project: Project): Work | null {
   const id = readId(project.id)
-  return project.works.find(work => work.id === id) ?? project.works[0] ?? null
+  return project.works.find(work => work.documentId === id) ?? project.works.find(work => work.id === id) ?? project.works[0] ?? null
 }
 
 export function lastChapter(projectId: string, work: Work): Chapter {
-  const id = readId(projectId, work.id)
+  const id = readId(projectId, work.documentId) ?? readId(projectId, work.id)
   let recent: Chapter | undefined
   for (const chapter of work.chapters) {
     if (chapter.archived) continue

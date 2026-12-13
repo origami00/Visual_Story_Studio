@@ -19,6 +19,25 @@ pub(crate) fn migrate_and_connect(root: &Path, path: &Path, project: &str) -> Co
     connect(path)
 }
 
+pub(crate) fn migrated_memory() -> Connection {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("data/project.sqlite3");
+    std::fs::create_dir(temp.path().join("data")).unwrap();
+    let seed = ids::new_id().unwrap();
+    bootstrap::initialize(temp.path(), &path, &seed, "合成文档源").unwrap();
+    let source = migrate_and_connect(temp.path(), &path, &seed);
+    let mut db = Connection::open_in_memory().unwrap();
+    {
+        let backup = rusqlite::backup::Backup::new(&source, &mut db).unwrap();
+        assert_eq!(backup.step(-1).unwrap(), rusqlite::backup::StepResult::Done);
+    }
+    db.execute_batch(
+        "PRAGMA foreign_keys=ON;PRAGMA recursive_triggers=ON;PRAGMA trusted_schema=OFF;",
+    )
+    .unwrap();
+    db
+}
+
 fn connect(path: &Path) -> Connection {
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
     db.execute_batch(

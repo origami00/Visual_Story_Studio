@@ -46,8 +46,8 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose 
   const [options, setOptions] = useState(loadExportOptions)
   const [folder, setFolder] = useState<ExportFolder | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const request = useMemo(() => ({ projectId, workId: work.id, revision: work.revision, chapterIds: ids, options }),
-    [projectId, work.id, work.revision, ids, options])
+  const request = useMemo(() => ({ projectId, workId: work.id, documentId: work.documentId, revision: work.revision, chapterIds: ids, options }),
+    [projectId, work.id, work.documentId, work.revision, ids, options])
   const query = useMemo(() => ({ request, folder, attempt }), [request, folder, attempt])
   const [answer, setAnswer] = useState<{ query: typeof query; value?: ExportPreview; error?: string }>()
   const [confirmation, setConfirmation] = useState<ExportPreview>()
