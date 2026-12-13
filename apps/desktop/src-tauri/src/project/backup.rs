@@ -203,6 +203,38 @@ fn validate_db(db: &Connection, root: &Path, id: &str, expected: u32) -> Result<
     Ok(())
 }
 
+fn verify_asset_entries(
+    db: &Connection,
+    project: &str,
+    schema: u32,
+    entries: &[Entry],
+) -> Result<(), String> {
+    if schema < 5 {
+        return Ok(());
+    }
+    let files: std::collections::BTreeMap<_, _> = entries
+        .iter()
+        .map(|entry| (entry.path.as_str(), entry))
+        .collect();
+    let mut statement = db
+        .prepare("SELECT relative_path,file_size,hash FROM assets WHERE project_id=?1")
+        .map_err(|_| INVALID)?;
+    let mut rows = statement.query([project]).map_err(|_| INVALID)?;
+    while let Some(asset) = rows.next().map_err(|_| INVALID)? {
+        let path: String = asset.get(0).map_err(|_| INVALID)?;
+        let size: i64 = asset.get(1).map_err(|_| INVALID)?;
+        let hash: String = asset.get(2).map_err(|_| INVALID)?;
+        vss_migration_runner::windows_host::asset_path_components(&path).map_err(|_| INVALID)?;
+        if !files
+            .get(path.as_str())
+            .is_some_and(|file| Some(file.bytes) == u64::try_from(size).ok() && file.sha256 == hash)
+        {
+            return Err("素材文件缺失或与数据库记录的大小、指纹不符，无法完成完整备份。".into());
+        }
+    }
+    Ok(())
+}
+
 impl Project {
     pub(crate) fn check_backup_destination(&self, destination: &FolderGuard) -> Result<(), String> {
         destination.require_creation_access()?;
@@ -299,6 +331,7 @@ impl Project {
         }
         self.authorize(profile)?;
         self.verify()?;
+        verify_asset_entries(&transaction, self.id(), ACTIVE_SCHEMA, &files)?;
         transaction.commit().map_err(|_| FAILED)?;
         files.sort_by(|a, b| a.path.cmp(&b.path));
         let index = Index {
@@ -422,6 +455,7 @@ impl Project {
             .map_err(|_| INVALID)?;
         cancelled(flag)?;
         validate_db(&db, payload.path(), self.id(), index.schema)?;
+        verify_asset_entries(&db, self.id(), index.schema, &index.files)?;
         cancelled(flag)?;
         let marker = read_manifest(&regular(&payload.path().join(MARKER), false)?)?;
         if marker.project_id != self.id() {

@@ -101,7 +101,7 @@ impl SealedAssets {
     }
 }
 
-fn parse_relative(relative: &str) -> Result<Vec<&str>> {
+pub fn parse_relative(relative: &str) -> Result<Vec<&str>> {
     let mut path = relative.split('/');
     if path.next() != Some("assets") {
         return Err(invalid("D09 relative path must be below assets/"));
