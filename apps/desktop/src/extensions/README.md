@@ -10,4 +10,4 @@
 
 合成声明示例见 [extensions-review.vss-extension.json](../../tests/extensions-review.vss-extension.json)。
 
-安装清单和授权记录保存到 Development 配置的 `extensions-v1` 目录。记录包含声明和权限状态，不含章节文本。应用重开后按已保存的配置和当前 VSS 版本检查可用性。
+安装清单和授权记录保存到 Development 配置的 `extensions-v1` 目录。记录仅包含声明和权限状态。应用重开后按已保存的配置和当前 VSS 版本检查可用性。
