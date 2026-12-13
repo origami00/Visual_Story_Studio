@@ -116,6 +116,7 @@ export interface CharacterLocation {
 }
 export interface CharacterProps {
   data: CharacterData
+  loadContext?:(projectId:string,characterId:string)=>Promise<import('./context').PersonalContext>
   initialCharacterId?: string
   initialWorkId?: string
   onCommit?: (request: CharacterCommand) => Promise<CharacterReceipt>

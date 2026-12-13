@@ -147,3 +147,19 @@
 .cast-load h1 { font-size: 18px; color: var(--strong) }
 .cast-load button { padding: 4px 10px; background: var(--raised) }
 .cast-session-note { padding: 6px 12px; color: var(--soft); background: var(--panel) }
+
+.cast-track{display:grid;gap:9px}
+.cast-track-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:7px}
+.cast-track-filters label{display:grid;gap:3px;min-width:0;font-size:.78rem}
+.cast-track select{max-width:100%;min-width:0}
+.cast-track h3{font-size:.93rem;margin:10px 0 0}
+.cast-track article,.cast-asof{display:grid;gap:4px;padding:9px;border:1px solid var(--line);border-radius:5px}
+.cast-track article>button{justify-self:start}
+.cast-track article small{color:var(--soft)}
+.cast-track p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.cast-source{font-size:.78rem}
+.cast-source summary{cursor:pointer}
+.cast-source dl{margin:5px 0}
+.cast-source dl div{display:grid;grid-template-columns:5em minmax(0,1fr);gap:5px}
+.cast-source dd{margin:0;overflow-wrap:anywhere}
+.cast-asof{background:var(--canvas)}

@@ -6,3 +6,6 @@ export const castNative = {
   commit: (documentId: string, request: CharacterCommand) =>
     invoke<{ receipt: CharacterReceipt; data: CharacterData }>('character_commit', { documentId, request }),
 }
+
+export const loadPersonalContext=(projectId:string,characterId:string)=>
+  invoke<import('./context').PersonalContext>('read_character_context',{projectId,characterId})

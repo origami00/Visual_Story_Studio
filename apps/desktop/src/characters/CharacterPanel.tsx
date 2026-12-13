@@ -3,7 +3,7 @@ import { explain } from '../native'
 import { checkReceipt } from './commands'
 import { CharacterWorkspace } from './CharacterWorkspace'
 import { directory, locate } from './directory'
-import { castNative } from './native'
+import { castNative, loadPersonalContext } from './native'
 import type { CharacterCommand, CharacterData, CharacterLocation } from './types'
 
 interface Props {
@@ -63,7 +63,7 @@ export function CharacterPanel({ projectId, documentId, initialCharacterId, onIn
   if (data) return <>
     {!documentId && <p className="cast-session-note">新建作品并打开正文后可以编辑人物档案。</p>}
     {failure && <p className="cast-error" role="alert">{failure}</p>}
-    <CharacterWorkspace data={data} initialCharacterId={initialCharacterId}
+    <CharacterWorkspace data={data} loadContext={loadPersonalContext} initialCharacterId={initialCharacterId}
       onInspect={onInspectLore ? location => void inspect(location) : undefined}
       onCommit={documentId ? commit : undefined}
       onProtectedChange={onProtectedChange}/>
