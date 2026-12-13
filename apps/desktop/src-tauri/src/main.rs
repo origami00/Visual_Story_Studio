@@ -39,6 +39,7 @@ mod maps;
 mod picker;
 mod presentations;
 mod project;
+mod project_search;
 #[cfg(test)]
 mod project_tests;
 mod save;
