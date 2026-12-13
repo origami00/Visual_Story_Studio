@@ -87,6 +87,12 @@ const explanations: Record<string, string> = {
   PROJECT_BUSY: '项目正被占用，请稍后重试。',
   REVISION_CONFLICT: '磁盘上的版本已变化。请先另存当前正文，再打开项目对照。',
   IDEMPOTENCY_KEY_REUSED: '保存记录冲突，已停止写入。请先另存当前正文。',
+  HISTORY_PACK_UNSUPPORTED: '所选检查点的快照格式尚未支持。原始记录保留，请选择已支持的正文、变体或独立剧本版本。',
+  HISTORY_PACK_INVALID: '历史归档副本的内容、摘要或关系校验未通过。请保留原文件与原项目。',
+  HISTORY_PACK_STALE: '归档来源、预览或所选文件已变化，请重新核验并预览。',
+  HISTORY_PACK_BUDGET: '历史包超过当前读取预算，请缩小所选范围；原有历史全部保留。',
+  HISTORY_PACK_CANCELLED: '历史归档任务已取消；项目内历史保持原样。',
+  HISTORY_PACK_CONFIRMATION_REQUIRED: '请先核对归档范围，并明确确认另存副本。',
   HISTORY_INVALID: '历史记录校验失败。原稿已保留，请先备份完整项目目录。',
   HISTORY_NOT_FOUND: '这条记录不属于当前章节或已不可用。请重新打开历史核对。',
 }
