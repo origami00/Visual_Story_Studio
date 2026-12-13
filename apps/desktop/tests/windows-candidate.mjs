@@ -67,7 +67,7 @@ run('node',['tests/studio-analysis.mjs'])
 run('node',['tests/studio-media.mjs'])
 if(mode==='--desktop') {
   // Requires an interactive Windows desktop, WebView2, Python and a fixed NTFS drive.
-  for(const scenario of ['core','editing','chapters','chapter-failure','chapter-layout',
+  for(const scenario of ['core','editing','chapters','chapter-failure','chapter-layout','workspace-windows',
     'history-structure','history-recovery','backup','export','export-scale','export-pdf']) {
     const before=new Set(readdirSync(evidence))
     run('node',['tests/writing-smoke.mjs',exe,evidence,'--'+scenario])
