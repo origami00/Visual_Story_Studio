@@ -12,16 +12,18 @@ import './boards.css'
 type Draft={board:Board|null; baseline:Board|null; undo:Board[]; redo:Board[]}
 const opened=(board:Board|null):Draft=>({board,baseline:board,undo:[],redo:[]})
 const same=(a:Board|null,b:Board|null)=>a===b || JSON.stringify(a)===JSON.stringify(b)
-export function BoardWorkspace(props:BoardWorkspaceProps) {
+type Props = BoardWorkspaceProps & {initialSearch?:{data:BoardGraph;boardId:string;cardId:string}}
+export function BoardWorkspace(props:Props) {
   return <Workspace key={JSON.stringify([props.projectId,props.workId,props.documentId])} {...props}/>
 }
-function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShots}:BoardWorkspaceProps) {
-  const [graph,setGraph]=useState<BoardGraph|null>(null)
-  const [draft,setDraft]=useState<Draft>(opened(null))
-  const [selected,setSelected]=useState('')
+function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShots,initialSearch}:Props) {
+  const [origin]=useState(initialSearch)
+  const [graph,setGraph]=useState<BoardGraph|null>(origin?.data??null)
+  const [draft,setDraft]=useState<Draft>(()=>opened(origin?.data.boards.find(b=>b.id===origin.boardId)??null))
+  const [selected,setSelected]=useState(origin?.cardId??'')
   const [status,setStatus]=useState('')
   const [error,setError]=useState('')
-  const [reading,setReading]=useState(true)
+  const [reading,setReading]=useState(!origin)
   const [attempt,setAttempt]=useState(0)
   const [busy,setBusy]=useState(false)
   const [retry,setRetry]=useState<SaveBoardRequest|null>(null)
@@ -44,18 +46,19 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
   const dirty=!same(draft.board,draft.baseline)
   const guarded=dirty || composing || !!retry || busy || moving || publishing
   const locked=busy || !!retry || conflict || confirm || !!handoff || !!referenceBoard
-  const current=board?.cards.find(c=>c.id===selected)??board?.cards[0]
+  const current=board?.cards.find(c=>c.id===selected)??(origin&&selected===origin.cardId?undefined:board?.cards[0])
   const index=board && current?board.cards.indexOf(current):-1
   useLayoutEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;notify.current?.(false)}},[])
   useLayoutEffect(()=>{notify.current?.(guarded)},[guarded])
   useEffect(()=>{if(closing && !guarded)onClose()},[closing,guarded,onClose])
   useEffect(()=>{
+    if(origin&&attempt===0)return
     let live=true
     setReading(true);setError('')
     readBoards(projectId,workId).then(g=>{if(live){setGraph(g);setDraft(opened(g.boards[0]??null))}})
       .catch(()=>{if(live)setError('无法读取故事板，请重试。')}).finally(()=>{if(live)setReading(false)})
     return ()=>{live=false}
-  },[projectId,workId,attempt])
+  },[projectId,workId,attempt,origin])
   function change(next:Board) {
     if(locked || lock.current)return
     setDraft(s=>!s.board || same(s.board,next)?s:{...s,board:next,undo:[...s.undo.slice(-79),s.board],redo:[]})

@@ -17,9 +17,9 @@ export function BoardInspector({board,graph,workId,selected:card,stored,change,l
       <label>归属<select aria-label="归属" value={board.workId?'work':'project'} disabled={stored || board.cards.some(c=>c.nodeId)} onChange={e=>change({...board,workId:e.target.value==='work'?workId:null})}>
         <option value="work">当前作品</option><option value="project">整个项目</option></select></label></div>
     </fieldset>
-    {card && <fieldset disabled={locked}><legend><Icon name="film" size={15}/>卡片属性</legend>
-      <label>卡片标题<input maxLength={150} value={card.display.title} onChange={e=>update({display:{...card.display,title:e.target.value}})}/></label>
-      <label>{card.display.kind==='shot'?'镜头说明':'笔记内容'}<textarea aria-label={card.display.kind==='shot'?'镜头说明':'笔记内容'} rows={3} maxLength={20000} value={card.display.description}
+    {card && <fieldset data-entity-kind="boardCard" data-entity-id={card.id} disabled={locked}><legend><Icon name="film" size={15}/>卡片属性</legend>
+      <label>卡片标题<input data-search-field="title" maxLength={150} value={card.display.title} onChange={e=>update({display:{...card.display,title:e.target.value}})}/></label>
+      <label>{card.display.kind==='shot'?'镜头说明':'笔记内容'}<textarea data-search-field="description" aria-label={card.display.kind==='shot'?'镜头说明':'笔记内容'} rows={3} maxLength={20000} value={card.display.description}
         onChange={e=>update({display:{...card.display,description:e.target.value}})}/></label>
       <label>作品节点<select aria-label="作品节点" disabled={!board.workId} value={card.nodeId??''} onChange={e=>update({nodeId:e.target.value||null})}>
         <option value="">{board.workId?'无节点关联':'项目级画板'}</option>
@@ -38,7 +38,7 @@ export function BoardInspector({board,graph,workId,selected:card,stored,change,l
             onChange={e=>update({[key]:e.target.valueAsNumber})}/></label>)}</details>
       <button type="button" className="bd-delete" onClick={remove}><Icon name="trash" size={13}/>移除卡片</button>
     </fieldset>}
-    {card && <fieldset disabled={locked}><legend><Icon name="link" size={15}/>画布连线</legend>
+    {card && <fieldset data-entity-kind="boardCard" data-entity-id={card.id} disabled={locked}><legend><Icon name="link" size={15}/>画布连线</legend>
       {!!other.length && <div className="bd-connect"><label>连至卡片<select aria-label="连至卡片" value={chosen.id} onChange={e=>setTarget(e.target.value)}>
         {other.map(c=><option key={c.id} value={c.id}>{c.display.title}</option>)}</select></label>
         <button type="button" onClick={()=>change({...board,connections:[...board.connections,{id:crypto.randomUUID(),sourceId:card.id,

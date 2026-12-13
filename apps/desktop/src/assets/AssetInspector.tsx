@@ -36,11 +36,11 @@ export function AssetInspector({projectId,library,asset,version,selectVersion,ed
     if (target) edit({kind:'addReference',reference:{id:crypto.randomUUID(),assetId:asset.id,
       targetType:target.targetType,targetId:target.id,usageRole:'视觉参考'}})
   }
-  return <aside className="asset-inspector" aria-label="资产详情">
-    <div className="asset-meta-heading"><div><small>{typeName(asset)}</small><h2>{asset.title}</h2></div>
+  return <aside data-entity-kind="assetVersion" data-entity-id={version?.id} className="asset-inspector" aria-label="资产详情">
+    <div className="asset-meta-heading"><div><small>{typeName(asset)}</small><h2 data-search-field="title">{asset.title}</h2></div>
       <button type="button" disabled={!ready} className="ev-text-action" aria-label="编辑资产资料"
         onClick={()=>edit({kind:'updateAsset',id:asset.id,title:asset.title,description:asset.description})}><Icon name="pen" size={15}/></button></div>
-    {asset.description && <p className="asset-description">{asset.description}</p>}
+    {asset.description && <p data-search-field="description" className="asset-description">{asset.description}</p>}
     <div className="asset-large-preview">{canPreview ?
       <AssetImage projectId={projectId} assetId={asset.id} versionId={version?.id} refreshKey={library.revision}
         alt={asset.title+' · '+source}/> : canPlay &&
