@@ -4,6 +4,7 @@
 pub(crate) mod backup;
 mod characters;
 mod events;
+mod export;
 mod history;
 pub(crate) mod structure;
 mod timelines;

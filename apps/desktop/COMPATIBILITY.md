@@ -1,5 +1,16 @@
 # Windows 开发版兼容性记录
 
+## 第四批作品导出
+
+第四批不改变 Development 身份、SQLite 004 和既有迁移字节。前端仍采用项目锁定的工具链，离线安装复用了 48 个包。Rust 的两项新增直接引用在第三批锁文件中已有相同版本、校验和和来源。没有升级 Tauri、React 或 SQLite。
+
+| 直接引用 | 本地锁定版本和许可 | 用途与边界 |
+| --- | --- | --- |
+| crc32fast | 1.5.5，MIT 或 Apache-2.0 | 固定部件 ZIP32 校验值。仅生成新 DOCX、EPUB，拒绝异常内部路径和重复部件，不提供文件解压入口。 |
+| webview2-com | 0.39.1，MIT，仅 Windows | 通过现有 [WebView2 打印到 PDF 流](https://learn.microsoft.com/en-us/microsoft-edge/webview2/how-to/print) 处理离线、转义的阅读稿。使用独立隐藏窗口，限制页面导航、外部资源和输出时限。缺少相应运行时能力时提示失败。 |
+
+应用使用原生选择器持有的目录令牌，无前端任意路径写入接口。目录链和原件在 Windows 本地 NTFS 上核对。预览后更改文件内容会使原替换确认失效。替换原件会生成可恢复的 .bak 副本。详见 [导出说明](EXPORT.md)。
+
 ## 第三批版本历史
 
 P0-06-VERSION-HISTORY 沿用前两批 Tauri 2、Rust、React、pnpm 锁定版本和 Development 身份。仍使用项目级 SQLite 004 及 001–004 原始字节。`revision_subjects` 继续只服务 Revision，正文仍是文档所拥有的独立块。没有 DDL 改动、隐式建表、降级脚本或额外模型依赖。

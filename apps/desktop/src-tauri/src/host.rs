@@ -2,6 +2,7 @@ pub(crate) mod backup;
 pub(crate) mod characters;
 pub(crate) mod diagnostics;
 pub(crate) mod events;
+pub(crate) mod export;
 pub(crate) mod history;
 pub(crate) mod management;
 pub(crate) mod structure;
@@ -29,6 +30,7 @@ pub struct Store {
     pending: Option<(String, FolderGuard)>,
     active: Option<Project>,
     upgrade: Option<management::Upgrade>,
+    export: Option<export::Destination>,
 }
 
 #[derive(Clone)]
@@ -50,6 +52,7 @@ impl Desktop {
             pending: None,
             active: None,
             upgrade: None,
+            export: None,
         }))))
     }
 
@@ -102,6 +105,7 @@ impl Store {
     fn install(&mut self, project: Project) -> Result<ProjectView, String> {
         let view = project.view()?;
         self.upgrade = None;
+        self.export = None;
         self.active = Some(project);
         self.pending = None;
         Ok(view)
@@ -247,6 +251,7 @@ pub async fn close_project(store: State<'_, Desktop>, project_id: String) -> Res
                 return Err("当前项目已变化。".into());
             }
             s.active = None;
+            s.export = None;
             Ok(())
         })
         .await

@@ -26,8 +26,11 @@ export class Autosave {
   private mayHaveBuffer = false;
   private composing = false;
   private disposed = false;
+  // A rejected exit may owe one newer edit its normal checkpoint and idle save.
+  // Keep this decision on the editor, independent of the React dialog's render.
+  private exit?: "flushing" | "blocked" | "deferred";
   private active: Promise<boolean> | undefined;
-  private pending: { text: string; expectedRevision: number; commandId: string } | undefined;
+  private pending: { text: string; expectedRevision: number; commandId: string; discarded?: boolean } | undefined;
 
   constructor(
     initialText: string,
@@ -64,16 +67,18 @@ export class Autosave {
 
   private schedule(): void {
     clearTimeout(this.timer);
-    if (this.active) return;
+    if (this.active || this.exit) return;
     if (this.composing) this.stopStaging();
     else this.queueStage();
     if (!this.pending) {
       const status = this.draft === this.saved && !this.mayHaveBuffer ? "clean" : "dirty";
       if (status !== this.current.status) this.publish({ status, revision: this.current.revision });
     }
-    if (!this.composing && this.current.status !== "clean") {
-      this.timer = setTimeout(() => void this.flush(), this.delayMs);
-    }
+    if (!this.composing && this.current.status !== "clean") this.queueIdleSave();
+  }
+
+  private queueIdleSave() {
+    this.timer = setTimeout(() => void this.flush(), this.delayMs);
   }
 
   private stopStaging() {
@@ -84,7 +89,7 @@ export class Autosave {
   // Unlike the idle save, keep a bounded cadence under continuous input.
   // Never capture the intermediate text owned by an IME.
   private queueStage() {
-    if (!this.checkpoint || this.disposed || this.composing || this.active || this.pending ||
+    if (!this.checkpoint || this.disposed || this.composing || this.active || this.pending || this.exit ||
         this.stageTimer || this.staging || (this.draft === this.saved && !this.mayHaveBuffer)) return;
     this.stageTimer = setTimeout(() => {
       this.stageTimer = undefined;
@@ -122,9 +127,33 @@ export class Autosave {
     return this.staging;
   }
 
+  get awaitingExitDecision(): boolean {
+    return this.exit === "blocked" || this.exit === "deferred";
+  }
+
+  /** A retry consumes any deferred work. A second rejection needs its own decision. */
+  async flushForExit(): Promise<boolean> {
+    if (this.disposed || this.composing) return false;
+    this.exit = "flushing";
+    const saved = await this.flush();
+    if (saved || this.disposed || this.current.status !== "error") this.exit = undefined;
+    else if (this.exit === "flushing") this.exit = "blocked";
+    return saved;
+  }
+
+  cancelExit(): void {
+    if (!this.awaitingExitDecision) return;
+    const resume = this.exit === "deferred";
+    this.exit = undefined;
+    if (resume && !this.disposed && !this.composing && !this.pending) {
+      this.queueStage();
+      this.queueIdleSave();
+    }
+  }
+
   /** False means keep the editor open, including while an IME owns uncommitted text. */
   async flush(): Promise<boolean> {
-    while (!this.disposed && !this.composing) {
+    while (!this.disposed && !this.composing && !this.awaitingExitDecision) {
       clearTimeout(this.timer);
       this.stopStaging();
       if (this.staging) {
@@ -179,10 +208,20 @@ export class Autosave {
         // save.rs reports commit or post-commit failures as MIGRATION_COMMIT_UNKNOWN.
         // A failed retry cannot tell us whether an earlier attempt committed.
         if (!replay && (message === "PROJECT_BUSY" || message === "MIGRATION_SQL_FAILED")) {
+          const superseded = this.pending && !this.pending.discarded && this.pending.text !== this.draft;
           this.pending = undefined;
           if (this.draft === this.saved && !this.mayHaveBuffer) {
             this.publish({ status: "clean", revision: this.current.revision });
             return true;
+          }
+          // schedule() deferred edits to the active flush, which must now report failure.
+          // Resume only the newer draft (including an undo that must retire a checkpoint).
+          if (superseded && !this.disposed) {
+            if (this.exit === "flushing") this.exit = "deferred";
+            else if (!this.composing) {
+              this.queueStage();
+              this.queueIdleSave();
+            }
           }
         }
         this.publish({ status: "error", revision: this.current.revision, error: message });
@@ -203,6 +242,8 @@ export class Autosave {
    * to the exact saved baseline can only retire an available buffer; it
    * never writes the manuscript. A locked disk may keep the previous copy. */
   async abandon(): Promise<boolean> {
+    if (this.exit === "deferred") this.exit = "blocked";
+    if (this.pending) this.pending.discarded = true;
     clearTimeout(this.timer);
     this.stopStaging();
     if (this.staging) await this.staging;
