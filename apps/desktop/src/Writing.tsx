@@ -192,5 +192,5 @@ export function Writing(props:Props) {
     </div>
   }
   return <Desk focus={focus} blocked={blocked} resetKey={reset} render={render} history={props.history} onDialog={writer.markHistoryDialog}
-    taskWindows={{ projectId: project.id, capture: () => windowsApi.list(project.id), restore: restoreTaskWindows }}/>
+    taskWindows={{ projectId: project.id, documentId: work.documentId, capture: () => windowsApi.list(project.id), restore: restoreTaskWindows }}/>
 }

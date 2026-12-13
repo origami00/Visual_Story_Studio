@@ -18,6 +18,7 @@ pub(crate) mod narrative_diagnostics;
 pub(crate) mod node_screenplays;
 pub(crate) mod presentations;
 pub(crate) mod project_search;
+pub(crate) mod project_workspaces;
 pub(crate) mod prompt_tasks;
 pub(crate) mod shots;
 pub(crate) mod structure;

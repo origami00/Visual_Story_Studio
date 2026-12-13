@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { deferredDialog } from './deferredDialog'
 import { Icon } from './Icons'
 import { arrange, leaves, measure, type Node, type View } from './layout'
 import {
@@ -7,7 +8,7 @@ import {
 } from './layoutTemplates'
 import './layoutTemplates.css'
 
-type Props = {
+export type LayoutDialogProps = {
   layouts: Layouts
   bounds: { width: number; height: number }
   warning?: string
@@ -26,7 +27,7 @@ function labels(views: View[]) {
 }
 
 /** Fit the whole tree into the drawing. Stripes mark panes tucked away by the current window. */
-function Diagram({ layout, hidden, bounds }: { layout: Node; hidden: View[]; bounds: Props['bounds'] }) {
+export function Diagram({ layout, hidden, bounds }: { layout: Node; hidden: View[]; bounds: LayoutDialogProps['bounds'] }) {
   const [minWidth, minHeight] = measure(layout)
   const width = Math.max(bounds.width, minWidth), height = Math.max(bounds.height, minHeight)
   const { areas } = arrange(layout, width, height)
@@ -40,7 +41,18 @@ function Diagram({ layout, hidden, bounds }: { layout: Node; hidden: View[]; bou
   </div>
 }
 
-export function LayoutTemplateDialog({ layouts, bounds, warning, readError, taskWindows, save, close }: Props) {
+const ProjectLayouts = deferredDialog('项目工作空间', () => import('./projectWorkspaces/ProjectLayouts').then(m=>m.ProjectLayouts))
+export function LayoutTemplateDialog(props:LayoutDialogProps) {
+  const [project,setProject] = useState(false)
+  const doc=props.taskWindows?.documentId
+  if (project && doc && props.taskWindows) {
+    return <ProjectLayouts key={props.taskWindows.projectId+doc} {...props} controller={props.taskWindows}
+      documentId={doc} onDevice={()=>setProject(false)} onClose={props.close}/>
+  }
+  return <DeviceLayouts {...props} onProject={doc?()=>setProject(true):undefined}/>
+}
+
+function DeviceLayouts({ layouts, bounds, warning, readError, taskWindows, save, close, onProject }: LayoutDialogProps & {onProject?:()=>void}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const composing = useRef(false)
   const [selected, select] = useState(presets[0].name)
@@ -138,6 +150,7 @@ export function LayoutTemplateDialog({ layouts, bounds, warning, readError, task
     }}>
     <div className="lt-title">
       <Icon name="panels"/><h2>布局模板</h2>
+      {onProject && <button type="button" disabled={pending||!!confirm||!!name} onClick={()=>{if(!composing.current)onProject()}}>项目工作空间</button>}
       <button type="button" aria-label="关闭布局模板" className="tool" disabled={pending} onClick={dismiss}>
         <Icon name="close"/>
       </button>

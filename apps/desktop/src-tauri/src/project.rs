@@ -27,6 +27,8 @@ mod node_screenplays;
 mod presentations;
 mod project_search;
 #[cfg(windows)]
+mod project_workspaces;
+#[cfg(windows)]
 mod prompt_tasks;
 pub(crate) mod replace;
 mod shots;

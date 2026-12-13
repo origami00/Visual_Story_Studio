@@ -15,6 +15,7 @@ export const initial: Node = {
 export type TaskLayout = { projectId: string; slots: Spec[] }
 export type TaskWindows = {
   projectId: string
+  documentId?: string
   capture: () => Promise<Spec[]>
   restore: (slots: Spec[]) => Promise<void>
 }
