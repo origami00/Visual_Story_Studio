@@ -22,6 +22,26 @@ try {
   const body=page.getByRole('textbox',{name:'正文',exact:true})
   await button('合成项目 /synthetic').click()
   assert.equal(await body.inputValue(),'首\n甲\nX\n乙X\n尾')
+  // Cold-load cancellation cannot re-open a dialog over a live manuscript.
+  let unblock
+  const pendingChunk = new Promise(resolve=>{unblock=resolve})
+  await page.route('**/src/ExportDialog.tsx*', async route=>{
+    await pendingChunk
+    await route.continue()
+  })
+  const response=page.waitForResponse(r=>r.url().includes('/src/ExportDialog.tsx'))
+  await button('导出作品').click()
+  const loading=page.getByRole('dialog',{name:'正在打开工具'})
+  try {
+    await loading.waitFor()
+    await page.evaluate(()=>window.__vssFixture.close())
+    assert.equal(await page.evaluate(()=>window.__vssFixture.closed),false)
+    await loading.getByRole('button',{name:'取消',exact:true}).click()
+  } finally { unblock() }
+  await (await response).finished()
+  await page.evaluate(()=>import('/src/ExportDialog.tsx'))
+  assert.equal(await page.getByRole('dialog').count(),0)
+  assert.equal(await body.inputValue(),'首\n甲\nX\n乙X\n尾')
   await button('视图').click()
   await page.getByRole('menuitem',{name:'跨章节查找与替换',exact:true}).click()
   const search=page.getByRole('dialog',{name:'跨章节查找与替换',exact:true})

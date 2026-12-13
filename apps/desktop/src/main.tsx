@@ -9,7 +9,6 @@ import { CommandList, Dialog, Help, Menu, type Action } from './UI'
 import { Library, NewProject, NewWork } from './Library'
 import { StoryWorkspace, storyTools } from './StoryWorkspace'
 import { WorkCenter } from './WorkCenter'
-import { BackupDialog } from './BackupDialog'
 import { UpgradeDialog } from './UpgradeDialog'
 import { ProjectCenter } from './projectCenter'
 import { Writing, saveLabels } from './Writing'
@@ -17,12 +16,15 @@ import { EditorActivation } from './Desk'
 import { useAnnotations } from './reader/useAnnotations'
 import { useWritingStats } from './writingStats/useWritingStats'
 import { readWritingActivity } from './writingStats/activity'
-import { WorkSearchDialog } from './WorkSearchDialog'
 import { RecoveryDialog } from './RecoveryDialog'
-import { StructureWorkspace } from './structure/StructureWorkspace'
-import { ExportDialog } from './ExportDialog'
 import type { StructuralChange } from './historyApi'
+import { deferredDialog } from './deferredDialog'
 import './studio.css'
+
+const StructureWorkspace = deferredDialog('故事骨架', () => import('./structure/StructureWorkspace').then(m => m.StructureWorkspace))
+const ExportDialog = deferredDialog('导出作品', () => import('./ExportDialog').then(m => m.ExportDialog))
+const BackupDialog = deferredDialog('项目备份与恢复', () => import('./BackupDialog').then(m => m.BackupDialog))
+const WorkSearchDialog = deferredDialog('跨章节查找与替换', () => import('./WorkSearchDialog').then(m => m.WorkSearchDialog))
 
 type Popup = 'project' | 'work' | 'commands' | 'help' | 'reset'
 const titles = {project:'新建项目',work:'新建作品',commands:'搜索命令',help:'操作与快捷键',reset:'恢复默认布局'}
