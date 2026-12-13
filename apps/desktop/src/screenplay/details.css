@@ -1,0 +1,46 @@
+.sp-details-panel {
+  height: 100%; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain;
+  background: var(--panel); color: var(--ink); border-left: 1px solid var(--line);
+  container-type: inline-size;
+}
+.sp-details-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  min-height: 33px; padding: 5px 11px; border-bottom: 1px solid var(--line);
+  background: var(--bar); color: var(--strong);
+}
+.sp-details-heading span { font-size: 12px; color: var(--soft) }
+.sp-details-fields {
+  display: grid; min-inline-size: 0; grid-template-columns: minmax(0, 1fr); gap: 11px;
+  border: 0; margin: 0; padding: 12px 11px 18px;
+}
+.sp-details-fields label {
+  display: grid; gap: 4px; min-width: 0; font-size: 12px; color: var(--soft);
+  grid-template-columns: minmax(0, 1fr);
+}
+.sp-details-fields :is(input, select, textarea) {
+  padding: 4px 7px; min-height: 29px; min-width: 0; width: 100%; margin: 0;
+  border: 1px solid var(--rule); border-radius: 3px;
+  background: var(--input); font-size: 13px; color: var(--ink); text-overflow: ellipsis;
+}
+.sp-details-fields textarea { resize: vertical }
+.sp-references, .sp-reference-note {
+  display: grid; gap: 8px; padding: 11px; border-top: 1px solid var(--rule); font-size: 12px; color: var(--soft);
+}
+.sp-references strong { color: var(--ink) }
+.sp-references div { display: grid; min-width: 0 }
+.sp-references button { justify-content: start; min-width: 0; padding: 5px 6px; color: var(--ink) }
+.sp-references button span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
+.sp-references button + button { margin-left: 14px; color: var(--soft) }
+.sp-details-fields :is(input, select, textarea):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px }
+.sp-details-fields :is(input, select, textarea):disabled { cursor: default; color: var(--soft); background: var(--canvas) }
+.sp-details-fields input::placeholder { color: var(--muted) }
+.sp-details-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 7px }
+.sp-details-fields p { overflow-wrap: anywhere; color: var(--soft); font-size: 12px; line-height: 1.6; user-select: text }
+.sp-details-fields .sp-details-warning { color: var(--orange) }
+.sp-details-controls { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px }
+.sp-details-controls button {
+  padding: 4px 7px; border: 1px solid var(--rule); background: var(--bar); color: var(--ink); font-size: 12px;
+}
+@container (max-width: 175px) {
+  .sp-details-row { grid-template-columns: minmax(0, 1fr) }
+}

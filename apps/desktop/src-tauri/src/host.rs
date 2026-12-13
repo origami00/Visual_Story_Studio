@@ -407,3 +407,47 @@ mod tests {
         assert_eq!(project.current_work(doc).unwrap().revision, 4);
     }
 }
+
+#[tauri::command]
+pub async fn open_screenplay(
+    store: State<'_, Desktop>,
+    project_id: String,
+    document_id: String,
+) -> Result<crate::screenplay::Snapshot, String> {
+    store
+        .run(move |s| s.active(&project_id)?.script(&document_id))
+        .await
+}
+#[tauri::command]
+pub async fn create_screenplay(
+    store: State<'_, Desktop>,
+    project_id: String,
+    work_id: String,
+    title: String,
+    command_id: String,
+) -> Result<crate::screenplay::Snapshot, String> {
+    store
+        .run(move |s| {
+            s.active(&project_id)?
+                .create_script(&work_id, &title, &command_id)
+        })
+        .await
+}
+#[tauri::command]
+pub async fn save_screenplay(
+    store: State<'_, Desktop>,
+    request: crate::screenplay::Request,
+) -> Result<crate::screenplay::Receipt, String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.save_script(&request))
+        .await
+}
+#[tauri::command]
+pub async fn check_screenplay_save(
+    store: State<'_, Desktop>,
+    request: crate::screenplay::Request,
+) -> Result<Option<crate::screenplay::Receipt>, String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.check_script(&request))
+        .await
+}

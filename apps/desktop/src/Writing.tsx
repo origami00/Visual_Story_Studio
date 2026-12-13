@@ -93,10 +93,10 @@ function Reference({project,initial}: {project:Work[];initial:string}) {
   const chapter=active.find(c=>c.id===selected) ?? active.find(c=>c.id===initial) ?? active[0]
   return <div className="reference pane-fill">
     <div className="reading-selectors">
-      <select aria-label="对照作品" value={item.id} onChange={e=>{
-        const target=project.find(w=>w.id===e.target.value)?.chapters.find(c=>!c.archived)
+      <select aria-label="对照作品" value={item.documentId} onChange={e=>{
+        const target=project.find(w=>w.documentId===e.target.value)?.chapters.find(c=>!c.archived)
         if (target) select(target.id)
-      }}>{project.map(w=><option key={w.id} value={w.id}>{w.title}</option>)}</select>
+      }}>{project.map(w=><option key={w.documentId} value={w.documentId}>{w.title}</option>)}</select>
       <select aria-label="对照章节" value={chapter.id} onChange={e=>select(e.target.value)}>
         {active.map((c,i)=><option key={c.id} value={c.id}>{i+1} · {c.title}</option>)}
       </select>
@@ -113,7 +113,7 @@ function Overview({ writer, choose, create }: Pick<Props,'writer'|'choose'|'crea
       </div>
       <div className="project-location">{project.path}</div>
       <div className="overview-top"><b>作品</b><span>字符</span><span>上次保存</span><span/></div>
-      {project.works.map(item=><button className="overview-row" key={item.id} onClick={()=>choose(item.id)}>
+      {project.works.map(item=><button className="overview-row" key={item.documentId} onClick={()=>choose(item.documentId)}>
         <span><strong><Icon name="document"/>{item.title}</strong><small>{item.chapters.filter(c=>!c.archived).length} 章 · {item.chapters.find(c=>!c.archived)?.title}</small></span>
         <small>{total(item).toLocaleString('zh-CN')}</small>
         <small>{stamp(item.updatedAt,true)}</small>
@@ -144,8 +144,8 @@ export function Writing(props:Props) {
       return <>
         <label className="work-select">
           <span>{work.title}</span><Icon name="down" size={12}/>
-          <select aria-label="当前作品" value={work.id} onChange={e=>choose(e.target.value)}>
-            {project.works.map(w=><option key={w.id} value={w.id}>{w.title}</option>)}
+          <select aria-label="当前作品" value={work.documentId} onChange={e=>choose(e.target.value)}>
+            {project.works.map(w=><option key={w.documentId} value={w.documentId}>{w.title}</option>)}
           </select>
         </label>
         <span className="spacer"/>

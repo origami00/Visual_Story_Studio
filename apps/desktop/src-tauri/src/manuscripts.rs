@@ -76,16 +76,15 @@ const SELECT_WORK: &str = "
     SELECT w.id, d.id, w.name, d.revision, d.updated_at,
            (SELECT count(*) FROM document_sections WHERE document_id=d.id) AS sections,
            (SELECT count(*) FROM document_items WHERE document_id=d.id) AS items,
-           (w.work_type='novel' AND d.editor_type='novel' AND d.format='prose'
+           (d.document_type IN ('notes','novel') AND d.editor_type='novel' AND d.format='prose'
             AND d.assembly_mode='custom'
-            AND NOT EXISTS (SELECT 1 FROM documents other WHERE other.work_id=w.id
-                            AND other.deleted_at IS NULL AND other.id IS NOT d.id)
             AND NOT EXISTS (SELECT 1 FROM document_node_links WHERE document_id=d.id)
            ) IS TRUE AS supported
     FROM projects p
     JOIN works w ON w.project_id=p.id AND w.deleted_at IS NULL
     LEFT JOIN documents d ON d.work_id=w.id AND d.deleted_at IS NULL
     WHERE p.id=?1 AND p.deleted_at IS NULL AND (?2 IS NULL OR d.id=?2)
+      AND (d.id IS NULL OR d.editor_type<>'screenplay')
     ORDER BY d.updated_at DESC, w.created_at DESC, w.id";
 
 // Start at today's placements and follow provenance backwards. Only a live
@@ -253,6 +252,7 @@ fn read(db: &Connection, project: &str, document: Option<&str>) -> Result<Vec<Wo
 
 pub fn list(db: &Connection, project: &str) -> Result<Vec<Work>, String> {
     require_project(db, project)?;
+    crate::documents::list(db, project)?;
     read(db, project, None)
 }
 

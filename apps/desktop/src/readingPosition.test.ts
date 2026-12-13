@@ -78,3 +78,15 @@ it('keeps navigation available when storage reads and writes fail', () => {
   expect(lastWork(project)).toBe(first)
   expect(lastChapter('p', second)).toBe(second.chapters[2])
 })
+
+it('keeps documents in the same work independent and reads their exact document IDs', () => {
+  storage()
+  const a = { ...first, documentId: 'document-a' }
+  const b = { ...first, documentId: 'document-b' }
+  const siblings = { ...project, works: [a, b] }
+  rememberChapter('p', a.documentId, 'old')
+  rememberChapter('p', b.documentId, 'tie')
+  expect(lastWork(siblings)).toBe(b)
+  expect(lastChapter('p', a).id).toBe('old')
+  expect(lastChapter('p', b).id).toBe('tie')
+})

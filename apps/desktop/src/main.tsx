@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useWriter } from './useWriter'
 import { explain, native, type ChapterDialogKind } from './native'
@@ -11,6 +11,8 @@ import { Writing, saveLabels } from './Writing'
 import { EditorActivation } from './Desk'
 import { RecoveryDialog } from './RecoveryDialog'
 import type { StructuralChange } from './historyApi'
+import { ScreenplayStudio, type ScriptSnapshot } from './screenplay'
+import { screenplayHost, openScreenplay, createScreenplay } from './screenplay/native'
 import './studio.css'
 
 type Popup = 'project' | 'work' | 'commands' | 'help' | 'reset'
@@ -31,6 +33,28 @@ function Studio() {
   const [structure, setStructure] = useState<StructuralChange>()
   const [historyVisible, showHistory] = useState(false)
   const [historyIntent, requestHistory] = useState<'toggle'|'show'|'name'>()
+  const [script, setScript] = useState<ScriptSnapshot>()
+  const [closeScriptRequest, requestScriptClose] = useState(0)
+  const quitFromScript = useRef(false)
+  const scriptCreate = useRef<{workId:string;key:string} | undefined>(undefined)
+  const [createdScripts, setCreatedScripts] = useState<NonNullable<typeof project>['scripts']>([])
+  const scripts = [...(project?.scripts ?? []),...(createdScripts ?? []).filter(d=>project?.works.some(w=>w.id===d.workId) && !project?.scripts?.some(s=>s.documentId===d.documentId))]
+  writer.externalClose.current = script ? () => { quitFromScript.current = true; requestScriptClose(n=>n+1) } : null
+  function editScript(documentId?:string) {
+    if (!project || busy || writer.composing.current) return
+    if (!documentId && work && scriptCreate.current?.workId !== work.id) scriptCreate.current={workId:work.id,key:crypto.randomUUID()}
+    void writer.openDocument(async()=>{
+      const snapshot = documentId ? await openScreenplay(project.id,documentId) : work &&
+        await createScreenplay(project.id,work.id,'剧本',scriptCreate.current!.key)
+      if (!snapshot) return
+      if (!documentId) {
+        scriptCreate.current = undefined
+        setCreatedScripts(items=>[...(items ?? []),{documentId:snapshot.documentId,workId:snapshot.workId,title:snapshot.title,kind:'screenplay'}])
+      }
+      quitFromScript.current = false
+      setScript(snapshot)
+    })
+  }
   const draft = project?.drafts?.[0]
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
@@ -179,13 +203,14 @@ function Studio() {
     function onKey(e:KeyboardEvent) {
       const code=e.code
       const composing = writer.composing.current || e.isComposing || e.keyCode === 229
+      if (script) return
       if (e.ctrlKey && ['KeyR','KeyP','KeyW'].includes(code) || code==='F5') {
         e.preventDefault()
         if (e.ctrlKey && code==='KeyW' && project && !busy && !modal && !composing && !e.repeat && !document.querySelector('dialog[open]'))
           leaveProject()
         return
       }
-      if (modal || busy || !ready || composing ||
+      if (script || modal || busy || !ready || composing ||
         document.querySelector('dialog[open]') || (e.target as HTMLElement)?.closest?.('.menu-list')) return
       let execute:(()=>void)|undefined
       if (code==='F1') execute=help[1].execute
@@ -219,6 +244,13 @@ function Studio() {
     }
   })
 
+  if (script) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
+    <ScreenplayStudio key={script.documentId} initial={script} host={screenplayHost} autoSaveMs={1200}
+      closeRequest={closeScriptRequest} onClose={()=>{
+        setScript(undefined)
+        if (quitFromScript.current) { quitFromScript.current=false; void writer.leave('quit') }
+      }}/>
+  </div>
   return <div className={'studio' + (focus?' focused':'')} data-theme={prefs.light?'light':'dark'}
     onPointerDownCapture={e=>{
       if (writer.composing.current && (e.target as HTMLElement).closest('button,select,summary')) {
@@ -242,6 +274,14 @@ function Studio() {
         <button aria-pressed={overview || !work} onClick={()=>{search(false);browse(true)}}><Icon name="layers" size={14}/>总览</button>
         <button aria-pressed={!!work && !overview} onClick={()=>work?activateEditor():create()}><Icon name="pen" size={14}/>写作</button>
       </nav>}
+      {project && <div className="version-actions">
+        {work && <button disabled={!!busy || modal} onClick={()=>editScript()}>新建剧本</button>}
+        {!!scripts.length && <select aria-label="打开剧本" value="" disabled={!!busy || modal}
+          onChange={e=>{if(e.target.value)editScript(e.target.value)}}>
+          <option value="">打开剧本…</option>
+          {scripts.map(item=><option key={item.documentId} value={item.documentId}>{item.title}</option>)}
+        </select>}
+      </div>}
       {work && <div className="version-actions">
         <button data-testid="open-history" title="版本历史　Ctrl+H" aria-pressed={historyVisible && !overview}
           onClick={()=>historyAction('toggle')} disabled={!!busy}><Icon name="history" size={15}/>版本历史</button>

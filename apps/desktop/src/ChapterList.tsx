@@ -186,7 +186,7 @@ function Directory({ work, currentId, disabled, modified, onSelect, onMove, onAc
     open(undefined)
   }
   function choose(workId: string) {
-    if (workId === work.id) tab(false)
+    if (workId === work.documentId) tab(false)
     onSwitchWork(workId)
   }
   useLayoutEffect(() => tab(false), [currentId])
@@ -260,7 +260,7 @@ function Directory({ work, currentId, disabled, modified, onSelect, onMove, onAc
               showSearch(false)
               searchButton.current?.focus()
             } else if (e.key === 'Enter' && visible.length) {
-              if (books) choose(visible[0].id)
+              if (books && 'documentId' in visible[0]) choose(visible[0].documentId)
               else onSelect(visible[0].id)
             }
           }}/>
@@ -270,10 +270,10 @@ function Directory({ work, currentId, disabled, modified, onSelect, onMove, onAc
       </button>}
       {books ? <>
         <div className="scroll works">
-          {visible.map(item => <button key={item.id} className="work-row" title={item.title}
-            aria-pressed={item.id === work.id} disabled={disabled} onClick={() => choose(item.id)}>
+          {works.filter(matches).map(item => <button key={item.documentId} className="work-row" title={item.title}
+            aria-pressed={item.documentId === work.documentId} disabled={disabled} onClick={() => choose(item.documentId)}>
             <Icon name="document" size={15}/><span>{item.title}</span>
-            {item.id === work.id && modified && <i className="modified" title="未保存"/>}
+            {item.documentId === work.documentId && modified && <i className="modified" title="未保存"/>}
           </button>)}
           {!visible.length && empty}
         </div>
