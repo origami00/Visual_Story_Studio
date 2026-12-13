@@ -1,8 +1,10 @@
 //! Read-only backup of an already activated Development project. This is a
 //! preservation bundle, never a portable registration or an adopted project.
 mod restore;
+mod sqlite_snapshot;
 use super::*;
 use sha2::{Digest, Sha256};
+use sqlite_snapshot::FAILED;
 use std::{
     collections::BTreeSet,
     io::Seek,
@@ -15,7 +17,6 @@ const PAYLOAD: &str = "project";
 const MIGRATION_LOCK: &str = ".vss-migration.lock";
 const DATABASE: &str = "data/project.sqlite3";
 const BACKUP_FORMAT: &str = "vss.development.preservation.v1";
-const FAILED: &str = "备份未完成，请保留未完成目录和原项目；已有文件未被覆盖。";
 const INVALID: &str = "备份内容、完整性或项目身份不匹配，未修改任何原项目或备份。";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -294,18 +295,7 @@ impl Project {
         let target_file = create_file(&target_path)?;
         let mut db = Connection::open_with_flags(&target_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
             .map_err(|_| FAILED)?;
-        {
-            let backup =
-                rusqlite::backup::Backup::new(&transaction, &mut db).map_err(|_| FAILED)?;
-            loop {
-                cancelled(flag)?;
-                match backup.step(256).map_err(|_| FAILED)? {
-                    rusqlite::backup::StepResult::Done => break,
-                    rusqlite::backup::StepResult::More => {}
-                    _ => return Err("数据库忙，备份未完成；请稍后重新创建备份。".into()),
-                }
-            }
-        }
+        sqlite_snapshot::copy(&transaction, &mut db, || cancelled(flag))?;
         validate_db(&db, payload.path(), self.id(), ACTIVE_SCHEMA)?;
         db.close().map_err(|_| FAILED)?;
         target_file.sync_all().map_err(|_| FAILED)?;
@@ -569,3 +559,7 @@ mod tests;
 #[cfg(all(test, windows))]
 #[path = "backup/inspection_tests.rs"]
 mod inspection_tests;
+
+#[cfg(all(test, windows))]
+#[path = "backup/schema027_tests.rs"]
+mod schema027_tests;
