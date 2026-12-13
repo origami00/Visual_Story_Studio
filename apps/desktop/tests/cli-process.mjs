@@ -1,0 +1,37 @@
+// Run the exact GUI binary through inherited pipes. No project is opened and
+// no interaction with the user's registration directory is requested.
+import assert from 'node:assert/strict'
+import {spawnSync} from 'node:child_process'
+import {createHash,randomUUID} from 'node:crypto'
+import {readFileSync} from 'node:fs'
+import {basename,resolve} from 'node:path'
+
+assert.equal(process.platform,'win32')
+const exe=resolve(process.argv[2])
+assert.equal(basename(exe),'vss-desktop-dev.exe')
+const hash=()=>createHash('sha256').update(readFileSync(exe)).digest('hex')
+assert.equal(hash(),process.argv[3])
+const request={schemaVersion:1,environmentId:'development',command:{type:'status'}}
+function exchange(input,code,expected,extra=[]){
+  const child=spawnSync(exe,['--cli','--exercise='+randomUUID(),...extra],{
+    input:typeof input==='string'?input:JSON.stringify(input),
+    encoding:'utf8',windowsHide:true,timeout:30000,maxBuffer:128*1024,
+  })
+  if(child.error)throw child.error
+  assert.equal(child.signal,null)
+  assert.equal(child.status,code)
+  assert.equal(child.stderr,'')
+  assert.match(child.stdout,/^\{[^\r\n]*\}\r?\n$/u)
+  assert.deepEqual(JSON.parse(child.stdout),expected)
+}
+exchange(request,0,{ok:true,result:{environment:'development',schemaVersion:1,
+  authorization:'interactive-native-per-request'}})
+const invalid={ok:false,code:'COMMAND_INVALID'}
+exchange({...request,environmentId:'different'},2,{ok:false,code:'ENVIRONMENT_MISMATCH'})
+exchange({...request,command:{type:'status',token:'untrusted'}},2,invalid)
+exchange({...request,command:{type:'status',path:'任意目录'}},2,invalid)
+exchange(request,2,invalid,['--unknown'])
+exchange(JSON.stringify(request)+' '.repeat(64*1024),2,invalid)
+exchange(JSON.stringify(request)+'\n'+JSON.stringify(request),2,invalid)
+assert.equal(hash(),process.argv[3])
+console.log('Passed native CLI pipes, exact status, environment and request bounds')

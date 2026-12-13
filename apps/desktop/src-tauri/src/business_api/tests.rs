@@ -303,3 +303,23 @@ fn renaming_keeps_saved_manuscript_and_its_history_readable() {
     assert!(history.iter().any(|row| row.entry.kind == "automatic"
         || row.edits.iter().any(|entry| entry.kind == "automatic")));
 }
+
+#[test]
+fn no_argument_commands_require_an_exact_envelope_and_never_accept_extra_authority() {
+    for kind in ["status", "listProjects"] {
+        let request = |command: Value| {
+            serde_json::to_vec(
+                &json!({"schemaVersion":1,"environmentId":"development","command":command}),
+            )
+            .unwrap()
+        };
+        assert!(parse(&request(json!({"type":kind}))).is_ok());
+        for extra in ["actor", "projectId", "token", "path", "consent"] {
+            let mut command = json!({"type":kind});
+            command[extra] = json!("not permitted");
+            assert!(matches!(parse(&request(command)), Err(code) if code==INVALID));
+        }
+    }
+    let duplicate=br#"{"schemaVersion":1,"environmentId":"development","command":{"type":"status","type":"listProjects"}}"#;
+    assert!(matches!(parse(duplicate), Err(code) if code==INVALID));
+}

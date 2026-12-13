@@ -37,8 +37,10 @@ struct Envelope {
     deny_unknown_fields
 )]
 enum Call {
-    Status,
-    ListProjects,
+    // Empty struct variants still enforce the schema's additionalProperties:
+    // false. Internally tagged unit variants can ignore a trailing map.
+    Status {},
+    ListProjects {},
     ListDocuments {
         project_id: String,
     },

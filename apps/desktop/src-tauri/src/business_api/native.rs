@@ -123,15 +123,15 @@ fn permit_read(binding: &Binding, operation: &str, document: Option<&str>) -> Re
 }
 
 fn run(call: Call, exercise: Option<&str>) -> Result<Value, String> {
-    if matches!(call, Call::Status) {
+    if matches!(call, Call::Status {}) {
         return Ok(
             json!({"environment":"development","schemaVersion":1,"authorization":"interactive-native-per-request"}),
         );
     }
     let profile = profile(exercise)?;
     match call {
-        Call::Status => unreachable!(),
-        Call::ListProjects => {
+        Call::Status {} => unreachable!(),
+        Call::ListProjects {} => {
             if !consent("允许本次向终端列出最近的本机开发项目名称和登记 ID？")
             {
                 return Err(DENIED.into());
