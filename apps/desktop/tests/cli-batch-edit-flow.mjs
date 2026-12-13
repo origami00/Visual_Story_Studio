@@ -147,5 +147,56 @@ export async function run(ctx) {
   assert.deepEqual(await currentText(),{texts:[edited,written[1]],
     revisions:[fixture.revisions[0]+2,fixture.revisions[1]+1],groups:[2,1,2]})
   await ctx.pass('Native CLI cancelled and atomically edited two reopened prose documents of one Work, recovered sealed receipts, and rejected a stale plan')
+
+  const permit={projectId:fixture.project,text:'核对 Codex 批次'}
+  const verify=selection=>({type:'batchReview',selection})
+  const stale=(await expect(verify(selection),[permit])).result
+  assert.equal(stale.canRevert,false)
+  assert.equal(stale.reviewFingerprint,null)
+  assert.deepEqual(stale.items.map(row=>row.status),['contentChanged','ready'])
+
+  // Start a fresh pair on the actual edited document, then roll it back as
+  // another atomic group. This must retain the desktop author's last edit.
+  const reversibleDraft={...staleDraft,batchId:randomUUID(),items:staleDraft.items.map((item,index)=>({
+    ...item,commandId:randomUUID(),expectedRevision:item.expectedRevision+(index===0?1:0),
+    replace:index?'':'灯',
+  }))}
+  const nextPreview=await expect({type:'batchPreview',draft:reversibleDraft},[{projectId:fixture.project,text:'生成章节批量替换预览'}])
+  const restoreSelection={plan:nextPreview.result,selectedCommandIds:reversibleDraft.items.map(item=>item.commandId)}
+  const applied=await expect({type:'batchApply',selection:restoreSelection},[0,1].map(i=>review(i,'approve',restoreSelection.plan)))
+  assert.equal(applied.result.outcome,'committed')
+  const changed=await currentText()
+  assert.deepEqual(changed.texts,[edited.replace('新灯','灯'),written[1].replace('远灯','')])
+  assert.deepEqual(changed.groups,[4,2,4])
+  assert.deepEqual(await expect(verify(restoreSelection),[{...permit,choice:'cancel'}],3),{ok:false,code:'COMMAND_PERMISSION_DENIED'})
+  const checked=(await expect(verify(restoreSelection),[permit])).result
+  assert.equal(checked.canRevert,true)
+  assert.deepEqual(checked.items.map(item=>item.status),['ready','ready'])
+  assert.match(checked.reviewFingerprint,/^[0-9a-f]{64}$/u)
+  const request={selection:restoreSelection,reviewFingerprint:checked.reviewFingerprint,
+    batchId:randomUUID(),commandIds:checked.items.map(()=>randomUUID())}
+  const revert={type:'batchRevert',request}
+  const recoverRevert={type:'batchRecoverRevert',request}
+  const reverse=(i,choice)=>({...review(i,choice),fingerprint:request.reviewFingerprint})
+  const readOnly={projectId:fixture.project,text:'仅允许回读这次撤销的封存收据',fingerprint:request.reviewFingerprint}
+  assert.deepEqual(await expect(revert,[reverse(0),reverse(1,'cancel')],3),{ok:false,code:'COMMAND_PERMISSION_DENIED'})
+  assert.deepEqual(await currentText(),changed)
+  assert.equal((await expect(recoverRevert,[readOnly])).result.outcome,'notCommitted')
+  const restored=(await expect(revert,[reverse(0),reverse(1)])).result
+  assert.equal(restored.outcome,'committed')
+  assert.deepEqual(await currentText(),{texts:[edited,written[1]],revisions:changed.revisions.map(r=>r+1),groups:[6,3,6]})
+  for(const call of [recoverRevert,revert]){
+    const replay=(await expect(call,[readOnly])).result
+    assert.equal(replay.outcome,'replayed')
+    assert.deepEqual(replay.receipts.map(r=>r.resultJson),restored.receipts.map(r=>r.resultJson))
+  }
+  await ctx.openProject()
+  for(let index=0;index<2;index++){
+    await selector.selectOption(fixture.documents[index])
+    await ctx.page.waitForFunction(text=>document.querySelector('textarea.prose')?.value===text,index?written[1]:edited)
+  }
+  await closeProject()
+  assert.deepEqual((await currentText()).groups,[6,3,6])
+  await ctx.pass('Native CLI reviewed and reversed a second batch, retaining the latest authored draft, both document histories and one reversal transaction')
   await ctx.closeWindow()
 }

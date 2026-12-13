@@ -30,6 +30,9 @@ const invalid={ok:false,code:'COMMAND_INVALID'}
 exchange({...request,environmentId:'different'},2,{ok:false,code:'ENVIRONMENT_MISMATCH'})
 exchange({...request,command:{type:'status',token:'untrusted'}},2,invalid)
 exchange({...request,command:{type:'status',path:'任意目录'}},2,invalid)
+for(const type of ['batchReview','batchRevert','batchRecoverRevert']){
+  exchange({...request,command:{type,actorId:randomUUID(),skipConfirm:true}},2,invalid)
+}
 exchange(request,2,invalid,['--unknown'])
 exchange(JSON.stringify(request)+' '.repeat(64*1024),2,invalid)
 exchange(JSON.stringify(request)+'\n'+JSON.stringify(request),2,invalid)

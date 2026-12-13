@@ -75,3 +75,37 @@ Windows 合成验收可在独立项目的同一文档创建三章，保存明确
 提交与桌面章节操作共用版本、结构撤销、书签和批注记录。若响应丢失，将同一 `plan` 传给 `recoverChapterStructure`，在重新授权后读取原封存收据。该操作返回 `replayed` 或 `notCommitted`。合并之后即使源章节已归档，只要所属文稿仍处于可读范围，原收据仍可核对。
 
 实机回归入口为 `node tests/writing-smoke.mjs <开发版 EXE> <证据目录> --cli-chapter-structure`。
+
+## 核对批量结果和整批撤销
+
+保留 `batchApply` 当时使用的完整 `selection`。在 Windows Development 界面关闭项目，按前述标准输入方式发送 `batchReview`。本机授权只允许核对原批次的收据、文档与章节身份、当前修订和草稿状态。回包不包含正文或标题。尚未提交时返回 `notCommitted` 和空列表。已经提交时返回 `reviewed`，按原计划顺序列出选中项。
+
+| 项目状态 | 含义 |
+| --- | --- |
+| `ready` | 原批次最后一次文档修订、正文块、内容摘要和精确字节位置都能核对 |
+| `contentChanged` | 现有内容和批量修改后的摘要不同 |
+| `revisionChanged` | 作品、文档或块的版本状态变化，包含正文看起来相同的情况 |
+| `pendingDraft` | 同一文稿有待处理的草稿，包含相邻章节的草稿 |
+| `revisionLimit` | 当前修订无法容纳全部新记录 |
+
+仅当所有选中项都是 `ready`，回包才会给出 `canRevert=true` 和 `reviewFingerprint`。同一文档的多章对照最后一项的文档修订。缺失目标、跨项目、收据不完整或角色不符直接报错。核对指纹不授予写权限。
+
+以下 PowerShell 片段在调用方内存中构造命令。变量 `$selection` 来自原请求，`$checked` 是同一原请求的 `batchReview` 成功回包。每个命令仍分别封入版本 1、环境 development 的业务信封，单次请求上限 64 KiB。不要把包含原文的请求写进命令行参数或公开日志。
+
+```powershell
+$review = @{ type = 'batchReview'; selection = $selection }
+# 在本机核对 review 的输出后继续
+if (-not $checked.ok -or -not $checked.result.canRevert) { throw '无法整批撤销' }
+$undo = @{
+  selection = $selection
+  reviewFingerprint = $checked.result.reviewFingerprint
+  batchId = [guid]::NewGuid().ToString()
+  commandIds = @($checked.result.items | ForEach-Object { [guid]::NewGuid().ToString() })
+}
+$submit = @{ type = 'batchRevert'; request = $undo }
+$recover = @{ type = 'batchRecoverRevert'; request = $undo }
+```
+
+撤销以计划中的选中顺序分配全新命令 ID，要求完整撤销当时提交的选中集。原生对话框逐项显示作品、文稿、章节、恢复前后差异和校验摘要。取消任一项都会取消整批。全部确认后重新锁定项目登记，在同一立即事务中复核当前状态和确认内容，以原偏移反向应用并校验原文字节摘要。即使当时替换成空串或与其他段落相同的文字，也不会查找另一个相似位置。新的章节操作共享一个事务，保留原历史。版本历史分别展示“Codex 批量修改”和“Codex 批量撤销”。
+
+已提交结果为 `committed`。响应丢失时，用原封不动的 `$undo` 调用 `batchRecoverRevert`，确认只查收据。已提交返回 `replayed`，未提交返回 `notCommitted`。原请求重试需再次授权。回放只读收据，作者后续编辑保持原样。新收据中的 `reverts_batch_id` 和 `reverts_selection_fingerprint` 标明来源。请求及响应结构分别见 `batchRevertCommand`、`batchReviewReply` 和 `batchReply`。使用 `--cli-batch-edit` 交互场景验证 Windows 原生协议，包含第二项取消、独立文稿保护、回读和重开。

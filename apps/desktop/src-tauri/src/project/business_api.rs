@@ -204,4 +204,56 @@ impl Project {
             })?;
         Ok(result)
     }
+
+    pub(crate) fn cli_batch_review(
+        &self,
+        profile: &Path,
+        selection: &batch::Selection,
+    ) -> Result<Value, batch::Failure> {
+        let _registration = self.pin_cli_registration(profile)?;
+        let result = batch::revert::review(&self.db, self.id(), &self.binding.actor, selection)?;
+        self.verify()?;
+        Ok(result)
+    }
+
+    pub(crate) fn cli_revert_intent(
+        &self,
+        profile: &Path,
+        purpose: Purpose,
+        request: batch::revert::Request,
+    ) -> Result<batch::revert::Intent, batch::Failure> {
+        let _registration = self.pin_cli_registration(profile)?;
+        let result =
+            batch::revert::intent(&self.db, self.id(), &self.binding.actor, purpose, request)?;
+        self.verify()?;
+        Ok(result)
+    }
+
+    pub(crate) fn cli_revert_operate(
+        &mut self,
+        profile: &Path,
+        lease: &str,
+        purpose: Purpose,
+        approval: batch::revert::Approval,
+    ) -> Result<Value, batch::Failure> {
+        let _registration = self.pin_cli_registration(profile)?;
+        let result = batch::revert::operate(
+            &mut self.db,
+            &self.binding.id,
+            lease,
+            &self.binding.actor,
+            purpose,
+            approval,
+        )?;
+        self.authorize(profile)
+            .and_then(|()| self.verify())
+            .map_err(|_| {
+                if purpose == Purpose::Execute {
+                    "MIGRATION_COMMIT_UNKNOWN"
+                } else {
+                    "COMMAND_PERMISSION_DENIED"
+                }
+            })?;
+        Ok(result)
+    }
 }

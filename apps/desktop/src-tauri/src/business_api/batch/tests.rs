@@ -742,3 +742,6 @@ fn diff_preflight_uses_actual_bytes_and_failed_item_without_reissuing_a_batch() 
     assert_eq!(after.chapters[0].text, text.replace("旧灯", "新灯"));
     assert_eq!(batch_counts(&db), (1, 1, 1));
 }
+
+#[path = "revert_tests.rs"]
+mod revert_tests;

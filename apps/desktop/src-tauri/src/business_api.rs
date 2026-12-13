@@ -88,6 +88,15 @@ enum Call {
     BatchApply {
         selection: batch::Selection,
     },
+    BatchReview {
+        selection: batch::Selection,
+    },
+    BatchRevert {
+        request: batch::revert::Request,
+    },
+    BatchRecoverRevert {
+        request: batch::revert::Request,
+    },
     BatchRecover {
         selection: batch::Selection,
     },
@@ -125,6 +134,12 @@ fn parse(bytes: &[u8]) -> Result<Call, String> {
             node_id,
             document_id,
         } => inspect::validate_ids(project_id, work_id, Some(node_id), document_id.as_deref())?,
+        Call::BatchReview { selection } => {
+            selection.edits()?;
+        }
+        Call::BatchRevert { request } | Call::BatchRecoverRevert { request } => {
+            request.validate()?
+        }
         Call::PreviewChapterStructure { draft } => draft.validate()?,
         Call::ApplyChapterStructure { plan } | Call::RecoverChapterStructure { plan } => {
             plan.draft.validate()?;

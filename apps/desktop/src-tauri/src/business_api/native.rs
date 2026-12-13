@@ -278,6 +278,34 @@ fn run(
                 .cli_batch_chapters(profile.path(), &document_id)
                 .map_err(safe_error)
         }
+        Call::BatchReview { selection } => {
+            let draft = &selection.plan.draft;
+            let (project, binding) = open(profile.path(), &draft.project_id)?;
+            let targets = selection
+                .edits()?
+                .iter()
+                .map(|(edit, _)| format!("文档 {} · 章节 {}", edit.document_id, edit.chapter_id))
+                .collect::<Vec<_>>()
+                .join("\n");
+            permit_read(
+                &binding,
+                &format!(
+                    "核对 Codex 批次 {} 的已选章节，输出当前修订、结果是否一致、是否有未处理草稿和能否整批撤销。不会输出正文。\n{targets}",
+                    draft.batch_id
+                ),
+                None,
+            )?;
+            profile.verify().map_err(|_| PROFILE)?;
+            project
+                .cli_batch_review(profile.path(), &selection)
+                .map_err(|failure| batch_error(failure, failed_item))
+        }
+        Call::BatchRevert { request } => {
+            run_revert(&profile, Purpose::Execute, request, failed_item)
+        }
+        Call::BatchRecoverRevert { request } => {
+            run_revert(&profile, Purpose::Recover, request, failed_item)
+        }
         Call::BatchApply { selection } => {
             run_batch(&profile, Purpose::Execute, selection, failed_item)
         }
@@ -347,6 +375,49 @@ fn run_chapter_structure(
     project
         .cli_chapter_structure_operate(profile.path(), &lease, purpose, approval)
         .map_err(safe_error)
+}
+
+fn run_revert(
+    profile: &FolderGuard,
+    purpose: Purpose,
+    request: batch::revert::Request,
+    failed_item: &mut Option<batch::FailedItem>,
+) -> Result<Value, String> {
+    let (mut project, binding) = open(profile.path(), &request.selection.plan.draft.project_id)?;
+    let intent = project
+        .cli_revert_intent(profile.path(), purpose, request)
+        .map_err(|failure| batch_error(failure, failed_item))?;
+    let lease = ids::new_id().map_err(|_| DENIED)?;
+    let approval = batch::revert::approve(intent, &lease, |request, items| {
+        let record = format!(
+            "{}\n原批次：{}\n撤销批次：{}\n核对指纹：{}",
+            label(&binding),
+            request.selection.plan.draft.batch_id,
+            request.batch_id,
+            request.review_fingerprint
+        );
+        match items {
+            None=>consent(&format!("仅允许回读这次撤销的封存收据？\n{record}\n命令 ID：{}",request.command_ids.join("\n"))),
+            Some(rows)=>rows.iter().enumerate().all(|(index,item)|{
+                if profile.verify().is_err()||project.cli_binding(profile.path()).is_err(){return false}
+                let details=&item.details;
+                let document=&details.document;
+                let proof=&item.proof;
+                let edit=&item.edit;
+                consent(&format!(
+                    "确认撤销第 {} / {} 项。全部确认后才追加新修订，原历史保留。\n{record}\n作品：{}\n作品 ID：{}\n文档：{}\n文档 ID：{}\n章节：{}\n章节 ID：{}\n当前修订：{}\n行号：{}（UTF-8 偏移 {}）\n\n{}\n\n当前片段：{:?}\n恢复为：{:?}\n当前正文 SHA-256：{}\n恢复后 SHA-256：{}\n撤销命令：{}",
+                    index+1,rows.len(),safe_label(&document.work_title),document.work_id,
+                    safe_label(&document.title),document.id,safe_label(&details.chapter_title),edit.chapter_id,
+                    edit.expected_revision,details.line,proof.offset_bytes,render_difference(&details.difference),
+                    edit.find,edit.replace,proof.before_sha256,proof.after_sha256,edit.command_id
+                ))
+            })
+        }
+    })?;
+    profile.verify().map_err(|_| PROFILE)?;
+    project
+        .cli_revert_operate(profile.path(), &lease, purpose, approval)
+        .map_err(|failure| batch_error(failure, failed_item))
 }
 
 fn run_batch(
