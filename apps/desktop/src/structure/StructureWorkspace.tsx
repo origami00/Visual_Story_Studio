@@ -9,6 +9,7 @@ import { SceneBoard } from '../scenes'
 import { fromNativeStructure, toNativeSceneAction } from '../scenes/native'
 import { StoryUsagePanel } from '../presentations/StoryUsagePanel'
 import { storyUsage,type UsageCatalog } from '../presentations/types'
+import type {StoryInitialLocation} from '../storyLocation'
 import './structure.css'
 
 interface Props {
@@ -16,6 +17,7 @@ interface Props {
   work: Work
   currentId: string
   initialNodeId?: string
+  initialLocation?:StoryInitialLocation
   onOpenChapter: (documentId:string, chapterId:string) => void
   onClose: () => void
 }
@@ -25,7 +27,7 @@ type Panel = {kind:'template'|'history'} | {kind:'create';parentId:string|null;l
 export function StructureWorkspace(props:Props) {
   return <Workspace key={JSON.stringify([props.project.id,props.work.documentId])} {...props}/>
 }
-function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNodeId }: Props) {
+function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNodeId,initialLocation }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const choices = useRef<HTMLDivElement>(null)
@@ -98,7 +100,9 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
         }
         setView(data)
         setSelection(initialNodeId ?? data.selectedId)
-        if (initialNodeId && !data.nodes.some(n=>n.id===initialNodeId && !n.archived)) {
+        const target=initialNodeId?data.nodes.find(n=>n.id===initialNodeId):undefined
+        if(target&&initialLocation){setArchived(target.archived);setText('');setLevelId('');setLinkedOnly(false);setFolded(new Set());if(!target.archived&&['clue','sceneCharacter'].includes(initialLocation.kind)){setSceneMode(true);setSceneLevel(target.levelId)}}
+        if (initialNodeId && !data.nodes.some(n=>n.id===initialNodeId && (!n.archived||initialLocation?.archived))) {
           setError('关联节点已不可用，请核对故事骨架。')
         }
       } },
@@ -107,6 +111,13 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
     return () => { current = false }
   }, [project.id,work.id,work.documentId,load])
 
+  useEffect(()=>{if(!view||!initialLocation||!initialLocation.archived)return;const key=initialLocation.clueId??initialLocation.id;const row=dialog.current?.querySelector<HTMLElement>('[data-clue-id="'+CSS.escape(key)+'"]');row?.scrollIntoView({block:'center'});row?.focus({preventScroll:true})},[view,initialLocation])
+  function usageCommitted(data:UsageCatalog){
+    setUsage(data);writing.current=true;setBusy(true)
+    void structures.read(project.id,work.id,work.documentId).then(next=>{if(alive.current)setView(next)})
+      .catch(()=>{if(alive.current)setError('叙事关联已保存，但骨架尚未重新读取。请重新读取后继续。')})
+      .finally(()=>{writing.current=false;if(alive.current)setBusy(false)})
+  }
   async function commit(action:Action) {
     if (writing.current || !view) throw new Error('正在处理另一项操作，请稍候。')
     writing.current = true
@@ -233,13 +244,10 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
           <option value="">选择本作品的场景层级</option>
           {template?.levels.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select></label></div>
-        {sceneBoard ? <SceneBoard data={sceneBoard} onProtectedChange={protectScene} onCommit={async command => {
+        {sceneBoard ? <SceneBoard data={sceneBoard} initialNodeId={initialNodeId} initialClueId={initialLocation?.kind==='clue'?initialLocation.clueId??initialLocation.id:undefined} onProtectedChange={protectScene} onCommit={async command => {
           await commit(toNativeSceneAction(project.id,view,sceneLevel,command,usage))
-        }} renderAssociations={(nodeId,disabled)=><StoryUsagePanel projectId={project.id} documentId={work.documentId} nodeId={nodeId} catalog={usage}
-          disabled={disabled||busy} onProtectedChange={protectUsage} onCatalog={data=>{
-            setUsage(data);writing.current=true;setBusy(true)
-            void structures.read(project.id,work.id,work.documentId).then(next=>{if(alive.current)setView(next)}).catch(()=>{if(alive.current)setError('叙事关联已保存，但骨架尚未重新读取。请重新读取后继续。')}).finally(()=>{writing.current=false;if(alive.current)setBusy(false)})
-          }}/> } onChapter={openLink}/> : <p className="structure-info">选择模板中的层级，即可按该层级的节点编排场序。</p>}
+        }} renderAssociations={(nodeId,disabled)=><StoryUsagePanel projectId={project.id} documentId={work.documentId} nodeId={nodeId} catalog={usage} initialRecordId={nodeId===initialNodeId&&initialLocation?.kind==='sceneCharacter'?initialLocation.id:undefined} initialRecordKind={initialLocation?.kind==='sceneCharacter'?'sceneCharacter':undefined}
+          disabled={disabled||busy} onProtectedChange={protectUsage} onCatalog={usageCommitted}/> } onChapter={openLink}/> : <p className="structure-info">选择模板中的层级，即可按该层级的节点编排场序。</p>}
       </> : <><div className="structure-toolbar">
         <input type="search" aria-label="筛选节点" placeholder="搜索名称、摘要或备注" value={text} onChange={e => setText(e.target.value)}/>
         <select aria-label="筛选层级" value={levelId} onChange={e => setLevelId(e.target.value)}>
@@ -296,6 +304,8 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
             {Object.keys(selected.attributes).length > 0 && <><h4>属性</h4><dl>
               {Object.entries(selected.attributes).map(([k,v]) => <div className="structure-attr" key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
             </dl></>}
+            {selected.archived&&selected.scene?.clues.length? <section aria-label="归档节点伏笔"><h4>已保存伏笔</h4><ul>{selected.scene.clues.map(c=><li tabIndex={-1} key={c.id} data-clue-id={c.id} data-located={initialLocation?.kind==='clue'&&(initialLocation.clueId??initialLocation.id)===c.id}>{c.text}{c.targetId&&' → '+(view.nodes.find(n=>n.id===c.targetId)?.title??'目标不可用')}</li>)}</ul></section>:null}
+            {selected.archived&&initialLocation?.kind==='sceneCharacter'&&<StoryUsagePanel projectId={project.id} documentId={work.documentId} nodeId={selected.id} catalog={usage} initialRecordId={initialLocation.id} initialRecordKind="sceneCharacter" onProtectedChange={protectUsage} onCatalog={usageCommitted}/>}
             <h4>关联正文</h4>
             {links.length ? <ul>{links.map(link => <li key={link.id}>
               <button disabled={busy || !canOpen(link)} onClick={() => openLink(link)}>

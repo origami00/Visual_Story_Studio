@@ -38,6 +38,7 @@ mod ids;
 mod large_project_tests;
 mod manuscripts;
 mod maps;
+mod narrative_diagnostics;
 #[cfg(windows)]
 mod picker;
 mod presentations;
@@ -191,6 +192,8 @@ fn run() -> tauri::Result<()> {
                 host::writing_activity,
                 host::list_annotations,
                 host::change_annotation,
+                host::narrative_diagnostics::read_narrative_diagnostics,
+                host::narrative_diagnostics::recheck_narrative_diagnostic,
                 host::curves::read_curves,
                 host::curves::mutate_curves,
                 host::curves::preview_curve_history,

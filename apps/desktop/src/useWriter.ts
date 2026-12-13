@@ -322,10 +322,12 @@ export function useWriter() {
       return true
     }, after)
   }
-  function select(documentId:string, after:()=>void) {
+  function select(documentId:string, after:()=>void, confirm?:()=>Promise<boolean>) {
     return run('正在切换作品', async () => {
       const current = session.current
       if (!current || !await flush()) return false
+      if (confirm && !await confirm()) return false
+      if (session.current !== current || composing.current || current.saver && current.saver.state.status!=='clean') return false
       const next = current.project.works.find(w => w.documentId === documentId)
       if (!next) throw new Error('作品已不可用。')
       if (current.work?.documentId !== next.documentId) choose(current.project, next)

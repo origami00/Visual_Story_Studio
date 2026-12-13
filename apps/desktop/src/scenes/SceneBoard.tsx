@@ -14,6 +14,8 @@ import type {
 import './board.css'
 
 export interface SceneBoardProps {
+  initialNodeId?:string
+  initialClueId?:string
   data: SceneBoardData
   /** Resolve after durable acceptance. Publish a fresh data.snapshot, including on retry. */
   onCommit?: (command: SceneCommand) => Promise<void>
@@ -61,9 +63,9 @@ const views = [
   ['cards', '看板', 'grid'], ['list', '列表', 'menu'], ['clues', '线索', 'graph'],
 ] as const
 
-export function SceneBoard({ data, onCommit, onProtectedChange, onJump, onChapter, renderAssociations }: SceneBoardProps) {
-  const [view, setView] = useState<SceneView>('cards')
-  const [selected, select] = useState('')
+export function SceneBoard({ data, onCommit, onProtectedChange, onJump, onChapter, renderAssociations,initialNodeId,initialClueId }: SceneBoardProps) {
+  const [view, setView] = useState<SceneView>(initialClueId?'clues':'cards')
+  const [selected, select] = useState(initialNodeId??'')
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
   const [draft, setDraft] = useState<Draft>()
@@ -85,9 +87,9 @@ export function SceneBoard({ data, onCommit, onProtectedChange, onJump, onChapte
   useLayoutEffect(() => {
     setQuery('')
     setStatus('')
-    select('')
+    select(initialNodeId??'')
     setError('')
-    setView('cards')
+    setView(initialClueId?'clues':'cards')
     composing.current = false
   }, [scope])
   // Confirmation and a new authoritative view may arrive in either order.
@@ -220,7 +222,7 @@ export function SceneBoard({ data, onCommit, onProtectedChange, onJump, onChapte
         onMove={(id, target, side) => {
           if (canMove) void submit(() => moveScene(board, id, target, side))
         }}/>
-      {node && (clues ? <CluePanel board={board} scenes={scenes} node={node}
+      {node && (clues ? <CluePanel board={board} scenes={scenes} node={node} initialClueId={initialClueId}
         text={draft?.kind === 'clue' ? draft.text : ''} onSelect={choose}
         onTextChange={text => {
           setError('')

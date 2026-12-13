@@ -10,7 +10,7 @@ import './arcs.css'
 export function ArcWorkspace(props:ArcWorkspaceProps){
   return <Workspace key={JSON.stringify([props.projectId,props.workId,props.documentId])} {...props}/>
 }
-function Workspace({projectId,documentId,workId,workTitle,onClose,onDirtyChange}:ArcWorkspaceProps){
+function Workspace({projectId,documentId,workId,workTitle,onClose,onDirtyChange,initialCharacterId,initialArcId,initialChangeId,initialStateId}:ArcWorkspaceProps){
   const [graph,setGraph]=useState<ArcGraph|null>(null)
   const [attempt,setAttempt]=useState(0)
   const [loading,setLoading]=useState(true)
@@ -24,10 +24,18 @@ function Workspace({projectId,documentId,workId,workTitle,onClose,onDirtyChange}
   useEffect(()=>{
     let active=true
     setLoading(true);setFailed(false)
-    readArcGraph(projectId,workId).then(s=>{if(active)setGraph(s)})
-      .catch(()=>{if(active)setFailed(true)}).finally(()=>{if(active)setLoading(false)})
+    readArcGraph(projectId,workId).then(s=>{if(active){
+      const arc=initialArcId?s.arcs.find(a=>a.id===initialArcId):undefined;const change=initialChangeId?s.changes.find(c=>c.id===initialChangeId):undefined
+      const state=initialStateId?s.states.find(v=>v.id===initialStateId):undefined
+      if(initialArcId&&!arc||initialChangeId&&!change||initialStateId&&!state)throw new Error('关联人物记录已不可用。')
+      const person=initialCharacterId??arc?.characterId??change?.characterId??state?.characterId
+      if(person&&!s.characters.some(c=>c.id===person)||person&&[arc,change,state].some(v=>v&&v.characterId!==person))throw new Error('关联人物身份已变化。')
+      setCharacter(person??'');setState(initialStateId??change?.stateId??'');setView(initialArcId?'arc':'facts');setGraph(s)
+    }})
+      .catch(()=>{if(active){setFailed(true);setNotice('关联记录已不可用，请重新核对人物与作品。')}}).finally(()=>{if(active)setLoading(false)})
     return ()=>{active=false}
   },[projectId,workId,attempt])
+  useEffect(()=>{if(!graph||!initialChangeId)return;const row=document.querySelector<HTMLElement>('[data-state-change-id="'+CSS.escape(initialChangeId)+'"]');row?.scrollIntoView({block:'center'});row?.focus({preventScroll:true})},[graph,initialChangeId])
   const term=query.trim().toLocaleLowerCase()
   const characters=graph?.characters.filter(c=>!term || c.name.toLocaleLowerCase().includes(term)) ?? []
   const character=characters.find(c=>c.id===characterId) ?? characters[0]
@@ -84,7 +92,7 @@ function Workspace({projectId,documentId,workId,workTitle,onClose,onDirtyChange}
           <button type="button" className="ev-text-action" disabled={!ready} onClick={()=>edit({kind:'putState',state})}><Icon name="pen" size={14}/>编辑定义</button></div>
           <div className="ev-heading arc-changes-head"><h3>变化事实</h3><button type="button" className="ev-text-action" disabled={!ready || !graph.events.length}
             onClick={record}><Icon name="plus" size={14}/>记录变化</button></div>
-          <StateFacts state={state} changes={changes} graph={graph}/>
+          <StateFacts state={state} changes={changes} graph={graph} initialChangeId={initialChangeId}/>
           {!graph.events.length && <p className="ev-hint">在「故事事件」中创建事件后，即可追加变化事实。</p>}</>:
           <p className="arc-empty">先为人物定义一个状态，再记录哪些事件改变了它。</p>}
       </section>:view==='arc'?<section className="arc-content"><div className="ev-heading"><h3>{arc?arc.arcType:'作品弧光'}</h3>
