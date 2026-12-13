@@ -16,6 +16,7 @@ import { EditorActivation } from './Desk'
 import { useAnnotations } from './reader/useAnnotations'
 import { usePromptTasks } from './promptTasks/usePromptTasks'
 import { useWritingStats } from './writingStats/useWritingStats'
+import {useReviewLocation} from './extensions/useReviewLocation'
 import { readWritingActivity } from './writingStats/activity'
 import { deferredDialog } from './deferredDialog'
 import { CreativeRecoveryDialog } from './CreativeRecoveryDialog'
@@ -256,6 +257,7 @@ function Studio() {
     setDocumentUtility(undefined)
     activateEditor()
   }
+  const locateExtensionReview=useReviewLocation(writer,closeDocumentUtility)
   function openImportedScript(snapshot: ScriptSnapshot, Editor: ScreenplayEditor) {
     if (!project || !work || snapshot.projectId !== project.id || snapshot.workId !== work.id) return
     setCreatedScripts(items => [...(items ?? []), {
@@ -712,7 +714,7 @@ function Studio() {
       <Suspense fallback={<p role="status" className="story-panel-message">正在打开文稿工具…</p>}>
         {documentUtility.kind === 'extensions'
           ? <Extensions projectId={project?.id} documentId={work?.documentId} chapterId={chapter?.id}
-            documentRevision={work?.revision} onClose={closeDocumentUtility} onDirtyChange={setUtilityDirty}/>
+            documentRevision={work?.revision} onClose={closeDocumentUtility} onDirtyChange={setUtilityDirty} onLocate={locateExtensionReview}/>
           : project && work && <Interchange projectId={project.id} workId={work.id}
             onClose={closeDocumentUtility} onDirtyChange={setUtilityDirty}
             onImported={snapshot=>openImportedScript(snapshot,documentUtility.Editor)}/>}

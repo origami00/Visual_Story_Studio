@@ -1,6 +1,7 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {native} from '../native'
-import {extensionError, extensions, type Catalog, type ChapterContext, type InstalledExtension, type Manifest, type Preview, type Selection} from './api'
+import {extensionError, extensions, type Catalog, type ChapterContext, type InstalledExtension, type Manifest, type Preview, type Selection, type Finding, type ReviewLocation} from './api'
+import {checkedLocation,describeRule} from './reviewLocation'
 import './extensions.css'
 
 export type ExtensionsWorkspaceProps = {
@@ -10,6 +11,7 @@ export type ExtensionsWorkspaceProps = {
   documentRevision?: number | null
   onClose: () => void
   onDirtyChange?: (dirty: boolean) => void
+  onLocate?:(target:ReviewLocation,confirm?:()=>Promise<ReviewLocation|null>)=>void|Promise<void>
 }
 
 type Confirmation = {kind: 'install'; choice: Selection} | {kind: 'enable' | 'remove'; entry: InstalledExtension}
@@ -33,7 +35,7 @@ function Details({manifest}: {manifest: Manifest}) {
     {manifest.action.kind === 'review'
       ? <details><summary>审校规则（{manifest.action.rules.length}）</summary>
         <ul>{manifest.action.rules.map(rule => <li key={rule.id}>
-          {rule.label} · {rule.kind === 'literal' ? `查找“${rule.needle}”` : `行长度上限 ${rule.characters}`}
+          {rule.label} · {describeRule(rule)}
         </li>)}</ul>
       </details>
       : <dl className="ext-details">
@@ -44,7 +46,7 @@ function Details({manifest}: {manifest: Manifest}) {
 }
 
 export function ExtensionsWorkspace({
-  projectId, documentId, chapterId, documentRevision, onClose, onDirtyChange,
+  projectId, documentId, chapterId, documentRevision, onClose, onDirtyChange,onLocate,
 }: ExtensionsWorkspaceProps) {
   const [catalog, setCatalog] = useState<Catalog>()
   const [selectedId, setSelectedId] = useState<string>()
@@ -210,6 +212,15 @@ export function ExtensionsWorkspace({
     })
   }
 
+  function locateFinding(finding:Finding){
+    if(confirmation||locked.current||!context||!catalog||!current||!result||!onLocate)return
+    const original=result,entry=current,revision=catalog.revision,scope=context,generation=contextGeneration.current
+    void perform(async()=>{
+      const check=async()=>{const fresh=await extensions.preview(scope,entry,revision);if(!active.current||generation!==contextGeneration.current)throw Error('EXTENSION_DOCUMENT_CHANGED');return checkedLocation(fresh,original,finding,scope,entry)}
+      const target=await check();onDirtyChange?.(false);await onLocate(target,check)
+    })
+  }
+
   const current = catalog?.entries.find(entry => entry.manifest.extensionId === selectedId) ?? catalog?.entries[0]
   const result = preview && context && current?.enabled &&
     preview.projectId === context.projectId && preview.documentId === context.documentId &&
@@ -289,12 +300,14 @@ export function ExtensionsWorkspace({
           {result.output.kind === 'review' ? <>
             {result.output.findings.length === 0 && <p>没有匹配到审校规则。</p>}
             <ol>{result.output.findings.map((finding, index) => <li
-              key={`${finding.ruleId}:${finding.line}:${finding.column}:${index}`}>
+              key={finding.id??`${finding.ruleId}:${finding.line}:${finding.column}:${index}`} data-extension-finding={finding.id}>
               <strong>{finding.severity === 'warning' ? '警告' : '建议'} · {finding.label}</strong>
               <small>第 {finding.line} 行，第 {finding.column} 字</small>
               <code>{finding.excerpt}</code>
+              {finding.message&&<p>{finding.message}</p>}{finding.suggestion&&<p>作者设置的建议写法：<strong>{finding.suggestion}</strong>（不会自动替换）</p>}
+              {onLocate&&<button disabled={busy||!!confirmation} onClick={()=>locateFinding(finding)}>定位到正文</button>}
             </li>)}</ol>
-            {result.output.truncated && <p>已显示最多 500 条结果。</p>}
+            {result.output.truncated && <p>结果或规则检查达到限额，当前只展示可核对的部分；可缩小规则范围后再审阅。</p>}
           </> : <>
             <textarea aria-label="格式化文本预览" readOnly value={result.output.text}/>
             <div className="ext-actions"><button disabled={busy} onClick={exportResult}>另存预览 TXT</button></div>
