@@ -1,19 +1,21 @@
 import type {Vertex} from '../maps/api'
 import type {Feature} from './api'
 
-export interface RoadStop { road:Feature; index:number }
-export interface RoadStep { road:Feature; from:number; to:number; pixels:number }
+export const roadVertexLimit=65536
+export type RoadShape=Pick<Feature,'id'|'vertices'|'atlasId'|'featureType'|'archived'|'revision'>
+export interface RoadStop { road:RoadShape; index:number }
+export interface RoadStep { road:RoadShape; from:number; to:number; pixels:number }
 interface Node { point:Vertex; source:RoadStop; edges:Edge[]; component:number }
 interface Edge { next:number; step:RoadStep }
-export interface RoadComponent { roads:Feature[]; vertices:number; ends:RoadStop[] }
+export interface RoadComponent { roads:RoadShape[]; vertices:number; ends:RoadStop[] }
 export interface RoadNetwork {nodes:Node[]; roadNodes:Map<string,number[]>; groups:RoadComponent[]}
 export interface RoadPath {steps:RoadStep[]; points:Vertex[]; pixels:number}
 
-export function buildRoadNetwork(features:Feature[],atlasId:string,size:{width:number;height:number}):RoadNetwork {
+export function buildRoadNetwork(features:RoadShape[],atlasId:string,size:{width:number;height:number}):RoadNetwork {
   if(![size.width,size.height].every(n=>Number.isSafeInteger(n)&&n>0))throw Error('固定底图尺寸无效。')
   const roads=features.filter(f=>f.atlasId===atlasId&&f.featureType==='road'&&!f.archived)
     .sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)
-  if(roads.reduce((sum,r)=>sum+r.vertices.length,0)>65536)throw Error('本图册超过 65,536 个道路顶点，无法完整核对路网。')
+  if(roads.reduce((sum,r)=>sum+r.vertices.length,0)>roadVertexLimit)throw Error('本图册超过 65,536 个道路顶点，无法完整核对路网。')
   const nodes:Node[]=[],roadNodes=new Map<string,number[]>(),positionIds=new Map<string,number>()
   for(const road of roads){
     if(road.vertices.length<2)throw Error('已保存的道路缺少顶点。')
@@ -40,7 +42,7 @@ export function buildRoadNetwork(features:Feature[],atlasId:string,size:{width:n
   const groups:RoadComponent[]=[]
   for(let first=0;first<nodes.length;first++){
     if(nodes[first].component>=0)continue
-    const group={roads:[] as Feature[],vertices:0,ends:[] as RoadStop[]}
+    const group={roads:[] as RoadShape[],vertices:0,ends:[] as RoadStop[]}
     const index=groups.length, stack=[first]
     groups.push(group);nodes[first].component=index
     while(stack.length){

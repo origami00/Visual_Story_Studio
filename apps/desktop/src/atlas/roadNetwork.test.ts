@@ -1,4 +1,5 @@
 import {describe,expect,it} from 'vitest'
+import {packRoads,pixelText,routePoints} from './roadAnalysis'
 import type {Feature} from './api'
 import type {Vertex} from '../maps/api'
 import {buildRoadNetwork,shortestRoadPath} from './roadNetwork'
@@ -59,5 +60,30 @@ describe('fixed atlas road geometry',()=>{
     expect(()=>buildRoadNetwork([road('越界',[[0,0],[1,1.1]])],atlas,raster)).toThrow('坐标')
     expect(()=>buildRoadNetwork([road('长路',Array<Vertex>(65537).fill([0,0]))],atlas,raster)).toThrow('完整核对')
     expect(()=>shortestRoadPath(buildRoadNetwork([a],atlas,raster),stop(a,0),stop(a,7))).toThrow('顶点')
+  })
+})
+
+
+describe('road worker input and rendered path',()=>{
+  it('transfers saved coordinates and identity while retaining the authored geometry',()=>{
+    const a=road('近岸',[[0,0],[.25,0]],{description:'作者工作笔记'})
+    const b=road('渡桥',[[.25,0],[.25,1]])
+    const wire=packRoads([a,b],atlas,raster)
+    const clone=structuredClone(wire,{transfer:[wire.coordinates.buffer]})
+    expect(wire.coordinates.byteLength).toBe(0)
+    expect([...clone.coordinates]).toEqual([0,0,.25,0,.25,0,.25,1])
+    expect(clone.roads).toEqual([{id:a.id,end:4,revision:4},{id:b.id,end:8,revision:4}])
+    expect(JSON.stringify(clone)).not.toContain('作者工作笔记')
+    expect(routePoints([a,b],{id:b.id,index:1},{segments:Float64Array.of(1,1,0,100,0,1,0,50),pixels:150}))
+      .toEqual([[.25,1],[.25,0],[0,0]])
+  })
+  it('rejects another atlas, hidden road and other feature types before transfer',()=>{
+    for(const feature of [road('归档',[],{archived:true}),road('外图',[],{atlasId:'另一图'}),road('河',[],{featureType:'river'})]){
+      expect(()=>packRoads([feature],atlas,raster)).toThrow('当前图册')
+    }
+  })
+  it('preserves subpixel source distances in the visible measurement',()=>{
+    expect(pixelText(0)).toBe('0.00');expect(Number(pixelText(.000012))).toBe(.000012)
+    expect(pixelText(16.438)).toBe('16.44')
   })
 })

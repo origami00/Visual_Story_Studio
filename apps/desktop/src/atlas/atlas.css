@@ -46,3 +46,5 @@
 .atlas-road-steps button { margin-inline-start:6px }
 .atlas-road-group { margin-top:8px; padding:6px; border:1px solid var(--line) }
 .atlas-road-group ul { margin-block:6px }
+.atlas-road-search { grid-column:1 / -1; font-size:.78rem }
+.atlas-road-search button { margin-inline-start:4px }

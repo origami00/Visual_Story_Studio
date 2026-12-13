@@ -175,7 +175,9 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
     if(!data||!atlas||!source||obsolete||!image.image||draft||waiting.current||checkLock.current)return false
     checkLock.current=true;setVerifying(true);setFailure('')
     try{
-      const verified=await readAssetImage(projectId,atlas.assetId,atlas.assetVersionId)
+      const verified=await readAssetImage(projectId,atlas.assetId,atlas.assetVersionId).catch(()=>{
+        throw Error('未能核验图册的固定图片版本，请重新读取图片后重试。')
+      })
       const fresh=await atlasNative.read(projectId)
       if(!alive.current||latestScope.current!==scope)return false
       if(fresh.projectId!==projectId)throw Error('来源图册不属于当前项目。')
@@ -297,11 +299,11 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
               <div className="map-side-title"><h2>地理对象</h2>
                 <label className="map-inline"><input type="checkbox" checked={archived} disabled={verifying} onChange={e=>{setRoute(undefined);showArchived(e.target.checked)}}/>已归档</label>
               </div>
-              <select aria-label="筛选地理类型" value={filter} onChange={e=>{setFilter(e.target.value as FeatureType|'');setLocation(undefined)}}>
+              <select aria-label="筛选地理类型" disabled={verifying} value={filter} onChange={e=>{setFilter(e.target.value as FeatureType|'');setLocation(undefined)}}>
                 <option value="">全部类型</option>
                 {featureTypeList.map(type=><option key={type} value={type}>{featureNames[type]}</option>)}
               </select>
-              {shown.map(feature=><button type="button" key={feature.id} aria-pressed={featureId===feature.id}
+              {shown.map(feature=><button type="button" key={feature.id} disabled={verifying} aria-pressed={featureId===feature.id}
                 className="map-marker-row" onClick={()=>{setLocation(undefined);selectFeature(feature.id)}}>
                 <span>{feature.name}</span><small>{featureNames[feature.featureType]}</small></button>)}
               {!shown.length&&<p>当前范围没有地理对象。</p>}
@@ -315,7 +317,7 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
                 onRestore={locked||selected.archived?undefined:version=>begin({kind:'restore',version})}/>}
               {visibleSelection&&!archived&&<SpatialPanel key={selected.id} current={selected} features={features}
                 image={image.image} onClear={()=>setLocation(undefined)} onLocate={(point,label)=>setLocation({atlasId:atlas.id,featureId:selected.id,snapshot:data.snapshot,point,label})}/>}
-              {!archived&&<RoadPanel key={atlas.id+data.snapshot} features={features} atlasId={atlas.id} image={image.image}
+              {!archived&&<RoadPanel key={'roads-'+atlas.id+data.snapshot} features={features} atlasId={atlas.id} image={image.image}
                 obsolete={!source||!!obsolete} busy={busy||verifying} verify={verifyRoads}
                 onPath={points=>setRoute(points.length?{atlasId:atlas.id,snapshot:data.snapshot,points}:undefined)}
                 onLocate={({road,index},label)=>{setFilter('road');selectFeature(road.id);setLocation({atlasId:atlas.id,featureId:road.id,snapshot:data.snapshot,point:road.vertices[index],label})}}/>}
