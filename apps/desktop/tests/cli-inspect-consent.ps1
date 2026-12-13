@@ -4,8 +4,11 @@ param(
     [Parameter(Mandatory)][int]$ParentPid,
     [Parameter(Mandatory)][guid]$Exercise,
     [Parameter(Mandatory)][guid]$ProjectId,
-    [Parameter(Mandatory)][guid]$WorkId,
+    [guid]$WorkId = [guid]::Empty,
     [guid]$NodeId = [guid]::Empty,
+    [guid]$DocumentId = [guid]::Empty,
+    [string]$Expected = '',
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$Fingerprint,
     [Parameter(Mandatory)][string]$Exe,
     [Parameter(Mandatory)][ValidateSet('approve','cancel')][string]$Choice
 )
@@ -14,7 +17,7 @@ $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$AppPid"
 $exerciseArg = [regex]::Escape('--exercise=' + $Exercise.ToString('D'))
 if (!$proc -or $proc.ParentProcessId -ne $ParentPid -or $proc.ExecutablePath -ne $Exe -or
     [IO.Path]::GetFileName($Exe) -ne 'vss-desktop-dev.exe' -or
-    $proc.CommandLine -notmatch ('\s--cli\s+"?' + $exerciseArg + '"?\s*$')) {
+    $proc.CommandLine -notmatch ('\s"?--cli"?\s+"?' + $exerciseArg + '"?\s*$')) {
     throw 'Not the exact synthetic CLI process.'
 }
 Add-Type -TypeDefinition @'
@@ -44,7 +47,7 @@ public static class VssCliConsent {
         GetClassName(h, actual, actual.Capacity);
         return actual.ToString() == expected;
     }
-    public static long Choose(uint pid, int id, string title, string project, string work, string node) {
+    public static long Choose(uint pid, int id, string title, string project, string work, string node, string document, string expectedText, string fingerprint) {
         IntPtr found = IntPtr.Zero;
         EnumWindows(delegate(IntPtr h, IntPtr none) {
             if (!Owned(h,pid) || !IsWindowVisible(h) || !ClassIs(h,"#32770")) return true;
@@ -58,7 +61,10 @@ public static class VssCliConsent {
                 IntPtr result;
                 if (Read(item,13,(IntPtr)content.Capacity,content,2,1000,out result) == IntPtr.Zero) return true;
                 var text = content.ToString();
-                expected = text.Contains(project) && text.Contains(work) && (node.Length == 0 || text.Contains(node));
+                expected = text.Contains(project) && (work.Length == 0 || text.Contains(work)) &&
+                    (node.Length == 0 || text.Contains(node)) && (document.Length == 0 || text.Contains(document)) &&
+                    (expectedText.Length == 0 || text.Contains(expectedText)) &&
+                    (String.IsNullOrEmpty(fingerprint) || text.Contains(fingerprint));
                 return !expected;
             },IntPtr.Zero);
             if (!expected) return true;
@@ -77,10 +83,15 @@ public static class VssCliConsent {
 # Construct the Unicode title without assuming a PowerShell file-codepage.
 $title = 'vss ' + (-join (0x5F00,0x53D1,0x7248,0x20,0xB7,0x20,0x7EC8,0x7AEF,0x4E1A,0x52A1,0x8BF7,0x6C42 |
     ForEach-Object {[char]$_}))
+if ($WorkId -eq [guid]::Empty -and [string]::IsNullOrWhiteSpace($Expected)) {
+    throw 'A Work ID or operation-specific confirmation text is required.'
+}
+$work = if ($WorkId -eq [guid]::Empty) { '' } else { $WorkId.ToString('D') }
+$document = if ($DocumentId -eq [guid]::Empty) { '' } else { $DocumentId.ToString('D') }
 $target = if ($NodeId -eq [guid]::Empty) { '' } else { $NodeId.ToString('D') }
 $button = if ($Choice -eq 'approve') { 1 } else { 2 }
 for ($i = 0; $i -lt 250; $i++) {
-    $window = [VssCliConsent]::Choose($AppPid, $button, $title, $ProjectId.ToString('D'), $WorkId.ToString('D'), $target)
+    $window = [VssCliConsent]::Choose($AppPid, $button, $title, $ProjectId.ToString('D'), $work, $target, $document, $Expected, $Fingerprint)
     if ($window -gt 0) {
         [Console]::WriteLine("CONSENT $AppPid $window $Choice")
         exit 0

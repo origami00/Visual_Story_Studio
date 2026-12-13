@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { once } from 'node:events'
-import { fileURLToPath } from 'node:url'
+import { exchangeCli } from './cli-desktop-process.mjs'
 
 // Run through writing-smoke against the real Windows binary and a fresh exercise.
 export async function run(ctx) {
-  const helper = fileURLToPath(new URL('./cli-inspect-consent.ps1', import.meta.url))
   const [nodeId, template, level, event, link, reveal] = Array.from({length:6},()=>randomUUID())
   const secret='synthetic body intentionally excluded from CLI output'
   await ctx.launch()
@@ -20,43 +17,9 @@ export async function run(ctx) {
     'print(json.dumps(dict(zip(("projectId","workId","documentId"),result))))',
   ]))
 
-  async function exchange(command, choice) {
-    const cli=spawn(ctx.exe,['--cli','--exercise='+ctx.evidence.exercise],{
-      cwd:ctx.root,stdio:['pipe','pipe','pipe'],windowsHide:true,timeout:45000,
-    })
-    let stdout='',stderr=''
-    cli.stdout.setEncoding('utf8').on('data',text=>{stdout+=text})
-    cli.stderr.setEncoding('utf8').on('data',text=>{stderr+=text})
-    const finished=once(cli,'close')
-    cli.stdin.end(JSON.stringify({schemaVersion:1,environmentId:'development',command}))
-    const proof=choice?spawn('powershell.exe',[
-      '-NoProfile','-NonInteractive','-File',helper,'-AppPid',String(cli.pid),'-ParentPid',String(process.pid),
-      '-Exercise',ctx.evidence.exercise,'-ProjectId',command.projectId,'-WorkId',command.workId,
-      '-Exe',ctx.exe,'-Choice',choice,...(command.nodeId?['-NodeId',command.nodeId]:[]),
-    ],{stdio:['ignore','pipe','pipe'],windowsHide:true,timeout:42000}):null
-    if (proof) {
-      let output='', errors=''
-      proof.stdout.setEncoding('utf8').on('data',part=>{output+=part})
-      proof.stderr.setEncoding('utf8').on('data',part=>{errors+=part})
-      try {
-        const [code]=await once(proof,'close')
-        assert.equal(code,0,errors)
-        assert.match(output,new RegExp('^CONSENT '+cli.pid+' [1-9][0-9]* '+choice+'\\r?\\n$','u'))
-      } catch (error) {
-        if (cli.exitCode===null) cli.kill()
-        await finished
-        throw error
-      }
-    }
-    const [code,signal]=await finished
-    assert.equal(signal,null)
-    assert.equal(stderr,'')
-    assert.match(stdout,/^\{[^\r\n]*\}\r?\n$/u)
-    assert.ok(Buffer.byteLength(stdout)<=96*1024)
-    assert.ok(!stdout.includes(secret))
-    assert.ok(!stdout.includes(JSON.stringify(ctx.location).slice(1,-1)))
-    return {code,body:JSON.parse(stdout)}
-  }
+  const exchange=(command,choice)=>exchangeCli(ctx,command,choice?[{
+    projectId:command.projectId,workId:command.workId,nodeId:command.nodeId,choice,
+  }]:[],{excluded:[secret]})
 
   const inspect={type:'inspectStoryNode',...scope,nodeId}
   assert.deepEqual(await exchange(inspect),{code:4,body:{ok:false,code:'PROJECT_BUSY'}})
