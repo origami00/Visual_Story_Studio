@@ -216,7 +216,7 @@ impl<'a> Command<'a> {
                                 AND w.deleted_at IS NULL AND w.archived_at IS NULL))
                           OR (?6 IS NULL AND (?4 IS NULL OR (o.target_type=?4 AND o.target_id=?5))
                             AND ((o.target_type='document' AND s.document_id=o.target_id AND s.variant_id IS NULL
-                              AND (r.command_type<>'screenplay.create' OR o.target_id=json_extract(r.result_json,'$.documentId')))
+                              AND (r.command_type NOT IN ('screenplay.create','screenplay.import') OR o.target_id=json_extract(r.result_json,'$.documentId')))
                             OR (o.target_type='content_variant' AND s.variant_id=o.target_id AND s.document_id IS NULL
                               AND (r.command_type<>'variant.create' OR o.target_id=json_extract(r.result_json,'$.variant_id')))
                             OR (o.target_type='work' AND r.command_type IN

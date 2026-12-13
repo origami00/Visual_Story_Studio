@@ -1,19 +1,24 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Dialog } from '../UI'
+import { DocumentUtilityDialog } from '../DocumentUtilityDialog'
 import { explain } from '../native'
 import { ScreenplayStudio } from './ScreenplayStudio'
 import type { ScriptGuard } from './useScriptDraft'
 import type { ScriptSnapshot } from './session'
 import { screenplayHost, screenplayHistory, restoreScreenplay, type RestoreScript, type ScriptVersion } from './native'
+const Interchange = lazy(() => import('../interchange/InterchangeWorkspace').then(module => ({default: module.InterchangeWorkspace})))
 const labels:Record<string,string>={initial:'初稿',manual:'保存',pre_restore:'恢复前',post_restore:'恢复后'}
-export function NativeScreenplay({initial,closeRequest,onClose}:{initial:ScriptSnapshot;closeRequest:number;onClose:()=>void}){
+export function NativeScreenplay({initial,closeRequest,onClose,onImported}:{initial:ScriptSnapshot;closeRequest:number;onClose:()=>void;onImported?:(snapshot:ScriptSnapshot)=>void}){
  const [current,setCurrent]=useState(initial)
  const [lease,setLease]=useState(0)
  const [guard,setGuard]=useState<ScriptGuard>({dirty:false,busy:false,pending:false,composing:false,revision:initial.revision})
  const [versions,setVersions]=useState<ScriptVersion[]>([])
  const [selected,select]=useState<ScriptVersion>()
  const [show,setShow]=useState(false)
+ const [exchange,setExchange]=useState(false)
+ const [exchangeDirty,setExchangeDirty]=useState(false)
  const [busy,setBusy]=useState(false)
+ const unavailable=guard.dirty||guard.busy||guard.pending||guard.composing||busy
  const [error,setError]=useState('')
  const pending=useRef<RestoreScript|undefined>(undefined)
  const closeQueued=useRef(false)
@@ -21,10 +26,10 @@ export function NativeScreenplay({initial,closeRequest,onClose}:{initial:ScriptS
  const [editorClose,requestEditorClose]=useState(0)
  useEffect(()=>{
   if(lastClose.current!==closeRequest){lastClose.current=closeRequest;closeQueued.current=true}
-  if(closeQueued.current&&!busy&&!pending.current){closeQueued.current=false;setShow(false);requestEditorClose(n=>n+1)}
- },[closeRequest,busy])
+  if(closeQueued.current&&!busy&&!pending.current&&!exchangeDirty){closeQueued.current=false;setShow(false);setExchange(false);requestEditorClose(n=>n+1)}
+ },[closeRequest,busy,exchangeDirty])
  async function openHistory(){
-  if(guard.dirty||guard.busy||guard.pending||guard.composing||busy)return
+  if(unavailable)return
   // A failed refresh must leave no stale version available for restoration.
   setVersions([]);select(undefined);setShow(true);setBusy(true);setError('')
   try{const rows=await screenplayHistory(current.projectId,current.workId,current.documentId);setVersions(rows);select(rows[0])}catch(reason){setError(explain(reason))}finally{setBusy(false)}
@@ -45,9 +50,16 @@ export function NativeScreenplay({initial,closeRequest,onClose}:{initial:ScriptS
  }
  return <>
   <div className="variant-header"><span>剧本文档 · {current.title}</span><span className="spacer"/>
-   <button disabled={guard.dirty||guard.busy||guard.pending||guard.composing||busy} onClick={()=>void openHistory()}>剧本历史</button></div>
+   <button disabled={unavailable} onClick={()=>setExchange(true)}>剧本格式交换</button>
+   <button disabled={unavailable} onClick={()=>void openHistory()}>剧本历史</button></div>
   <ScreenplayStudio key={lease} initial={current} host={screenplayHost} autoSaveMs={1200} onGuardChange={setGuard} closeRequest={editorClose}
-   onClose={()=>{if(busy||pending.current)closeQueued.current=true;else onClose()}}/>
+   onClose={()=>{if(busy||pending.current||exchangeDirty)closeQueued.current=true;else onClose()}}/>
+  {exchange&&<DocumentUtilityDialog label="剧本格式交换" dirty={exchangeDirty} onClose={()=>setExchange(false)}>
+   <Suspense fallback={<p role="status" className="story-panel-message">正在打开剧本格式交换…</p>}>
+    <Interchange projectId={current.projectId} workId={current.workId} documentId={current.documentId} documentRevision={guard.revision}
+     initialMode="export" onClose={()=>setExchange(false)} onDirtyChange={setExchangeDirty} onImported={onImported}/>
+   </Suspense>
+  </DocumentUtilityDialog>}
   {show&&<Dialog title="剧本历史" busy={busy||!!pending.current} error={error} close={()=>{if(!pending.current)setShow(false)}}>
    {busy&&!selected&&<p role="status">正在读取剧本历史…</p>}
    {!busy&&!selected&&!error&&<p>当前没有已保存的剧本历史。</p>}

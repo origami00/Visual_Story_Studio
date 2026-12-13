@@ -29,11 +29,13 @@ mod events;
 #[cfg(windows)]
 mod exit_guard;
 mod export;
+mod extensions;
 mod folder;
 mod history;
 #[cfg(windows)]
 mod host;
 mod ids;
+mod interchange;
 #[cfg(test)]
 mod large_project_tests;
 mod manuscripts;
@@ -103,6 +105,8 @@ fn run() -> tauri::Result<()> {
         .manage(host::asset_library::AssetSelections::default())
         .manage(backups.clone())
         .manage(host::export::Jobs::default())
+        .manage(extensions::SelectionState::default())
+        .manage(interchange::ExchangeSelections::default())
         .manage(host::workspace_windows::WorkspaceWindows::default())
         .on_window_event(|window, event| {
             host::workspace_windows::on_window_event(window, event);
@@ -173,6 +177,17 @@ fn run() -> tauri::Result<()> {
                 host::resolve_creative_draft,
                 host::screenplay_history,
                 host::restore_screenplay,
+                host::extensions::extension_list,
+                host::extensions::extension_inspect,
+                host::extensions::extension_release,
+                host::extensions::extension_install,
+                host::extensions::extension_change,
+                host::extensions::extension_preview,
+                host::interchange::inspect_screenplay_exchange,
+                host::interchange::import_screenplay_exchange,
+                host::interchange::preview_screenplay_exchange,
+                host::interchange::publish_screenplay_exchange,
+                host::interchange::release_screenplay_exchange,
                 host::list_variants,
                 host::variant_history,
                 host::create_variant,
