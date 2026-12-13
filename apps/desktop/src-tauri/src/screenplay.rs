@@ -188,7 +188,7 @@ pub(crate) fn validate_cast(
         .filter_map(|line| character_id(line).map(|id| (line.key.as_str(), id)))
         .collect();
     let mut lookup = db
-        .prepare("SELECT status<>'archived' AND deleted_at IS NULL FROM characters WHERE id=?1 AND project_id=?2")
+        .prepare_cached("SELECT status<>'archived' AND deleted_at IS NULL FROM characters WHERE id=?1 AND project_id=?2")
         .map_err(sql_error)?;
     let mut known = HashMap::new();
     for line in lines {
@@ -262,7 +262,7 @@ fn blocks(db: &Connection, document: &str) -> Result<HashMap<String, String>, St
     if let Some(owner) = node::binding(db, document)? {
         return node::sources(db, &owner);
     }
-    let mut query=db.prepare("SELECT b.id,b.block_type,b.content_json,b.origin_document_id,b.metadata_json,
+    let mut query=db.prepare_cached("SELECT b.id,b.block_type,b.content_json,b.origin_document_id,b.metadata_json,
         t.category,t.is_container,t.schema_version,t.schema_json,
         EXISTS(SELECT 1 FROM content_variant_items WHERE content_block_id=b.id),
         EXISTS(SELECT 1 FROM document_items WHERE standalone_content_block_id=b.id AND document_id<>?1),b.revision
@@ -323,12 +323,21 @@ pub(crate) fn read_catalog_entry(
     entry: &documents::Entry,
 ) -> Result<Snapshot, String> {
     let document = entry.document_id.as_str();
-    let (revision,settings,sections,links):(i64,String,i64,i64)=db.query_row("SELECT d.revision,d.settings_json,
-        (SELECT count(*) FROM document_sections WHERE document_id=d.id),
-        (SELECT count(*) FROM document_node_links WHERE document_id=d.id)
-        FROM documents d JOIN works w ON w.id=d.work_id WHERE d.id=?1 AND w.project_id=?2 AND w.id=?3
-        AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL",
-        params![document,project,entry.work_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(sql_error)?;
+    // A project reopen executes this query once per script on the same connection.
+    // Reuse the statement only. Each execution reads the caller's current snapshot.
+    let (revision, settings, sections, links): (i64, String, i64, i64) = db
+        .prepare_cached(
+            "SELECT d.revision,d.settings_json,
+            (SELECT count(*) FROM document_sections WHERE document_id=d.id),
+            (SELECT count(*) FROM document_node_links WHERE document_id=d.id)
+            FROM documents d JOIN works w ON w.id=d.work_id WHERE d.id=?1 AND w.project_id=?2 AND w.id=?3
+            AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL",
+        )
+        .map_err(sql_error)?
+        .query_row(params![document, project, entry.work_id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })
+        .map_err(sql_error)?;
     if settings == node::SETTINGS {
         return node::read(db, project, entry, revision);
     }
@@ -341,7 +350,7 @@ pub(crate) fn read_catalog_entry(
     }
     let _ = blocks(db, document)?;
     let mut query = db
-        .prepare(
+        .prepare_cached(
             "SELECT i.id,i.sort_order,b.content_json,
         (i.item_type='standalone_content' AND i.section_id IS NULL AND i.variant_id IS NULL
          AND i.content_variant_item_id IS NULL AND i.document_node_link_id IS NULL
