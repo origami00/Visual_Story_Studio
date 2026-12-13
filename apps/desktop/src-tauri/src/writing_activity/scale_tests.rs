@@ -96,6 +96,11 @@ fn read(f: &mut Fixture, q: ActivityQuery) -> Result<ActivityReport, String> {
     tx.commit().unwrap();
     answer
 }
+fn simulate_receipt_storage_damage(f: &Fixture) {
+    // Production guards reject UPDATE/DELETE. Remove only those guards in
+    // this isolated synthetic database to model corruption below the API.
+    f.db.execute_batch("DROP TRIGGER trg_command_receipt_immutable_update; DROP TRIGGER trg_command_receipt_immutable_delete;").unwrap();
+}
 #[test]
 #[ignore = "reproducible synthetic native benchmark: --exact writing_activity::scale_tests::long_form_activity_cost --ignored --nocapture"]
 fn long_form_activity_cost() {
@@ -172,6 +177,7 @@ fn unselected_old_history_tampering_is_unknown_not_empty() {
     )
     .unwrap();
     assert!(read(&mut f, q.clone()).unwrap().operations.is_empty());
+    simulate_receipt_storage_damage(&f);
     f.db.execute(
         "DELETE FROM command_receipts WHERE operation_id=?1",
         [&operation],
@@ -188,6 +194,29 @@ fn repeated_reads_recheck_current_history_and_actor() {
     f.actor = id();
     assert!(read(&mut f, q.clone()).is_err());
     f.actor = actor;
+    assert_eq!(read(&mut f, q.clone()).unwrap().operations.len(), 4);
+    simulate_receipt_storage_damage(&f);
+    // An unexpected post-restore marker must retain the checkpoint/error
+    // path, rather than accidentally treating a restore as a normal save.
+    let (command, result): (String, String) = f.db.query_row(
+        "SELECT command_id,result_json FROM command_receipts WHERE command_type='chapter.save' ORDER BY json_extract(result_json,'$.revision') LIMIT 1",
+        [], |r| Ok((r.get(0)?,r.get(1)?)),
+    ).unwrap();
+    for marker in [serde_json::json!(123), serde_json::json!(id())] {
+        let mut changed: serde_json::Value = serde_json::from_str(&result).unwrap();
+        changed["post_restore"] = marker;
+        f.db.execute(
+            "UPDATE command_receipts SET result_json=?1 WHERE command_id=?2",
+            rusqlite::params![changed.to_string(), command],
+        )
+        .unwrap();
+        assert!(read(&mut f, q.clone()).is_err());
+    }
+    f.db.execute(
+        "UPDATE command_receipts SET result_json=?1 WHERE command_id=?2",
+        rusqlite::params![result, command],
+    )
+    .unwrap();
     assert_eq!(read(&mut f, q.clone()).unwrap().operations.len(), 4);
     f.db.execute("UPDATE command_receipts SET request_hash=?1 WHERE command_id=(SELECT command_id FROM edit_operations WHERE operation_type='chapter.save' ORDER BY created_at,id LIMIT 1)",["0".repeat(64)]).unwrap();
     assert_eq!(read(&mut f, q).err().as_deref(), Some("HISTORY_INVALID"));
