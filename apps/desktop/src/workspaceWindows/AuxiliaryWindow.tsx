@@ -9,7 +9,9 @@ export function AuxiliaryWindow() {
   const [error,problem] = useState('')
   const [message,notice] = useState('')
   const [query,search] = useState('')
-  const [busy,setBusy] = useState(false)
+  const [readingSlot,setBusy] = useState(false)
+  const [active,setActive] = useState(false)
+  const busy=readingSlot || !active
   const [request,setRequest] = useState('')
   const pending = useRef('')
   const started = useRef(0)
@@ -46,6 +48,20 @@ export function AuxiliaryWindow() {
 
   useEffect(()=>{if (reading.current) reading.current.scrollTop=0},[pane?.target.documentId,pane?.target.chapterId])
 
+  // Only a committed pane can acknowledge a delivery. A native window
+  // being visible says nothing about whether the script or the read worked.
+  useEffect(()=>{
+    if (!pane || !reading.current || invalidated.current) return
+    if (!pane.delivery) {setActive(true);return}
+    let current=true
+    void windowsApi.ready(pane.delivery,pane.target,pane.documentRevision).then(()=>{
+      if (current && !invalidated.current) setActive(true)
+    },cause=>{
+      if (current && !invalidated.current) problem(explain(cause))
+    })
+    return ()=>{current=false}
+  },[pane])
+
   async function load(target?:Target) {
     if (loading.current || invalidated.current) return
     loading.current=true
@@ -64,7 +80,7 @@ export function AuxiliaryWindow() {
   }
 
   async function locate() {
-    if (!pane || busy || pending.current) return
+    if (!pane || busy || pending.current || invalidated.current) return
     const id=crypto.randomUUID()
     pending.current=id
     started.current=Date.now()
@@ -123,7 +139,7 @@ export function AuxiliaryWindow() {
       </main>
     </div>}
     <footer className="aux-footer">
-      {error?<span role="alert">{error}</span>:<span role="status">{busy?'正在读取…':message}</span>}
+      {error?<span role="alert">{error}</span>:<span role="status">{busy?(pane && !active?'正在等待窗口切换…':'正在读取…'):message}</span>}
       <button className="primary" disabled={busy || !!request || !pane} onClick={()=>void locate()}>
         <Icon name="chevronRight" size={15}/>在主窗口定位
       </button>

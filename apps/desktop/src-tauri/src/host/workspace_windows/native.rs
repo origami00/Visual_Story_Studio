@@ -207,6 +207,7 @@ pub(crate) async fn workspace_open_slots(
     }
     let windows = windows.inner().clone();
     let shared = windows.clone();
+    let project_key = project_id.clone();
     let (mut opening, previous, title) = desktop
         .run(move |state| {
             let project = state.active(&project_id)?;
@@ -295,10 +296,37 @@ pub(crate) async fn workspace_open_slots(
         retire(&app, &windows, &opening.labels);
         return Err(reason);
     }
-    opening.committed = true;
-    retire(&app, &windows, &previous);
-    if let Some(last) = opening
-        .labels
+    let labels = opening.labels.clone();
+    let wait_labels = labels.clone();
+    let waiter = windows.clone();
+    let result = async {
+        tauri::async_runtime::spawn_blocking(move || {
+            waiter.wait_for_group(&wait_labels, Duration::from_secs(15))
+        })
+        .await
+        .map_err(|_| DENIED)??;
+        directory.verify()?;
+        for label in &labels {
+            let view = app.get_webview_window(label).ok_or(DENIED)?;
+            if !view.is_visible().unwrap_or(false) {
+                return Err(NOT_VISIBLE.to_string());
+            }
+        }
+        let old = previous.clone();
+        desktop
+            .run(move |state| {
+                let view = state.active(&project_key)?.view()?;
+                opening.publish(&old, |target| Ok(saved_target(&view, target)?.0.revision))
+            })
+            .await
+    }
+    .await;
+    if let Err(reason) = result {
+        retire(&app, &windows, &labels);
+        return Err(reason);
+    }
+    close_detached(&app, &previous);
+    if let Some(last) = labels
         .last()
         .and_then(|label| app.get_webview_window(label))
     {
@@ -395,13 +423,34 @@ pub(crate) async fn workspace_read_slot(
     desktop
         .run(move |state| {
             let slot = windows.slot(&label)?;
-            pane(
+            let mut content = pane(
                 &state.active(&slot.project)?.view()?,
                 &slot.spec,
                 slot.light,
-            )
+            )?;
+            content.delivery =
+                windows.delivery(&label, &content.target, content.document_revision)?;
+            Ok(content)
         })
         .await
+}
+
+#[tauri::command]
+pub(crate) async fn workspace_slot_ready(
+    window: Window,
+    windows: State<'_, WorkspaceWindows>,
+    delivery: String,
+    target: Target,
+    revision: i64,
+) -> Result<(), String> {
+    let label = window.label().to_owned();
+    let windows = windows.inner().clone();
+    windows.acknowledge(&label, &delivery, &target, revision)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        windows.wait_for_activation(&label, &delivery, Duration::from_secs(30))
+    })
+    .await
+    .map_err(|_| DENIED)?
 }
 
 #[tauri::command]
@@ -416,6 +465,7 @@ pub(crate) async fn workspace_select_target(
     desktop
         .run(move |state| {
             let slot = windows.slot(&label)?;
+            slot.stage.active()?;
             let spec = Spec {
                 role: slot.spec.role,
                 target,
@@ -460,6 +510,7 @@ pub(crate) async fn workspace_locate_main(
     let result = desktop
         .run(move |state| {
             let slot = windows.slot(&label)?;
+            slot.stage.active()?;
             saved_target(&state.active(&slot.project)?.view()?, &slot.spec.target)?;
             let mut registry = windows.0.lock().map_err(|_| DENIED)?;
             let active = registry.slots.get_mut(&label).ok_or(DENIED)?;

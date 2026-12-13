@@ -1,4 +1,7 @@
 //! Project-bound auxiliary views. The registry has no authority to write content.
+#[path = "workspace_windows/handoff.rs"]
+mod handoff;
+use handoff::Stage;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]
@@ -13,7 +16,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
 const PREFIX: &str = "vss-workspace-";
@@ -27,6 +30,7 @@ fn allowed(label: &str, command: &str) -> bool {
             && matches!(
                 command,
                 "workspace_read_slot"
+                    | "workspace_slot_ready"
                     | "workspace_slot_status"
                     | "workspace_select_target"
                     | "workspace_locate_main"
@@ -90,6 +94,7 @@ impl Placement {
 
 #[derive(Clone)]
 struct Slot {
+    stage: Stage,
     project: String,
     spec: Spec,
     light: bool,
@@ -112,7 +117,7 @@ struct Registry {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct WorkspaceWindows(Arc<Mutex<Registry>>);
+pub(crate) struct WorkspaceWindows(Arc<Mutex<Registry>>, Arc<Condvar>);
 
 struct Preparation {
     state: WorkspaceWindows,
@@ -130,6 +135,7 @@ impl Drop for Preparation {
                 registry.order.retain(|label| !self.labels.contains(label));
             }
             registry.pending_open = false;
+            self.state.1.notify_all();
         }
     }
 }
@@ -154,6 +160,7 @@ impl WorkspaceWindows {
             registry.slots.remove(label);
         }
         registry.order.retain(|label| !labels.contains(label));
+        self.1.notify_all();
         labels
     }
     fn slot(&self, label: &str) -> Result<Slot, String> {
@@ -201,6 +208,7 @@ impl WorkspaceWindows {
             registry.slots.insert(
                 label.clone(),
                 Slot {
+                    stage: Stage::Created,
                     project: project_id.into(),
                     spec: spec.clone(),
                     light,
@@ -226,6 +234,7 @@ impl WorkspaceWindows {
                 registry.slots.remove(label);
             }
             registry.order.retain(|label| !labels.contains(label));
+            self.1.notify_all();
         }
     }
 
@@ -284,6 +293,8 @@ struct WorkInfo {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Pane {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    delivery: Option<String>,
     project_title: String,
     role: Role,
     light: bool,
@@ -336,6 +347,7 @@ fn pane(view: &ProjectView, spec: &Spec, light: bool) -> Result<Pane, String> {
         titles.insert(&doc.document_id, &doc.title);
     }
     Ok(Pane {
+        delivery: None,
         project_title: view.summary.title.clone(),
         role: spec.role,
         light,
@@ -389,6 +401,7 @@ mod tests {
     fn auxiliary_sources_have_distinct_read_only_authority() {
         let aux = format!("{PREFIX}{}", ids::new_id().unwrap());
         assert!(allowed(&aux, "workspace_read_slot"));
+        assert!(allowed(&aux, "workspace_slot_ready"));
         assert!(allowed(&aux, "workspace_slot_status"));
         for command in [
             "save_document",

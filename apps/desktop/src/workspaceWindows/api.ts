@@ -7,6 +7,7 @@ export type Placement = {preferOther:boolean;x:number;y:number;width:number;heig
 export type Spec = {role:Role;target:Target;placement?:Placement}
 type WorkInfo = {id:string;title:string;documentId:string;documentTitle:string;chapters:{id:string;title:string}[]}
 export type Pane = {
+  delivery?:string
   projectTitle:string;role:Role;light:boolean;target:Target;works:WorkInfo[]
   chapterTitle:string;workTitle:string;documentTitle:string;documentRevision:number;text:string
 }
@@ -23,6 +24,8 @@ export const windowsApi = {
     invoke<void>('workspace_open_slots',{request:{projectId,specs,replace,light}}),
   list: (projectId:string) => invoke<Spec[]>('workspace_list_slots',{projectId}),
   reveal: (projectId:string) => invoke<void>('workspace_reveal_slots',{projectId}),
+  ready: (delivery:string,target:Target,revision:number) =>
+    invoke<void>('workspace_slot_ready',{delivery,target,revision}),
   read: () => invoke<Pane>('workspace_read_slot'),
   status: (requestId:string|null) => invoke<boolean|null>('workspace_slot_status',{requestId}),
   select: (target:Target) => invoke<Pane>('workspace_select_target',{target}),

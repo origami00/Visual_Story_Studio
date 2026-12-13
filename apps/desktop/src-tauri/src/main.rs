@@ -167,6 +167,7 @@ fn run() -> tauri::Result<()> {
                 host::workspace_windows::workspace_list_slots,
                 host::workspace_windows::workspace_reveal_slots,
                 host::workspace_windows::workspace_read_slot,
+                host::workspace_windows::workspace_slot_ready,
                 host::workspace_windows::workspace_select_target,
                 host::workspace_windows::workspace_locate_main,
                 host::workspace_windows::workspace_validate_locate,
