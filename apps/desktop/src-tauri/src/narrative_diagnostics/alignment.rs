@@ -205,7 +205,7 @@ pub(super) fn observe(
         }
         let mut seen = HashSet::new();
         evidence.retain(|e| seen.insert(e.key.clone()));
-        b.observe("saved_node_alignment",&node.id,"alignment","正式呈现、出场与叙事采样可联查",format!("「{}」有 {} 次独立呈现、{} 条正式人物关联、{} 条由呈现事件触发且关联本作品弧光的状态事实、{} 条弧光和 {} 个曲线采样位。各类事实独立保存；未记录或缺失不会补写，也不会据此判定质量。",node.name,shown.len(),present_cast.len(),changes,arc_count,samples),"这些已保存事实是否符合作者对本节点、人物变化及量表走势的安排？",evidence);
+        b.observe(Rule { key: "saved_node_alignment", domain: "alignment", title: "正式呈现、出场与叙事采样可联查", question: "这些已保存事实是否符合作者对本节点、人物变化及量表走势的安排？" }, &node.id, format!("「{}」有 {} 次独立呈现、{} 条正式人物关联、{} 条由呈现事件触发且关联本作品弧光的状态事实、{} 条弧光和 {} 个曲线采样位。各类事实独立保存；未记录或缺失不会补写，也不会据此判定质量。",node.name,shown.len(),present_cast.len(),changes,arc_count,samples), evidence);
         linked += 1;
     }
     b.count(
