@@ -89,3 +89,9 @@ node apps/desktop/tests/windows-package.mjs (git rev-parse HEAD)
 ```
 
 该流程校验归档内容、PE 资源、源码提交、迁移谱系和程序摘要。它在新的临时程序目录暂存并选择候选，从同一份解包后的 EXE 核验 CLI、隔离的原生项目中心和 WebView2 正常关闭。任务日志输出提交、ZIP SHA-256、EXE SHA-256 和数据库版本。正式分发仍需由产品所有者批准渠道、签名主体与签名验证流程，另行取得人工验收及上述旧版升级的原生运行证据。
+
+同仓库的 `codex/vss-upgrade-services-ci-cloud-20261213` PR 另运行 `upgrade-native-services`。它将 #78 的合并提交 `5a69299585a5d54dac89ccf48ea2858d44f4b632` 与候选分别核验并编译。旧源码临时副本仅增加测试模块。三个原生测试进程依次创建并写入登记的 004 合成工程、通过候选的真实原生服务重试升级并恢复独立副本、用同一旧测试程序核对两次拒绝。任务日志保存两个源码提交、测试程序摘要和保全核验结果。此项验证本机服务和 NTFS 绑定，交互式选取、确认文案及发行包仍由上面的 GUI 验收核验。
+
+```powershell
+node apps/desktop/tests/windows-upgrade-services.mjs <已检出固定提交的独立目录> (git rev-parse HEAD)
+```
