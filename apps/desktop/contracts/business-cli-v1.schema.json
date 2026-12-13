@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Visual Story Studio Development business CLI v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "environmentId", "command"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "environmentId": { "const": "development" },
+    "command": {
+      "oneOf": [
+        { "$ref": "#/$defs/status" },
+        { "$ref": "#/$defs/listProjects" },
+        { "$ref": "#/$defs/listDocuments" },
+        { "$ref": "#/$defs/previewRename" },
+        { "$ref": "#/$defs/rename" }
+      ]
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "minLength": 36,
+      "maxLength": 36
+    },
+    "title": {
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]*\+$",
+      "allOf": [{ "pattern": "\\S" }],
+      "minLength": 1
+    },
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": { "type": { "const": "status" } }
+    },
+    "listProjects": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": { "type": { "const": "listProjects" } }
+    },
+    "listDocuments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "projectId"],
+      "properties": {
+        "type": { "const": "listDocuments" },
+        "projectId": { "$ref": "#/$defs/id" }
+      }
+    },
+    "previewRename": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "projectId", "documentId", "title"],
+      "properties": {
+        "type": { "const": "previewRename" },
+        "projectId": { "$ref": "#/$defs/id" },
+        "documentId": { "$ref": "#/$defs/id" },
+        "title": { "$ref": "#/$defs/title" }
+      }
+    },
+    "rename": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "projectId", "documentId", "title", "expectedRevision", "commandId"],
+      "properties": {
+        "type": { "enum": ["rename", "recoverRename"] },
+        "projectId": { "$ref": "#/$defs/id" },
+        "documentId": { "$ref": "#/$defs/id" },
+        "title": { "$ref": "#/$defs/title" },
+        "expectedRevision": { "type": "integer", "minimum": 1, "maximum": 9007199254740990 },
+        "commandId": { "$ref": "#/$defs/id" }
+      }
+    },
+    "renameReply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resultSchemaVersion", "resultJson", "replayed"],
+      "properties": {
+        "resultSchemaVersion": { "const": 1 },
+        "resultJson": { "type": "string", "contentMediaType": "application/json", "contentSchema": { "$ref": "#/$defs/renameResult" } },
+        "replayed": { "type": "boolean" }
+      }
+    },
+    "renameResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["document_id", "title", "revision"],
+      "properties": {
+        "document_id": { "$ref": "#/$defs/id" },
+        "title": { "$ref": "#/$defs/title", "maxLength": 100 },
+        "revision": { "type": "integer", "minimum": 2, "maximum": 9007199254740991 }
+      }
+    },
+    "reply": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false, "required": ["ok", "result"],
+          "properties": { "ok": { "const": true }, "result": {} }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["ok", "code"],
+          "properties": { "ok": { "const": false }, "code": { "type": "string", "pattern": "^[A-Z_]+$" } }
+        }
+      ]
+    }
+  }
+}

@@ -334,6 +334,41 @@ fn walk(
         let (forward, inverse): (String, String) = payload
             .query_row([&id], |item| Ok((item.get(0)?, item.get(1)?)))
             .map_err(sql_error)?;
+        if kind == "document.rename" {
+            let a: Value = decode(&forward)?;
+            let b: Value = decode(&inverse)?;
+            if addressed.is_some()
+                || selected.is_some()
+                || a["origin"].as_str() != Some("desktop_cli")
+                || b["origin"].as_str() != Some("desktop_cli")
+                || !a["actor_id"].as_str().is_some_and(ids::valid_id)
+                || a["actor_id"] != b["actor_id"]
+                || a["legacy_block_id"] != b["legacy_block_id"]
+                || a["title"].as_str().is_none()
+                || b["title"].as_str().is_none()
+                || a["revision"].as_i64() != Some(revision)
+                || b["revision"].as_i64() != Some(revision - 1)
+            {
+                return Err(INVALID.into());
+            }
+            if requested {
+                return Err(NOT_FOUND.into());
+            }
+            match state.chapters.as_mut_slice() {
+                [chapter] if chapter.section_id.is_none() => {
+                    if a["legacy_block_id"].as_str() != Some(chapter.block_id.as_str())
+                        || chapter.block_revision != state.revision
+                    {
+                        return Err(INVALID.into());
+                    }
+                    chapter.block_revision -= 1;
+                }
+                _ if a["legacy_block_id"].is_null() => (),
+                _ => return Err(INVALID.into()),
+            }
+            state.revision -= 1;
+            continue;
+        }
         if matches!(
             kind.as_str(),
             "document.save" | "chapter.save" | "history.restore" | "draft.recover"

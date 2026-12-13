@@ -39,6 +39,7 @@ pub(crate) struct Command<'a> {
     project: &'a str,
     id: &'a str,
     kind: &'static str,
+    source: &'static str,
     hash: String,
     session: String,
     transaction: String,
@@ -51,6 +52,33 @@ impl<'a> Command<'a> {
         id: &'a str,
         kind: &'static str,
         payload: Value,
+    ) -> Result<Self, String> {
+        Self::new_bound(project, actor, id, kind, payload, "user")
+    }
+
+    pub(crate) fn new_cli(
+        project: &'a str,
+        actor: &str,
+        id: &'a str,
+        payload: Value,
+    ) -> Result<Self, String> {
+        Self::new_bound(
+            project,
+            actor,
+            id,
+            "document.rename",
+            payload,
+            "desktop_cli",
+        )
+    }
+
+    fn new_bound(
+        project: &'a str,
+        actor: &str,
+        id: &'a str,
+        kind: &'static str,
+        payload: Value,
+        source: &'static str,
     ) -> Result<Self, String> {
         if !ids::valid_id(actor) {
             return Err("COMMAND_PERMISSION_DENIED".into());
@@ -66,13 +94,14 @@ impl<'a> Command<'a> {
             "command_id": id,
             "command_type": kind,
             "payload": payload,
-            "actor": {"id": actor, "source": "user"}
+            "actor": {"id": actor, "source": source}
         }))
         .map_err(|_| "COMMAND_INVALID".to_owned())?;
         Ok(Self {
             project,
             id,
             kind,
+            source,
             hash: format!("{:x}", Sha256::digest(&bytes)),
             session: ids::new_id()?,
             transaction: ids::new_id()?,
@@ -288,7 +317,7 @@ impl<'a> Command<'a> {
                 inverse.to_string(),
                 self.id,
                 now,
-                if self.kind == "checkpoint.stage" {
+                if self.kind == "checkpoint.stage" || self.source == "desktop_cli" {
                     "system"
                 } else {
                     "user"
