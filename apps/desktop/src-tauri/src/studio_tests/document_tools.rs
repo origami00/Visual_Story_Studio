@@ -7,14 +7,14 @@ use crate::{
 use rusqlite::Connection;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use std::{fs::OpenOptions, io::Write, path::Path};
+use std::{fs::OpenOptions, io::Write};
 
 const REVIEW: &[u8] = include_bytes!("../../../tests/extensions-review.vss-extension.json");
 const FDX: &[u8] = include_bytes!("../../../tests/interchange-sample.fdx");
 const FOUNTAIN: &[u8] = include_bytes!("../../../tests/interchange-sample.fountain");
 
-#[derive(Default)]
 pub(super) struct DocumentTools {
+    fixtures: tempfile::TempDir,
     extensions: SelectionState,
     exchange: ExchangeSelections,
     imports: usize,
@@ -36,10 +36,22 @@ fn verify_scope(project: &str, requested: &str) -> Result<(), String> {
     }
 }
 
+impl Default for DocumentTools {
+    fn default() -> Self {
+        let fixtures = tempfile::tempdir().unwrap();
+        std::fs::create_dir(fixtures.path().join("exports")).unwrap();
+        Self {
+            fixtures,
+            extensions: SelectionState::default(),
+            exchange: ExchangeSelections::default(),
+            imports: 0,
+        }
+    }
+}
+
 impl DocumentTools {
     pub(super) fn dispatch(
         &mut self,
-        root: &Path,
         db: &mut Connection,
         project: &str,
         actor: &str,
@@ -47,19 +59,18 @@ impl DocumentTools {
         args: &Value,
     ) -> Option<Result<Value, String>> {
         (command.starts_with("extension_") || command.ends_with("_screenplay_exchange"))
-            .then(|| self.invoke(root, db, project, actor, command, args))
+            .then(|| self.invoke(db, project, actor, command, args))
     }
 
     fn invoke(
         &mut self,
-        root: &Path,
         db: &mut Connection,
         project: &str,
         actor: &str,
         command: &str,
         args: &Value,
     ) -> Result<Value, String> {
-        let settings = || Settings::fixture(&root.join("synthetic-extensions"));
+        let settings = || Settings::fixture(&self.fixtures.path().join("synthetic-extensions"));
         match command {
             "extension_list" => Ok(json!(settings()?.list()?)),
             "extension_inspect" => Ok(json!(self.extensions.issue(
@@ -124,7 +135,7 @@ impl DocumentTools {
                     |request, digest| {
                         let output = interchange::render_saved(db, project, actor, request)?;
                         let (name, bytes) = output.into_bytes(digest)?;
-                        let destination = root.join(name);
+                        let destination = self.fixtures.path().join("exports").join(name);
                         let mut file = OpenOptions::new()
                             .write(true)
                             .create_new(true)

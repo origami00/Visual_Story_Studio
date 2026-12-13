@@ -2,8 +2,10 @@
 // Only the OS picker is replaced with a fixed synthetic selection in the Rust test host.
 import assert from 'node:assert/strict'
 import {runStudio} from './studio-native.mjs'
+import {desktopSchema} from './development-lineage.mjs'
 
-await runStudio(async ({page,open,commands})=>{
+await runStudio(async ({page,open,commands,schema})=>{
+  assert.equal(schema,desktopSchema,'native service must use the checkout migration lineage')
   const button=name=>page.getByRole('button',{name,exact:true})
   const prose=page.locator('textarea.prose')
   const extensionDialog=page.getByRole('dialog',{name:'扩展',exact:true})

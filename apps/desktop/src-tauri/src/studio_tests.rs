@@ -385,7 +385,7 @@ fn chromium_transport() {
         }
         let args = &msg["args"];
         let operation = tools
-            .dispatch(root.path(), &mut db, &project, &actor, cmd, args)
+            .dispatch(&mut db, &project, &actor, cmd, args)
             .unwrap_or_else(|| {
                 invoke(
                     root.path(),
