@@ -41,10 +41,17 @@ pub(crate) struct Command<'a> {
     project: &'a str,
     id: &'a str,
     kind: &'static str,
+    source: &'static str,
     hash: String,
     session: String,
     transaction: String,
     target_hint: Option<(&'static str, String)>,
+}
+
+pub(crate) struct SealedReceipt {
+    pub result_json: String,
+    pub transaction_id: String,
+    pub operation_group_id: String,
 }
 
 impl<'a> Command<'a> {
@@ -54,6 +61,49 @@ impl<'a> Command<'a> {
         id: &'a str,
         kind: &'static str,
         payload: Value,
+    ) -> Result<Self, String> {
+        Self::new_bound(project, actor, id, kind, payload, "user")
+    }
+
+    pub(crate) fn new_cli(
+        project: &'a str,
+        actor: &str,
+        id: &'a str,
+        payload: Value,
+    ) -> Result<Self, String> {
+        Self::new_bound(
+            project,
+            actor,
+            id,
+            "document.rename",
+            payload,
+            "desktop_cli",
+        )
+    }
+
+    pub(crate) fn new_cli_save(
+        project: &'a str,
+        actor: &str,
+        id: &'a str,
+        transaction: &str,
+        payload: Value,
+    ) -> Result<Self, String> {
+        if !ids::valid_id(transaction) {
+            return Err("COMMAND_INVALID".into());
+        }
+        let mut command =
+            Self::new_bound(project, actor, id, "chapter.save", payload, "desktop_cli")?;
+        command.transaction = transaction.into();
+        Ok(command)
+    }
+
+    fn new_bound(
+        project: &'a str,
+        actor: &str,
+        id: &'a str,
+        kind: &'static str,
+        payload: Value,
+        source: &'static str,
     ) -> Result<Self, String> {
         if !ids::valid_id(actor) {
             return Err("COMMAND_PERMISSION_DENIED".into());
@@ -81,13 +131,14 @@ impl<'a> Command<'a> {
             "command_id": id,
             "command_type": kind,
             "payload": payload,
-            "actor": {"id": actor, "source": "user"}
+            "actor": {"id": actor, "source": source}
         }))
         .map_err(|_| "COMMAND_INVALID".to_owned())?;
         Ok(Self {
             project,
             id,
             kind,
+            source,
             hash: format!("{:x}", Sha256::digest(&bytes)),
             session: ids::new_id()?,
             transaction: ids::new_id()?,
@@ -125,6 +176,28 @@ impl<'a> Command<'a> {
         tx: &Connection,
         scope: Option<(&str, &str, Option<&str>)>,
     ) -> Result<Option<Value>, String> {
+        self.receipt_bound(tx, scope)?
+            .map(|receipt| {
+                serde_json::from_str(&receipt.result_json).map_err(|_| SQL_FAILED.into())
+            })
+            .transpose()
+    }
+
+    /// The batch must recover a single transaction while retaining an
+    /// independent command receipt for the exact document of each edit.
+    pub(crate) fn sealed_document_receipt(
+        &self,
+        tx: &Transaction<'_>,
+        document: &str,
+    ) -> Result<Option<SealedReceipt>, String> {
+        self.receipt_bound(tx, Some((document, "document", Some(document))))
+    }
+
+    fn receipt_bound(
+        &self,
+        tx: &Connection,
+        scope: Option<(&str, &str, Option<&str>)>,
+    ) -> Result<Option<SealedReceipt>, String> {
         let receipt = tx
             .query_row(
                 "SELECT r.request_hash, r.command_type, r.result_schema_version, r.result_json,
@@ -150,7 +223,8 @@ impl<'a> Command<'a> {
                                 ('work.create','work.rename','work.archive','work.restore','structure.edit')
                               AND s.variant_id IS NULL AND o.target_id=json_extract(r.result_json,'$.work_id')
                               AND EXISTS(SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id
-                                WHERE d.id=s.document_id AND d.work_id=o.target_id AND w.project_id=r.project_id))))))
+                                WHERE d.id=s.document_id AND d.work_id=o.target_id AND w.project_id=r.project_id)))))),
+                        r.transaction_id, r.operation_group_id
                  FROM command_receipts r
                  WHERE r.environment_id=?1 AND r.project_id=?2 AND r.command_id=?3",
                 params![ENVIRONMENT, self.project, self.id,
@@ -163,12 +237,16 @@ impl<'a> Command<'a> {
                         row.get::<_, i64>(2)?,
                         row.get::<_, String>(3)?,
                         row.get::<_, bool>(4)?,
+                        row.get::<_, String>(5)?,
+                        row.get::<_, Option<String>>(6)?,
                     ))
                 },
             )
             .optional()
             .map_err(sql_error)?;
-        let Some((sealed_hash, kind, version, result, linked)) = receipt else {
+        let Some((sealed_hash, kind, version, result_json, linked, transaction_id, group)) =
+            receipt
+        else {
             if tx
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM edit_operations
@@ -185,12 +263,17 @@ impl<'a> Command<'a> {
         if sealed_hash != self.hash {
             return Err("IDEMPOTENCY_KEY_REUSED".into());
         }
+        let Some(operation_group_id) = group else {
+            return Err(SQL_FAILED.into());
+        };
         if kind != self.kind || version != 1 || !linked {
             return Err(SQL_FAILED.into());
         }
-        serde_json::from_str(&result)
-            .map(Some)
-            .map_err(|_| SQL_FAILED.into())
+        Ok(Some(SealedReceipt {
+            result_json,
+            transaction_id,
+            operation_group_id,
+        }))
     }
 
     /// A new Work must already exist inside this transaction for the EditSession
@@ -366,7 +449,7 @@ impl<'a> Command<'a> {
                 inverse.to_string(),
                 self.id,
                 now,
-                if self.kind.ends_with("checkpoint.stage") {
+                if self.kind.ends_with("checkpoint.stage") || self.source == "desktop_cli" {
                     "system"
                 } else {
                     "user"

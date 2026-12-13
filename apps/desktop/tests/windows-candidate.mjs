@@ -56,6 +56,7 @@ run('cargo',['build',...build])
 const exe=join(cargoDir,target,'debug','vss-desktop-dev.exe')
 result.exeSha256=createHash('sha256').update(readFileSync(exe)).digest('hex')
 console.log('Development EXE SHA-256',result.exeSha256)
+run('node',['tests/cli-process.mjs',exe,result.exeSha256])
 run('cargo',['test','--manifest-path','../../crates/migration-runner/Cargo.toml','--locked','--target',
   target,'--features','desktop-development-story','desktop_development::'])
 run('node',['tests/studio-sqlite.mjs'])

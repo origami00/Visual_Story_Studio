@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 const EVENTS: &str = "SELECT o.id,o.operation_type,o.created_at,
             json_extract(r.result_json,'$.revision') AS rev,
             json_extract(r.result_json,'$.chapter_id'),
-            json_extract(r.result_json,'$.selected_id'), o.operation_group_id, r.result_json
+            json_extract(r.result_json,'$.selected_id'), o.operation_group_id, r.result_json, o.source
      FROM edit_operations o
      JOIN command_receipts r ON r.project_id=o.project_id AND r.environment_id=o.environment_id
         AND r.command_id=o.command_id AND r.operation_id=o.id AND r.command_type=o.operation_type
@@ -44,6 +44,7 @@ struct Delta {
     block_revision: Option<i64>,
     sha256: Option<String>,
     chars: Option<usize>,
+    batch: Option<Value>,
 }
 
 impl Delta {
@@ -99,6 +100,7 @@ impl Cursor {
         name: &str,
         state: &State,
         now: i64,
+        source: &str,
     ) -> Result<(), String> {
         self.entries.push(HistoryEntry {
             id: format!("op:{id}"),
@@ -106,7 +108,7 @@ impl Cursor {
             name: name.into(),
             note: String::new(),
             chapter_title: state.chapter(&self.chapter)?.title.clone(),
-            source: "user".into(),
+            source: source.into(),
             created_at: now,
             revision: state.revision,
             chars: self.chars,
@@ -335,12 +337,71 @@ fn walk(
         let (forward, inverse): (String, String) = payload
             .query_row([&id], |item| Ok((item.get(0)?, item.get(1)?)))
             .map_err(sql_error)?;
+        if kind == "document.rename" {
+            let a: Value = decode(&forward)?;
+            let b: Value = decode(&inverse)?;
+            if addressed.is_some()
+                || selected.is_some()
+                || a["origin"].as_str() != Some("desktop_cli")
+                || b["origin"].as_str() != Some("desktop_cli")
+                || !a["actor_id"].as_str().is_some_and(ids::valid_id)
+                || a["actor_id"] != b["actor_id"]
+                || a["legacy_block_id"] != b["legacy_block_id"]
+                || a["title"].as_str().is_none()
+                || b["title"].as_str().is_none()
+                || a["revision"].as_i64() != Some(revision)
+                || b["revision"].as_i64() != Some(revision - 1)
+            {
+                return Err(INVALID.into());
+            }
+            if requested {
+                return Err(NOT_FOUND.into());
+            }
+            match state.chapters.as_mut_slice() {
+                [chapter] if chapter.section_id.is_none() => {
+                    if a["legacy_block_id"].as_str() != Some(chapter.block_id.as_str())
+                        || chapter.block_revision != state.revision
+                    {
+                        return Err(INVALID.into());
+                    }
+                    chapter.block_revision -= 1;
+                }
+                _ if a["legacy_block_id"].is_null() => (),
+                _ => return Err(INVALID.into()),
+            }
+            state.revision -= 1;
+            continue;
+        }
         if matches!(
             kind.as_str(),
             "document.save" | "chapter.save" | "history.restore" | "draft.recover"
         ) {
             let a: Delta = decode(&forward)?;
             let b: Delta = decode(&inverse)?;
+            let is_batch = match (&a.batch, &b.batch) {
+                (None, None) => false,
+                (Some(a), Some(b)) => {
+                    let sealed: Value = decode(&row.get::<_, String>(7).map_err(sql_error)?)?;
+                    if a != b
+                        || *a != sealed["batch"]
+                        || kind != "chapter.save"
+                        || row.get::<_, String>(8).map_err(sql_error)? != "system"
+                        || a["origin"].as_str() != Some("desktop_cli")
+                        || !a["actor_id"].as_str().is_some_and(ids::valid_id)
+                        || !a["batch_id"].as_str().is_some_and(ids::valid_id)
+                        || !a["plan_fingerprint"]
+                            .as_str()
+                            .is_some_and(|hash| hash.len() == 64)
+                        || !a["selection_fingerprint"]
+                            .as_str()
+                            .is_some_and(|hash| hash.len() == 64)
+                    {
+                        return Err(INVALID.into());
+                    }
+                    true
+                }
+                _ => return Err(INVALID.into()),
+            };
             let at = match addressed.as_deref() {
                 None if kind == "document.save"
                     && state.chapters.len() == 1
@@ -355,7 +416,9 @@ fn walk(
             // Restores are already represented by immutable pre/post checkpoints.
             let visible = relevant && kind.ends_with(".save");
             if visible && target.is_none() && verify.is_none() {
-                let title = if a.delete_bytes >= 512 && a.insert.is_empty() {
+                let title = if is_batch {
+                    "Codex 批量修改"
+                } else if a.delete_bytes >= 512 && a.insert.is_empty() {
                     "大段删除"
                 } else if a.delete_bytes >= 512 {
                     "大段改写"
@@ -364,7 +427,14 @@ fn walk(
                 } else {
                     "正文编辑"
                 };
-                cursor.record(&id, "automatic", title, &state, now)?;
+                cursor.record(
+                    &id,
+                    "automatic",
+                    title,
+                    &state,
+                    now,
+                    if is_batch { "system" } else { "user" },
+                )?;
             }
             if (requested && visible && a.sha256.is_none()) || (verify.is_some() && relevant) {
                 legacy_text(
@@ -425,7 +495,7 @@ fn walk(
                         || c.archived != current.archived
                 });
             if involved && target.is_none() && verify.is_none() {
-                cursor.record(&id, "structure", title, &state, now)?;
+                cursor.record(&id, "structure", title, &state, now, "user")?;
             }
             let seal = if requested || old.is_some_and(|p| p.block_id != current.block_id) {
                 let raw: String = row.get(7).map_err(sql_error)?;

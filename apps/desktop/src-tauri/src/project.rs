@@ -8,6 +8,8 @@ mod atlas;
 #[cfg(windows)]
 pub(crate) mod backup;
 mod boards;
+#[cfg(windows)]
+mod business_api;
 mod character_arcs;
 mod characters;
 mod curves;

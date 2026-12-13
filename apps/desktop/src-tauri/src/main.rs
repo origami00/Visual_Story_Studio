@@ -14,6 +14,7 @@ mod atlas;
 mod binding;
 mod boards;
 mod bootstrap;
+mod business_api;
 mod chapter_cut;
 mod chapter_store;
 mod chapters;
@@ -295,6 +296,9 @@ mod profile_tests {
 
 #[cfg(windows)]
 fn main() {
+    if let Some(status) = business_api::dispatch() {
+        std::process::exit(status);
+    }
     if let Err(err) = run() {
         if std::env::args().any(|arg| arg.strip_prefix("--exercise=").is_some_and(ids::valid_id)) {
             exercise_marker("startup-failed");
