@@ -9,8 +9,12 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from candidate_evidence import LEGACY_REOPEN, MANUAL_CHECKS, REQUIRED_UPGRADE, RETRY_UPGRADE, RUNS, identity, manual_template, validate
+from candidate_evidence import (
+    EXTENDED_RUNS, LEGACY_REOPEN, MANUAL_CHECKS, REQUIRED_EXTENSIONS, REQUIRED_UPGRADE,
+    RETRY_UPGRADE, RUNS, identity, manual_template, runtime_proof, validate,
+)
 from candidate_exercise import EXERCISE_FORMAT, STEPS, create_project, exercise, portable, project_fingerprint, release
+from candidate_local import STATIC_STEPS, WINDOWS_STEPS, admission, reuse_step, tracked_test_config
 from test_windows_portable import ROWS, archive_for
 
 OBSERVED = "2026-12-13T08:00:00.000Z"
@@ -85,6 +89,18 @@ class CandidateVerificationTests(unittest.TestCase):
                                      "originalRejection": "DATABASE_SCHEMA_NEWER_THAN_APP",
                                      "copyRejection": "BINDING_MISMATCH",
                                      "before": reopened, "after": reopened.copy()},
+                }
+            if mode == "webview":
+                launches[0].update(
+                    transport="webview2-controller", debugPort=0, userDataRoot="exercise-profile",
+                    bindingsEmpty=True, webviewPid=9051, hwnd="20491",
+                    webview={"agent": "Edg/140.0", "width": 1000, "height": 750, "scale": 1.25},
+                )
+                report.update(projectCenter=True, nativeClose=True,
+                              ipc={"listProjects": 0, "registeredProjects": 0, "invalidRegistrations": 0})
+            if mode == "history-performance":
+                report["historyPerformance"] = {
+                    "status": "validation", "evidencePreserved": True, "observedNormalExits": 2, "processExits": exits,
                 }
             report_path = directory / "results.json"
             self.save(report_path, report)
@@ -167,6 +183,87 @@ class CandidateVerificationTests(unittest.TestCase):
         self.save(path, report)
         with self.assertRaisesRegex(portable.PackageError, "packaged migration lineage"):
             self.valid()
+
+    def test_extension_reports_do_not_replace_or_break_release_evidence(self):
+        self.make_reports()
+        for mode, (count, _) in EXTENDED_RUNS.items():
+            key = str(uuid4())
+            folder = self.runtime_path / ("vss-writing-" + key)
+            folder.mkdir()
+            releases = [
+                {"exe": r"C:\vss\vss-desktop-dev.exe", "pid": index + 901,
+                 "sha256": self.candidate["exeSha256"],
+                 "webview": {"agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}}
+                for index in range(count)
+            ]
+            trace = {
+                "mode": mode, "exercise": key, "exeSha256": self.candidate["exeSha256"],
+                "receipts": [{"pid": 901, "label": label, "at": OBSERVED} for label in REQUIRED_EXTENSIONS[mode]],
+                "complete": True, "errors": [], "crashes": [], "launches": releases,
+                "exits": [{"pid": launch["pid"], "code": 0, "signal": None, "at": OBSERVED} for launch in releases],
+            }
+            self.save(folder / "results.json", trace)
+        self.assertEqual(set(self.valid()["runtimeReports"]), set(RUNS))
+        extension, independent = runtime_proof(self.runtime_path, self.candidate, None, group="extensions")
+        self.assertEqual(set(extension), set(EXTENDED_RUNS))
+        self.assertEqual(independent, {})
+        (folder / "results.json").unlink()
+        folder.rmdir()
+        with self.assertRaisesRegex(portable.PackageError, r"Missing Windows runtime evidence \(extensions\)"):
+            runtime_proof(self.runtime_path, self.candidate, None, group="extensions")
+        self.assertEqual(set(self.valid()["runtimeReports"]), set(RUNS))
+
+    def test_windows_admission_requires_both_groups_and_a_windows_host(self):
+        report = {"host": {"windowsX64": True}, "steps": {
+            name: {"status": "passed"} for name in STATIC_STEPS + WINDOWS_STEPS
+        }}
+        self.assertTrue(admission(report)["eligible"])
+        report["steps"]["windows-extensions"]["status"] = "skipped"
+        status = admission(report)
+        self.assertTrue(status["releaseEvidenceComplete"])
+        self.assertFalse(status["extensionEvidenceComplete"])
+        self.assertFalse(status["eligible"])
+        report["steps"]["windows-extensions"]["status"] = "passed"
+        report["steps"]["packaged-runtime"]["status"] = "reused"
+        self.assertFalse(admission(report)["eligible"])
+        report["steps"]["packaged-runtime"]["status"] = "passed"
+        report["host"]["windowsX64"] = False
+        self.assertIn("Windows x64 host required", admission(report)["blockers"])
+
+    def test_local_step_reuses_only_matching_log_and_inputs(self):
+        prior = self.folder / "local-prior"
+        destination = self.folder / "local-fresh"
+        prior.mkdir()
+        destination.mkdir()
+        content = b"synthetic check output\n"
+        (prior / "web-tests.log").write_bytes(content)
+        fingerprint = "a" * 64
+        previous = {"steps": {"web-tests": {"status": "passed", "inputSha256": fingerprint,
+                    "logSha256": portable.full_hash(content)}}}
+        self.assertIsNone(reuse_step({"out": destination}, "web-tests", "b" * 64, previous, prior))
+        result = reuse_step({"out": destination}, "web-tests", fingerprint, previous, prior)
+        self.assertEqual(result["status"], "reused")
+        copy = destination / "web-tests.log"
+        self.assertEqual(copy.read_bytes(), content)
+        copy.unlink()
+        (prior / "web-tests.log").write_bytes(b"changed log")
+        self.assertIsNone(reuse_step({"out": destination}, "web-tests", fingerprint, previous, prior))
+        self.assertFalse(copy.exists())
+
+    def test_local_vitest_config_only_scans_tracked_source_fixtures(self):
+        desktop = self.folder / "test-allowlist"
+        desktop.mkdir()
+        subprocess.run(["git", "init", "--quiet"], cwd=desktop, check=True)
+        for name in ("src/writer.test.ts", "tests/adapter.test.ts", "src-tauri/target/src/scratch.test.ts",
+                     "src/untracked.test.ts"):
+            path = desktop / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("synthetic test", encoding="utf-8")
+        subprocess.run(["git", "add", "--", "src/writer.test.ts", "tests/adapter.test.ts",
+                        "src-tauri/target/src/scratch.test.ts"], cwd=desktop, check=True)
+        config = tracked_test_config({"desktop": desktop, "out": self.folder})
+        data = portable.strict_json(config.read_bytes().removeprefix(b"export default "))
+        self.assertEqual(data["test"]["include"], ["src/writer.test.ts", "tests/adapter.test.ts"])
 
     def test_manual_record_cannot_skip_a_review_or_reference_another_binary(self):
         self.make_reports()
