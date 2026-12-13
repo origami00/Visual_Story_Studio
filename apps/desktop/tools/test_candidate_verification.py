@@ -14,7 +14,7 @@ from candidate_evidence import (
     RETRY_UPGRADE, RUNS, identity, manual_template, runtime_proof, validate,
 )
 from candidate_exercise import EXERCISE_FORMAT, STEPS, create_project, exercise, portable, project_fingerprint, release
-from candidate_local import STATIC_STEPS, WINDOWS_STEPS, admission, reuse_step, tracked_test_config
+from candidate_local import STATIC_STEPS, WINDOWS_STEPS, admission, offline_env, reuse_step, tracked_test_config
 from test_windows_portable import ROWS, archive_for
 
 OBSERVED = "2026-12-13T08:00:00.000Z"
@@ -229,6 +229,12 @@ class CandidateVerificationTests(unittest.TestCase):
         report["steps"]["packaged-runtime"]["status"] = "passed"
         report["host"]["windowsX64"] = False
         self.assertIn("Windows x64 host required", admission(report)["blockers"])
+
+    def test_local_candidate_ignores_external_studio_transport(self):
+        with patch.dict(os.environ, {"VSS_SERVICE_RUNNER": "stale-probe", "Vss_Service_Runner": "other-probe"}):
+            clean = offline_env(self.folder)
+            self.assertNotIn("VSS_SERVICE_RUNNER", {key.upper() for key in clean})
+            self.assertEqual(clean["CARGO_TARGET_DIR"], str(self.folder))
 
     def test_local_step_reuses_only_matching_log_and_inputs(self):
         prior = self.folder / "local-prior"

@@ -66,7 +66,7 @@ def check_checkout(root, commit):
 
 def offline_env(cargo_target):
     return {
-        **os.environ,
+        **{key: value for key, value in os.environ.items() if key.upper() != "VSS_SERVICE_RUNNER"},
         "CARGO_TARGET_DIR": str(cargo_target),
         "CARGO_NET_OFFLINE": "true",
         "CARGO_INCREMENTAL": "0",

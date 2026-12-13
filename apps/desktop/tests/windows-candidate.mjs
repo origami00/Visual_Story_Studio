@@ -22,6 +22,8 @@ const cargoDir=join(root,'src-tauri','target')
 // exercised by the native test pass. Otherwise Cargo builds a second host copy.
 const env={...process.env,CARGO_BUILD_TARGET:target,CARGO_TARGET_DIR:cargoDir,RUSTUP_TOOLCHAIN:'1.100.0-'+target,
   CARGO_PROFILE_DEV_DEBUG:'0',CARGO_PROFILE_TEST_DEBUG:'0',CARGO_INCREMENTAL:'0'}
+// A standalone synthetic probe must never stand in for this candidate's compiled service.
+delete env.VSS_SERVICE_RUNNER
 const evidence=mkdtempSync(join(tmpdir(),'vss-candidate-'))
 const result={schema:desktopSchema,mode,platform:target,complete:false,checks:[]}
 let step=0
@@ -89,8 +91,10 @@ run('node',['tests/studio-advanced.mjs'])
 run('node',['tests/studio-history-pack.mjs'])
 run('node',['tests/studio-analysis.mjs'])
 run('node',['tests/curve-evidence.mjs'])
+run('node',['tests/events-path.mjs'])
 run('node',['tests/studio-media.mjs'])
 run('node',['tests/studio-story-assets.mjs'])
+run('node',['tests/studio-asset-restore.mjs'])
 run('node',['tests/studio-story-path.mjs'])
 run('node',['tests/studio-atlas-climate.mjs'])
 run('node',['tests/studio-playback.mjs'])
