@@ -116,9 +116,9 @@ function Changes({ book, person }: { book: Directory; person: Character }) {
 }
 
 const pageSize = 60
-function DirectoryPane({ book, initialCharacterId, initialWorkId, edit, onInspect,loadContext }: {
+function DirectoryPane({ book, initialCharacterId, initialWorkId, edit, onInspect,loadContext,onContextTarget }: {
   book: Directory; initialCharacterId?: string; initialWorkId?: string; edit?: Edit
-  onInspect?: CharacterProps['onInspect']; loadContext?:CharacterProps['loadContext']
+  onInspect?: CharacterProps['onInspect']; loadContext?:CharacterProps['loadContext'];onContextTarget?:CharacterProps['onContextTarget']
 }) {
   const [scope, setScope] = useState(initialWorkId || '')
   const [selected, setSelected] = useState(initialCharacterId || '')
@@ -220,7 +220,7 @@ function DirectoryPane({ book, initialCharacterId, initialWorkId, edit, onInspec
         {tab === 'references' && <References book={book} person={person} onInspect={onInspect}/>}
         {tab === 'changes' && (loadContext?
           <ContextView person={person} works={book.data.works} initialWorkId={workId} snapshot={book.data.snapshot}
-            load={loadContext} edit={change}/>:<Changes book={book} person={person}/>)}
+            load={loadContext} edit={change} onTarget={onContextTarget}/>:<Changes book={book} person={person}/>)}
       </div>
     </div> : <div className="cast-empty">
       <Icon name="people" size={32}/>
@@ -230,7 +230,7 @@ function DirectoryPane({ book, initialCharacterId, initialWorkId, edit, onInspec
   </div>
 }
 
-export function CharacterWorkspace({ data, initialCharacterId, initialWorkId, onCommit, onInspect, onProtectedChange, loadContext }: CharacterProps) {
+export function CharacterWorkspace({ data, initialCharacterId, initialWorkId, onCommit, onInspect, onProtectedChange, loadContext, onContextTarget }: CharacterProps) {
   const validated = useMemo(() => {
     try { return directory(data) }
     catch (error) { return error instanceof CharacterError ? error.message : '人物资料不可用。' }
@@ -255,7 +255,7 @@ export function CharacterWorkspace({ data, initialCharacterId, initialWorkId, on
     <DirectoryPane key={JSON.stringify([book.data.projectId, added?.count])} book={book}
       initialCharacterId={added?.id || initialCharacterId} initialWorkId={added ? undefined : initialWorkId}
       edit={onCommit ? intent => { if (!editing) setEditing({ base: book, intent }) } : undefined}
-      onInspect={onInspect} loadContext={loadContext}/>
+      onInspect={onInspect} loadContext={loadContext} onContextTarget={onContextTarget}/>
     {editing && <CharacterEditor editing={editing} latest={latest} commit={onCommit}
       onCancel={() => setEditing(undefined)} onSaved={id => {
         if (editing.intent.type === 'saveCharacter' && editing.intent.id === null)

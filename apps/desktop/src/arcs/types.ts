@@ -59,6 +59,8 @@ export type ArcEdit =
   | {kind:'putArc';arc:CharacterArc}
 export type ArcAction = ArcEdit | {kind:'removeState'|'removeArc';id:string}
 export interface ArcWorkspaceProps {
+  initialCharacterId?:string
+  initialStateId?:string
   projectId:string
   documentId:string
   workId:string

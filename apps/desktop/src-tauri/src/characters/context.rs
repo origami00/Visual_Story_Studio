@@ -15,6 +15,7 @@ pub(crate) struct Context {
     events: Vec<Value>,
     times: Vec<Value>,
     changes: Vec<Value>,
+    time_relations: Vec<Value>,
     transfers: Vec<Value>,
     relations: Vec<Value>,
     appearances: Vec<Value>,
@@ -75,8 +76,9 @@ pub(crate) fn load(db: &Connection, project: &str, person: &str) -> Result<Conte
               FROM event_work_links l JOIN works w ON w.id=l.work_id AND w.project_id=l.project_id
               WHERE l.project_id=e.project_id AND l.event_id=e.id AND l.status='active' AND w.deleted_at IS NULL AND w.archived_at IS NULL)))
           FROM story_events e JOIN personal x ON x.event_id=e.id WHERE e.project_id=?1 ORDER BY e.title,e.id"))?,
-        times:rows(&format!("{EVENTS} SELECT json_object('id',t.id,'eventId',t.event_id,'timelineId',l.id,'timeline',l.name,'worldId',w.id,'world',w.name,
+        times:rows(&format!("{EVENTS} SELECT json_object('id',t.id,'eventId',t.event_id,'timelineId',l.id,'timeline',l.name,'model',l.time_model,'worldId',w.id,'world',w.name,
           'calendarId',t.calendar_id,'calendar',k.name,'precision',t.time_precision,'label',t.local_time_label,
+          'hasEnd',json(CASE WHEN t.end_value_json IS NULL THEN 'false' ELSE 'true' END),
           'start',CASE WHEN json_extract(t.start_value_json,'$.schemaVersion')=1 AND json_type(t.start_value_json,'$.tick')='integer'
              AND json_extract(t.start_value_json,'$.tick') BETWEEN -9007199254740991 AND 9007199254740991 THEN json_extract(t.start_value_json,'$.tick') END,
           'end',CASE WHEN json_extract(t.end_value_json,'$.schemaVersion')=1 AND json_type(t.end_value_json,'$.tick')='integer'
@@ -84,6 +86,9 @@ pub(crate) fn load(db: &Connection, project: &str, person: &str) -> Result<Conte
           FROM event_times t JOIN personal x ON x.event_id=t.event_id JOIN timelines l ON l.id=t.timeline_id AND l.project_id=t.project_id
           JOIN worlds w ON w.id=l.world_id AND w.project_id=l.project_id LEFT JOIN calendars k ON k.id=t.calendar_id AND k.project_id=t.project_id
           WHERE t.project_id=?1 AND t.deleted_at IS NULL AND l.deleted_at IS NULL AND w.deleted_at IS NULL ORDER BY w.name,l.name,t.id"))?,
+        time_relations:rows(&format!("{EVENTS} SELECT json_object('id',r.id,'from',r.source_event_id,'to',r.target_event_id,
+          'line',r.timeline_id,'kind',r.relation_type) FROM time_relations r JOIN personal a ON a.event_id=r.source_event_id
+          JOIN personal b ON b.event_id=r.target_event_id WHERE r.project_id=?1 AND r.deleted_at IS NULL ORDER BY r.id"))?,
         changes:rows("SELECT json_object('id',c.id,'eventId',c.event_id,'stateId',s.id,'state',s.state_name,'category',s.state_category,
           'before',json(c.before_value_json),'after',json(c.after_value_json),'description',c.change_description,
           'timeId',c.effective_event_time_id,'transferId',c.transfer_id)
@@ -103,11 +108,11 @@ pub(crate) fn load(db: &Connection, project: &str, person: &str) -> Result<Conte
           FROM character_relations r JOIN characters a ON a.id=r.source_character_id AND a.project_id=r.project_id
           JOIN characters b ON b.id=r.target_character_id AND b.project_id=r.project_id
           WHERE r.project_id=?1 AND (a.id=?2 OR b.id=?2) ORDER BY r.created_at,r.id")?,
-        appearances:rows("SELECT json_object('id',u.id,'nodeId',n.id,'node',n.title,'workId',w.id,'work',w.name,'cardId',u.character_work_link_id,'description',u.description)
+        appearances:rows("SELECT json_object('id',u.id,'nodeId',n.id,'node',n.title,'workId',w.id,'work',w.name,'cardId',u.character_work_link_id,'description',u.description,'archived',json(CASE WHEN n.status='archived' OR w.archived_at IS NOT NULL OR w.deleted_at IS NOT NULL THEN 'true' ELSE 'false' END))
           FROM story_node_character_links u JOIN story_nodes n ON n.id=u.node_id AND n.work_id=u.work_id
           JOIN works w ON w.id=u.work_id AND w.project_id=u.project_id
           WHERE u.project_id=?1 AND u.character_id=?2 AND u.deleted_at IS NULL AND n.deleted_at IS NULL ORDER BY w.name,n.title,u.id")?,
-        viewpoints:rows("SELECT json_object('id',u.id,'eventId',u.event_id,'nodeId',n.id,'node',n.title,'workId',w.id,'work',w.name,'description',u.description,'revealOrder',u.reveal_order)
+        viewpoints:rows("SELECT json_object('id',u.id,'eventId',u.event_id,'nodeId',n.id,'node',n.title,'workId',w.id,'work',w.name,'description',u.description,'revealOrder',u.reveal_order,'archived',json(CASE WHEN n.status='archived' OR w.archived_at IS NOT NULL OR w.deleted_at IS NOT NULL THEN 'true' ELSE 'false' END))
           FROM event_presentations u JOIN story_nodes n ON n.id=u.node_id AND n.work_id=u.work_id
           JOIN works w ON w.id=u.work_id AND w.project_id=u.project_id
           WHERE u.project_id=?1 AND u.viewpoint_character_id=?2 AND u.deleted_at IS NULL AND n.deleted_at IS NULL ORDER BY w.name,u.reveal_order,u.id")?,
