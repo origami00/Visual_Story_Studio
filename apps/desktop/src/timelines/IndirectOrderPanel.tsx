@@ -30,7 +30,9 @@ export function IndirectOrderPanel({graph,lineId,anchor,pending,eventsEnabled,ca
       const check = current.checks.find(c=>c.id===selected.id)
       if (!check) return null
       const hops = current.steps(check.id), ids = new Set([anchor,...hops.map(h=>h.to)])
-      return JSON.stringify([check,hops,Array.from(ids,key=>current.positions.get(key)??[]),
+      const places=Array.from(ids,key=>current.positions.get(key)??[])
+      const calendars=new Set(places.flat().map(t=>t.calendarId))
+      return JSON.stringify([check,hops,places,source.calendars?.filter(c=>calendars.has(c.id)),
         source.events.filter(e=>ids.has(e.id))])
     }
     const shown = proof(graph)

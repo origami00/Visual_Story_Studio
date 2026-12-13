@@ -1,4 +1,6 @@
-import type {CalendarDefinition} from './types'
+import {ScaleFields,scaleSummary} from './ScaleFields'
+import {scaleFields,scaleError} from './scale'
+import type {CalendarDefinition,CalendarRecord} from './types'
 
 // Complex objects retain their exact source text until the author edits the
 // advanced field. The prose form only rewrites a single description it owns.
@@ -19,7 +21,11 @@ function Definition({title,value,set,disabled}:{title:string;value:string;set:(v
     <details><summary>{title}原文</summary><label>{title} JSON 对象<textarea aria-label={title+' JSON 对象'} rows={3} disabled={disabled} value={value}
       onChange={e=>set(e.target.value)}/></label></details></section>
 }
-export function CalendarDefinitionFields({calendar,worlds,used,set}:{calendar:CalendarDefinition;worlds:{id:string;name:string}[];
+export function conversionText(raw:string,empty:string){
+  const s=scaleFields(raw)
+  return s&&!scaleError(s)?[scaleSummary(s),s.description].filter(Boolean).join('\n'):calendarText(raw,empty)
+}
+export function CalendarDefinitionFields({calendar,calendars,worlds,used,set}:{calendar:CalendarDefinition;calendars:CalendarRecord[];worlds:{id:string;name:string}[];
   used:boolean;set:(c:CalendarDefinition)=>void}){
   const update=(fields:Partial<CalendarDefinition>)=>set({...calendar,...fields})
   return <>
@@ -31,6 +37,7 @@ export function CalendarDefinitionFields({calendar,worlds,used,set}:{calendar:Ca
     {used&&<p>已有事件时位采用此历法。若需更换计时定义，可复制为新历法。</p>}
     <Definition title="纪元说明" value={calendar.epoch} set={epoch=>update({epoch})} disabled={used}/>
     <Definition title="单位说明" value={calendar.units} set={units=>update({units})} disabled={used}/>
+    <ScaleFields calendar={calendar} calendars={calendars} description={simple(calendar.conversion)} set={conversion=>update({conversion})} disabled={used}/>
     <Definition title="换算规则" value={calendar.conversion} set={conversion=>update({conversion})} disabled={used}/>
   </>
 }

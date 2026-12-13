@@ -2,7 +2,8 @@ import {useEffect,useMemo,useRef,useState} from 'react'
 import {calendarName,coordinates} from './model'
 import {diagnose,readProof,type TemporalProof} from './proof'
 import {IndirectOrderPanel} from './IndirectOrderPanel'
-import {calendarText} from './CalendarDefinitionFields'
+import {PositionComparison} from './PositionComparison'
+import {calendarText,conversionText} from './CalendarDefinitionFields'
 import {completeCalendar,loopTypes,precisions,relationTypes,type TimelineEdit,type TimelineGraph} from './types'
 
 interface Props {
@@ -11,7 +12,7 @@ interface Props {
   onEdit:(edit:TimelineEdit,snapshot?:TimelineGraph)=>void
 }
 type Target=({kind:'event'|'relation'|'loop'|'time'|'rule'|'calendar'|'copyCalendar';id:string}|{kind:'node';id:string;workId:string;eventId:string;nodeId:string}) & {verify?:(graph:TimelineGraph)=>boolean}
-const panels={actual:'实际时序',narrative:'作品呈现',causal:'事件因果',loops:'穿越与闭环',checks:'矛盾核查',rules:'时空规则',calendars:'历法定义'} as const
+const panels={actual:'实际时序',compare:'时位对照',narrative:'作品呈现',causal:'事件因果',loops:'穿越与闭环',checks:'矛盾核查',rules:'时空规则',calendars:'历法定义'} as const
 type Panel=keyof typeof panels
 const knownStatus:Record<string,string>={active:'生效',draft:'草稿',archived:'归档',unresolved:'待确定',consistent:'自洽',inconsistent:'不一致',known:'已知',unknown:'未知'}
 function label(s:string){return knownStatus[s]??s}
@@ -101,6 +102,9 @@ function Evidence({data,lineId,worldId,follow,pending,eventsEnabled,nodesEnabled
       {data.works.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>}</div>
     <nav aria-label="核对维度">{(Object.keys(panels) as Panel[]).map(k=><button key={k} type="button" aria-pressed={panel===k} onClick={()=>{cancelNavigation();setPanel(k);setLimit(50)}}>{panels[k]}</button>)}</nav>
     <section aria-label={panels[panel]}>
+    {panel==='compare'&&<PositionComparison key={JSON.stringify([data.projectId,lineId,selected])}
+      graph={graph} lineId={lineId} anchor={selected} pending={pending} cancel={cancelNavigation}
+      follow={(id,verify)=>follow({kind:'time',id,verify})}/>}
     {panel==='actual'&&<><h4>{line?route(lineId):'尚未选择时间线'}</h4>
       {groups.size===0&&<p>此线上没有匹配的实际时位。</p>}
       {Array.from(groups,([id,rows])=><div key={id}><h5>{id==='unplaced'?'未确定坐标':calendarName(graph,id==='local'?null:id)}</h5>
@@ -144,7 +148,7 @@ function Evidence({data,lineId,worldId,follow,pending,eventsEnabled,nodesEnabled
       {page((graph.calendars??[]).filter(c=>!c.worldId||c.worldId===worldId),c=><article key={c.id}><strong>{c.name}</strong>
         <p>{c.worldId?worlds.get(c.worldId):'项目通用'} · {label(c.status??'active')}</p>
         {completeCalendar(c)&&<><dl>{([['纪元',c.epoch,'未定义纪元'],['单位',c.units,'未定义单位'],['换算',c.conversion,'未提供换算规则']] as const).map(([term,raw,empty])=>
-          <div key={term}><dt>{term}</dt><dd><pre>{calendarText(raw,empty)}</pre></dd></div>)}</dl>
+          <div key={term}><dt>{term}</dt><dd><pre>{term==='换算'?conversionText(raw,empty):calendarText(raw,empty)}</pre></dd></div>)}</dl>
           {c.schemaVersion===1?<><button type="button" disabled={pending} onClick={()=>follow({kind:'calendar',id:c.id})}>编辑历法 {c.name}</button>
             <button type="button" disabled={pending} onClick={()=>follow({kind:'copyCalendar',id:c.id})}>复制为新历法</button></>:<small>扩展版本 {c.schemaVersion} · 只读</small>}</>}
         {sourceIds('历法 ID',[c.id])}</article>,'此范围还没有历法。')}</>}

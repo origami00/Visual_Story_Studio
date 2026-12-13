@@ -1,3 +1,4 @@
+import {positionComparator} from './scale'
 import {invoke} from '@tauri-apps/api/core'
 import type {EventTime, TimelineGraph, TimeRelation} from './types'
 
@@ -69,26 +70,22 @@ function cycleWitnesses(edges:Edge[],positions:Map<string,EventTime[]>,focus?:st
   }
   return findings
 }
-export function hasExactCoordinates(t:EventTime){return !t.coordinateReadOnly&&t.precision==='exact'&&t.start!==null&&Number.isSafeInteger(t.start)&&
-  (t.end===null||Number.isSafeInteger(t.end)&&t.end>=t.start)}
-function coordinatesConflict(r:TimeRelation,a:EventTime,b:EventTime){
-  if(!hasExactCoordinates(a)||!hasExactCoordinates(b)||(a.calendarId??null)!==(b.calendarId??null))return false
-  const aStart=a.start!,bStart=b.start!,aEnd=a.end??aStart,bEnd=b.end??bStart
+function conflicts(r:TimeRelation,order:string){
   switch(r.relationType){
-    case 'before':return aEnd>=bStart
-    case 'after':return bEnd>=aStart
-    case 'simultaneous':return aEnd<bStart||bEnd<aStart
-    case 'overlaps':return aEnd<bStart||bEnd<aStart
+    case 'before':return order!=='before'
+    case 'after':return order!=='after'
+    case 'simultaneous':
+    case 'overlaps':return order!=='overlap'
     default:return false
   }
 }
-
 export function diagnose(graph:TimelineGraph,lineId:string,focus?:string):Finding[]{
   if(!lineId)return []
   const positions=new Map<string,EventTime[]>()
   for(const t of graph.eventTimes.filter(t=>t.timelineId===lineId)){
     const list=positions.get(t.eventId)??[];list.push(t);positions.set(t.eventId,list)
   }
+  const compare=positionComparator(graph)
   const scoped=graph.timeRelations.filter(r=>r.timelineId===lineId)
   const findings:Finding[]=[],edges:Edge[]=[]
   const pair=(a:string,b:string)=>JSON.stringify(a<b?[a,b]:[b,a])
@@ -104,8 +101,11 @@ export function diagnose(graph:TimelineGraph,lineId:string,focus?:string):Findin
       findings.push({kind:unique?'conflict':'uncertain',message:unique?'严格先后与同时或重叠标注冲突':'先后与同时标注涉及多个可能时位',
         events:[r.sourceEventId,r.targetEventId],relations:[r.id,other.id],positions:[]})
     }
-    if(a?.length===1&&b?.length===1&&coordinatesConflict(r,a[0],b[0])){
-      findings.push({kind:'conflict',message:'时间关系与同历法的确定坐标冲突',events:[r.sourceEventId,r.targetEventId],
+    if(a?.length===1&&b?.length===1){
+      const result=compare(a[0],b[0])
+      if(result.kind==='incomparable'||!conflicts(r,result.order))continue
+      const message=result.converted?'时间关系与共同刻度「'+result.axis+'」的换算结果冲突':'时间关系与同历法的确定坐标冲突'
+      findings.push({kind:'conflict',message,events:[r.sourceEventId,r.targetEventId],
         relations:[r.id],positions:[a[0].id,b[0].id]})
     }
   }
