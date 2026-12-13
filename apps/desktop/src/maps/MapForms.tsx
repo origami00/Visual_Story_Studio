@@ -114,38 +114,47 @@ export function MetadataFields({worlds,lore,value,onChange,disabled}:{worlds:Cho
   </fieldset>
 }
 
-export function Coordinates({kind,points,onChange,disabled}:{kind:MarkFields['geometryKind'];points:Vertex[];
-  onChange:(points:Vertex[])=>void;disabled:boolean}) {
-  const [x,xValue]=useState('')
-  const [y,yValue]=useState('')
-  const valid=x.trim() && y.trim() && [Number(x),Number(y)].every(n=>Number.isFinite(n)&&n>=0&&n<=1)
+export type CoordinateInput=[string,string]
+interface CoordinateProps {
+  input:CoordinateInput
+  onInput:(value:CoordinateInput)=>void
+}
+function Coordinates({kind,points,onChange,disabled,input,onInput,canDiscard}:CoordinateProps&{
+  kind:MarkFields['geometryKind'];points:Vertex[];onChange:(points:Vertex[])=>void;disabled:boolean;canDiscard:boolean
+}) {
+  const [x,y]=input
+  const pending=x!==''||y!==''
+  const valid=input.every(text=>/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/u.test(text)&&Number(text)>=0&&Number(text)<=1)
   return <>
     {!!points.length && <ol className="map-coordinates" aria-label="归一化坐标">
       {points.map(([a,b],i)=><li key={i}><span>{i+1} · {a.toFixed(4)}, {b.toFixed(4)}</span>
-        <button type="button" aria-label={'移除坐标 '+(i+1)} disabled={disabled} onClick={()=>onChange(points.filter((_,j)=>i!==j))}>
+        <button type="button" aria-label={'移除坐标 '+(i+1)} disabled={disabled||pending} onClick={()=>onChange(points.filter((_,j)=>i!==j))}>
           <Icon name="close" size={14}/>
         </button>
       </li>)}
     </ol>}
     <div className="map-coordinate-input">
-      <label>X<input aria-label="坐标 X" type="number" min="0" max="1" step="any" value={x} onChange={e=>xValue(e.target.value)} disabled={disabled}/></label>
-      <label>Y<input aria-label="坐标 Y" type="number" min="0" max="1" step="any" value={y} onChange={e=>yValue(e.target.value)} disabled={disabled}/></label>
+      <label>X<input aria-label="坐标 X" inputMode="decimal" value={x} onChange={e=>onInput([e.target.value,y])} disabled={disabled}/></label>
+      <label>Y<input aria-label="坐标 Y" inputMode="decimal" value={y} onChange={e=>onInput([x,e.target.value])} disabled={disabled}/></label>
       <button type="button" disabled={!valid||disabled||points.length>=512} onClick={()=>{
         const point:Vertex=[Number(x),Number(y)]
-        onChange(kind==='point'?[point]:[...points,point]);xValue('');yValue('')
+        onChange(kind==='point'?[point]:[...points,point]);onInput(['',''])
       }}>{kind==='point'?'设定坐标':'添加坐标'}</button>
+      {pending&&<button type="button" disabled={!canDiscard} onClick={()=>onInput(['',''])}>放弃未应用坐标</button>}
     </div>
+    {pending&&<p role="status">{valid?'请应用或放弃本次坐标后保存标注。':'请输入两个 0 至 1 的坐标，或放弃本次坐标。'}</p>}
   </>
 }
 
-interface MarkerProps {
+interface MarkerProps extends CoordinateProps {
   layers:Layer[]; lore:Choice[]; worlds:Choice[]; fields:MarkFields
   disabled:boolean; canCancel:boolean; onChange:(fields:MarkFields)=>void; onSave:()=>void; onCancel:()=>void
 }
-export function MarkerForm({layers,lore,worlds,fields,disabled,canCancel,onChange,onSave,onCancel}:MarkerProps) {
+export function MarkerForm({layers,lore,worlds,fields,disabled,canCancel,input,onInput,onChange,onSave,onCancel}:MarkerProps) {
   const composing=useRef(false)
   const count=fields.geometryKind==='point'?1:fields.geometryKind==='line'?2:3
-  const canSave=!disabled && !!fields.name.trim() && !!fields.layerId && fields.vertices.length>=count
+  const pending=input.some(value=>value!=='')
+  const canSave=!disabled && !pending && !!fields.name.trim() && !!fields.layerId && fields.vertices.length>=count
   function submit(event:FormEvent) {
     event.preventDefault()
     if (canSave && !composing.current) onSave()
@@ -168,10 +177,10 @@ export function MarkerForm({layers,lore,worlds,fields,disabled,canCancel,onChang
     <LorePicker worlds={worlds} lore={lore} value={fields.loreEntityId} disabled={disabled} onChange={id=>onChange({...fields,loreEntityId:id})}/>
     <label>标注说明<textarea aria-label="标注说明" rows={2} value={fields.note}
       onChange={e=>onChange({...fields,note:e.target.value})} disabled={disabled}/></label>
-    <Coordinates kind={fields.geometryKind} points={fields.vertices} disabled={disabled}
+    <Coordinates input={input} onInput={onInput} canDiscard={canCancel} kind={fields.geometryKind} points={fields.vertices} disabled={disabled}
       onChange={vertices=>onChange({...fields,vertices})}/>
     <div className="map-form-actions">
-      <button type="button" disabled={!canCancel} onClick={onCancel}>取消编辑</button>
+      <button type="button" disabled={!canCancel||pending} onClick={onCancel}>取消编辑</button>
       <button type="submit" className="map-primary" disabled={!canSave}>保存标注</button>
     </div>
   </form>

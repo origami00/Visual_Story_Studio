@@ -19,12 +19,22 @@ await runStudio(async({page,open,request,commands})=>{
  assert.ok(commands.includes('save_document'),'opening review flushes the real secondary document')
  assert.equal(await dialog.getByRole('button',{name:'运行预览',exact:true}).isDisabled(),true);await grant();await run()
  assert.equal(await term().count(),1,'preferred longest form masks its inner alias');assert.equal(await dialog.locator('[data-extension-finding]').count(),3,'one alias, one unclosed mark and one legacy literal')
+ const beforeLocate=(await call('review_fixture_stats')).reads
  await locate().click();await selected('渡船');assert.equal(await prose.inputValue(),body)
+ assert.equal((await call('review_fixture_stats')).reads-beforeLocate,2,'only the two host-gated native rechecks read the chapter')
  assert.deepEqual((await call('refresh_project')).works.find(w=>w.documentId===primary.documentId).chapters,primary.chapters)
  console.log('Passed exact secondary-document UTF-16 selection, preferred-term suppression, paired marks and legacy mixed rules without edits')
 
- await menu('本章扩展');await run();await prose.dispatchEvent('compositionstart');const beforeIme=(await call('review_fixture_stats')).reads
- await locate().click({force:true});assert.equal(await dialog.count(),1);assert.equal((await call('review_fixture_stats')).reads,beforeIme,'IME capture blocks before another chapter read');await prose.dispatchEvent('compositionend');await locate().click();await selected('渡船')
+ // Start composition in the actual active, writable editor. A modal makes the
+ // background textarea inert; sending it compositionstart after showModal()
+ // would correctly be rejected as an inactive linked view, not author input.
+ assert.equal(await prose.evaluate(a=>document.activeElement===a&&!a.readOnly&&!a.closest('[inert]')),true)
+ await prose.dispatchEvent('compositionstart');const beforeIme=(await call('review_fixture_stats')).reads
+ await button('文稿').click({force:true})
+ assert.equal(await page.getByRole('menu',{name:'文稿',exact:true}).count(),0,'IME capture blocks the author entry point')
+ assert.equal(await dialog.count(),0)
+ assert.equal((await call('review_fixture_stats')).reads,beforeIme,'IME capture blocks before another chapter read')
+ await prose.dispatchEvent('compositionend');await menu('本章扩展');await run();await locate().click();await selected('渡船')
  await menu('本章扩展');await run();let fresh=(await call('refresh_project')).works.find(w=>w.documentId===second.documentId)
  const revised=body+'\n作者在另一写入中保存。'
  await call('save_document',{request:{projectId,documentId:second.documentId,chapterId:second.chapterId,expectedRevision:fresh.revision,text:revised,commandId:randomUUID()}})

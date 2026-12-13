@@ -55,6 +55,7 @@ export function ExtensionsWorkspace({
   const [preview, setPreview] = useState<Preview>()
   const [busy, setBusy] = useState(false)
   const locked = useRef(false)
+  const locating = useRef(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const active = useRef(false)
@@ -79,7 +80,10 @@ export function ExtensionsWorkspace({
     }
   }, [])
   useEffect(() => {
-    onDirtyChange?.(dirty)
+    // Read-only navigation hands dismissal to the host. Its busy render must
+    // not re-lock that handoff after onDirtyChange(false); unmounting still
+    // invalidates every in-flight confirmation through active/generation.
+    onDirtyChange?.(dirty && !locating.current)
   }, [dirty, onDirtyChange])
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
 
@@ -215,10 +219,15 @@ export function ExtensionsWorkspace({
   function locateFinding(finding:Finding){
     if(confirmation||locked.current||!context||!catalog||!current||!result||!onLocate)return
     const original=result,entry=current,revision=catalog.revision,scope=context,generation=contextGeneration.current
+    locating.current=true
     void perform(async()=>{
       const check=async()=>{const fresh=await extensions.preview(scope,entry,revision);if(!active.current||generation!==contextGeneration.current)throw Error('EXTENSION_DOCUMENT_CHANGED');return checkedLocation(fresh,original,finding,scope,entry)}
-      const target=await check();onDirtyChange?.(false);await onLocate(target,check)
-    })
+      // Construct the request from the displayed evidence without reading the
+      // chapter. The host owns the save/IME gate and invokes check only after
+      // that boundary, then rechecks before installing the exact selection.
+      const target=checkedLocation(original,original,finding,scope,entry)
+      onDirtyChange?.(false);await onLocate(target,check)
+    }).finally(()=>{locating.current=false})
   }
 
   const current = catalog?.entries.find(entry => entry.manifest.extensionId === selectedId) ?? catalog?.entries[0]
