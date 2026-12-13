@@ -96,13 +96,12 @@ pub(crate) struct Graph {
     deny_unknown_fields
 )]
 enum Action {
-    PutShot {
-        shot: Shot,
-    },
-    RemoveShot {
-        id: String,
-    },
-    MoveShot {
+    #[serde(rename = "putShot")]
+    Put { shot: Box<Shot> },
+    #[serde(rename = "removeShot")]
+    Remove { id: String },
+    #[serde(rename = "moveShot")]
+    Move {
         id: String,
         before_id: Option<String>,
     },
@@ -234,8 +233,8 @@ pub(crate) fn mutate(
     r: &Request,
 ) -> Result<Graph, String> {
     let target = match &r.action {
-        Action::PutShot { shot } => &shot.id,
-        Action::RemoveShot { id } | Action::MoveShot { id, .. } => id,
+        Action::Put { shot } => &shot.id,
+        Action::Remove { id } | Action::Move { id, .. } => id,
     };
     if r.project_id != p
         || !ids::valid_id(&r.document_id)
@@ -277,21 +276,21 @@ pub(crate) fn mutate(
     let old = index.map(|i| &graph.shots[i]);
     let now = ids::now_ms();
     match &r.action {
-        Action::PutShot { shot } => {
+        Action::Put { shot } => {
             if !shot.valid() {
                 return Err(INVALID.into());
             }
             shot.validate_references(&graph, old)?;
             store::put(&tx, p, &r.work_id, shot, now)?;
         }
-        Action::RemoveShot { id } => {
+        Action::Remove { id } => {
             if old.is_none() {
                 return Err(SCOPE.into());
             }
             require_one(tx.execute("UPDATE production_shots SET deleted_at=max(updated_at,?1),updated_at=max(updated_at,?1)
                 WHERE id=?2 AND work_id=?3 AND deleted_at IS NULL",params![now,id,r.work_id]))?;
         }
-        Action::MoveShot { id, before_id } => {
+        Action::Move { id, before_id } => {
             let Some(from) = index else {
                 return Err(SCOPE.into());
             };

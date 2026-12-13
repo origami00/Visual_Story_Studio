@@ -79,13 +79,19 @@ fn production_changes_preserve_sources_versions_order_and_d10_receipts() {
     let mut b = a.clone();
     b.id = id();
     b.title = "雨后".into();
-    let first = s.req(Action::PutShot { shot: a.clone() });
-    let stale = s.req(Action::PutShot { shot: b.clone() });
+    let first = s.req(Action::Put {
+        shot: Box::new(a.clone()),
+    });
+    let stale = s.req(Action::Put {
+        shot: Box::new(b.clone()),
+    });
     s.run(&first).unwrap();
     assert_eq!(s.run(&stale).unwrap_err(), "REVISION_CONFLICT");
-    let second = s.req(Action::PutShot { shot: b.clone() });
+    let second = s.req(Action::Put {
+        shot: Box::new(b.clone()),
+    });
     s.run(&second).unwrap();
-    let mv = s.req(Action::MoveShot {
+    let mv = s.req(Action::Move {
         id: b.id.clone(),
         before_id: Some(a.id.clone()),
     });
@@ -94,7 +100,7 @@ fn production_changes_preserve_sources_versions_order_and_d10_receipts() {
     assert_eq!(s.run(&first).unwrap(), state);
     s.f.reopen();
     assert_eq!(s.graph(), state);
-    let rm = s.req(Action::RemoveShot { id: b.id.clone() });
+    let rm = s.req(Action::Remove { id: b.id.clone() });
     assert_eq!(s.run(&rm).unwrap().shots, [a]);
     let count:i64=s.f.db.query_row("SELECT count(*) FROM edit_operations o JOIN command_receipts r ON r.operation_id=o.id AND r.transaction_id=o.transaction_id
         JOIN edit_sessions e ON e.id=r.session_id AND e.id=o.session_id WHERE e.document_id=? AND e.status='closed' AND o.target_type='production_shot' AND r.command_type='production_shot.edit'",
@@ -112,8 +118,8 @@ fn production_changes_preserve_sources_versions_order_and_d10_receipts() {
 fn retains_archived_source_but_denies_foreign_context_new_stale_sources_and_partial_production() {
     let mut s = Scene::new();
     let initial = s.shot();
-    let r = s.req(Action::PutShot {
-        shot: initial.clone(),
+    let r = s.req(Action::Put {
+        shot: Box::new(initial.clone()),
     });
     s.run(&r).unwrap();
     s.f.db
@@ -130,30 +136,38 @@ fn retains_archived_source_but_denies_foreign_context_new_stale_sources_and_part
     );
     let mut old = initial.clone();
     old.brief.dialogue = "更新".into();
-    let r = s.req(Action::PutShot { shot: old.clone() });
+    let r = s.req(Action::Put {
+        shot: Box::new(old.clone()),
+    });
     s.run(&r).unwrap();
     let mut new = old.clone();
     new.id = id();
-    let r = s.req(Action::PutShot { shot: new });
+    let r = s.req(Action::Put {
+        shot: Box::new(new),
+    });
     assert_eq!(s.run(&r).unwrap_err(), SCOPE);
     let mut no_time = old.clone();
     no_time.duration_ms = None;
-    let r = s.req(Action::PutShot { shot: no_time });
+    let r = s.req(Action::Put {
+        shot: Box::new(no_time),
+    });
     assert_eq!(s.run(&r).unwrap_err(), "SHOT_BRIEF_INCOMPLETE");
     let mut broken = old.clone();
     broken.pins[0].version_id = id();
-    let r = s.req(Action::PutShot { shot: broken });
+    let r = s.req(Action::Put {
+        shot: Box::new(broken),
+    });
     assert_eq!(s.run(&r).unwrap_err(), SCOPE);
     let other =
         crate::save::create_work(&mut s.f.db, &s.f.project, &s.f.actor, "作品乙", &id()).unwrap();
-    let mut r = s.req(Action::RemoveShot { id: old.id.clone() });
+    let mut r = s.req(Action::Remove { id: old.id.clone() });
     r.document_id = other.document_id;
     assert_eq!(s.run(&r).unwrap_err(), SCOPE);
     r.work_id = other.id;
     r.expected_revision = 0;
     assert_eq!(s.run(&r).unwrap_err(), SCOPE);
     let before = s.graph();
-    let r = s.req(Action::RemoveShot { id: old.id.clone() });
+    let r = s.req(Action::Remove { id: old.id.clone() });
     s.f.db.execute_batch("CREATE TEMP TRIGGER fail_shot BEFORE INSERT ON edit_operations BEGIN SELECT RAISE(ABORT,'synthetic'); END;").unwrap();
     assert!(s.run(&r).is_err());
     assert_eq!(s.graph(), before);

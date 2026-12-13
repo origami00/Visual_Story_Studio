@@ -213,16 +213,15 @@ pub(crate) fn save(
         }) {
             return Err(SCOPE.into());
         }
-        if let (Some(a), Some(v)) = (&card.asset_id, &card.version_id) {
-            if !graph
+        if let (Some(a), Some(v)) = (&card.asset_id, &card.version_id)
+            && !graph
                 .assets
                 .iter()
                 .any(|i| &i.asset_id == a && &i.version_id == v && i.availability == "available")
-                && previous
-                    .is_none_or(|c| c.asset_id != card.asset_id || c.version_id != card.version_id)
-            {
-                return Err(SCOPE.into());
-            }
+            && previous
+                .is_none_or(|c| c.asset_id != card.asset_id || c.version_id != card.version_id)
+        {
+            return Err(SCOPE.into());
         }
     }
     let now = ids::now_ms();
