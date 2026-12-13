@@ -12,6 +12,10 @@ MANIFEST = ROOT / "docs/development/cloud/skills.json"
 EXPECTED = {"tdd", "playwright", "windows-desktop-e2e", "write-page"}
 
 
+ECC = json.loads((ROOT / "docs/development/cloud/ecc.json").read_text(encoding="utf-8"))
+EXPECTED.update(ECC["commands"])
+
+
 def check(directory, files):
     for relative, digest in files.items():
         target = directory / relative
@@ -28,6 +32,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install", action="store_true", help="Install missing skills without overwriting user files")
     parser.add_argument("--destination", type=Path, default=Path.home() / ".agents/skills")
+    parser.add_argument("--verify-ecc", action="store_true", help="Check the installed 328 native and 37 converted ECC entries")
     args = parser.parse_args()
     files = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if {name.split("/")[0] for name in files} != EXPECTED:
@@ -41,9 +46,16 @@ def main():
         if key not in files or "description:" not in (SOURCE / key).read_text(encoding="utf-8").split("---")[1]:
             raise SystemExit(f"Invalid skill metadata: {name}")
     print("Verified", len(files), "files:", ", ".join(sorted(EXPECTED)))
+    dest = args.destination.absolute()
+    if args.verify_ecc:
+        if len(ECC["native"]) != 328 or len(ECC["commands"]) != 37 or set(ECC["native"]) & set(ECC["commands"]):
+            raise SystemExit("Unexpected ECC inventory")
+        check(dest, files)
+        check(dest, {name + "/SKILL.md": sha for name, sha in {**ECC["native"], **ECC["commands"]}.items()})
+        print("ECC verified: 328 native, 37 command skills. Unique VSS + ECC:", len(set(ECC["native"]) | EXPECTED))
+        return
     if not args.install:
         return
-    dest = args.destination.absolute()
     if dest.is_symlink() or dest.parent.is_symlink():
         raise SystemExit("Do not install through a redirected skill directory")
     for name in EXPECTED:

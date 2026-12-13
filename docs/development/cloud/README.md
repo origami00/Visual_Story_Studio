@@ -24,7 +24,7 @@ VSS-CLOUD-SYNC · 2026-12-13 · 产品研发状态 `deferred`。本文件只用�
 
 ## 技能与环境核验
 
-从入口分支仓库根目录运行 `python3 scripts/cloud/vss_skills.py` 校验 [文件指纹](skills.json)。项目级技能在 `.agents/skills`。需要跨分支使用时，在专用云环境的一次性设置中执行 `python3 scripts/cloud/vss_skills.py --install`。该命令仅复制四项技能到当前云用户的技能目录，已有同名内容不一致时中止。不得把本机密钥、令牌、云端授权或整个用户目录上传。
+从入口分支仓库根目录运行 `python3 scripts/cloud/vss_skills.py` 校验 [文件指纹](skills.json)。项目级技能在 `.agents/skills`。需要跨分支使用时，在专用云环境的一次性设置中执行 `python3 scripts/cloud/vss_skills.py --install`。该命令仅复制四项项目技能和 37 个命令技能到当前云用户的技能目录，已有同名内容不一致时中止。不得把本机密钥、令牌、云端授权或整个用户目录上传。
 
 - `tdd` 用于行为测试与回归。
 - `playwright` 保留 CLI 和配套资料，入口脚本路径已适配项目目录及云端用户目录。要执行还需 npx、Playwright CLI 及浏览器运行时。
@@ -34,3 +34,11 @@ VSS-CLOUD-SYNC · 2026-12-13 · 产品研发状态 `deferred`。本文件只用�
 工具版本沿用现有审计和锁文件。Node 22.19.0、pnpm 11.7.0、Rust 1.100.0。Linux 可承担前端、纯逻辑和静态检查。Windows x64、NTFS、WebView2、Word、安装与升级验收回到本机。只用隔离合成材料，禁止生产数据和 Docker 依赖。
 
 仓库的 30 个岗位定义与并发数是不同配置。原有 .codex/config.toml 保留只读默认值和 12 的并发配置。新的 50 名上限及 Persistent 模式由所有者在新对话中指定，届时核对平台实际值。此分支不修改权限或启动工作。后续任何 PR 都须单独获得所有者对完整 head 和合并方式的授权。
+
+## ECC 2.2.3
+
+固定来源为 [ECC 的上游提交](https://github.com/affaan-m/ECC/commit/4adeee6732a12d1540f49a4d50a38ce8c97f9a53)。版本名相同的发布标签中只有 293 项原生技能，使用 [ECC 技能指纹](ecc.json) 辨认准确版本。云端安装脚本准备 328 项原生技能，复用已有的 windows-desktop-e2e。入口分支另有 37 个 Codex 命令技能，正文按官方 commands 目录逐一比对，并保留 [MIT 许可](ECC-LICENSE.txt)。
+
+在专用云环境完成初始化后运行以下检查。它核验 365 个 ECC 入口文件和项目技能资源，四项项目技能中有一项与 ECC 重合，合计 368 个不同的技能名称。当前会话支持哪些技能还要查看会话目录。hooks、MCP、外部账号、模型和商业服务未随此安装启用。
+
+    python3 scripts/cloud/vss_skills.py --verify-ecc
