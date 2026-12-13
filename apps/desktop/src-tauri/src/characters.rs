@@ -1,4 +1,7 @@
 //! Native D06 commands for the already authorized project database.
+pub(crate) mod context;
+#[cfg(test)]
+mod context_tests;
 mod read;
 #[cfg(test)]
 pub(crate) mod tests;

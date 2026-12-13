@@ -3,18 +3,20 @@ import { explain } from '../native'
 import { checkReceipt } from './commands'
 import { CharacterWorkspace } from './CharacterWorkspace'
 import { directory, locate } from './directory'
-import { castNative } from './native'
+import type { ContextTarget } from './context'
+import { castNative, loadPersonalContext } from './native'
 import type { CharacterCommand, CharacterData, CharacterLocation } from './types'
 
 interface Props {
   projectId: string
   documentId?: string
   initialCharacterId?: string
+  onContextTarget?:(target:ContextTarget)=>void
   onInspectLore?: (entityId: string) => void
   onProtectedChange: (protectedDraft: boolean) => void
 }
 
-export function CharacterPanel({ projectId, documentId, initialCharacterId, onInspectLore, onProtectedChange }: Props) {
+export function CharacterPanel({ projectId, documentId, initialCharacterId, onInspectLore, onContextTarget, onProtectedChange }: Props) {
   const [retry, setRetry] = useState(0)
   const [data, setData] = useState<CharacterData>()
   const [failure, setFailure] = useState('')
@@ -63,7 +65,7 @@ export function CharacterPanel({ projectId, documentId, initialCharacterId, onIn
   if (data) return <>
     {!documentId && <p className="cast-session-note">新建作品并打开正文后可以编辑人物档案。</p>}
     {failure && <p className="cast-error" role="alert">{failure}</p>}
-    <CharacterWorkspace data={data} initialCharacterId={initialCharacterId}
+    <CharacterWorkspace data={data} loadContext={loadPersonalContext} onContextTarget={onContextTarget} initialCharacterId={initialCharacterId}
       onInspect={onInspectLore ? location => void inspect(location) : undefined}
       onCommit={documentId ? commit : undefined}
       onProtectedChange={onProtectedChange}/>

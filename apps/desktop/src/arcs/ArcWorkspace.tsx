@@ -10,24 +10,28 @@ import './arcs.css'
 export function ArcWorkspace(props:ArcWorkspaceProps){
   return <Workspace key={JSON.stringify([props.projectId,props.workId,props.documentId])} {...props}/>
 }
-function Workspace({projectId,documentId,workId,workTitle,onClose,onDirtyChange}:ArcWorkspaceProps){
+function Workspace({projectId,documentId,workId,workTitle,onClose,onDirtyChange,initialCharacterId,initialStateId}:ArcWorkspaceProps){
   const [graph,setGraph]=useState<ArcGraph|null>(null)
   const [attempt,setAttempt]=useState(0)
   const [loading,setLoading]=useState(true)
   const [failed,setFailed]=useState(false)
-  const [characterId,setCharacter]=useState('')
+  const [characterId,setCharacter]=useState(initialCharacterId??'')
   const [query,setQuery]=useState('')
-  const [stateId,setState]=useState('')
+  const [stateId,setState]=useState(initialStateId??'')
   const [view,setView]=useState<'facts'|'arc'|'history'>('facts')
   const [draft,setDraft]=useState<ArcEdit|null>(null)
   const [notice,setNotice]=useState('')
   useEffect(()=>{
     let active=true
     setLoading(true);setFailed(false)
-    readArcGraph(projectId,workId).then(s=>{if(active)setGraph(s)})
+    readArcGraph(projectId,workId).then(s=>{
+      if(initialCharacterId&&!s.characters.some(c=>c.id===initialCharacterId)||
+        initialStateId&&!s.states.some(v=>v.id===initialStateId&&v.characterId===initialCharacterId))throw Error('原人物状态已不可定位')
+      if(active)setGraph(s)
+    })
       .catch(()=>{if(active)setFailed(true)}).finally(()=>{if(active)setLoading(false)})
     return ()=>{active=false}
-  },[projectId,workId,attempt])
+  },[projectId,workId,attempt,initialCharacterId,initialStateId])
   const term=query.trim().toLocaleLowerCase()
   const characters=graph?.characters.filter(c=>!term || c.name.toLocaleLowerCase().includes(term)) ?? []
   const character=characters.find(c=>c.id===characterId) ?? characters[0]
