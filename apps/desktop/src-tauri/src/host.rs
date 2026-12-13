@@ -1,3 +1,4 @@
+pub(crate) mod atlas;
 pub(crate) mod characters;
 pub(crate) mod history;
 pub(crate) mod maps;

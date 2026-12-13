@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod atlas;
 mod binding;
 mod bootstrap;
 mod chapter_cut;
@@ -81,6 +82,9 @@ fn run() -> tauri::Result<()> {
             host::maps::image_map_directory,
             host::maps::image_map_preview,
             host::maps::image_map_commit,
+            host::atlas::atlas_directory,
+            host::atlas::atlas_generate_preview,
+            host::atlas::atlas_commit,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,
