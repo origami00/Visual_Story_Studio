@@ -106,6 +106,7 @@ run('node',['tests/studio-node-writing-navigation.mjs'])
 run('node',['tests/studio-script-cast.mjs'])
 run('node',['tests/studio-advanced.mjs'])
 run('node',['tests/studio-history-pack.mjs'])
+run('node',['tests/studio-variant-lineage.mjs'])
 run('node',['tests/studio-analysis.mjs'])
 run('node',['tests/curve-evidence.mjs'])
 run('node',['tests/events-path.mjs'])
@@ -128,6 +129,7 @@ run('node',['tests/studio-edit-exchange.mjs'])
 run('node',['tests/studio-board-handoff.mjs'])
 run('node',['tests/studio-shot-review-evidence.mjs'])
 run('node',['tests/studio-shot-production-queue.mjs'])
+run('node',['tests/studio-shot-subtitles.mjs'])
 // Both modes must run the real embedded browser. Picker, print and editing
 // scenarios additionally require an interactive desktop and a fixed NTFS drive.
 const scenarios=['webview']
