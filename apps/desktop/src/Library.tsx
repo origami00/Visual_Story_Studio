@@ -2,10 +2,13 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Icon, Mark } from './Icons'
 import { native, type Choice } from './native'
 import type { Writer } from './useWriter'
+import { filterProjects, ProjectPreferences } from './projectCenter/catalog'
 import ferryImage from './ferry.webp'
 
-export function Library({ writer, create, help }: {writer: Writer; create: () => void; help: () => void}) {
+export function Library({ writer, create, help, openCenter }:
+  {writer: Writer; create: () => void; help: () => void; openCenter: () => void}) {
   const disabled = !!writer.busy || !writer.ready
+  const visible = filterProjects(writer.library, new ProjectPreferences().initial, 'all', '')
   return <main className="library">
     <section className="start" aria-label="项目库">
       <div className="poster">
@@ -22,6 +25,9 @@ export function Library({ writer, create, help }: {writer: Writer; create: () =>
           <button className="launch" disabled={disabled} onClick={() => void writer.open(native.open)}>
             <Icon name="folderOpen" size={18}/>打开项目<kbd>Ctrl O</kbd>
           </button>
+          <button className="launch" disabled={disabled} onClick={openCenter}>
+            <Icon name="layers" size={18}/>本机项目中心
+          </button>
           <button className="launch" onClick={help}><Icon name="keyboard" size={18}/>快捷键<kbd>F1</kbd></button>
         </section>
         <section className="recent-list">
@@ -31,7 +37,7 @@ export function Library({ writer, create, help }: {writer: Writer; create: () =>
               onClick={() => { writer.clearError(); void writer.refreshLibrary() }}><Icon name="refresh" size={14}/></button>
           </div>
           <div className="recent-scroll">
-            {writer.library.length ? writer.library.map(item => <button key={item.id}
+            {visible.length ? visible.map(item => <button key={item.id}
               className="recent" disabled={disabled} onClick={() => void writer.open(() => native.recent(item.id))}
               title={item.path}>
               <Icon name="book" size={18}/>
@@ -39,8 +45,8 @@ export function Library({ writer, create, help }: {writer: Writer; create: () =>
               <Icon name="right" size={14}/>
             </button>) : <div className="empty-recent">
               <Icon name="folder" size={26}/>
-              <strong>{writer.ready ? '还没有本机项目' : '正在连接桌面服务'}</strong>
-              <span>{writer.ready ? '选一个空文件夹，开始创作第一部作品。' : '请稍候'}</span>
+              <strong>{writer.ready ? writer.library.length ? '没有显示的本机项目' : '还没有本机项目' : '正在连接桌面服务'}</strong>
+              <span>{writer.ready ? writer.library.length ? '可在本机项目中心查看已隐藏的项目。' : '选一个空文件夹，开始创作第一部作品。' : '请稍候'}</span>
             </div>}
           </div>
         </section>
