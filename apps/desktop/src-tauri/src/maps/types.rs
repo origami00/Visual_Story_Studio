@@ -77,6 +77,17 @@ pub(crate) struct Request {
     pub(super) work_id: String,
     pub(super) edit: Edit,
 }
+impl Request {
+    pub(crate) fn image_version(&self) -> Option<(&str, &str)> {
+        match &self.edit {
+            Edit::CreateMap { image, .. } | Edit::ReplaceImage { image, .. } => {
+                Some((&image.asset_id, &image.asset_version_id))
+            }
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PreviewRequest {
@@ -85,6 +96,12 @@ pub(crate) struct PreviewRequest {
     pub(super) map_id: String,
     pub(super) image: Image,
     pub(super) calibration: Calibration,
+}
+
+impl PreviewRequest {
+    pub(crate) fn image_version(&self) -> (&str, &str) {
+        (&self.image.asset_id, &self.image.asset_version_id)
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]

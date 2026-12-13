@@ -375,6 +375,7 @@ pub(crate) fn commit(
     actor: &str,
     document_id: &str,
     request: Request,
+    verified_image: Result<(), String>,
 ) -> Result<ResultData, String> {
     if request.project_id != project
         || !ids::valid_id(document_id)
@@ -430,6 +431,8 @@ pub(crate) fn commit(
     if !valid {
         return Err("COMMAND_PERMISSION_DENIED".into());
     }
+    // A replay verifies its durable receipt before requiring the file again.
+    verified_image?;
     let before = read::data(&tx, project)?;
     if before.snapshot != request.snapshot {
         return Err(CONFLICT.into());
