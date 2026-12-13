@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useRef,useState} from 'react'
+import {lazy,Suspense,useEffect,useMemo,useRef,useState} from 'react'
 import {Dialog} from '../UI'
 import {ExportDialog} from '../ExportDialog'
 import {explain} from '../native'
@@ -8,6 +8,7 @@ import './assembly.css'
 interface Props {
   projectId:string;workId:string;title:string;initial:Catalog;closeRequest:number;onClose:(quit:boolean)=>void
 }
+const HistoryPack=lazy(()=>import('../historyPack/HistoryPackDialog').then(m=>({default:m.HistoryPackDialog})))
 const pageSize=12
 export function AssemblyStudio({projectId,workId,title,initial,closeRequest,onClose}:Props){
   const [catalog,setCatalog]=useState(initial)
@@ -20,12 +21,14 @@ export function AssemblyStudio({projectId,workId,title,initial,closeRequest,onCl
   const [pending,setPending]=useState<ReturnType<typeof payload>>()
   const [history,setHistory]=useState<Version[]>()
   const [leaving,setLeaving]=useState<{run:()=>void}>()
+  const [archiving,setArchiving]=useState(false)
   const [exporting,setExporting]=useState(false)
   const [page,setPage]=useState(0)
   const last=useRef(closeRequest)
   const writing=useRef(false)
   const composing=useRef(false)
   const doc=catalog.documents.find(d=>d.documentId===current)
+  const archiveTarget=useMemo(()=>doc?{kind:'assembly' as const,workId,documentId:doc.documentId}:undefined,[workId,doc?.documentId])
   const sources=useMemo(()=>new Map(catalog.sources.map(s=>[s.variant.id,s])),[catalog.sources])
   const dirty=useMemo(()=>JSON.stringify(plan(doc))!==JSON.stringify(draft),[draft,doc])
   const locked=busy||!!pending
@@ -57,7 +60,7 @@ export function AssemblyStudio({projectId,workId,title,initial,closeRequest,onCl
   useEffect(()=>{
     if(last.current!==closeRequest){
       last.current=closeRequest
-      guard(()=>onClose(true))
+      if(!archiving)guard(()=>onClose(true))
     }
   },[closeRequest])
   async function save(){
@@ -116,6 +119,7 @@ export function AssemblyStudio({projectId,workId,title,initial,closeRequest,onCl
         {catalog.documents.map((d,i)=><option key={d.documentId} value={d.documentId}>{i+1} · {d.title}</option>)}
       </select>
       <button onClick={()=>guard(()=>switchTo())} disabled={locked}>新建组稿</button>
+      <button disabled={locked||dirty||!doc} onClick={()=>guard(()=>setArchiving(true))}>历史归档副本</button>
       <button onClick={()=>void readHistory()} disabled={locked||dirty||!doc} aria-expanded={!!history}>编排历史</button>
       <button onClick={()=>setExporting(true)} disabled={!doc||locked||dirty||!draft.rows.length}>导出组稿</button>
       <button className="assembly-save" onClick={()=>void save()} disabled={busy||!dirty||!draft.title.trim()}>
@@ -186,6 +190,7 @@ export function AssemblyStudio({projectId,workId,title,initial,closeRequest,onCl
       <button data-initial onClick={()=>setLeaving(undefined)}>继续编辑</button>
       <button onClick={()=>{const next=leaving.run;setLeaving(undefined);next()}}>放弃本次编排</button>
     </Dialog>}
+    {archiving&&archiveTarget&&<Suspense fallback={<p role="status">正在打开历史归档工具…</p>}><HistoryPack returnLabel="返回组稿" projectId={projectId} target={archiveTarget} closeRequest={closeRequest} onClose={requested=>{setArchiving(false);if(requested)guard(()=>onClose(true))}}/></Suspense>}
     {exporting&&exportWork&&<ExportDialog projectId={projectId} work={exportWork} currentId={exportWork.chapters[0].id}
       closeNotice={error} assemblySourceHash={catalog.sourceHash} onClose={()=>{setExporting(false);setError('')}}/>}
   </div>

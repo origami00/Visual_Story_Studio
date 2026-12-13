@@ -3909,6 +3909,7 @@ name = "vss-desktop-dev"
 version = "0.1.0"
 dependencies = [
  "crc32fast",
+ "flate2",
  "getrandom 0.4.3",
  "quick-xml",
  "rusqlite",

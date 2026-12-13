@@ -15,8 +15,12 @@ export function chromiumExecutable() {
   return process.env.CHROMIUM_PATH || process.env.VSS_EDGE_PATH || (existsSync(edge) ? edge : undefined)
 }
 export function startService(testName='studio_tests::chromium_transport',startupTimeoutMs=300000) {
-  const child=spawn('cargo',['test','--locked','--manifest-path','src-tauri/Cargo.toml',
-    testName,'--','--ignored','--nocapture','--exact'],{cwd:root,stdio:['pipe','pipe','inherit']})
+  // Local portable validation may reuse a freshly built test executable. The
+  // Windows candidate keeps the normal locked Cargo path by default.
+  const runner=process.env.VSS_SERVICE_RUNNER
+  const args=runner?[testName,'--','--ignored','--nocapture','--exact']:
+    ['test','--locked','--manifest-path','src-tauri/Cargo.toml',testName,'--','--ignored','--nocapture','--exact']
+  const child=spawn(runner||'cargo',args,{cwd:root,stdio:['pipe','pipe','inherit']})
   const requests=new Map()
   let next=1
   let ready

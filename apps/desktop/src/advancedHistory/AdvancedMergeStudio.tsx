@@ -1,10 +1,11 @@
-import { useEffect,useMemo,useRef,useState } from 'react'
+import { lazy,Suspense,useEffect,useMemo,useRef,useState } from 'react'
 import { Dialog } from '../UI'
 import { explain,native } from '../native'
 import { applyEditorChange,editorText } from '../lineEndings'
 import { MergeSession,pageBoundaries } from './session'
 import { mergeNative,type MergeSource,type MergeTarget,type Outcome,type Selection,type SourcePage } from './native'
 import './merge.css'
+const HistoryPackDialog=lazy(()=>import('../historyPack/HistoryPackDialog').then(m=>({default:m.HistoryPackDialog})))
 function PagedText({text,label}:{text:string;label:string}){
  const bounds=useMemo(()=>pageBoundaries(text),[text]);const[page,setPage]=useState(0)
  const current=Math.min(page,Math.max(0,bounds.length-2))
@@ -14,6 +15,8 @@ function PagedText({text,label}:{text:string;label:string}){
 }
 const sourceId=(reference:MergeSource)=>reference.historyId
 export function AdvancedMergeStudio({projectId,target,title,closeRequest,onFinished}:{projectId:string;target:MergeTarget;title:string;closeRequest:number;onFinished:(outcome:Outcome,committed:boolean)=>Promise<void>}){
+ const [historyOpen,setHistoryOpen]=useState(false)
+ const archiveTarget=useMemo(()=>target.kind==='novel'?{kind:'novel' as const,workId:target.workId,documentId:target.documentId}:{kind:'variant' as const,workId:target.workId,nodeId:target.nodeId,variantId:target.variantId},[target])
  const [baseVariant,setBaseVariant]=useState(target.kind==='variant'?target.variantId:'')
  const [incomingVariant,setIncomingVariant]=useState(baseVariant)
  const [basePage,setBasePage]=useState<SourcePage>()
@@ -33,9 +36,10 @@ export function AdvancedMergeStudio({projectId,target,title,closeRequest,onFinis
  const frozen=busy||composing||!!model?.frozen
  async function run(action:()=>Promise<void>){if(active.current||composing)return;active.current=true;setBusy(true);setError('');try{await action()}catch(reason){setError(explain(reason))}finally{active.current=false;setBusy(false);update(v=>v+1)}}
  useEffect(()=>{
+  if(historyOpen){lastClose.current=closeRequest;return}
   if(lastClose.current!==closeRequest){lastClose.current=closeRequest;queuedClose.current=true}
   if(queuedClose.current&&!busy&&!composing){queuedClose.current=false;setConfirm('close')}
- },[closeRequest,busy,composing])
+ },[closeRequest,busy,composing,historyOpen])
  useEffect(()=>{
   let alive=true;setError('');selectBase(undefined)
   void mergeNative.sources({projectId,target,sourceVariantId:target.kind==='variant'?baseVariant:null,beforeNumber:null}).then(page=>{if(alive){setBasePage(page);selectBase(page.options.at(-1)?.reference)}},reason=>{if(alive)setError(explain(reason))})
@@ -66,7 +70,7 @@ export function AdvancedMergeStudio({projectId,target,title,closeRequest,onFinis
  }
  const selectedChoices=new Map(model?.choices.map(c=>[c.id,c]))
  return <section className="merge-studio" onPointerDownCapture={e=>{if(composing&&(e.target as HTMLElement).closest('button,select,summary,input[type="checkbox"]')){e.preventDefault();e.stopPropagation()}}} onClickCapture={e=>{if(composing&&(e.target as HTMLElement).closest('button,select,summary,input[type="checkbox"]')){e.preventDefault();e.stopPropagation()}}} onCompositionStart={()=>setComposing(true)} onCompositionEnd={()=>setComposing(false)} onKeyDown={e=>{if(e.ctrlKey&&e.code==='KeyW'){e.preventDefault();queuedClose.current=true;if(!busy&&!composing){queuedClose.current=false;setConfirm('close')}}}}>
-  <header className="variant-header"><strong>{title} · 三方合并</strong><span className="spacer"/><button disabled={busy||composing} onClick={()=>setConfirm('close')}>返回文稿</button></header>
+  <header className="variant-header"><strong>{title} · 三方合并</strong><span className="spacer"/><button disabled={frozen} onClick={()=>setHistoryOpen(true)}>历史归档副本</button><button disabled={busy||composing} onClick={()=>setConfirm('close')}>返回文稿</button></header>
   <div className="merge-scroll scroll">
    <p>选择共同基线和输入版本，核对现稿后逐段解决冲突。保存会追加新历史。</p>
    <div className="merge-sources">
@@ -105,6 +109,7 @@ export function AdvancedMergeStudio({projectId,target,title,closeRequest,onFinis
   </div>
   {error&&<p className="variant-error" role="alert">{error}</p>}
   <footer><span>{busy?'正在处理…':model?.pending?'保存结果尚待确认':model?.committed?'合并已保存':model?.review?'结果已预览':'选择与预览尚未保存'}</span><span className="spacer"/><button disabled={busy||composing} onClick={()=>void run(exportDraft)}>另存合并草案</button></footer>
+  {historyOpen&&<Suspense fallback={<p role="status">正在载入历史归档工具…</p>}><HistoryPackDialog projectId={projectId} target={archiveTarget} closeRequest={closeRequest} onClose={requested=>{setHistoryOpen(false);if(requested)setConfirm('close')}}/></Suspense>}
   {confirm&&<Dialog title={confirm==='reset'?'重新选择合并来源':'退出本次合并'} busy={busy||composing} error={error} close={()=>setConfirm(undefined)}>
    <p>{model?.pending?'上次保存结果还没有确认。可重试原保存，或重新读取磁盘现稿后退出。':'本次冲突选择尚未提交，可先另存合并草案。'}</p>
    <div className="actions"><button disabled={busy||composing} onClick={()=>void run(exportDraft)}>另存合并草案</button><button data-initial disabled={busy} onClick={()=>setConfirm(undefined)}>继续解决</button>
