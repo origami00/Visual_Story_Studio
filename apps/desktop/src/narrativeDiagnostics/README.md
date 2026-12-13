@@ -79,3 +79,11 @@ Studio组合阶段基于0f981bc：typecheck、414 Vitest、build通过；独立n
 Clippy修复d450180将规则元数据收为内部Rule结构，没有lint忽略，输出契约及文字保持原值。Linux支持的cargo clippy --tests -- -D warnings通过；重构后原生14 passed/3 ignored，双稿种子单独以EOF启动1 passed、schema22、完整性验证通过。Linux的--all-targets按既有main.rs平台门禁拒绝构建正式Windows二进制，未放宽该门禁，也不宣称Windows GNU检查已在本树通过。启动与主断言不再被清理失败掩盖的独立测试提交9e18148；正常成功仍严格检查Rust子进程退出码。
 
 最终同头Chromium+Rust+SQLite：narrative-diagnostics-documents三组全部通过，实际schema22、37次请求；同Work两份正文逐次读取核对，乙稿保存屏障、伏笔/缺失曲线/正式出场ID、D02跨文稿关联章节选择、实际SQLite重开均保持准确正文与版本。narrative-diagnostics-studio四组也全部重跑通过，实际schema22、54次请求，覆盖独立呈现/激励档案/归档节点、失效证据拒绝和关闭保护释放。双稿种子逐稿使用实际documentId，并选择原生返回的既有主版本；未放宽D02校验。公共Cargo缓存曾排队超过启动期限，本次改用专属vss-structure-target并在首次依赖编译后顺序复验；未以未启动尝试充作功能通过。
+
+## P2-28：明确保存的伏笔闭合路径
+
+规则集指纹更新为 `vss.narrative_observations.v2`。新增 `clue_closed_payoff_path`，仅核对当前作品活动节点之间明确保存的伏笔回收指向；每个相互连通组展示一条确定闭合路径和原始伏笔/目标节点证据。它不以结构顺序推断世界时间或阅读先后，反向但不闭合的路径不触发。文案明确允许作者保留回环、呼应、倒叙或平行叙事，不强制评级、改写、补写或解除关联。既有开放、归档目标与同级前序观察保持原规则。
+
+复用已有原生快照重查和精确伏笔定位；作者在原面板明确重新打开/指定回收后可重新检查。没有新增DTO、DDL或D10写入。诊断范围单线程21通过、3交互transport忽略，严格Clippy通过。独立 `tests/narrative-diagnostics-clue-paths.mjs` 三组全部通过，schema25、38次浏览器原生命令，覆盖同名跨分支来源、双稿保存屏障、作者修改复核、旧证据拒绝及SQLite重开。没有重复全量测试。
+
+详细规则、边界与命令见 [原生说明](../../src-tauri/src/narrative_diagnostics/clue_sequences.md)。
