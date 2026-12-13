@@ -2,6 +2,7 @@
 //! grants access based on a path supplied by the webview.
 mod characters;
 mod history;
+mod maps;
 mod worldbook;
 use std::{
     fs::{self, File, OpenOptions},

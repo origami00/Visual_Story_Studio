@@ -14,6 +14,7 @@ mod history;
 mod host;
 mod ids;
 mod manuscripts;
+mod maps;
 mod picker;
 mod project;
 #[cfg(test)]
@@ -77,6 +78,9 @@ fn run() -> tauri::Result<()> {
             host::characters::character_commit,
             host::worldbook::worldbook_directory,
             host::worldbook::worldbook_commit,
+            host::maps::image_map_directory,
+            host::maps::image_map_preview,
+            host::maps::image_map_commit,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,

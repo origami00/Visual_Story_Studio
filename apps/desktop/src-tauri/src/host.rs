@@ -1,5 +1,6 @@
 pub(crate) mod characters;
 pub(crate) mod history;
+pub(crate) mod maps;
 pub(crate) mod worldbook;
 use std::{
     fs,
