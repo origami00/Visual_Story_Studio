@@ -1,3 +1,4 @@
+pub(super) mod handoff;
 pub(super) const MAX_PREVIEW: usize = 8 * 1024 * 1024;
 pub(super) const PREFIX_LIMIT: usize = 128 * 1024;
 

@@ -162,6 +162,8 @@ fn run() -> tauri::Result<()> {
                 host::workspace_windows::workspace_slot_status,
                 host::boards::read_visual_boards,
                 host::boards::save_visual_board,
+                host::boards::preview_board_handoff,
+                host::boards::publish_board_handoff,
                 host::shots::read_shot_list,
                 host::shots::mutate_shot_list,
                 host::asset_library::read_asset_library,
