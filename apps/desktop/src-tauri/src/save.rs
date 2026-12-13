@@ -142,6 +142,27 @@ impl<'a> Command<'a> {
                     .and_then(Value::as_str)
                     .map(|id| ("content_variant", id.to_owned()))
             });
+        let hash = Self::request_digest(project, actor, id, kind, &payload, source)?;
+        Ok(Self {
+            project,
+            id,
+            kind,
+            source,
+            hash,
+            session: ids::new_id()?,
+            transaction: ids::new_id()?,
+            target_hint,
+        })
+    }
+
+    pub(crate) fn request_digest(
+        project: &str,
+        actor: &str,
+        id: &str,
+        kind: &str,
+        payload: &Value,
+        source: &str,
+    ) -> Result<String, String> {
         // Generated IDs and timestamps are execution details, excluded from the digest.
         let bytes = serde_jcs::to_vec(&json!({
             "schema_version": 1,
@@ -153,16 +174,7 @@ impl<'a> Command<'a> {
             "actor": {"id": actor, "source": source}
         }))
         .map_err(|_| "COMMAND_INVALID".to_owned())?;
-        Ok(Self {
-            project,
-            id,
-            kind,
-            source,
-            hash: format!("{:x}", Sha256::digest(&bytes)),
-            session: ids::new_id()?,
-            transaction: ids::new_id()?,
-            target_hint,
-        })
+        Ok(format!("{:x}", Sha256::digest(&bytes)))
     }
 
     pub(crate) fn session(&self) -> &str {

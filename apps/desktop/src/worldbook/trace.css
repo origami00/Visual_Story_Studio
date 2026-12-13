@@ -1,0 +1,19 @@
+.wb-trace{height:100%;min-height:0;overflow:auto;padding:1.25rem;box-sizing:border-box}
+.wb-trace h2,.wb-trace h3,.wb-trace h4{margin:.3rem 0 .65rem}
+.wb-trace-controls{display:flex;align-items:end;flex-wrap:wrap;gap:.65rem;margin:.8rem 0 1rem}
+.wb-trace-controls label{display:grid;gap:.25rem;max-width:100%;font-size:.84rem}
+.wb-trace select{max-width:min(24rem,100%);min-width:8rem}
+.wb-trace button,.wb-trace select{font:inherit;padding:.38rem .65rem}
+.wb-trace-columns{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(13rem,1fr);gap:1rem;align-items:start}
+.wb-trace article{border:1px solid var(--line,#d7d7cf);border-radius:6px;padding:.8rem 1rem;margin-bottom:.65rem;overflow-wrap:anywhere}
+.wb-trace article p,.wb-trace dd,.wb-trace pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.wb-trace pre{font-size:.79rem}
+.wb-trace details{margin:.45rem 0}
+.wb-trace summary{cursor:pointer}
+.wb-trace small,.wb-trace dt{color:var(--muted,#555e58)}
+.wb-trace-fields{display:grid;gap:.24rem;margin:.7rem 0}
+.wb-trace-fields>div{display:grid;grid-template-columns:minmax(5rem,25%) 1fr;gap:.4rem}
+.wb-trace dd{margin:0}
+@media(max-width:760px){.wb-trace-columns{grid-template-columns:minmax(0,1fr)}.wb-trace{padding:.7rem}}
+.wb-trace article:focus{outline:2px solid var(--ring);outline-offset:2px}
+@container worldbook (max-width:700px){.wb-trace-columns{grid-template-columns:minmax(0,1fr)}.wb-trace-controls{align-items:stretch}.wb-trace-controls label{width:100%}}

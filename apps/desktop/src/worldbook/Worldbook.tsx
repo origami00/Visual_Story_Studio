@@ -5,6 +5,7 @@ import { validateLore, worldNames } from './catalog'
 import { Library } from './Library'
 import { validateLinks } from './links'
 import { decideProposal, findPublished, validateReview } from './review'
+import { TraceDesk, type TraceLocation } from './TraceDesk'
 import { ReviewDesk } from './ReviewDesk'
 import { resolveRules } from './rules'
 import { RulePanel } from './RulePanel'
@@ -16,11 +17,14 @@ import './worldbook.css'
 export interface WorldbookProps {
   data: WorldbookData
   initialEntityId?: string
+  initialEventTraceId?: string
+  documentId?: string
+  refreshDirectory?: () => Promise<WorldbookData>
   /** Resolve on durable acceptance and publish a new immutable data snapshot. */
   onCommit?: (change: WorldbookCommand) => Promise<void | { createdId: string }>
   /** When true, the host must block close, project switches and pane replacement. */
   onProtectedChange?: (protectedInput: boolean) => void
-  onJump?: (target: UsageTarget) => void
+  onJump?: (target: UsageTarget, stillSelected?: () => boolean) => void
   canJump?: (target: UsageTarget) => boolean
 }
 
@@ -37,13 +41,14 @@ export function validateWorldbook(data: WorldbookData) {
 
 const sections = [
   ['library', '设定库', 'book'], ['worlds', '世界档案', 'world'],
-  ['rules', '运行规则', 'layers'], ['review', '提案中心', 'outline'],
+  ['rules', '运行规则', 'layers'], ['review', '提案中心', 'outline'], ['trace', '版本与来源', 'history'],
 ] as const
 type Section = typeof sections[number][0]
 type Pending = { source: WorldbookData, command: WorldbookCommand, accepted: boolean, createdId?: string }
 
-export function Worldbook({ data, initialEntityId, onCommit, onProtectedChange, onJump, canJump }: WorldbookProps) {
+export function Worldbook({ data, initialEntityId, initialEventTraceId, documentId, refreshDirectory, onCommit, onProtectedChange, onJump, canJump }: WorldbookProps) {
   const [section, setSection] = useState<Section>('library')
+  const [traceStart,setTraceStart]=useState<TraceLocation>()
   const [draft, pin] = useState<WorldbookData>()
   const [sending, setSending] = useState<Pending>()
   const [generation, reset] = useState(0)
@@ -66,11 +71,12 @@ export function Worldbook({ data, initialEntityId, onCommit, onProtectedChange, 
 
   useLayoutEffect(() => { onProtectedChange?.(protectedInput) }, [protectedInput, onProtectedChange])
   useLayoutEffect(() => {
-    setSection('library')
+    setSection(initialEventTraceId ? 'trace' : 'library')
+    setTraceStart(initialEventTraceId ? {kind:'event',id:initialEventTraceId} : undefined)
     setFocus({ entity: initialEntityId })
     setError('')
     setIme(false)
-  }, [base.projectId, initialEntityId])
+  }, [base.projectId, initialEntityId, initialEventTraceId])
   useLayoutEffect(() => {
     if (!sending?.accepted || (!different && sending.source.snapshot === data.snapshot)) return
     // The host may publish before or after the native acknowledgment. Never move
@@ -131,6 +137,11 @@ export function Worldbook({ data, initialEntityId, onCommit, onProtectedChange, 
   const locked = !!sending || different
   const readOnly = !onCommit || stale
   const common = { data: base, disabled: locked, readOnly, onDirtyChange: dirty, onSubmit: submit }
+  const inspect = (kind:TraceLocation['kind']) => documentId ? (id:string,versionId?:string) => {
+    if (protectedInput) return
+    setTraceStart({kind,id,versionId})
+    setSection('trace')
+  } : undefined
   const waiting = base.proposals.filter(p => p.stage === 'pending').length
 
   return <>
@@ -146,7 +157,7 @@ export function Worldbook({ data, initialEntityId, onCommit, onProtectedChange, 
         }
       }}>
       <nav className="wb-tabs" aria-label="世界观视图">
-        {sections.map(([key, title, icon]) =>
+        {sections.filter(([key]) => key !== 'trace' || documentId).map(([key, title, icon]) =>
           <button type="button" key={key} aria-label={title} aria-pressed={section === key}
             disabled={protectedInput} onClick={() => { setSection(key); setError('') }}>
             <Icon name={icon} size={15}/>{title}
@@ -160,11 +171,22 @@ export function Worldbook({ data, initialEntityId, onCommit, onProtectedChange, 
         <span>{error}</span><button type="button" aria-label="关闭提示" onClick={() => setError('')}><Icon name="close"/></button>
       </div>}
       <div className="wb-body" key={JSON.stringify([base.projectId, base.snapshot, generation])}>
-        {section === 'library' && <Library {...common} guarded={!!draft || !!sending} onJump={onJump} canJump={canJump}
+        {section === 'trace' && documentId && <TraceDesk initial={traceStart} projectId={base.projectId} documentId={documentId}
+          onJump={onJump} canJump={canJump} onOpen={async (kind,id,stillSelected) => {
+            const next = refreshDirectory ? await refreshDirectory() : base
+            if (!stillSelected()) return
+            const sectionFor = { entity:'library', world:'worlds', rule:'rules', proposal:'review' } as const
+            if (kind === 'event') return
+            const records = { entity:next.entities, world:next.worlds, rule:next.rules, proposal:next.proposals }[kind]
+            if (!records.some(row => row.id===id)) throw new Error('目的档案已经变化，请重新核对。')
+            setFocus({[kind]:id})
+            setSection(sectionFor[kind])
+          }}/>}
+        {section === 'library' && <Library {...common} onTrace={inspect('entity')} guarded={!!draft || !!sending} onJump={onJump} canJump={canJump}
           initialId={focus.entity} initialLinks={focus.links}/>}
-        {section === 'worlds' && <WorldPanel {...common} initialId={focus.world}/>}
-        {section === 'rules' && <RulePanel {...common} initialRuleId={focus.rule}/>}
-        {section === 'review' && <ReviewDesk data={base} disabled={locked} initialId={focus.proposal}
+        {section === 'worlds' && <WorldPanel {...common} onTrace={inspect('world')} initialId={focus.world}/>}
+        {section === 'rules' && <RulePanel {...common} onTrace={inspect('rule')} initialRuleId={focus.rule}/>}
+        {section === 'review' && <ReviewDesk data={base} disabled={locked} onTrace={inspect('proposal')} initialId={focus.proposal}
           onDecide={readOnly ? undefined : (id, action) => {
             try { void submit(decideProposal(base, id, action)) }
             catch (cause) { setError(explain(cause)) }

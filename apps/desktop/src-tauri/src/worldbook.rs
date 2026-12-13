@@ -2,6 +2,7 @@
 mod changes;
 mod read;
 mod rules;
+pub(crate) mod trace;
 #[cfg(test)]
 pub(crate) mod tests;
 mod types;

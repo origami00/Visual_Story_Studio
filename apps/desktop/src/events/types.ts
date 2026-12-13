@@ -56,6 +56,7 @@ export interface EventWorkspaceProps {
   initialEventId?: string
   initialUsageId?:string
   initialUsageKind?:'eventPresentation'|'incitingIncident'
+  onTrace?: (eventId:string)=>void
   projectId: string
   documentId: string
   works: Pick<Work, 'id' | 'title'>[]
