@@ -182,6 +182,8 @@ fn run() -> tauri::Result<()> {
                 host::shots::mutate_shot_list,
                 host::shots::preview_edit_exchange,
                 host::shots::publish_edit_exchange,
+                host::shots::preview_shot_subtitles,
+                host::shots::publish_shot_subtitles,
                 host::asset_library::read_asset_library,
                 host::asset_library::asset_link_targets,
                 host::asset_library::list_asset_recovery_candidates,

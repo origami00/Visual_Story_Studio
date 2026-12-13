@@ -91,3 +91,8 @@
 .sh-preflight-rows>li>div span { color:var(--muted);font-size:12px }
 .sh-preflight-rows ul { margin:5px 0 0;padding-inline-start:15px }
 .sh-preflight-pages { display:flex;align-items:center;justify-content:space-between;gap:8px }
+
+.sh-subtitle-rows pre { margin: .35rem 0; white-space: pre-wrap; font: inherit }
+.sh-subtitle-file { overflow-wrap: anywhere }
+.sh-subtitle-clock { font-variant-numeric: tabular-nums }
+.sh-subtitle-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem }

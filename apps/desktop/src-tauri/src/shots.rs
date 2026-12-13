@@ -4,6 +4,7 @@ pub(crate) mod exchange;
 mod review_evidence;
 mod source_review;
 mod store;
+pub(crate) mod subtitles;
 #[cfg(test)]
 mod tests;
 
