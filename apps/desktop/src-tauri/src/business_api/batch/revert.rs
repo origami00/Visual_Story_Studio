@@ -383,3 +383,7 @@ pub(crate) fn operate(
             "replayed":outcome=="replayed"})).collect::<Vec<_>>() }),
     )
 }
+
+#[cfg(test)]
+#[path = "revert_audit.rs"]
+mod audit;
