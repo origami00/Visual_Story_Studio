@@ -77,7 +77,7 @@ pub(super) fn verify(
     work: &str,
     previous: &str,
     transaction: &str,
-    expected_revision: Option<&str>,
+    expected_version_id: Option<&str>,
 ) -> Result<(), String> {
     // There must be exactly one promoted version and one demoted version.
     // Do not treat sharing a transaction UUID alone as proof of a revision.
@@ -85,7 +85,7 @@ pub(super) fn verify(
         .prepare(
             "SELECT r.result_json,o.operation_data_json,o.inverse_data_json,
                 a.id,a.snapshot_json,a.snapshot_hash,b.snapshot_json,b.snapshot_hash,
-                o.target_id,s.id,o.operation_group_id,o.created_at
+                o.target_id,s.id,o.operation_group_id,o.created_at,n.id
          FROM command_receipts r
          JOIN edit_operations o ON o.id=r.operation_id AND o.command_id=r.command_id
           AND o.project_id=r.project_id AND o.environment_id=r.environment_id
@@ -132,7 +132,8 @@ pub(super) fn verify(
     let session = text(9)?;
     let group = text(10)?;
     let now: i64 = row.get(11).map_err(sql_error)?;
-    if expected_revision.is_some_and(|id| id != version_id)
+    let node_id = text(12)?;
+    if expected_version_id.is_some_and(|id| id != version_id)
         || hash != format!("{:x}", Sha256::digest(left.as_bytes()))
         || text(7)? != format!("{:x}", Sha256::digest(right.as_bytes()))
         || ![
@@ -156,7 +157,8 @@ pub(super) fn verify(
         || old.id != previous
         || !next.is_primary
         || next.id != promoted
-        || old.node_id != next.node_id
+        || old.node_id != node_id
+        || next.node_id != node_id
         || old.node_revision.checked_add(1) != Some(next.node_revision)
         || old.project_id != project
         || next.project_id != project

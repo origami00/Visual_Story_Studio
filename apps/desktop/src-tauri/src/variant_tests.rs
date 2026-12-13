@@ -535,3 +535,38 @@ fn failed_secondary_operation_rolls_back_both_snapshots_roles_and_receipt() {
         .unwrap();
     primary(&mut f.db, &f.project, &f.actor, &switch).unwrap();
 }
+
+#[test]
+fn shared_reparenting_cannot_rebind_a_primary_switch_or_its_receipt() {
+    let mut f = fixture();
+    let (old, switch) = primary_change(&mut f);
+    primary(&mut f.db, &f.project, &f.actor, &switch).unwrap();
+    let history_id = history(&f.db, &f.project, &f.work, &old.id).unwrap()[0]
+        .id
+        .clone();
+    let other_node = id();
+    // Simulate both rows being reassigned together within this same work.
+    // Their shared node and project still match each other, but not the version.
+    f.db.execute(
+        "INSERT INTO story_nodes(id,work_id,template_id,level_id,title,sort_order,created_at,updated_at)
+         SELECT ?1,work_id,template_id,level_id,'另一节点',sort_order+1,2,2 FROM story_nodes WHERE id=?2",
+        params![other_node, f.node],
+    )
+    .unwrap();
+    assert_eq!(
+        f.db.execute(
+            "UPDATE content_variants SET node_id=?1 WHERE node_id=?2",
+            params![other_node, f.node],
+        )
+        .unwrap(),
+        2
+    );
+    assert_eq!(
+        history_version(&f.db, &f.project, &f.work, &old.id, &history_id).unwrap_err(),
+        "HISTORY_INVALID"
+    );
+    assert_eq!(
+        primary(&mut f.db, &f.project, &f.actor, &switch).unwrap_err(),
+        "HISTORY_INVALID"
+    );
+}
