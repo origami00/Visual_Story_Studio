@@ -324,22 +324,21 @@ fn searches_structure_empty_variants_screenplay_and_optional_annotations() {
     f.db.execute("INSERT INTO document_sections(id,document_id,title,sort_order,created_at,updated_at) VALUES(?1,?2,'共同灯塔章节',1,0,0)",params![section,f.work.document_id]).unwrap();
     f.db.execute("INSERT INTO document_node_links(id,document_id,node_id,content_variant_id,created_at,updated_at) VALUES(?1,?2,?3,?4,0,0)",params![link,f.work.document_id,node,variant]).unwrap();
     f.db.execute("INSERT INTO document_items(id,document_id,section_id,item_type,variant_id,content_variant_item_id,document_node_link_id,sort_order,created_at,updated_at) VALUES(?1,?2,?3,'variant_content',?4,?5,?6,0,0,0)",params![placement,f.work.document_id,section,variant,occurrence,link]).unwrap();
-    assert_eq!(
-        vss_migration_runner::desktop_development::MAXIMUM_SCHEMA,
-        12
-    );
-    // Optional-provider contract fixture only. No shipping DDL or migration registration.
-    f.db.execute_batch("CREATE TABLE comments(id TEXT PRIMARY KEY,project_id TEXT,target_entity_type TEXT,target_entity_id TEXT,comment_type TEXT,body TEXT,status TEXT,revision INTEGER);CREATE TABLE content_anchors(id TEXT PRIMARY KEY,comment_id TEXT,document_id TEXT,document_item_id TEXT,content_block_id TEXT,anchor_data_json TEXT,status TEXT,revision INTEGER,fingerprint_sha256 TEXT);").unwrap();
+    // Optional-provider fixture only on older baselines. Integrated 013+
+    // projects exercise their actual registered Comment / ContentAnchor tables.
+    if !providers::comments(&f.db).unwrap() {
+        f.db.execute_batch("CREATE TABLE comments(id TEXT PRIMARY KEY,project_id TEXT,target_entity_type TEXT,target_entity_id TEXT,comment_type TEXT,body TEXT,status TEXT,source TEXT,author_id TEXT,created_at INTEGER,updated_at INTEGER,revision INTEGER);CREATE TABLE content_anchors(id TEXT PRIMARY KEY,comment_id TEXT,document_id TEXT,document_item_id TEXT,content_block_id TEXT,anchor_type TEXT,anchor_data_json TEXT,status TEXT,revision INTEGER,fingerprint_sha256 TEXT,context_snapshot TEXT,created_at INTEGER,updated_at INTEGER);").unwrap();
+    }
     let comment = id();
     f.db.execute(
-        "INSERT INTO comments VALUES(?1,?2,'document',?3,'author_note','共同灯塔批注','open',1)",
-        params![comment, f.project, f.work.document_id],
+        "INSERT INTO comments(id,project_id,target_entity_type,target_entity_id,comment_type,body,status,source,author_id,created_at,updated_at,revision) VALUES(?1,?2,'document',?3,'author_note','共同灯塔批注','open','user',?4,0,0,1)",
+        params![comment, f.project, f.work.document_id,f.actor],
     )
     .unwrap();
     let anchor = json!({"schema":1,"start":1,"quote":"共同灯塔","prefix":"甲","suffix":"乙","block_revision":f.work.chapters[0].block_revision,"body_sha256":digest("甲共同灯塔乙")});
     let fingerprint=digest(serde_jcs::to_vec(&json!({"chapter":f.work.chapters[0].id,"block":f.work.chapters[0].block_id,"anchor":anchor})).unwrap());
     f.db.execute(
-        "INSERT INTO content_anchors VALUES(?1,?2,?3,?4,?5,?6,'attached',1,?7)",
+        "INSERT INTO content_anchors(id,comment_id,document_id,document_item_id,content_block_id,anchor_type,anchor_data_json,status,revision,fingerprint_sha256,context_snapshot,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,'text_range',?6,'attached',1,?7,'甲共同灯塔乙',0,0)",
         params![
             id(),
             comment,
