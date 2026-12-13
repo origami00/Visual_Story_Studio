@@ -17,8 +17,7 @@ export async function exchangeCli(ctx, command, prompts=[], {excluded=[]}={}) {
   const finished=once(cli,'close')
   cli.stdin.end(JSON.stringify({schemaVersion:1,environmentId:'development',command}))
   try {
-    for(const prompt of prompts) {
-      const choice=prompt.choice??'approve'
+    async function scopedDialog(prompt,choice) {
       const proof=spawn('powershell.exe',[
         '-NoProfile','-NonInteractive','-File',helper,'-AppPid',String(cli.pid),'-ParentPid',String(process.pid),
         '-Exercise',ctx.evidence.exercise,'-ProjectId',prompt.projectId??command.projectId,
@@ -35,6 +34,13 @@ export async function exchangeCli(ctx, command, prompts=[], {excluded=[]}={}) {
       const [code]=await once(proof,'close')
       assert.equal(code,0,errors)
       assert.match(output,new RegExp('^CONSENT '+cli.pid+' [1-9][0-9]* '+choice+'\\r?\\n$','u'))
+    }
+    for(const prompt of prompts) {
+      if(prompt.beforeChoice) {
+        await scopedDialog(prompt,'observe')
+        await prompt.beforeChoice()
+      }
+      await scopedDialog(prompt,prompt.choice??'approve')
     }
   } catch(error) {
     if(cli.exitCode===null) cli.kill()

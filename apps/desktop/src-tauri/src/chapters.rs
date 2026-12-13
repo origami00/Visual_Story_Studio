@@ -6,7 +6,7 @@ use crate::{
     manuscripts::{self, Work},
     save::{Command, Effect},
 };
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -23,7 +23,7 @@ pub enum ChapterAction {
 }
 
 impl ChapterAction {
-    fn kind(&self) -> &'static str {
+    pub(crate) fn kind(&self) -> &'static str {
         match self {
             Self::Create { .. } => "chapter.create",
             Self::Rename { .. } => "chapter.rename",
@@ -61,6 +61,18 @@ pub(crate) struct Request<'a> {
     pub command: &'a str,
 }
 
+impl Request<'_> {
+    fn validate(&self) -> Result<(), String> {
+        if !ids::valid_id(self.document)
+            || !ids::valid_id(self.id)
+            || !(1..serde_jcs::MAX_SAFE_INTEGER as i64).contains(&self.expected)
+        {
+            return Err("COMMAND_INVALID".into());
+        }
+        self.action.validate()
+    }
+}
+
 // Structural history names exact placements, retained blocks and their revisions.
 // Text has its own reversible edit stream. Do not copy a novel into each rename.
 pub(crate) fn placement_state(work: &Work) -> Value {
@@ -77,29 +89,36 @@ pub(crate) fn edit(
     actor: &str,
     request: Request<'_>,
 ) -> Result<ChapterResult, String> {
+    request.validate()?;
+    let cmd = Command::new(
+        project,
+        actor,
+        request.command,
+        request.action.kind(),
+        json!({
+            "document_id":request.document,"expected_revision":request.expected,
+            "chapter_id":request.id,"action":request.action,
+        }),
+    )?;
+    edit_guarded(db, project, request, cmd, None, |_, _| Ok(()))
+}
+
+pub(crate) fn edit_guarded(
+    db: &mut Connection,
+    project: &str,
+    request: Request<'_>,
+    cmd: Command<'_>,
+    cli_trace: Option<Value>,
+    guard: impl FnOnce(&Transaction<'_>, &Work) -> Result<(), String>,
+) -> Result<ChapterResult, String> {
+    request.validate()?;
     let Request {
         document,
         expected,
         id,
         action,
-        command,
+        ..
     } = request;
-    if !ids::valid_id(document)
-        || !ids::valid_id(id)
-        || !(1..serde_jcs::MAX_SAFE_INTEGER as i64).contains(&expected)
-    {
-        return Err("COMMAND_INVALID".into());
-    }
-    action.validate()?;
-    let cmd = Command::new(
-        project,
-        actor,
-        command,
-        action.kind(),
-        json!({
-            "document_id":document,"expected_revision":expected,"chapter_id":id,"action":action,
-        }),
-    )?;
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sql)?;
@@ -137,6 +156,7 @@ pub(crate) fn edit(
     if !before.chapters.iter().any(|c| c.id == id) {
         return Err("TARGET_NOT_FOUND".into());
     }
+    guard(&tx, &before)?;
     let now = ids::now_ms().max(before.updated_at);
     let inverse = placement_state(&before);
     let group = ids::new_id()?;
@@ -175,8 +195,12 @@ pub(crate) fn edit(
     let mut forward = placement_state(&after);
     forward["action"] = json!(action);
     forward["chapter_id"] = json!(id);
-    let result =
+    let mut result =
         json!({"document_id":document,"revision":after.revision,"selected_id":selected_id});
+    if let Some(trace) = cli_trace {
+        forward["cli"] = trace.clone();
+        result["cli"] = trace;
+    }
     cmd.commit(
         tx,
         &after,

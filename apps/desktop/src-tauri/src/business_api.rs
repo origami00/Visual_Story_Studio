@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub(crate) mod batch;
+pub(crate) mod chapter_structure;
 pub(crate) mod inspect;
 #[cfg(windows)]
 mod native;
@@ -88,6 +89,15 @@ enum Call {
     BatchRecover {
         selection: batch::Selection,
     },
+    PreviewChapterStructure {
+        draft: chapter_structure::Draft,
+    },
+    ApplyChapterStructure {
+        plan: chapter_structure::Plan,
+    },
+    RecoverChapterStructure {
+        plan: chapter_structure::Plan,
+    },
 }
 
 fn parse(bytes: &[u8]) -> Result<Call, String> {
@@ -113,6 +123,10 @@ fn parse(bytes: &[u8]) -> Result<Call, String> {
             node_id,
             document_id,
         } => inspect::validate_ids(project_id, work_id, Some(node_id), document_id.as_deref())?,
+        Call::PreviewChapterStructure { draft } => draft.validate()?,
+        Call::ApplyChapterStructure { plan } | Call::RecoverChapterStructure { plan } => {
+            plan.draft.validate()?;
+        }
         _ => {}
     }
     Ok(envelope.command)

@@ -86,7 +86,7 @@ run('node',['tests/studio-boards.mjs'])
 // Both modes must run the real embedded browser. Picker, print and editing
 // scenarios additionally require an interactive desktop and a fixed NTFS drive.
 const scenarios=['webview']
-if(mode==='--desktop') scenarios.push('core','editing','chapters','chapter-failure','chapter-layout','workspace-windows','cli-inspect','cli-batch-edit',
+if(mode==='--desktop') scenarios.push('core','editing','chapters','chapter-failure','chapter-layout','workspace-windows','cli-inspect','cli-batch-edit','cli-chapter-structure',
   'history-structure','history-recovery','backup','export','export-scale','export-pdf')
 for(const scenario of scenarios) {
   const before=new Set(readdirSync(evidence))
