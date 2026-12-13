@@ -135,7 +135,9 @@ function Evidence({data,lineId,worldId,follow,pending,eventsEnabled,nodesEnabled
         <p>{f.events.map(event).join(' → ')}</p>{[...new Set(f.events)].map(id=><span key={id}>{open(id)} </span>)}
         {f.relations.map(id=><button key={id} type="button" disabled={pending} onClick={()=>follow({kind:'relation',id})}>核对标注 {id.slice(-6)}</button>)}
         {f.positions.map(id=><button key={id} type="button" disabled={pending} onClick={()=>follow({kind:'time',id})}>核对时位 {id.slice(-6)}</button>)}
-        {sourceIds('证据 ID',[...f.relations,...f.positions])}</article>,'当前范围未发现直接标注冲突或严格先后成环。')}</>}
+        {sourceIds('证据 ID',[...f.relations,...f.positions])}</article>,'当前范围未发现直接标注冲突或严格先后成环。')}
+      <IndirectOrderPanel key={JSON.stringify([lineId,selected])} graph={graph} anchor={selected} lineId={lineId} pending={pending}
+        eventsEnabled={eventsEnabled} cancel={cancelNavigation} follow={(kind,id,verify)=>follow({kind,id,verify})}/></>}
     {panel==='calendars'&&<><h4>{worlds.get(worldId)??'项目'}的历法定义</h4>
       <button type="button" onClick={()=>onEdit({kind:'putCalendar',calendar:{id:crypto.randomUUID(),name:'',worldId:worldId||null,status:'active',
         schemaVersion:1,epoch:'{}',units:'{}',conversion:'{}'}})}>添加历法</button>

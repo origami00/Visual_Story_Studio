@@ -34,6 +34,10 @@ describe('indirect time constraints on one world line',()=>{
       expect(inspectOrder({...graph,eventTimes:[t('a',10,extra),t('b',null),t('c',1)]},'l','a').checks[0].status).toBe('incomparable')
     }
     expect(inspectOrder({...graph,eventTimes:[...graph.eventTimes,t('c',0,{id:'another'})]},'l','a').checks[0].status).toBe('uncertain')
+    const clock={id:'clock',name:'两岸历',worldId:'w',schemaVersion:1}
+    const explicit={...graph,calendars:[clock],eventTimes:[t('a',10,{calendarId:'clock'}),t('b',null),t('c',1,{calendarId:'clock'})]}
+    expect(inspectOrder(explicit,'l','a').checks[0].status).toBe('conflict')
+    expect(inspectOrder({...explicit,calendars:[{...clock,schemaVersion:2}]},'l','a').checks[0].status).toBe('incomparable')
   })
   it('excludes other lines, global annotations, transfers, loops, branches and archived identities',()=>{
     for(const ending of [r('bc','b','c','before',null),r('bc','b','c','before','other'),r('bc','b','c','loops_to'),
