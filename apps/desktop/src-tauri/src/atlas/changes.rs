@@ -98,7 +98,7 @@ impl Versions<'_, '_> {
                 vertices,self.now],
         ))?;
         let reason = if generation.is_some() {
-            "确认种子生成"
+            "确认图面生成"
         } else {
             "新增地理对象"
         };
@@ -256,7 +256,7 @@ pub(super) fn apply(
             token,
         } => {
             data.atlas(atlas_id)?;
-            let proposed = generator::generate(atlas_id, &data.snapshot, recipe)?;
+            let proposed = generator::generate(atlas_id, &data.snapshot, recipe, &data.features)?;
             if proposed.token != *token {
                 return Err("种子草案已变化，请重新生成预览。".into());
             }
@@ -265,7 +265,7 @@ pub(super) fn apply(
             require_one(tx.execute(
                 "INSERT INTO atlas_generations(id,project_id,atlas_id,recipe_json,recipe_version,candidate_hash,transaction_id,created_at)
                  VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-                params![id,project,atlas_id,serde_json::to_string(recipe).map_err(|_|INVALID)?,generator::VERSION,
+                params![id,project,atlas_id,serde_json::to_string(recipe).map_err(|_|INVALID)?,generator::version(recipe),
                     read::digest(&serde_json::to_vec(&proposed.candidates).map_err(|_|INVALID)?),transaction,now],
             ))?;
             for fields in proposed.candidates {
