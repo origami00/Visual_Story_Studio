@@ -12,6 +12,30 @@ use crate::{
 use rusqlite::Connection;
 
 impl Project {
+    pub(crate) fn writing_activity(
+        &self,
+        query: crate::writing_activity::ActivityQuery,
+    ) -> Result<crate::writing_activity::ActivityReport, String> {
+        self.verify()?;
+        query.validate(self.id())?;
+        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let work = crate::manuscripts::get(&tx, self.id(), &query.document_id)?;
+        if work.id != query.work_id || work.revision != query.expected_revision {
+            return Err("REVISION_CONFLICT".into());
+        }
+        let operations =
+            crate::history::events::activity(&tx, self.id(), &self.binding.actor, &work, &query)?;
+        self.verify()?;
+        tx.commit().map_err(save::sql_error)?;
+        Ok(crate::writing_activity::ActivityReport {
+            schema: 1,
+            session_complete: query.session_start_revision.is_some(),
+            day_complete: true,
+            query,
+            operations,
+        })
+    }
+
     pub(crate) fn star_version(
         &mut self,
         request: history::stars::StarRequest,

@@ -326,7 +326,22 @@ pub async fn replace_chapters(
     project_id: String,
     request: crate::project::replace::ReplaceRequest,
 ) -> Result<Work, String> {
-    store.run(move |s| s.active(&project_id)?.replace_chapters(&request)).await
+    store
+        .run(move |s| s.active(&project_id)?.replace_chapters(&request))
+        .await
+}
+
+#[tauri::command]
+pub async fn writing_activity(
+    store: State<'_, Desktop>,
+    request: crate::writing_activity::ActivityQuery,
+) -> Result<crate::writing_activity::ActivityReport, String> {
+    store
+        .run(move |s| {
+            s.active(&request.project_id.clone())?
+                .writing_activity(request)
+        })
+        .await
 }
 
 // A replay acknowledges the original command, even if later edits have replaced

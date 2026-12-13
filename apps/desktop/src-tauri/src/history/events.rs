@@ -295,6 +295,7 @@ fn walk(
     work: &Work,
     chapter: &str,
     target: Option<Preview<'_>>,
+    verify: Option<&str>,
 ) -> Result<Cursor, String> {
     let item = work
         .chapters
@@ -305,7 +306,7 @@ fn walk(
         chapter: chapter.into(),
         expected_hash: None,
         chars: item.text.chars().count(),
-        text: target.as_ref().map(|_| item.text.clone()),
+        text: (target.is_some() || verify.is_some()).then(|| item.text.clone()),
         entries: Vec::new(),
     };
     let mut state = State::from_work(work)?;
@@ -353,7 +354,7 @@ fn walk(
             let relevant = state.chapters[at].item_id == chapter;
             // Restores are already represented by immutable pre/post checkpoints.
             let visible = relevant && kind.ends_with(".save");
-            if visible && target.is_none() {
+            if visible && target.is_none() && verify.is_none() {
                 let title = if a.delete_bytes >= 512 && a.insert.is_empty() {
                     "大段删除"
                 } else if a.delete_bytes >= 512 {
@@ -365,11 +366,13 @@ fn walk(
                 };
                 cursor.record(&id, "automatic", title, &state, now)?;
             }
-            if requested && visible && a.sha256.is_none() {
+            if (requested && visible && a.sha256.is_none()) || (verify.is_some() && relevant) {
                 legacy_text(
                     db,
                     project,
-                    target.as_ref().ok_or(INVALID)?.actor,
+                    verify
+                        .or_else(|| target.as_ref().map(|q| q.actor))
+                        .ok_or(INVALID)?,
                     &state,
                     chapter,
                     cursor.text.as_deref().ok_or(INVALID)?,
@@ -409,7 +412,7 @@ fn walk(
                         || c.title != current.title
                         || c.archived != current.archived
                 });
-            if involved && target.is_none() {
+            if involved && target.is_none() && verify.is_none() {
                 cursor.record(&id, "structure", title, &state, now)?;
             }
             let seal = if requested || old.is_some_and(|p| p.block_id != current.block_id) {
@@ -455,6 +458,7 @@ fn walk(
             state = prior;
         }
     }
+    cursor.verify_boundary()?;
     if state.revision != 1 {
         return Err(INVALID.into());
     }
@@ -470,7 +474,7 @@ pub(super) fn list(
     work: &Work,
     chapter: &str,
 ) -> Result<Vec<HistoryEntry>, String> {
-    Ok(walk(db, project, work, chapter, None)?.entries)
+    Ok(walk(db, project, work, chapter, None, None)?.entries)
 }
 
 pub(super) fn preview(
@@ -493,7 +497,217 @@ pub(super) fn preview(
             operation: id,
             actor,
         }),
+        None,
     )?
     .text
     .ok_or_else(|| NOT_FOUND.into())
+}
+
+// Statistics never trust renderer-supplied text or mutable delta sizes alone.
+// Reverse each retained placement from its live body and bind every save state
+// to the immutable command digest (restores to their verified checkpoints).
+pub(crate) fn activity(
+    db: &Connection,
+    project: &str,
+    actor: &str,
+    work: &Work,
+    query: &crate::writing_activity::ActivityQuery,
+) -> Result<Vec<crate::writing_activity::VerifiedOperation>, String> {
+    for chapter in &work.chapters {
+        walk(db, project, work, &chapter.id, None, Some(actor))?;
+    }
+    let mut payload = db.prepare_cached(
+        "SELECT command_id,source,operation_data_json,inverse_data_json FROM edit_operations WHERE id=?1"
+    ).map_err(sql_error)?;
+    let mut statement = db.prepare_cached(EVENTS).map_err(sql_error)?;
+    let mut rows = statement
+        .query(params![project, work.document_id])
+        .map_err(sql_error)?;
+    let mut expected = work.revision;
+    let mut operations = Vec::new();
+    while let Some(row) = rows.next().map_err(sql_error)? {
+        let revision: i64 = row.get(3).map_err(sql_error)?;
+        if revision != expected || revision <= 1 {
+            return Err(INVALID.into());
+        }
+        expected -= 1;
+        let kind: String = row.get(1).map_err(sql_error)?;
+        if !matches!(kind.as_str(), "chapter.save" | "document.save") {
+            continue;
+        }
+        let completed_at: i64 = row.get(2).map_err(sql_error)?;
+        if !(completed_at >= query.day_start && completed_at < query.day_end)
+            && !query
+                .session_start_revision
+                .is_some_and(|start| revision > start)
+        {
+            continue;
+        }
+        let id: String = row.get(0).map_err(sql_error)?;
+        let (command_id, source, forward, inverse): (String, String, String, String) = payload
+            .query_row([&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .map_err(sql_error)?;
+        if !ids::valid_id(&command_id) || source != "user" || completed_at < 0 {
+            return Err(INVALID.into());
+        }
+        let result: Value = decode(&row.get::<_, String>(7).map_err(sql_error)?)?;
+        let batch_id = match result.get("batch_id") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(id)) if ids::valid_id(id) => Some(id.clone()),
+            _ => return Err(INVALID.into()),
+        };
+        let a: Delta = decode(&forward)?;
+        let b: Delta = decode(&inverse)?;
+        operations.push(crate::writing_activity::VerifiedOperation {
+            command_id,
+            command_type: kind,
+            source,
+            batch_id,
+            revision,
+            completed_at,
+            inserted: crate::writing_activity::characters(&a.insert),
+            removed: crate::writing_activity::characters(&b.insert),
+        });
+    }
+    if expected != 1 {
+        return Err(INVALID.into());
+    }
+    Ok(operations)
+}
+
+#[cfg(test)]
+mod activity_tests {
+    use super::*;
+    use crate::{manuscripts::Chapter, save, writing_activity::ActivityQuery};
+    use serde_json::json;
+
+    fn fixture() -> (Connection, String, String, Work, ActivityQuery) {
+        let db = Connection::open_in_memory().unwrap();
+        // A deliberately minimal independent fixture for receipt projection;
+        // this is not a replacement project schema or migration.
+        db.execute_batch("CREATE TABLE edit_operations(id TEXT,operation_type TEXT,created_at INTEGER,operation_group_id TEXT,project_id TEXT,environment_id TEXT,command_id TEXT,transaction_id TEXT,session_id TEXT,target_type TEXT,target_id TEXT,sequence_no INTEGER,source TEXT,operation_data_json TEXT,inverse_data_json TEXT);
+          CREATE TABLE command_receipts(project_id TEXT,environment_id TEXT,command_id TEXT,operation_id TEXT,command_type TEXT,operation_group_id TEXT,transaction_id TEXT,session_id TEXT,completed_at INTEGER,result_schema_version INTEGER,result_json TEXT,request_hash TEXT);
+          CREATE TABLE edit_sessions(id TEXT,project_id TEXT,environment_id TEXT,document_id TEXT,status TEXT,variant_id TEXT,editor_type TEXT);").unwrap();
+        let project = ids::new_id().unwrap();
+        let actor = ids::new_id().unwrap();
+        let work = Work {
+            id: ids::new_id().unwrap(),
+            document_id: ids::new_id().unwrap(),
+            title: "合成作品".into(),
+            sectioned: false,
+            revision: 1,
+            updated_at: 1,
+            chapters: vec![Chapter {
+                id: ids::new_id().unwrap(),
+                title: "第一章".into(),
+                text: String::new(),
+                archived: false,
+                updated_at: 1,
+                section_id: None,
+                block_id: ids::new_id().unwrap(),
+                block_revision: 1,
+            }],
+        };
+        let query = ActivityQuery {
+            project_id: project.clone(),
+            work_id: work.id.clone(),
+            document_id: work.document_id.clone(),
+            expected_revision: 1,
+            session_start_revision: Some(1),
+            day_start: 0,
+            day_end: 10000,
+        };
+        (db, project, actor, work, query)
+    }
+    fn append(
+        db: &Connection,
+        project: &str,
+        actor: &str,
+        work: &mut Work,
+        text: &str,
+        batch: bool,
+    ) {
+        let command = ids::new_id().unwrap();
+        let op = ids::new_id().unwrap();
+        let group = ids::new_id().unwrap();
+        let transaction = ids::new_id().unwrap();
+        let session = ids::new_id().unwrap();
+        let chapter = &work.chapters[0];
+        let (forward, inverse) = save::changes(chapter, text);
+        let envelope = json!({"schema_version":1,"environment_id":"development","project_id":project,
+          "command_id":command,"command_type":"chapter.save","payload":{"document_id":work.document_id,"expected_revision":work.revision,"text":text,"chapter_id":chapter.id},"actor":{"id":actor,"source":"user"}});
+        let digest = format!(
+            "{:x}",
+            Sha256::digest(serde_jcs::to_vec(&envelope).unwrap())
+        );
+        let mut result = json!({"document_id":work.document_id,"chapter_id":chapter.id,"revision":work.revision+1});
+        if batch {
+            result["batch_id"] = json!(ids::new_id().unwrap());
+        }
+        db.execute(
+            "INSERT INTO edit_sessions VALUES(?1,?2,'development',?3,'closed',NULL,'novel')",
+            params![session, project, work.document_id],
+        )
+        .unwrap();
+        db.execute("INSERT INTO edit_operations VALUES(?1,'chapter.save',100,?2,?3,'development',?4,?5,?6,'document',?7,1,'user',?8,?9)",params![op,group,project,command,transaction,session,work.document_id,forward.to_string(),inverse.to_string()]).unwrap();
+        db.execute("INSERT INTO command_receipts VALUES(?1,'development',?2,?3,'chapter.save',?4,?5,?6,100,1,?7,?8)",params![project,command,op,group,transaction,session,result.to_string(),digest]).unwrap();
+        work.revision += 1;
+        work.chapters[0].block_revision += 1;
+        work.chapters[0].text = text.into();
+    }
+    #[test]
+    fn verified_empty_history_is_zero_and_saved_unicode_deltas_have_exact_sizes() {
+        let (db, project, actor, mut work, mut query) = fixture();
+        assert!(
+            activity(&db, &project, &actor, &work, &query)
+                .unwrap()
+                .is_empty()
+        );
+        append(&db, &project, &actor, &mut work, "甲 \n𠮷", false);
+        append(&db, &project, &actor, &mut work, "甲 \n新😀", true);
+        query.expected_revision = work.revision;
+        let result = activity(&db, &project, &actor, &work, &query).unwrap();
+        assert_eq!(result.len(), 2);
+        assert_eq!((result[0].inserted, result[0].removed), (2, 1));
+        assert!(result[0].batch_id.is_some());
+        assert_eq!((result[1].inserted, result[1].removed), (2, 0));
+        query.day_start = 1000;
+        query.session_start_revision = Some(3);
+        assert!(
+            activity(&db, &project, &actor, &work, &query)
+                .unwrap()
+                .is_empty()
+        );
+    }
+    #[test]
+    fn mutable_delta_tampering_and_missing_receipt_are_unknown_never_zero() {
+        let (db, project, actor, mut work, mut query) = fixture();
+        append(&db, &project, &actor, &mut work, "甲 \n𠮷", false);
+        append(&db, &project, &actor, &mut work, "甲 \n新😀", false);
+        query.expected_revision = work.revision;
+        let raw: String = db
+            .query_row(
+                "SELECT inverse_data_json FROM edit_operations ORDER BY rowid DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let mut forged: Value = serde_json::from_str(&raw).unwrap();
+        forged["insert"] = json!("田");
+        forged["sha256"] = json!(format!("{:x}", Sha256::digest("甲 \n田".as_bytes())));
+        db.execute(
+            "UPDATE edit_operations SET inverse_data_json=?1 WHERE rowid=2",
+            [forged.to_string()],
+        )
+        .unwrap();
+        assert!(activity(&db, &project, &actor, &work, &query).is_err());
+        db.execute(
+            "UPDATE edit_operations SET inverse_data_json=?1 WHERE rowid=2",
+            [raw],
+        )
+        .unwrap();
+        db.execute("DELETE FROM command_receipts WHERE rowid=1", [])
+            .unwrap();
+        assert!(activity(&db, &project, &actor, &work, &query).is_err());
+    }
 }

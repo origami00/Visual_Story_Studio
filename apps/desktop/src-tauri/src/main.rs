@@ -20,6 +20,7 @@ mod project_tests;
 mod save;
 mod snapshots;
 mod structure_undo;
+mod writing_activity;
 
 use folder::FolderGuard;
 use std::{fs, io, path::Path};
@@ -72,6 +73,7 @@ fn run() -> tauri::Result<()> {
             host::create_work,
             host::edit_chapters,
             host::replace_chapters,
+            host::writing_activity,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,
