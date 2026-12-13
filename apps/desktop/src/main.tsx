@@ -15,6 +15,7 @@ import { ProjectCenter } from './projectCenter'
 import { Writing, saveLabels } from './Writing'
 import { EditorActivation } from './Desk'
 import { useAnnotations } from './reader/useAnnotations'
+import { usePromptTasks } from './promptTasks/usePromptTasks'
 import { useWritingStats } from './writingStats/useWritingStats'
 import { readWritingActivity } from './writingStats/activity'
 import { deferredDialog } from './deferredDialog'
@@ -76,6 +77,7 @@ function Studio() {
   const [historyVisible, showHistory] = useState(false)
   const [historyIntent, requestHistory] = useState<'toggle'|'show'|'name'>()
   const annotations = useAnnotations(writer, enterChapter, writer.markHistoryDialog)
+  const promptTasks=usePromptTasks(writer,enterChapter)
   const writingStats = useWritingStats(writer, writer.markHistoryDialog, readWritingActivity)
   const [script, setScript] = useState<{snapshot:ScriptSnapshot; Editor:ScreenplayEditor}>()
   const [documentUtility, setDocumentUtility] = useState<DocumentUtility>()
@@ -140,7 +142,7 @@ function Studio() {
   const creativeDraft = !draft ? project?.creativeDrafts?.[0] : undefined
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = !!documentUtility || !!creativeDraft || annotations.visible || writingStats.visible || workSearch || !!projectSearch || searchDestination?.kind==='story' || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
+  const modal = !!documentUtility || !!creativeDraft || annotations.visible || promptTasks.visible || writingStats.visible || workSearch || !!projectSearch || searchDestination?.kind==='story' || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
   useWorkspaceLocation(async request=>{
     if (request.projectId!==project?.id || modal || busy || script || variantPanel || assembly || advanced || inspection || writer.composing.current) return false
     const {workId,documentId,chapterId}=request.target
@@ -389,6 +391,7 @@ function Studio() {
   useEffect(()=>{ if(!blockedExit) askDiscard(false) },[blockedExit])
 
   const documents: Action[] = [
+    {label:'生成提示任务',icon:'document',execute:()=>requestAnimationFrame(()=>promptTasks.open('create')),disabled:!work||overview},
     ...(workManuscripts.length>1 ? workManuscripts.map((item,index)=>({
       label:'小说文稿 · '+item.title+(workManuscripts.some((x,i)=>i!==index && x.title===item.title)?' · '+(index+1):''),
       icon:'document' as const, checked:item.documentId===work?.documentId, execute:()=>visit(item.documentId),
@@ -462,6 +465,7 @@ function Studio() {
     {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work},
     {label:'在正文中查找',icon:'search',key:'Ctrl F',execute:()=>findInText(true),disabled:!work},
     {label:'书签与批注',icon:'tag',execute:()=>requestAnimationFrame(annotations.open),disabled:!work||overview},
+    {label:'提示任务记录',icon:'document',execute:()=>requestAnimationFrame(()=>promptTasks.open('review')),disabled:!work||overview},
     {label:'写作统计',icon:'book',execute:()=>requestAnimationFrame(writingStats.open),disabled:!work},
     {label:'返回搜索前文档',icon:'chevronLeft',execute:returnSearchOrigin,disabled:!searchOrigin||searchOrigin.projectId!==project?.id},
     {label:'项目搜索与引用',icon:'search',execute:()=>openProjectSearch('literal'),disabled:!work},
@@ -695,6 +699,7 @@ function Studio() {
     {project && writer.backups && <BackupDialog project={project} onClose={writer.closeBackups} closeNotice={writer.message}/>}
     {writer.exporting && project && work && chapter && <ExportDialog projectId={project.id}
       work={work} currentId={chapter.id} closeNotice={writer.message} onClose={writer.finishExport}/>}
+    {promptTasks.dialog}
     {annotations.dialog}
     {writingStats.dialog}
     {workSearch && work && <WorkSearchDialog work={work} onClose={closeWorkSearch}
