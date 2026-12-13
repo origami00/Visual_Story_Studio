@@ -386,3 +386,152 @@ fn receipt_cannot_acknowledge_an_operation_retargeted_to_a_sibling_variant() {
         "合成稿"
     );
 }
+
+fn primary_change(f: &mut Fixture) -> (Variant, Primary) {
+    let request = blank(f);
+    let a = create(&mut f.db, &f.project, &f.actor, &request).unwrap();
+    let request = blank(f);
+    let b = create(&mut f.db, &f.project, &f.actor, &request).unwrap();
+    let a = get(&f.db, &f.project, &f.work, &a.id).unwrap();
+    let first = Primary {
+        project_id: f.project.clone(),
+        work_id: f.work.clone(),
+        node_id: f.node.clone(),
+        variant_id: a.id.clone(),
+        expected_revision: a.revision,
+        expected_node_revision: a.node_revision,
+        previous_primary_id: None,
+        expected_previous_revision: None,
+        command_id: id(),
+    };
+    let a = primary(&mut f.db, &f.project, &f.actor, &first).unwrap();
+    let b = get(&f.db, &f.project, &f.work, &b.id).unwrap();
+    let request = Primary {
+        variant_id: b.id,
+        expected_revision: b.revision,
+        expected_node_revision: b.node_revision,
+        previous_primary_id: Some(a.id.clone()),
+        expected_previous_revision: Some(a.revision),
+        command_id: id(),
+        ..first
+    };
+    (a, request)
+}
+
+#[test]
+fn both_primary_roles_have_evidence_and_retry_checks_the_same_secondary_operation() {
+    let mut f = fixture();
+    let (old, switch) = primary_change(&mut f);
+    let apply = |f: &mut Fixture| primary(&mut f.db, &f.project, &f.actor, &switch);
+    let promoted = apply(&mut f).unwrap();
+    let versions = history(&f.db, &f.project, &f.work, &old.id).unwrap();
+    let demoted = &versions[0];
+    assert!(!demoted.snapshot.is_primary);
+    assert!(versions[1].snapshot.is_primary);
+    assert_eq!(demoted.snapshot.revision, old.revision + 1);
+    assert_eq!(promoted.id, apply(&mut f).unwrap().id);
+    assert_eq!(
+        versions.len(),
+        history(&f.db, &f.project, &f.work, &old.id).unwrap().len()
+    );
+    let group: String =
+        f.db.query_row(
+            "SELECT operation_group_id FROM command_receipts WHERE command_id=?1",
+            [&switch.command_id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let count: i64 =
+        f.db.query_row(
+            "SELECT COUNT(*) FROM edit_operations WHERE operation_group_id=?1",
+            [&group],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 2);
+    f.db.execute(
+        "UPDATE edit_operations SET target_id=?1 WHERE operation_group_id=?2 AND sequence_no=2",
+        params![id(), group],
+    )
+    .unwrap();
+    assert_eq!(
+        history_version(&f.db, &f.project, &f.work, &old.id, &demoted.id).unwrap_err(),
+        "HISTORY_INVALID"
+    );
+    assert_eq!(apply(&mut f).unwrap_err(), "HISTORY_INVALID");
+    assert!(
+        get(&f.db, &f.project, &f.work, &promoted.id)
+            .unwrap()
+            .is_primary
+    );
+}
+
+#[test]
+fn earlier_single_operation_primary_switch_needs_exact_inverse_and_both_snapshots() {
+    let mut f = fixture();
+    let (old, switch) = primary_change(&mut f);
+    let promoted = primary(&mut f.db, &f.project, &f.actor, &switch).unwrap();
+    // Restore only the former fixture's shape in a disposable database. No
+    // application upgrade, backfill or mutation of a user's sealed receipts.
+    f.db.execute_batch("DROP TRIGGER trg_command_receipt_immutable_update;")
+        .unwrap();
+    f.db.execute(
+        "DELETE FROM edit_operations WHERE operation_type='variant.demote'",
+        [],
+    )
+    .unwrap();
+    f.db.execute("UPDATE command_receipts SET result_json=json_remove(result_json,'$.demotion') WHERE command_id=?1",[&switch.command_id]).unwrap();
+    let versions = history(&f.db, &f.project, &f.work, &old.id).unwrap();
+    assert_eq!(versions.len(), 3);
+    assert!(!versions[0].snapshot.is_primary);
+    assert_eq!(
+        primary(&mut f.db, &f.project, &f.actor, &switch)
+            .unwrap()
+            .id,
+        promoted.id
+    );
+    f.db.execute("UPDATE edit_operations SET inverse_data_json=json_set(inverse_data_json,'$.primary.text','other') WHERE command_id=?1",[&switch.command_id]).unwrap();
+    assert_eq!(
+        history(&f.db, &f.project, &f.work, &old.id).unwrap_err(),
+        "HISTORY_INVALID"
+    );
+    assert_eq!(
+        primary(&mut f.db, &f.project, &f.actor, &switch).unwrap_err(),
+        "HISTORY_INVALID"
+    );
+}
+
+#[test]
+fn failed_secondary_operation_rolls_back_both_snapshots_roles_and_receipt() {
+    let mut f = fixture();
+    let (old, switch) = primary_change(&mut f);
+    let previous = history(&f.db, &f.project, &f.work, &old.id).unwrap();
+    f.db.execute_batch(
+        "CREATE TRIGGER reject_secondary BEFORE INSERT ON edit_operations
+        WHEN NEW.operation_type='variant.demote' BEGIN SELECT RAISE(ABORT,'synthetic'); END;",
+    )
+    .unwrap();
+    assert!(primary(&mut f.db, &f.project, &f.actor, &switch).is_err());
+    assert!(get(&f.db, &f.project, &f.work, &old.id).unwrap().is_primary);
+    assert!(
+        !get(&f.db, &f.project, &f.work, &switch.variant_id)
+            .unwrap()
+            .is_primary
+    );
+    assert_eq!(
+        history(&f.db, &f.project, &f.work, &old.id).unwrap().len(),
+        previous.len()
+    );
+    assert_eq!(
+        f.db.query_row(
+            "SELECT count(*) FROM command_receipts WHERE command_id=?1",
+            [&switch.command_id],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    f.db.execute_batch("DROP TRIGGER reject_secondary;")
+        .unwrap();
+    primary(&mut f.db, &f.project, &f.actor, &switch).unwrap();
+}
