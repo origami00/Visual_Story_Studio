@@ -385,6 +385,9 @@ impl Project {
             || !(4..=ACTIVE_SCHEMA).contains(&index.schema)
             || index.project_id != self.id()
             || !ids::valid_id(&index.id)
+            || ![DATABASE, MARKER, MIGRATION_LOCK]
+                .iter()
+                .all(|required| index.files.iter().any(|file| file.path == *required))
         {
             return Err(invalid().into());
         }

@@ -626,6 +626,16 @@ fn splice(before: &str, after: &str) -> (Value, Value) {
     (edit(removed.len(), inserted), edit(inserted.len(), removed))
 }
 
+pub(crate) fn linked_history_transaction(
+    db: &Connection,
+    project: &str,
+    kind: &str,
+    target: &str,
+    transaction: &str,
+) -> Result<bool, String> {
+    db.query_row("SELECT EXISTS(SELECT 1 FROM edit_operations o JOIN command_receipts r ON r.operation_id=o.id AND r.command_id=o.command_id AND r.session_id=o.session_id AND r.transaction_id=o.transaction_id AND r.operation_group_id=o.operation_group_id AND r.command_type=o.operation_type AND r.project_id=o.project_id AND r.environment_id=o.environment_id JOIN edit_sessions s ON s.id=o.session_id AND s.project_id=o.project_id AND s.environment_id=o.environment_id WHERE o.project_id=?1 AND o.environment_id='development' AND o.target_type=?2 AND o.target_id=?3 AND o.transaction_id=?4 AND s.status='closed' AND ((?2='document' AND s.document_id=?3) OR(?2='content_variant' AND s.variant_id=?3)))",params![project,kind,target,transaction],|r|r.get(0)).map_err(sql_error)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -657,14 +667,4 @@ mod tests {
         assert_eq!(forward["insert"], "🙃好");
         assert_eq!(inverse["insert"], "🙂");
     }
-}
-
-pub(crate) fn linked_history_transaction(
-    db: &Connection,
-    project: &str,
-    kind: &str,
-    target: &str,
-    transaction: &str,
-) -> Result<bool, String> {
-    db.query_row("SELECT EXISTS(SELECT 1 FROM edit_operations o JOIN command_receipts r ON r.operation_id=o.id AND r.command_id=o.command_id AND r.session_id=o.session_id AND r.transaction_id=o.transaction_id AND r.operation_group_id=o.operation_group_id AND r.command_type=o.operation_type AND r.project_id=o.project_id AND r.environment_id=o.environment_id JOIN edit_sessions s ON s.id=o.session_id AND s.project_id=o.project_id AND s.environment_id=o.environment_id WHERE o.project_id=?1 AND o.environment_id='development' AND o.target_type=?2 AND o.target_id=?3 AND o.transaction_id=?4 AND s.status='closed' AND ((?2='document' AND s.document_id=?3) OR(?2='content_variant' AND s.variant_id=?3)))",params![project,kind,target,transaction],|r|r.get(0)).map_err(sql_error)
 }

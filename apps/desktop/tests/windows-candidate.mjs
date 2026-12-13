@@ -62,6 +62,7 @@ run('node',['tests/studio-sqlite.mjs'])
 run('node',['tests/studio-structure.mjs'])
 run('node',['tests/studio-worlds.mjs'])
 run('node',['tests/annotations-sqlite-ui.mjs'])
+run('node',['tests/studio-creative.mjs'])
 if(mode==='--desktop') {
   // Requires an interactive Windows desktop, WebView2, Python and a fixed NTFS drive.
   for(const scenario of ['core','editing','chapters','chapter-failure','chapter-layout',

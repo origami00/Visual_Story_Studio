@@ -227,3 +227,63 @@ fn archive_replay_returns_current_state_and_never_restores_legacy_deletions() {
             .is_err()
     );
 }
+
+#[test]
+fn script_sibling_cannot_redirect_an_export_or_hide_a_draft_in_the_archive() {
+    use crate::creative_recovery::{Body, Stage};
+    let fixture = Fixture::new();
+    let mut project = fixture.create();
+    let novel = project.create_work("同名文稿", &command()).unwrap();
+    let script = project
+        .create_script(&novel.id, "同名文稿", &command())
+        .unwrap();
+    let [row] = &project.list_works("").unwrap()[..] else {
+        panic!("Expected one work")
+    };
+    assert_eq!(row.document_id.as_deref(), Some(novel.document_id.as_str()));
+    let ids = [novel.chapters[0].id.clone()];
+    let result = project
+        .export_work(&novel.id, &novel.document_id, novel.revision, &ids)
+        .unwrap();
+    assert_eq!(result.document_id, novel.document_id);
+    assert!(
+        project
+            .export_work(&novel.id, &script.document_id, script.revision, &ids)
+            .is_err()
+    );
+    let mut lines = script.lines.clone();
+    lines[0].text = "留存草稿".into();
+    project
+        .stage_creative(&Stage {
+            project_id: project.id().into(),
+            command_id: command(),
+            body: Body::Screenplay {
+                work_id: novel.id.clone(),
+                document_id: script.document_id,
+                expected_revision: script.revision,
+                lines,
+            },
+        })
+        .unwrap();
+    let updated = project.list_works("").unwrap().remove(0);
+    let attempt = command();
+    assert!(
+        project
+            .set_work_archived(&novel.id, updated.updated_at, true, &attempt)
+            .is_err()
+    );
+    let count: i64 = project
+        .db
+        .query_row(
+            "SELECT count(*) FROM command_receipts WHERE command_id=?1",
+            [&attempt],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 0);
+    drop(project);
+    let view = fixture.reopen().view().unwrap();
+    assert_eq!(view.works.len(), 1);
+    assert_eq!(view.scripts.len(), 1);
+    assert_eq!(view.creative_drafts.len(), 1);
+}

@@ -114,15 +114,14 @@ pub(crate) fn validate(lines: &[Line]) -> Result<(), String> {
         {
             return Err(INVALID.into());
         }
-        if let Some(scene) = &line.scene {
-            if line.kind != "scene_heading"
+        if let Some(scene) = &line.scene
+            && (line.kind != "scene_heading"
                 || scene
                     .setting
                     .as_deref()
-                    .is_some_and(|s| !["interior", "exterior", "both"].contains(&s))
-            {
-                return Err(INVALID.into());
-            }
+                    .is_some_and(|s| !["interior", "exterior", "both"].contains(&s)))
+        {
+            return Err(INVALID.into());
         }
         if let Some(speech) = &line.speech {
             if ![
