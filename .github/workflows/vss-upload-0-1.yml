@@ -1,0 +1,102 @@
+name: Attach verified Visual Story Studio 0.1.0 ZIP to draft
+
+on:
+  push:
+    branches:
+      - 'codex/vss-upload-0-1-20261213'
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    if: >-
+      github.repository_id == '1458086705' &&
+      github.event.repository.visibility == 'public' &&
+      github.event.repository.private == false &&
+      github.event.created && github.run_attempt == '1'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    env:
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      PYTHONUTF8: '1'
+    steps:
+      - name: Fetch only the transfer directory
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: windows-download
+      - name: Verify the build and upload one ZIP to the empty draft
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import hashlib
+          import io
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import urllib.request
+          import zipfile
+
+          def require(ok, message):
+              if not ok:
+                  raise SystemExit(message)
+
+          def api(path):
+              return json.loads(subprocess.check_output(["gh", "api", "repos/" + repo + path]))
+
+          def digest(data):
+              return hashlib.sha256(data).hexdigest()
+
+          def draft():
+              r = api("/releases/480444813")
+              require(r["id"] == 480444813 and r["draft"] and not r["prerelease"]
+                      and r["tag_name"] == "v0.1.0"
+                      and r["target_commitish"] == "d60fd68d5bdae8d57d7b6a0b82c1c80a4f0cb462",
+                      "Unexpected release. Aborting.")
+              return r
+
+          repo = "origami00/Visual_Story_Studio"
+          name = "Visual-Story-Studio-0.1.0-Windows-x64.zip"
+          expected = "876e22ed91ba385930bf30e0d6bc0421adc7aa904f25c257581b49501fcef8eb"
+          require((os.getenv("RUNNER_ENVIRONMENT"), os.getenv("RUNNER_OS"), os.getenv("RUNNER_ARCH"))
+                  == ("github-hosted", "Windows", "X64"), "Expected a hosted x64 Windows runner.")
+          info = api("")
+          require(info["id"] == 1458086705 and info["full_name"] == repo
+                  and info["visibility"] == "public" and not info["private"], "Public upstream required.")
+          data = (Path("windows-download") / name).read_bytes()
+          require(len(data) == 11250452 and digest(data) == expected, "ZIP identity mismatch.")
+          with zipfile.ZipFile(io.BytesIO(data)) as package:
+              require(package.namelist() == ["Visual Story Studio/" + s for s in
+                      ["Visual Story Studio.exe", "README.txt", "LICENSE.txt", "ThirdPartyNotices.txt"]]
+                      and package.testzip() is None, "Invalid ZIP contents.")
+              require(digest(package.read("Visual Story Studio/Visual Story Studio.exe")) ==
+                      "64fb2cf00b1135a819f09242772889884add0260d59b530f3f6c098355c56b65", "Unexpected executable.")
+          require(draft()["assets"] == [], "Refusing to change a nonempty draft.")
+          print("Verified the public upstream, exact draft and Windows ZIP", expected, flush=True)
+
+          # Send this archive once to the fixed draft ID. Never replace an asset or publish.
+          url = "https://uploads.github.com/repos/" + repo + "/releases/480444813/assets?name=" + name
+          request = urllib.request.Request(url, data=data, method="POST", headers={
+              "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+              "Accept": "application/vnd.github+json", "Content-Type": "application/zip",
+              "User-Agent": "Visual-Story-Studio-Release"
+          })
+          with urllib.request.urlopen(request, timeout=180) as response:
+              require(response.status == 201, "The asset was not created.")
+              asset = json.load(response)
+          assets = draft()["assets"]
+          require(len(assets) == 1 and assets[0]["id"] == asset["id"]
+                  and assets[0]["state"] == "uploaded" and assets[0]["name"] == name
+                  and assets[0]["size"] == len(data) and assets[0]["digest"] == "sha256:" + expected,
+                  "Uploaded file metadata does not match.")
+          download = subprocess.check_output(["gh", "api", "-H", "Accept: application/octet-stream",
+                                             "repos/" + repo + "/releases/assets/" + str(asset["id"])])
+          require(download == data, "Draft asset failed the download comparison.")
+          print("Verified the uploaded draft asset", asset["id"], len(download), digest(download))
