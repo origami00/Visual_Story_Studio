@@ -269,12 +269,28 @@ fn current(
         db.query_row(
             "SELECT min(d.id) FROM works w JOIN documents d ON d.work_id=w.id
              WHERE w.project_id=?1 AND w.id=?2 AND w.deleted_at IS NULL AND w.archived_at IS NULL
-               AND d.deleted_at IS NULL AND d.document_type IN ('notes','novel') AND d.format='prose'
+               AND d.deleted_at IS NULL AND d.status<>'archived'
+               AND d.document_type IN ('notes','novel') AND d.format='prose'
                AND d.editor_type='novel' AND d.assembly_mode='custom' HAVING count(*)=1",
-            params![project, work_id], |r| r.get(0))
-            .optional().map_err(sql)?
-            .ok_or("请先选择这部作品中要使用的小说文稿。")?
+            params![project, work_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(sql)?
+        .ok_or("请先选择这部作品中要使用的小说文稿。")?
     };
+    let active: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id
+         WHERE d.id=?1 AND d.work_id=?2 AND w.project_id=?3 AND d.deleted_at IS NULL
+           AND d.status<>'archived' AND w.deleted_at IS NULL AND w.archived_at IS NULL)",
+            params![document, work_id, project],
+            |row| row.get(0),
+        )
+        .map_err(sql)?;
+    if !active {
+        return Err(TARGET.into());
+    }
     let work = manuscripts::get(db, project, &document)?;
     if work.id != work_id {
         return Err(TARGET.into());
@@ -339,7 +355,7 @@ fn edit(
     // Old receipts have no routing assertion. They remain replayable only
     // through the unambiguous legacy route that created them.
     if let Some(document_id) = &request.document_id {
-        payload["document_id"] = json!(document_id);
+        payload["editor_document_id"] = json!(document_id);
     }
     let command = Command::new(
         project,
@@ -356,7 +372,7 @@ fn edit(
         &request.work_id,
         request.document_id.as_deref(),
     )?;
-    let replay = command.replay(&tx)?;
+    let replay = command.replay_scoped(&tx, &work.document_id, "work", Some(&work.id))?;
     if let Some(receipt) = replay {
         let latest = before.history.first().ok_or(HISTORY)?;
         if before.revision != request.expected_revision + 1

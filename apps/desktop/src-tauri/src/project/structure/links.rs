@@ -129,7 +129,7 @@ pub(super) fn aggregate(
 ) -> Result<Vec<Link>, String> {
     let mut query = db
         .prepare(
-            "SELECT DISTINCT d.id,d.deleted_at IS NOT NULL FROM documents d
+        "SELECT DISTINCT d.id,(d.deleted_at IS NOT NULL OR d.status='archived') FROM documents d
          JOIN document_node_links l ON l.document_id=d.id
          WHERE d.work_id=?1 AND d.editor_type='novel' ORDER BY d.id",
         )
