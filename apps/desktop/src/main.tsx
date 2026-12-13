@@ -7,6 +7,7 @@ import { defaultPreferences, limit, stamp, usePreferences } from './settings'
 import { Icon, Mark } from './Icons'
 import { CommandList, Dialog, Help, Menu, type Action } from './UI'
 import { Library, NewProject, NewWork } from './Library'
+import { StoryWorkspace, storyTools } from './StoryWorkspace'
 import { WorkCenter } from './WorkCenter'
 import { BackupDialog } from './BackupDialog'
 import { UpgradeDialog } from './UpgradeDialog'
@@ -39,7 +40,7 @@ function Studio() {
   const draft = project?.drafts?.[0]
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter
+  const modal = !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter
   function showWorkCenter() {
     if (busy || modal || writer.composing.current || !project) return
     void writer.enterOverview(() => { search(false); solo(false); browse(true) })
@@ -182,6 +183,9 @@ function Studio() {
     {label:writer.undo ? (writer.undo.redo?'重做':'撤销')+writer.undo.name : '撤销章节操作',icon:writer.undo?.redo?'redo':'undo',
       key:'Ctrl Alt Z',execute:confirmStructure,disabled:!writer.undo,separate:true},
   ]
+  const story:Action[]=[
+    {label:storyTools.events,icon:'graph',execute:()=>void writer.enterStory('events')},
+  ]
   const view:Action[]=[
     {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work},
     {label:'在正文中查找',icon:'search',key:'Ctrl F',execute:()=>findInText(true),disabled:!work},
@@ -195,7 +199,7 @@ function Studio() {
     {label:'搜索命令',icon:'search',key:'F3',execute:()=>open('commands')},
     {label:'操作与快捷键',icon:'keyboard',key:'F1',execute:()=>open('help')},
   ]
-  const commandList:Action[]=[...file,...(work?chapterActions:[]),...view,help[1]]
+  const commandList:Action[]=[...file,...(work?[...chapterActions,...story]:[]),...view,help[1]]
   useEffect(()=>{
     // Native dialogs and menus can stop bubbling. A browser reload may not
     // discard the manuscript or a pending version name in any of them.
@@ -262,6 +266,7 @@ function Studio() {
         <Mark/><b>vss</b></button>
       <Menu title="文件" commands={file} busy={!!busy}/>
       {work && <Menu title="章节" commands={chapterActions} busy={!!busy}/>}
+      {work && <Menu title="故事" commands={story} busy={!!busy}/>}
       <Menu title="视图" commands={view} busy={!!busy}/>
       <Menu title="帮助" commands={help} busy={!!busy}/>
       {project && <nav aria-label="工作区">
@@ -317,12 +322,14 @@ function Studio() {
         <span role="status">{saveLabels[saving.status]}</span>
         {saving.status==='clean' && <time>{stamp(work.updatedAt)}</time>}
       </button>}
-      <span className="scope">vss　·　项目管理与备份开发版</span>
+      <span className="scope">vss　·　创作工作区开发版</span>
     </footer>
 
     {!project && projectCenter && !writer.upgrade && <ProjectCenter onClose={closeProjectCenter}
       onOpen={id=>void writer.open(()=>native.recent(id))} opening={!!busy} openError={error}/>}
     {writer.upgrade && <UpgradeDialog writer={writer} info={writer.upgrade}/>}
+    {project && work && writer.storyTool && <StoryWorkspace tool={writer.storyTool} project={project} work={work}
+      onClose={writer.closeStory} notice={writer.message}/>}
     {project && writer.backups && <BackupDialog project={project} onClose={writer.closeBackups} closeNotice={writer.message}/>}
     {draft && recoveryWork && recoveryChapter && <RecoveryDialog draft={draft} work={recoveryWork}
       chapter={recoveryChapter} busy={!!busy} onResolve={writer.resolveDraft} onLater={leaveProject}/>}

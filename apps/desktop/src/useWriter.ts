@@ -5,6 +5,7 @@ import { applyEditorChange } from './lineEndings'
 import { explain, native, type UpgradeInfo, type Project, type ProjectSummary, type Work, type ChapterAction } from './native'
 
 import { lastChapter, lastWork, rememberChapter } from './readingPosition'
+import type { StoryTool } from './StoryWorkspace'
 import { recordProjectOpened } from './projectCenter/catalog'
 
 type Session = { project: Project; work: Work | null; chapterId: string; view: number; saver: Autosave | null }
@@ -35,6 +36,8 @@ export function useWriter() {
   const [upgrade, offerUpgrade] = useState<UpgradeInfo>()
   const [backups, showBackups] = useState(false)
   const managing = useRef(false)
+  const [storyTool, setStoryTool] = useState<StoryTool>()
+  const inStory = useRef(false)
   const exported = useRef<{ hash:string; path:string } | undefined>(undefined)
   const [busy, setBusy] = useState('')
   const [problem, setError] = useState<string | SaveState>('')
@@ -261,6 +264,19 @@ export function useWriter() {
         offerUpgrade(undefined)
       }
     })
+  }
+  function enterStory(tool:StoryTool) {
+    if (!session.current?.work || inStory.current) return
+    return enterOverview(() => {
+      // A queued native close may precede React's first commit of the dialog.
+      inStory.current = true
+      setStoryTool(tool)
+    })
+  }
+  function closeStory() {
+    inStory.current = false
+    setStoryTool(undefined)
+    setMessage('')
   }
   function enterOverview(after:()=>void) {
     return run('正在确认项目已保存', async () => !!session.current && await flush(true), after)
@@ -496,6 +512,10 @@ export function useWriter() {
   close.current = () => {
     if (quitConfirmed.current) return
     if (transition.current) { queuedExit.current = true; return }
+    if (inStory.current) {
+      setMessage('请完成当前编辑并关闭故事工具，再退出。')
+      return
+    }
     if (managing.current) {
       setMessage('请完成备份任务并关闭备份面板，再退出。')
       return
@@ -518,6 +538,7 @@ export function useWriter() {
   }
 
   return {
+    storyTool, enterStory, closeStory,
     enterOverview, prepareBackups, closeBackups, backups, applyUpgrade, dismissUpgrade, upgrade, reloadProject,
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit,
     checkpoint, historyRefresh, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
