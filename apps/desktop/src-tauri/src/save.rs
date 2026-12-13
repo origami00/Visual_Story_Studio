@@ -171,17 +171,42 @@ impl<'a> Command<'a> {
         if self.kind.starts_with("chapter.") && self.kind != "chapter.save" {
             crate::structure_undo::seal::bind(&tx, work, &mut effect)?;
         }
+        let (target_type, target_id) = if self.kind == "work.create" {
+            ("work", &work.id)
+        } else {
+            ("document", &work.document_id)
+        };
+        self.finish_target(tx, target_type, target_id, now, effect)
+    }
+
+    pub(crate) fn commit_variant(
+        self,
+        tx: Transaction<'_>,
+        variant: &str,
+        now: i64,
+        effect: Effect,
+    ) -> Result<(), String> {
+        require_one(tx.execute("INSERT INTO edit_sessions(id,environment_id,project_id,editor_type,variant_id,started_at,last_activity_at)
+          SELECT ?1,?2,?3,v.editor_type,v.id,?4,?4 FROM content_variants v JOIN story_nodes n ON n.id=v.node_id JOIN works w ON w.id=n.work_id
+          WHERE v.id=?5 AND w.project_id=?3 AND v.deleted_at IS NULL AND n.deleted_at IS NULL AND w.deleted_at IS NULL",
+          params![self.session,ENVIRONMENT,self.project,now,variant]))?;
+        self.finish_target(tx, "content_variant", variant, now, effect)
+    }
+
+    fn finish_target(
+        self,
+        tx: Transaction<'_>,
+        target_type: &str,
+        target_id: &str,
+        now: i64,
+        effect: Effect,
+    ) -> Result<(), String> {
         let Effect {
             result,
             forward,
             inverse,
             group,
         } = effect;
-        let (target_type, target_id) = if self.kind == "work.create" {
-            ("work", &work.id)
-        } else {
-            ("document", &work.document_id)
-        };
         let session = &self.session;
         let transaction = &self.transaction;
         let operation = ids::new_id()?;
