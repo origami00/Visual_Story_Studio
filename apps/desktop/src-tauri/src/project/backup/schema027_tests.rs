@@ -3,6 +3,9 @@ use crate::{asset_library, project_workspaces, prompt_tasks, recovery_read, work
 use rusqlite::params;
 use serde_json::{Value, from_value, json};
 
+#[path = "schema028_upgrade_tests.rs"]
+mod upgrade;
+
 fn id() -> String {
     ids::new_id().unwrap()
 }
