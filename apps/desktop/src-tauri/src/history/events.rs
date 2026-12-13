@@ -338,6 +338,7 @@ fn walk(
     chapter: &str,
     target: Option<Preview<'_>>,
     verify: Option<&str>,
+    shared: Option<&crate::writing_activity::payloads::Payloads<'_>>,
 ) -> Result<Cursor, String> {
     let item = work
         .chapters
@@ -374,12 +375,22 @@ fn walk(
             return Err(INVALID.into());
         }
         let requested = target.as_ref().is_some_and(|q| q.operation == id);
-        let (forward, inverse): (String, String) = payload
-            .query_row([&id], |item| Ok((item.get(0)?, item.get(1)?)))
-            .map_err(sql_error)?;
+        let local;
+        let cached;
+        let (forward, inverse) = if let Some(shared) = shared {
+            cached = shared.read(db, project, &work.document_id, &id)?;
+            cached.as_ref()
+        } else {
+            local = payload
+                .query_row([&id], |item| {
+                    Ok((item.get::<_, String>(0)?, item.get::<_, String>(1)?))
+                })
+                .map_err(sql_error)?;
+            &local
+        };
         if kind == "document.rename" {
-            let a: Value = decode(&forward)?;
-            let b: Value = decode(&inverse)?;
+            let a: Value = decode(forward)?;
+            let b: Value = decode(inverse)?;
             if addressed.is_some()
                 || selected.is_some()
                 || a["origin"].as_str() != Some("desktop_cli")
@@ -420,8 +431,8 @@ fn walk(
                 | "draft.recover"
                 | "history.merge"
         ) {
-            let a: Delta = decode(&forward)?;
-            let b: Delta = decode(&inverse)?;
+            let a: Delta = decode(forward)?;
+            let b: Delta = decode(inverse)?;
             let batch_record = match (&a.batch, &b.batch) {
                 (None, None) if a.span.is_none() && b.span.is_none() => None,
                 (Some(positive), Some(negative)) => {
@@ -574,8 +585,8 @@ fn walk(
             state.revision -= 1;
         } else {
             let title = structural_name(&kind)?;
-            let a: Value = decode(&forward)?;
-            let b: Value = decode(&inverse)?;
+            let a: Value = decode(forward)?;
+            let b: Value = decode(inverse)?;
             let affected = a["chapter_id"].as_str().ok_or(INVALID)?;
             if State::parse(&a)? != state
                 || !ids::valid_id(affected)
@@ -671,7 +682,7 @@ pub(super) fn list(
     work: &Work,
     chapter: &str,
 ) -> Result<Vec<HistoryEntry>, String> {
-    Ok(walk(db, project, work, chapter, None, None)?.entries)
+    Ok(walk(db, project, work, chapter, None, None, None)?.entries)
 }
 
 pub(super) fn preview(
@@ -695,6 +706,7 @@ pub(super) fn preview(
             actor,
         }),
         None,
+        None,
     )?
     .text
     .ok_or_else(|| NOT_FOUND.into())
@@ -710,12 +722,26 @@ pub(crate) fn activity(
     work: &Work,
     query: &crate::writing_activity::ActivityQuery,
 ) -> Result<Vec<crate::writing_activity::VerifiedOperation>, String> {
+    // Native report() already owns its read transaction. Keep direct internal
+    // callers on one snapshot too, without nesting or ending the caller's one.
+    let snapshot = db
+        .is_autocommit()
+        .then(|| db.unchecked_transaction())
+        .transpose()
+        .map_err(sql_error)?;
+    let db = snapshot.as_deref().unwrap_or(db);
+    let shared = crate::writing_activity::payloads::Payloads::new(db, project, &work.document_id)?;
     for chapter in &work.chapters {
-        walk(db, project, work, &chapter.id, None, Some(actor))?;
+        walk(
+            db,
+            project,
+            work,
+            &chapter.id,
+            None,
+            Some(actor),
+            Some(&shared),
+        )?;
     }
-    let mut payload = db.prepare_cached(
-        "SELECT command_id,source,operation_data_json,inverse_data_json FROM edit_operations WHERE id=?1"
-    ).map_err(sql_error)?;
     let mut statement = db.prepare_cached(EVENTS).map_err(sql_error)?;
     let mut rows = statement
         .query(params![project, work.document_id])
@@ -741,9 +767,10 @@ pub(crate) fn activity(
             continue;
         }
         let id: String = row.get(0).map_err(sql_error)?;
-        let (command_id, source, forward, inverse): (String, String, String, String) = payload
-            .query_row([&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
-            .map_err(sql_error)?;
+        let command_id: String = row.get(9).map_err(sql_error)?;
+        let source: String = row.get(8).map_err(sql_error)?;
+        let raw = shared.read(db, project, &work.document_id, &id)?;
+        let (forward, inverse) = raw.as_ref();
         if !ids::valid_id(&command_id) || completed_at < 0 {
             return Err(INVALID.into());
         }
@@ -755,7 +782,7 @@ pub(crate) fn activity(
             && result["batch"]["origin"] == "desktop_cli"
             && result["batch"]["actor_id"] == actor
             && result["command_id"] == command_id
-            && decode::<Delta>(&forward)?.batch.as_ref() == result.get("batch")
+            && decode::<Delta>(forward)?.batch.as_ref() == result.get("batch")
         {
             continue;
         }
@@ -767,8 +794,8 @@ pub(crate) fn activity(
             Some(Value::String(id)) if ids::valid_id(id) => Some(id.clone()),
             _ => return Err(INVALID.into()),
         };
-        let a: Delta = decode(&forward)?;
-        let b: Delta = decode(&inverse)?;
+        let a: Delta = decode(forward)?;
+        let b: Delta = decode(inverse)?;
         operations.push(crate::writing_activity::VerifiedOperation {
             command_id,
             command_type: kind,
