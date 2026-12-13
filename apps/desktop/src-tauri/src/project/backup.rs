@@ -46,6 +46,7 @@ pub(crate) struct BackupReport {
     pub files: usize,
     pub bytes: u64,
     pub path: PathBuf,
+    pub manifest_sha256: String,
 }
 
 struct Inventory {
@@ -108,7 +109,7 @@ fn name(path: &Path, root: &Path) -> Result<String, String> {
     Ok(value)
 }
 
-fn inventory(root: &FolderGuard, active: bool) -> Result<Inventory, String> {
+fn inventory(root: &FolderGuard, active: bool, flag: &AtomicBool) -> Result<Inventory, String> {
     root.verify()?;
     let mut result = Inventory {
         directories: vec![],
@@ -117,6 +118,7 @@ fn inventory(root: &FolderGuard, active: bool) -> Result<Inventory, String> {
     let mut pending = vec![root.path().to_owned()];
     while let Some(directory) = pending.pop() {
         for entry in fs::read_dir(directory).map_err(|_| INVALID)? {
+            cancelled(flag)?;
             let path = entry.map_err(|_| INVALID)?.path();
             let relative = name(&path, root.path())?;
             if result.files.len() + result.directories.len() >= 100_000
@@ -222,7 +224,7 @@ impl Project {
             self.id(),
             ACTIVE_SCHEMA,
         )?; // Establish the source read snapshot before copying.
-        let source = inventory(&self.directory, true)?;
+        let source = inventory(&self.directory, true, flag)?;
         let id = ids::new_id()?;
         let path = destination.path().join(format!("vss-backup-{id}"));
         fs::create_dir(&path).map_err(|_| FAILED)?;
@@ -231,6 +233,7 @@ impl Project {
         let payload = FolderGuard::open(&path.join(PAYLOAD))?;
         let mut destination_pins = Vec::new();
         for (relative, _) in &source.directories {
+            cancelled(flag)?;
             let target = payload.path().join(relative);
             fs::create_dir(&target).map_err(|_| FAILED)?;
             destination_pins.push(FolderGuard::open(&target)?);
@@ -275,7 +278,7 @@ impl Project {
                 sha256,
             });
         }
-        let after = inventory(&self.directory, true)?;
+        let after = inventory(&self.directory, true, flag)?;
         if source
             .files
             .iter()
@@ -316,7 +319,11 @@ impl Project {
             .and_then(|()| output.sync_all())
             .map_err(|_| FAILED)?;
         drop(output);
-        self.verify_backup_cancelled(profile, &bundle, flag)
+        let verified = self.verify_backup_cancelled(profile, &bundle, flag)?;
+        if verified.manifest_sha256 != format!("{:x}", Sha256::digest(&bytes)) {
+            return Err(INVALID.into());
+        }
+        Ok(verified)
     }
 
     #[cfg(test)]
@@ -339,7 +346,8 @@ impl Project {
         self.verify()?;
         bundle.verify()?;
         let mut bytes = Vec::new();
-        regular(&bundle.path().join(INDEX), false)?
+        let index_file = regular(&bundle.path().join(INDEX), false)?;
+        (&index_file)
             .take(32 * 1024 * 1024 + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| INVALID)?;
@@ -363,7 +371,7 @@ impl Project {
             return Err(INVALID.into());
         }
         let payload = FolderGuard::open(&bundle.path().join(PAYLOAD))?;
-        let actual = inventory(&payload, false)?;
+        let actual = inventory(&payload, false, flag)?;
         if actual
             .directories
             .iter()
@@ -424,6 +432,7 @@ impl Project {
             files: index.files.len(),
             bytes: total,
             path: bundle.path().to_owned(),
+            manifest_sha256: format!("{:x}", Sha256::digest(&bytes)),
         })
     }
 }

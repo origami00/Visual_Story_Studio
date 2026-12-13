@@ -148,6 +148,7 @@ mod windows {
             files: 0,
             bytes: 0,
             path: dir.path().to_owned(),
+            manifest_sha256: None,
         };
         assert!(
             catalog
