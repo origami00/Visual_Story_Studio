@@ -56,3 +56,7 @@
 .sh-review-order{display:flex;overflow:auto;gap:5px;list-style:none;margin:0;padding:4px 0}
 .sh-review-order button{white-space:nowrap;padding:7px 10px}
 .sh-review-order button[aria-current=step]{background:var(--select);color:var(--on-blue)}
+
+.sh-exchange-rows{max-height:240px;overflow:auto;padding-inline-start:18px;margin:8px 0}
+.sh-exchange-rows li{padding:6px 4px;border-top:1px solid var(--rule);overflow-wrap:anywhere}
+.sh-exchange-rows small{color:var(--soft)}

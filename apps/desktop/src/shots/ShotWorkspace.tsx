@@ -2,6 +2,7 @@ import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent} from 'reac
 import {Icon} from '../Icons'
 import {native} from '../native'
 import {ShotEditor} from './ShotEditor'
+import {EditExchange,type EditExchangeContext} from './EditExchange'
 import {ShotReview} from './ShotReview'
 import {delivery,durationText,fromSource,issues,mutateShots,newShot,parseDuration,readShots,schedule,sourceName,statusLabels,timecode,
   type Action,type Shot,type ShotGraph,type ShotRequest,type ShotWorkspaceProps} from './model'
@@ -15,6 +16,8 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   const [graph,setGraph]=useState<ShotGraph|null>(null)
   const [selected,setSelected]=useState('')
   const [review,setReview]=useState(false)
+  const [exchange,setExchange]=useState<EditExchangeContext|null>(null)
+  const [publishing,setPublishing]=useState(false)
   const [refreshFrame,setRefreshFrame]=useState(0)
   const [draft,setDraft]=useState<Shot|null>(null)
   const [seconds,setSeconds]=useState('')
@@ -34,8 +37,8 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   const shot=draft??stored
   const secondsShown=draft?seconds:durationText(stored?.durationMs??null)
   const changed=!!draft && (!stored || JSON.stringify(draft)!==JSON.stringify(stored) || seconds!==durationText(stored.durationMs))
-  const guarded=changed || composing || busy || !!pending || !!confirm
-  const locked=busy || !!pending || conflict || !!confirm
+  const guarded=changed || composing || busy || !!pending || !!confirm || publishing
+  const locked=busy || !!pending || conflict || !!confirm || !!exchange
   const scheduleRows=graph?schedule(graph.shots):[]
   const index=graph?.shots.findIndex(s=>s.id===selected)??-1
   const missing=graph?.shots.filter(s=>s.durationMs===null).length??0
@@ -66,7 +69,8 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   }
   function select(id:string){setSelected(id);setDraft(null);setNotice('');setError('')}
   function close(){
-    if(busy || composing || pending)return
+    if(busy || composing || pending || publishing)return
+    if(exchange){setExchange(null);return}
     if(changed || conflict){setConfirm('close');return}
     onClose()
   }
@@ -167,6 +171,8 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
         <div><small>{missing?'已知时长':'总时长'}</small><strong>{timecode(known)}</strong>{!!missing && <small>{missing} 个镜头时长待定</small>}</div>
         <div><small>已验收</small><strong>{graph.shots.filter(s=>s.productionStatus==='approved').length}</strong></div>
         <button type="button" disabled={uiDisabled || !graph.shots.length} onClick={()=>setReview(value=>!value)}>{review?'返回镜头表':'镜头审片'}</button>
+        <button type="button" disabled={uiDisabled || review || !graph.shots.length}
+          onClick={()=>setExchange({projectId,workId,documentId,shotRevision:graph.revision})}>剪辑时间线交换</button>
         <button disabled={uiDisabled || review || !graph.shots.length} onClick={()=>void exportSheet()}><Icon name="download" size={14}/>导出交付单</button></div>
       {review?<ShotReview projectId={projectId} graph={graph} initialId={selected} locked={locked} frameRevision={refreshFrame}
         onLocate={id=>{select(id);setReview(false)}}
@@ -196,5 +202,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
           <div className="sh-empty"><Icon name="view" size={28}/><p>选择镜头后可编辑摄影、台词和制作信息。</p></div>}
       </section></div>}
     </>}
+    {exchange&&<EditExchange context={exchange} onPublishing={setPublishing} onClose={()=>{if(!publishing)setExchange(null)}}
+      onReload={()=>{setExchange(null);void reload(false)}}/>}
   </section>
 }
