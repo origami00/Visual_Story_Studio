@@ -355,4 +355,10 @@ fn parser_and_boundaries_reject_unrecognized_fields_and_truncate_within_scope() 
         seal(json!({"size":"X".repeat(MAX_RESPONSE_BYTES)}), "limit").unwrap_err(),
         LIMIT
     );
+    let high =
+        |revision| seal(json!({"revision":revision}), "legacy").unwrap()["fingerprint"].clone();
+    assert_ne!(
+        high(9_007_199_254_740_992_i64),
+        high(9_007_199_254_740_993_i64)
+    );
 }

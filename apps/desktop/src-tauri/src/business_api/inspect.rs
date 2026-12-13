@@ -85,9 +85,9 @@ fn collect(
 }
 
 fn seal(mut value: Value, operation: &str) -> Result<Value, String> {
-    // This compares the returned metadata and revision evidence. It is not a
-    // fingerprint of omitted rows, a manuscript body, or an asset on disk.
-    let payload = serde_jcs::to_vec(&(operation, &value)).map_err(|_| CORRUPT)?;
+    // Scope the digest to the emitted metadata. Keep SQLite integers exact,
+    // including legacy revisions that exceed JavaScript's safe integer range.
+    let payload = serde_json::to_vec(&(operation, &value)).map_err(|_| CORRUPT)?;
     if payload.len() + 128 > MAX_RESPONSE_BYTES {
         return Err(LIMIT.into());
     }
