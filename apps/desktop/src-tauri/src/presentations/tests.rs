@@ -6,6 +6,46 @@ use tempfile::TempDir;
 const DDL: &str = include_str!(
     "../../../../../crates/migration-runner/database/migrations/019_event_presentations.sql"
 );
+// One test needs the precise pre-019 shape to exercise DDL rollback. Build
+// that historical fixture from the frozen inputs on top of bootstrap 004.
+// Every other case goes through the full current desktop runner.
+fn historical_schema(path: &std::path::Path) -> Connection {
+    let mut db = Connection::open(path).unwrap();
+    db.execute_batch(
+        "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; PRAGMA trusted_schema=OFF;",
+    )
+    .unwrap();
+    macro_rules! migration {
+        ($name:literal) => {
+            include_str!(concat!(
+                "../../../../../crates/migration-runner/database/migrations/",
+                $name
+            ))
+        };
+    }
+    let tx = db.transaction().unwrap();
+    for sql in [
+        migration!("005_d09_assets.sql"),
+        migration!("006_work_metadata.sql"),
+        migration!("007_story_events.sql"),
+        migration!("008_cast_lore.sql"),
+        migration!("009_story_node_relations.sql"),
+        migration!("010_worldbook.sql"),
+        migration!("011_timelines.sql"),
+        migration!("012_setting_rules.sql"),
+        migration!("013_annotations.sql"),
+        migration!("014_character_arcs.sql"),
+        migration!("015_story_curves.sql"),
+        migration!("016_asset_library.sql"),
+        migration!("017_image_maps.sql"),
+        migration!("018_visual_boards.sql"),
+    ] {
+        tx.execute_batch(sql).unwrap();
+    }
+    tx.commit().unwrap();
+    db
+}
+
 fn id() -> String {
     ids::new_id().unwrap()
 }
@@ -31,7 +71,11 @@ impl Fixture {
         let project = id();
         let actor = id();
         bootstrap::initialize(root.path(), &path, &project, "合成叙事呈现").unwrap();
-        let mut db = crate::studio_tests::migrate_and_connect(root.path(), &path, &project);
+        let mut db = if enabled {
+            crate::studio_tests::migrate_and_connect(root.path(), &path, &project)
+        } else {
+            historical_schema(&path)
+        };
         let work = save::create_work(&mut db, &project, &actor, "长篇", &id()).unwrap();
         let second = save::create_work(&mut db, &project, &actor, "剧本", &id()).unwrap();
         let mut f = Self {
@@ -74,9 +118,7 @@ impl Fixture {
         f.db.execute("INSERT INTO characters(id,project_id,name,character_type,created_at,updated_at) VALUES(?1,?2,'阿宁','人物',1,1)",params![f.person,f.project]).unwrap();
         f.db.execute("INSERT INTO event_work_links(id,project_id,event_id,work_id,usage_role,created_at,updated_at) VALUES(?1,?2,?3,?4,'adapted',1,1)",params![f.link,f.project,f.event,f.work.id]).unwrap();
         f.db.execute("INSERT INTO character_work_links(id,project_id,character_id,work_id,usage_role,created_at,updated_at) VALUES(?1,?2,?3,?4,'主角',1,1)",params![f.cast,f.project,f.person,f.work.id]).unwrap();
-        if enabled {
-            f.db.execute_batch(DDL).unwrap()
-        };
+        assert_eq!(available(&f.db).unwrap(), enabled);
         f
     }
     fn structure_view(&self, work: &str) -> Value {
