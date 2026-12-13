@@ -14,7 +14,7 @@ from candidate_evidence import (
     RETRY_UPGRADE, RUNS, identity, manual_template, runtime_proof, validate,
 )
 from candidate_exercise import EXERCISE_FORMAT, STEPS, create_project, exercise, portable, project_fingerprint, release
-from candidate_local import STATIC_STEPS, WINDOWS_STEPS, admission, offline_env, reuse_step, tracked_test_config
+from candidate_local import STATIC_STEPS, WINDOWS_STEPS, admission, candidate_cache, offline_env, reuse_step, tracked_test_config
 from test_windows_portable import ROWS, archive_for
 
 OBSERVED = "2026-12-13T08:00:00.000Z"
@@ -235,6 +235,38 @@ class CandidateVerificationTests(unittest.TestCase):
             clean = offline_env(self.folder)
             self.assertNotIn("VSS_SERVICE_RUNNER", {key.upper() for key in clean})
             self.assertEqual(clean["CARGO_TARGET_DIR"], str(self.folder))
+
+    def test_candidate_cargo_artifacts_are_scoped_by_worktree_and_full_source(self):
+        cache = self.folder / "cache"
+        cache.mkdir()
+        one = self.folder / "a"
+        two = self.folder / "b"
+        one.mkdir()
+        two.mkdir()
+        first = candidate_cache(cache, one, CANDIDATE_COMMIT)
+        self.assertEqual(first.parent, cache)
+        first.mkdir()
+        previous = first / "existing"
+        previous.write_bytes(b"unchanged")
+        self.assertEqual(first, candidate_cache(cache, one, CANDIDATE_COMMIT))
+        self.assertNotEqual(first, candidate_cache(cache, two, CANDIDATE_COMMIT))
+        self.assertNotEqual(first, candidate_cache(cache, one, "b" * 39 + "c"))
+        self.assertEqual(previous.read_bytes(), b"unchanged")
+        with self.assertRaises(portable.PackageError):
+            candidate_cache(cache, one, "c0ffee")
+        occupied = candidate_cache(cache, two, PREVIOUS_COMMIT)
+        occupied.write_bytes(b"not a directory")
+        with self.assertRaises(portable.PackageError):
+            candidate_cache(cache, two, PREVIOUS_COMMIT)
+
+    def test_offline_build_dir_cannot_be_redirected_to_another_checkout(self):
+        with patch.dict(os.environ, {"CARGO_BUILD_TARGET_DIR": "old", "Cargo_Target_Dir": "other",
+                                    "CARGO_BUILD_BUILD_DIR": "stale"}):
+            env = offline_env(self.folder)
+        self.assertEqual(env["CARGO_TARGET_DIR"], str(self.folder))
+        self.assertEqual(env["CARGO_BUILD_BUILD_DIR"], str(self.folder))
+        self.assertNotIn("CARGO_BUILD_TARGET_DIR", env)
+        self.assertNotIn("Cargo_Target_Dir", env)
 
     def test_local_step_reuses_only_matching_log_and_inputs(self):
         prior = self.folder / "local-prior"

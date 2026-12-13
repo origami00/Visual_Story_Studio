@@ -267,7 +267,13 @@ def build_candidate(output, commit, offline):
     run(pnpm + ["install", "--frozen-lockfile"] + (["--offline"] if offline else []))
     run(pnpm + ["run", "build"])
     with tempfile.TemporaryDirectory(prefix="vss-build-dev-") as work:
+        # Cargo can be configured to keep intermediate fingerprints and
+        # compiled packages elsewhere. Isolate both roots for this source.
+        for key in tuple(env):
+            if key.upper() in {"CARGO_BUILD_TARGET_DIR", "CARGO_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"}:
+                del env[key]
         env["CARGO_TARGET_DIR"] = work
+        env["CARGO_BUILD_BUILD_DIR"] = work
         run(["cargo", "build", "--manifest-path", "src-tauri/Cargo.toml", "--locked", "--release", "--target", TARGET]
             + (["--offline"] if offline else []))
         exe = Path(work) / TARGET / "release" / EXE
