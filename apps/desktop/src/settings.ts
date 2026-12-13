@@ -37,15 +37,33 @@ export function usePreferences() {
   return [prefs,change] as const
 }
 
+// Count scalar values excluding ECMAScript whitespace. LF separates nonempty
+// paragraphs; CR alone is whitespace within the same logical paragraph.
 export function count(text: string) {
-  let characters = 0, paragraphs = 0, inside = false
-  for (const ch of text) {
-    if (ch === '\n') { inside = false; continue }
-    if (/\s/u.test(ch)) continue
-    characters++
-    if (!inside) { paragraphs++; inside = true }
+  let characters = text.length
+  const whitespace = /\s+/g
+  for (let run = whitespace.exec(text); run; run = whitespace.exec(text)) {
+    characters -= run[0].length
   }
-  return {characters, paragraphs}
+  const surrogatePairs = /[\uD800-\uDBFF][\uDC00-\uDFFF]/g
+  while (surrogatePairs.test(text)) characters--
+
+  let paragraphs = 0
+  const contentLine = /[^\s][^\n]*/g
+  while (contentLine.test(text)) paragraphs++
+  return { characters, paragraphs }
+}
+
+// A chapter object represents an immutable editor snapshot. The directory,
+// status bar and detailed statistics share its count without retaining a body.
+const chapterCounts = new WeakMap<{ text: string }, Readonly<ReturnType<typeof count>>>()
+export function chapterCount(chapter: { text: string }) {
+  let result = chapterCounts.get(chapter)
+  if (!result) {
+    result = Object.freeze(count(chapter.text))
+    chapterCounts.set(chapter, result)
+  }
+  return result
 }
 
 export function stamp(ms: number, day = false) {

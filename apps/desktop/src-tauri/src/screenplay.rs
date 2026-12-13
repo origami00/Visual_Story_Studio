@@ -260,9 +260,23 @@ pub(crate) fn get(db: &Connection, project: &str, document: &str) -> Result<Snap
         .iter()
         .find(|d| d.document_id == document && d.kind == "screenplay")
         .ok_or("TARGET_NOT_FOUND")?;
-    let (revision,settings,sections,links):(i64,String,i64,i64)=db.query_row("SELECT revision,settings_json,
+    read_catalog_entry(db, project, entry)
+}
+
+/// Caller classified this entry against the bound project. Standalone get()
+/// validates the full catalog; a project snapshot can reuse its validated entry.
+pub(crate) fn read_catalog_entry(
+    db: &Connection,
+    project: &str,
+    entry: &documents::Entry,
+) -> Result<Snapshot, String> {
+    let document = entry.document_id.as_str();
+    let (revision,settings,sections,links):(i64,String,i64,i64)=db.query_row("SELECT d.revision,d.settings_json,
         (SELECT count(*) FROM document_sections WHERE document_id=d.id),
-        (SELECT count(*) FROM document_node_links WHERE document_id=d.id) FROM documents d WHERE id=?1",[document],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(sql_error)?;
+        (SELECT count(*) FROM document_node_links WHERE document_id=d.id)
+        FROM documents d JOIN works w ON w.id=d.work_id WHERE d.id=?1 AND w.project_id=?2 AND w.id=?3
+        AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL",
+        params![document,project,entry.work_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(sql_error)?;
     if sections != 0
         || links != 0
         || serde_json::from_str::<Value>(&settings).map_err(|_| INVALID)?

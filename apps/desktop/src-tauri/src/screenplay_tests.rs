@@ -38,7 +38,7 @@ fn multiple_documents_dispatch_and_round_trip_without_overwriting_novel() {
     let a = create(&mut db, &project, &actor, &work.id, "剧本甲", &id()).unwrap();
     let b = create(&mut db, &project, &actor, &work.id, "剧本乙", &id()).unwrap();
     assert_ne!(a.document_id, b.document_id);
-    assert_eq!(crate::manuscripts::list(&db, &project).unwrap().len(), 1);
+    assert_eq!(crate::manuscripts::list(&db, &project).unwrap().0.len(), 1);
     let mut req = request(&a);
     req.lines[0].text = "动作\r\n🎬保留\n".into();
     req.lines.push(Line {

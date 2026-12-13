@@ -33,6 +33,8 @@ mod history;
 #[cfg(windows)]
 mod host;
 mod ids;
+#[cfg(test)]
+mod large_project_tests;
 mod manuscripts;
 mod maps;
 #[cfg(windows)]
