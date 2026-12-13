@@ -1,3 +1,4 @@
+pub(crate) mod revert;
 use super::{CONFLICT, DENIED, INVALID, MAX_REVISION, Purpose, display_control};
 use crate::{
     history, ids, manuscripts,
@@ -432,6 +433,7 @@ struct Pending<'a> {
     command: Command<'a>,
 }
 
+#[derive(PartialEq, Eq)]
 pub(crate) struct ConsentItem {
     pub(super) document: super::Document,
     pub(super) chapter_title: String,
@@ -500,17 +502,39 @@ fn apply_one(
         return Err(CONFLICT.into());
     }
     let (_, value) = patch(chapter, entry.edit)?;
+    let literal = Some((entry.edit.find.as_str(), entry.edit.replace.as_str()));
+    persist_change(
+        tx,
+        project,
+        &work,
+        entry,
+        (trace, transaction),
+        &value,
+        literal,
+    )
+}
+
+fn persist_change(
+    tx: &Transaction<'_>,
+    project: &str,
+    work: &manuscripts::Work,
+    entry: Pending<'_>,
+    (trace, transaction): (&Value, &str),
+    value: &str,
+    literal: Option<(&str, &str)>,
+) -> Result<Value, String> {
+    let chapter = save::selected(work, Some(&entry.edit.chapter_id))?;
     let now = ids::now_ms().max(work.updated_at).max(chapter.updated_at);
-    let revision = manuscripts::set_text(tx, &work, chapter, &value, now)?;
-    let (mut forward, mut inverse) = save::changes(chapter, &value);
+    let revision = manuscripts::set_text(tx, work, chapter, value, now)?;
+    let (mut forward, mut inverse) = save::changes(chapter, value);
     forward["batch"] = trace.clone();
     inverse["batch"] = trace.clone();
-    history::on_save(tx, project, &work, chapter, transaction, now, &forward)?;
+    history::on_save(tx, project, work, chapter, transaction, now, &forward)?;
     let result = sealed_result(entry.edit, entry.snapshot, revision, trace);
-    entry.command.start(tx, &work, now)?;
+    entry.command.start(tx, work, now)?;
     entry.command.record_mapped(
         tx,
-        &work,
+        work,
         now,
         Effect {
             result: result.clone(),
@@ -518,7 +542,7 @@ fn apply_one(
             inverse,
             group: ids::new_id()?,
         },
-        Some((&entry.edit.find, &entry.edit.replace)),
+        literal,
     )?;
     Ok(result)
 }

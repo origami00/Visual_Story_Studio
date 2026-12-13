@@ -291,6 +291,24 @@ fn legacy_text(
     .verify_digest(project, actor, &digest)
 }
 
+fn valid_reversal(trace: &Value) -> bool {
+    match (
+        trace.get("reverts_batch_id"),
+        trace.get("reverts_selection_fingerprint"),
+    ) {
+        (None, None) => true,
+        (Some(Value::String(id)), Some(Value::String(hash))) => {
+            ids::valid_id(id)
+                && trace["batch_id"].as_str() != Some(id)
+                && hash.len() == 64
+                && hash
+                    .bytes()
+                    .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
+        }
+        _ => false,
+    }
+}
+
 fn walk(
     db: &Connection,
     project: &str,
@@ -391,6 +409,7 @@ fn walk(
                         || kind != "chapter.save"
                         || row.get::<_, String>(8).map_err(sql_error)? != "system"
                         || a["origin"].as_str() != Some("desktop_cli")
+                        || !valid_reversal(a)
                         || !a["actor_id"].as_str().is_some_and(ids::valid_id)
                         || !a["batch_id"].as_str().is_some_and(ids::valid_id)
                         || !a["plan_fingerprint"]
@@ -420,7 +439,13 @@ fn walk(
             // Restores are already represented by immutable pre/post checkpoints.
             let visible = relevant && kind.ends_with(".save");
             if visible && target.is_none() && verify.is_none() {
-                let title = if is_batch {
+                let title = if is_batch
+                    && a.batch
+                        .as_ref()
+                        .is_some_and(|t| t.get("reverts_batch_id").is_some())
+                {
+                    "Codex 批量撤销"
+                } else if is_batch {
                     "Codex 批量修改"
                 } else if a.delete_bytes >= 512 && a.insert.is_empty() {
                     "大段删除"

@@ -20,7 +20,8 @@
         { "$ref": "#/$defs/rename" },
         { "$ref": "#/$defs/listBatchChapters" },
         { "$ref": "#/$defs/batchPreview" },
-        { "$ref": "#/$defs/batchCommand" }
+        { "$ref": "#/$defs/batchCommand" },
+        { "$ref": "#/$defs/batchRevertCommand" }
       ]
     }
   },
@@ -380,7 +381,7 @@
       "additionalProperties": false,
       "required": ["type", "selection"],
       "properties": {
-        "type": { "enum": ["batchApply", "batchRecover"] },
+        "type": { "enum": ["batchApply", "batchRecover", "batchReview"] },
         "selection": {
           "type": "object",
           "additionalProperties": false,
@@ -394,6 +395,72 @@
           }
         }
       }
+    },
+    "batchRevertCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "request"],
+      "properties": {
+        "type": { "enum": ["batchRevert", "batchRecoverRevert"] },
+        "request": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["selection", "reviewFingerprint", "batchId", "commandIds"],
+          "properties": {
+            "selection": { "$ref": "#/$defs/batchCommand/properties/selection" },
+            "reviewFingerprint": { "$ref": "#/$defs/sha256" },
+            "batchId": { "$ref": "#/$defs/id" },
+            "commandIds": {
+              "type": "array", "minItems": 1, "maxItems": 12, "uniqueItems": true,
+              "items": { "$ref": "#/$defs/id" }
+            }
+          }
+        }
+      }
+    },
+    "batchReviewReply": {
+      "type": "object", "additionalProperties": false,
+      "required": ["batchId", "selectionFingerprint", "outcome", "canRevert", "reviewFingerprint", "items"],
+      "properties": {
+        "batchId": { "$ref": "#/$defs/id" },
+        "selectionFingerprint": { "$ref": "#/$defs/sha256" },
+        "outcome": { "enum": ["reviewed", "notCommitted"] },
+        "canRevert": { "type": "boolean" },
+        "reviewFingerprint": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+        "items": {
+          "type": "array", "maxItems": 12,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["commandId", "documentId", "chapterId", "resultRevision", "expectedHeadRevision", "currentRevision", "matchesResult", "status"],
+            "properties": {
+              "commandId": { "$ref": "#/$defs/id" },
+              "documentId": { "$ref": "#/$defs/id" },
+              "chapterId": { "$ref": "#/$defs/id" },
+              "resultRevision": { "type": "integer", "minimum": 2, "maximum": 9007199254740991 },
+              "expectedHeadRevision": { "type": "integer", "minimum": 2, "maximum": 9007199254740991 },
+              "currentRevision": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+              "matchesResult": { "type": "boolean" },
+              "status": { "enum": ["ready", "contentChanged", "revisionChanged", "pendingDraft", "revisionLimit"] }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "canRevert": { "const": true } } },
+          "then": { "properties": {
+            "outcome": { "const": "reviewed" },
+            "reviewFingerprint": { "$ref": "#/$defs/sha256" },
+            "items": { "minItems": 1, "items": { "properties": { "status": { "const": "ready" }, "matchesResult": { "const": true } } } }
+          } },
+          "else": { "properties": { "reviewFingerprint": { "type": "null" } } }
+        },
+        {
+          "if": { "properties": { "outcome": { "const": "notCommitted" } } },
+          "then": { "properties": { "items": { "maxItems": 0 }, "canRevert": { "const": false } } },
+          "else": { "properties": { "items": { "minItems": 1 } } }
+        }
+      ]
     },
     "batchDraft": {
       "type": "object",
@@ -511,7 +578,13 @@
             "actor_id": { "$ref": "#/$defs/id" },
             "batch_id": { "$ref": "#/$defs/id" },
             "plan_fingerprint": { "$ref": "#/$defs/sha256" },
-            "selection_fingerprint": { "$ref": "#/$defs/sha256" }
+            "selection_fingerprint": { "$ref": "#/$defs/sha256" },
+            "reverts_batch_id": { "$ref": "#/$defs/id" },
+            "reverts_selection_fingerprint": { "$ref": "#/$defs/sha256" }
+          },
+          "dependentRequired": {
+            "reverts_batch_id": ["reverts_selection_fingerprint"],
+            "reverts_selection_fingerprint": ["reverts_batch_id"]
           }
         }
       }
