@@ -244,3 +244,7 @@ pub(crate) async fn cancel_upgrade(
         })
         .await
 }
+
+#[cfg(test)]
+#[path = "upgrade_exercise.rs"]
+mod upgrade_exercise;

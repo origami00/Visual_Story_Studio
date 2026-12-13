@@ -399,28 +399,58 @@ def swap_pointer(root, active, previous):
             temporary.unlink()
 
 
-def select_release(root, requested, rollback=False):
+def activation_candidate(root, active, candidate):
+    replacement, path = verify_release(root, candidate)
+    current = None
+    if active is not None:
+        current = replacement if active == candidate else verify_release(root, active)[0]
+    if current is not None:
+        old, new = current["schema"]["lineage"], replacement["schema"]["lineage"]
+        require(new[:len(old)] == old and version_tuple(replacement["productVersion"]) >= version_tuple(current["productVersion"]),
+                "The new release would downgrade or change the approved project lineage.")
+    return current, replacement, path
+
+
+def pointer_sha(pointer):
+    return full_hash(json_bytes(pointer))
+
+
+def preflight(root, candidate):
     with locked_root(root) as root:
         pointer = read_pointer(root)
         active = pointer["active"] if pointer else None
+        current, replacement, _ = activation_candidate(root, active, candidate)
+        return {
+            "activeArchiveSha256": active, "candidateArchiveSha256": candidate,
+            "expectedPointerSha256": pointer_sha(pointer),
+            "activeExeSha256": current["executable"]["sha256"] if current else None,
+            "candidateExeSha256": replacement["executable"]["sha256"],
+            "activeOpenVersion": current["schema"]["openVersion"] if current else None,
+            "candidateOpenVersion": replacement["schema"]["openVersion"],
+            "oldestUpgradeable": replacement["schema"]["oldestUpgradeable"],
+            "retainsProgramRollback": current is not None and active != candidate
+            and current["schema"]["lineage"] == replacement["schema"]["lineage"],
+        }
+
+
+def select_release(root, requested, rollback=False, expected_pointer=None):
+    with locked_root(root) as root:
+        pointer = read_pointer(root)
+        if expected_pointer is not None:
+            require(pointer_sha(pointer) == expected_pointer, "Portable selection changed after preflight.")
+        active = pointer["active"] if pointer else None
         candidate = pointer["previous"] if rollback and pointer else requested
         require(candidate is not None, "No previous release is available.")
-        replacement, path = verify_release(root, candidate)
+        if rollback:
+            replacement, path = verify_release(root, candidate)
+            current_folder = directory_path(root / "releases" / active)
+            prior, _, _ = verify_archive(current_folder / "candidate.zip", expected_sha=active)
+            require(prior["manifest"]["schema"]["lineage"] == replacement["schema"]["lineage"],
+                    "Automatic program rollback requires identical project schema lineage.")
+        else:
+            _, _, path = activation_candidate(root, active, candidate)
         if active == candidate:
             return {"active": candidate, "previous": pointer["previous"], "executable": str(path)}
-        if active is not None:
-            if rollback:
-                current_folder = directory_path(root / "releases" / active)
-                prior, _, _ = verify_archive(current_folder / "candidate.zip", expected_sha=active)
-                current = prior["manifest"]
-            else:
-                current, _ = verify_release(root, active)
-            old, new = current["schema"]["lineage"], replacement["schema"]["lineage"]
-            if rollback:
-                require(old == new, "Automatic program rollback requires identical project schema lineage.")
-            else:
-                require(new[:len(old)] == old and version_tuple(replacement["productVersion"]) >= version_tuple(current["productVersion"]),
-                        "The new release would downgrade or change the approved project lineage.")
         swap_pointer(root, candidate, active)
         return {"active": candidate, "previous": active, "executable": str(path)}
 
@@ -454,9 +484,12 @@ def main():
     prepare.add_argument("root")
     prepare.add_argument("zip")
     prepare.add_argument("--sha256", required=True, type=release_key)
-    activate = sub.add_parser("activate")
-    activate.add_argument("root")
-    activate.add_argument("sha256", type=release_key)
+    for command in ("preflight", "activate"):
+        selection = sub.add_parser(command)
+        selection.add_argument("root")
+        selection.add_argument("sha256", type=release_key)
+        if command == "activate":
+            selection.add_argument("--expected-pointer-sha256", type=release_key)
     try:
         args = parser.parse_args()
         if args.command == "pack":
@@ -469,8 +502,10 @@ def main():
             result = init(args.root)
         elif args.command == "stage":
             result = stage(args.root, args.zip, args.sha256)
+        elif args.command == "preflight":
+            result = preflight(args.root, args.sha256)
         elif args.command == "activate":
-            result = select_release(args.root, args.sha256)
+            result = select_release(args.root, args.sha256, expected_pointer=args.expected_pointer_sha256)
         elif args.command == "rollback":
             result = select_release(args.root, None, rollback=True)
         else:
