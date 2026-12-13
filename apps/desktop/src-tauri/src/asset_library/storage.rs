@@ -325,6 +325,34 @@ fn remove_reference(db: &Connection, project: &str, id: &str, now: i64) -> Resul
     Ok(previous)
 }
 
+pub(super) fn availability(
+    db: &Connection,
+    project: &str,
+    file: &Physical,
+) -> Result<String, String> {
+    db.query_row(
+        "SELECT availability_status FROM assets WHERE id=?1 AND project_id=?2 AND deleted_at IS NULL",
+        params![file.id, project],
+        |row| row.get(0),
+    )
+    .map_err(save::sql_error)
+}
+
+pub(super) fn set_availability(
+    db: &Connection,
+    project: &str,
+    file: &Physical,
+    status: &str,
+    now: i64,
+) -> Result<(), String> {
+    write(
+        db,
+        "UPDATE assets SET availability_status=?1,revision=revision+1,updated_at=max(updated_at,?2)
+        WHERE id=?3 AND project_id=?4 AND deleted_at IS NULL",
+        params![status, now, file.id, project],
+    )
+}
+
 pub(super) fn apply(
     db: &Connection,
     project: &str,
@@ -346,21 +374,14 @@ pub(super) fn apply(
         }
         Action::VerifyAsset { id, version_id } => {
             let (version, physical) = resolve(db, project, id, version_id.as_deref())?;
-            let before: String = db
-                .query_row(
-                    "SELECT availability_status FROM assets WHERE id=?1 AND project_id=?2",
-                    params![physical.id, project],
-                    |r| r.get(0),
-                )
-                .map_err(save::sql_error)?;
+            let before = availability(db, project, &physical)?;
             let status = match verify(&physical) {
                 Ok(()) => "available",
                 Err(error) if error == CHANGED => "hash_mismatch",
                 Err(error) if error == MISSING => "missing",
                 Err(_) => "unverified",
             };
-            write(db,"UPDATE assets SET availability_status=?1,revision=revision+1,updated_at=max(updated_at,?2)
-                WHERE id=?3 AND project_id=?4 AND deleted_at IS NULL",params![status,now,physical.id,project])?;
+            set_availability(db, project, &physical, status, now)?;
             Ok((
                 json!({"version_id":version,"availability":before}),
                 json!({"version_id":version,"availability":status}),

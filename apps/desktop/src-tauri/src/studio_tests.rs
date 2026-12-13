@@ -99,6 +99,7 @@ fn invoke_with_search(
         "merge_review" => &request["selection"]["projectId"],
         "merge_commit" => &request["review"]["selection"]["projectId"],
         "import_asset"
+        | "restore_asset_file"
         | "preview_asset_playback"
         | "copy_asset_attachment"
         | "mutate_asset_library"
@@ -618,6 +619,17 @@ fn invoke_with_search(
         "read_asset_library" => Ok(json!(asset_library::read(db, project)?)),
         "pick_asset_file" => picker.choose(),
         "import_asset" => Ok(json!(picker.import(db, root, actor, decode!())?)),
+        "restore_asset_file" => Ok(json!(picker.restore(db, root, actor, decode!())?)),
+        "test_lose_asset_fixture" => {
+            fixture::simulate_missing(
+                db,
+                root,
+                project,
+                args["assetId"].as_str().ok_or("COMMAND_INVALID")?,
+                args["versionId"].as_str().ok_or("COMMAND_INVALID")?,
+            )?;
+            Ok(Value::Null)
+        }
         "mutate_asset_library" => Ok(json!(asset_library::mutate(
             db,
             actor,
@@ -829,7 +841,14 @@ fn invoke_with_search(
             |tx, asset, version| fixture::pin_image(tx, root, project, asset, version)
         )?)),
         "mutate_character_arcs" => Ok(json!(crate::character_arcs::mutate(db, actor, decode!())?)),
-        "read_curve_evidence" => Ok(json!(crate::curves::evidence::load(db,project,document,work_id,args["seriesId"].as_str().ok_or("COMMAND_INVALID")?,args["characterId"].as_str())?)),
+        "read_curve_evidence" => Ok(json!(crate::curves::evidence::load(
+            db,
+            project,
+            document,
+            work_id,
+            args["seriesId"].as_str().ok_or("COMMAND_INVALID")?,
+            args["characterId"].as_str()
+        )?)),
         "read_curves" => Ok(json!(crate::curves::read(db, project, document, work_id)?)),
         "mutate_curves" => Ok(json!(crate::curves::mutate(
             db,
@@ -897,6 +916,29 @@ fn chromium_playback_transport() {
         crate::asset_library::fixture::Picker::playback(),
         |_, _, _, _| {},
         |_, _, _, _| {},
+    );
+}
+
+#[test]
+#[ignore = "interactive synthetic transport driven by node tests/studio-asset-restore.mjs"]
+fn chromium_asset_restore_transport() {
+    run_chromium_transport(
+        crate::asset_library::fixture::Picker::for_restore(),
+        |_, _, _, _| {},
+        |path, project, _, _| {
+            let db = connect(path);
+            let (versions, available, restores, references): (i64, i64, i64, i64) = db.query_row(
+                "SELECT
+                    (SELECT count(*) FROM asset_library_versions WHERE project_id=?1),
+                    (SELECT count(*) FROM assets WHERE project_id=?1 AND availability_status='available'),
+                    (SELECT count(*) FROM edit_operations WHERE project_id=?1 AND operation_type='asset.restore_file'
+                        AND target_type='asset_version' AND target_id=(SELECT id FROM asset_library_versions WHERE project_id=?1 AND version_no=1)),
+                    (SELECT count(*) FROM image_maps WHERE project_id=?1 AND asset_version_id=(SELECT id FROM asset_library_versions WHERE project_id=?1 AND version_no=1))",
+                [project],
+                |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
+            ).unwrap();
+            assert_eq!((versions, available, restores, references), (2, 2, 1, 1));
+        },
     );
 }
 

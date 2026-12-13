@@ -52,6 +52,26 @@ impl Project {
         Ok(result)
     }
 
+    pub(crate) fn restore_asset_file(
+        &mut self,
+        request: &asset_library::restore::Request,
+        source: &Selected,
+    ) -> Result<Graph, String> {
+        if request.project_id != self.id() {
+            return Err("COMMAND_PERMISSION_DENIED".into());
+        }
+        self.verify()?;
+        let result = asset_library::restore::selected(
+            &mut self.db,
+            &self.directory,
+            &self.binding.actor,
+            request,
+            source,
+        )?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        Ok(result)
+    }
+
     pub(crate) fn preview_asset_image(
         &self,
         asset: &str,

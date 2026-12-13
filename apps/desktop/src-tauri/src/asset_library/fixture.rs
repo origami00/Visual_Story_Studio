@@ -31,6 +31,7 @@ const PLAYBACK: [Fixture; 4] = [
     ),
     ("合成说明.txt", "合成天色记录。\n".as_bytes()),
 ];
+const RESTORE: [Fixture; 4] = [IMAGES[0], IMAGES[1], IMAGES[1], IMAGES[0]];
 
 pub(crate) struct Picker {
     files: &'static [Fixture],
@@ -54,6 +55,13 @@ impl Picker {
             files: &PLAYBACK,
             next: 0,
             selection: None,
+        }
+    }
+
+    pub(crate) fn for_restore() -> Self {
+        Self {
+            files: &RESTORE,
+            ..Self::default()
         }
     }
 
@@ -119,9 +127,55 @@ impl Picker {
             })
         }
     }
+
+    pub(crate) fn restore(
+        &self,
+        db: &mut Connection,
+        root: &Path,
+        actor: &str,
+        request: &restore::Request,
+    ) -> Result<Graph, String> {
+        let (token, index) = self.selection.as_ref().ok_or(INVALID)?;
+        require(token == &request.token, INVALID)?;
+        #[cfg(windows)]
+        {
+            let (name, bytes) = self.files[*index];
+            let source = tempfile::tempdir().unwrap();
+            let name = source.path().join(name);
+            std::fs::write(&name, bytes).unwrap();
+            let guard = crate::folder::FolderGuard::open(root)?;
+            restore::selected(db, &guard, actor, request, &Selected::open(name)?)
+        }
+        #[cfg(not(windows))]
+        {
+            use std::io::{ErrorKind, Write};
+            let (_, bytes) = self.files[*index];
+            restore::restore(db, actor, request, |file| {
+                require(
+                    file.size == bytes.len() as i64
+                        && file.sha256 == format!("{:x}", Sha256::digest(bytes)),
+                    restore::SOURCE_MISMATCH,
+                )?;
+                match std::fs::File::create_new(root.join(fixture_path(file)?)) {
+                    Ok(mut out) => {
+                        out.write_all(bytes).unwrap();
+                        out.sync_all().unwrap();
+                    }
+                    Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                    Err(_) => return Err(UNAVAILABLE.into()),
+                }
+                verify(root, file).map_err(|code| {
+                    if code == CHANGED {
+                        restore::TARGET_OCCUPIED.into()
+                    } else {
+                        code
+                    }
+                })
+            })
+        }
+    }
 }
 
-#[cfg(not(windows))]
 fn fixture_path(file: &Physical) -> Result<&str, String> {
     require(
         ids::valid_id(&file.id)
@@ -142,12 +196,30 @@ fn fixture_path(file: &Physical) -> Result<&str, String> {
 
 #[cfg(not(windows))]
 fn checked(root: &Path, file: &Physical) -> Result<Vec<u8>, String> {
-    let bytes = std::fs::read(root.join(fixture_path(file)?)).map_err(|_| INVALID)?;
+    let bytes = std::fs::read(root.join(fixture_path(file)?)).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            MISSING
+        } else {
+            UNAVAILABLE
+        }
+    })?;
     require(
         bytes.len() as i64 == file.size && format!("{:x}", Sha256::digest(&bytes)) == file.sha256,
         CHANGED,
     )?;
     Ok(bytes)
+}
+
+pub(crate) fn simulate_missing(
+    db: &Connection,
+    root: &Path,
+    project: &str,
+    asset: &str,
+    version: &str,
+) -> Result<(), String> {
+    let (_, file) = storage::resolve(db, project, asset, Some(version))?;
+    let path = root.join(fixture_path(&file)?);
+    std::fs::remove_file(path).map_err(|_| UNAVAILABLE.into())
 }
 
 pub(crate) fn verify(root: &Path, file: &Physical) -> Result<(), String> {

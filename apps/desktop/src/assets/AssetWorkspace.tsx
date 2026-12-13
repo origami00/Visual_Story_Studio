@@ -57,28 +57,31 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
     const used = new Set(library.references.map(r=>r.assetId))
     const inWork = new Set(library.references.filter(r=>(r.targetType==='work' && r.targetId===workId) ||
       (r.targetType==='document' && r.targetId===documentId)).map(r=>r.assetId))
+    const needsCheck = new Set(library.versions.filter(v=>v.availability!=='available').map(v=>v.assetId))
     const search=query.trim().toLocaleLowerCase()
     return library.assets.filter(asset=>(!type || typeName(asset)===typeNames[type]) &&
       (!search || [asset.title,asset.fileName,asset.description].some(s=>s.toLocaleLowerCase().includes(search))) &&
-      (!filter || (filter==='work' ? inWork.has(asset.id) : filter==='unused' ? !used.has(asset.id) : asset.availability!=='available')))
+      (!filter || (filter==='work' ? inWork.has(asset.id) : filter==='unused' ? !used.has(asset.id) : needsCheck.has(asset.id))))
   },[library,query,type,filter,workId,documentId])
   const currentVersions = useMemo(() => new Map(library?.versions.filter(v=>v.current).map(v=>[v.assetId,v])), [library])
   const selected = matches.find(a=>a.id===selectedId) ?? matches[0]
   const version = library?.versions.find(v=>v.assetId===selected?.id && v.id===versionId) ??
     library?.versions.find(v=>v.assetId===selected?.id && v.current)
   const ready=!!library && !readError && !loading && !picking && !copying
-  async function chooseFile(assetId:string|null,key?:string) {
+  async function chooseFile(destination:{kind:'import';assetId:string|null;key?:string} |
+    {kind:'restoreFile';assetId:string;versionId:string}) {
     if (!ready || pickerLock.current || editor) return
     pickerLock.current=true
     setPicking(true);setPickerError('');setNotice('');notify.current?.(true)
     let retained=false
+    const key=destination.kind==='import' ? destination.key : undefined
     try {
       const choice = key ? await selectAssetRecovery(projectId,key) : await pickAssetFile(projectId)
       if (!choice) return
       heldTokens.current.add(choice.token)
       if (!mounted.current) { release(choice.token);return }
       retained=true
-      setEditor({kind:'import',choice,assetId})
+      setEditor({...destination,choice})
     } catch {
       if (mounted.current) setPickerError(key?'该项目副本已变化、已登记或无法核验。请重新扫描。':'无法选择文件。请重新打开文件选择器。')
     } finally {
@@ -114,7 +117,7 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
     }
   }
   function dismiss() {
-    if (editor?.kind==='import') release(editor.choice.token)
+    if (editor?.kind==='import' || editor?.kind==='restoreFile') release(editor.choice.token)
     setEditor(null)
   }
   function select(id:string) { setAsset(id);setVersion('');setNotice('') }
@@ -126,6 +129,12 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
       setAsset(snapshot.selectedAssetId);setVersion(snapshot.selectedVersionId)
       const reused = library?.versions.some(v=>v.id===snapshot.selectedVersionId)
       setNotice(reused?'已复用项目中的文件版本':'已导入项目')
+    } else if (action.kind==='restoreFile') {
+      clearFilters()
+      setAsset(action.assetId);setVersion(action.versionId)
+      const restored=snapshot.versions.find(v=>v.assetId===action.assetId && v.id===action.versionId)
+      setNotice(restored?.availability==='available' ? '已恢复固定版本 v'+restored.version :
+        '恢复记录已确认。请核验该版本的当前文件状态。')
     } else if (action.kind==='verifyAsset') {
       const checked = snapshot.versions.find(v=>v.assetId===action.id && (action.versionId ? v.id===action.versionId : v.current))
       const status = checked?.availability ?? snapshot.assets.find(a=>a.id===action.id)?.availability
@@ -149,7 +158,7 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
     {pickerError && <p className="ev-load-error" role="alert">{pickerError}</p>}
     {library && <div className="asset-body"><section className="asset-album" aria-label="项目相册">
       <div className="ev-heading"><h3><Icon name="grid"/>项目相册</h3><button type="button" disabled={!ready} onClick={()=>setRecovery(true)}>找回未登记素材</button><button type="button" className="ev-primary"
-        disabled={!ready} onClick={()=>void chooseFile(null)}><Icon name="plus" size={14}/>导入素材</button></div>
+        disabled={!ready} onClick={()=>void chooseFile({kind:'import',assetId:null})}><Icon name="plus" size={14}/>导入素材</button></div>
       <div className="asset-filterbar"><label className="ev-search"><Icon name="search" size={14}/>
         <input aria-label="搜索资产" placeholder="搜索标题、文件名或说明" value={query} onChange={e=>setQuery(e.target.value)}/></label>
         <select aria-label="按资产类型筛选" value={type} onChange={e=>setType(e.target.value)}><option value="">所有类型</option>
@@ -173,11 +182,12 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
         <h3>{library.assets.length?'没有匹配的资产':'项目相册为空'}</h3>
         {library.assets.length?<button type="button" onClick={clearFilters}>清除筛选</button>:<p>导入本机图片、视频、音频或附件后，即可查看来源并关联作品。</p>}</div>}
     </section>{selected && <AssetInspector key={selected.id} projectId={projectId} library={library} asset={selected} version={version}
-      selectVersion={setVersion} workId={workId} ready={ready} addVersion={()=>void chooseFile(selected.id)}
+      selectVersion={setVersion} workId={workId} ready={ready} addVersion={()=>void chooseFile({kind:'import',assetId:selected.id})}
+      restoreVersion={id=>void chooseFile({kind:'restoreFile',assetId:selected.id,versionId:id})}
       copyAttachment={()=>void copyAttachment()}
       edit={action=>{if(ready){setNotice('');setEditor(action)}}}/>}</div>}
     {recovery && <AssetRecovery projectId={projectId} close={()=>setRecovery(false)}
-      choose={key=>{setRecovery(false);void chooseFile(null,key)}}/>}
+      choose={key=>{setRecovery(false);void chooseFile({kind:'import',assetId:null,key})}}/>}
     {editor && library && <AssetEditor initial={editor} chosenVersion={version?.id} library={library} projectId={projectId} documentId={documentId} workId={workId}
       onDirtyChange={onDirtyChange} dismiss={dismiss} saved={saved} refresh={setLibrary}/>}
   </section>
