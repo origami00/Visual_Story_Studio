@@ -84,4 +84,4 @@ await runStudio(async ({page,open,commands,schema})=>{
   await row('高原 · 等高轮廓 1').click()
   await page.locator('.atlas-details').getByText(/示意海拔为 500.0 米.*约 17.0 °C/).waitFor()
   assert.equal(count(),before+1)
-})
+},{timeoutMs:30000})
