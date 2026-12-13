@@ -1,0 +1,77 @@
+.tl-shell { --tl-accent: var(--green) }
+.tl-symbol { color: var(--tl-accent) }
+.tl-tree { overflow: auto; min-height: 0; margin: 1px -4px }
+.tl-tree button {
+  width: 100%; justify-content: flex-start; text-align: left; padding: 8px; gap: 9px; border-left: 2px solid transparent;
+}
+.tl-tree button[aria-pressed=true] { background: var(--select); color: var(--on-blue); border-left-color: var(--ring) }
+.tl-tree button b, .tl-tree button small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tl-tree button span { min-width: 0 }
+.tl-tree button[aria-pressed=true] small { color: inherit }
+.tl-mobile-line { display: none }
+.tl-title, .tl-metadata, .tl-tabs, .tl-route, .tl-trip-info, .tl-loop h4, .tl-member-tools {
+  display: flex; align-items: center; gap: 7px;
+}
+.tl-title, .tl-trip-info { justify-content: space-between }
+.tl-title h2 { font-size: clamp(20px,2.3cqw,30px); overflow-wrap: anywhere; line-height: 1.35; margin: 3px 0 }
+.tl-title small { color: var(--tl-accent); font-weight: 600 }
+.tl-title > div { min-width: 0 }
+.tl-metadata { margin-top: 4px; flex-wrap: wrap; color: var(--soft); font-size: 12px }
+.tl-metadata span { padding: 2px 6px; background: var(--panel); border-radius: 3px }
+.tl-metadata button { color: var(--ring) }
+.tl-detail .tl-desc { margin-top: 8px; max-height: 8em; overflow-y: auto; white-space: pre-wrap; user-select: text; overflow-wrap: anywhere }
+.tl-tabs { border-bottom: 1px solid var(--rule); margin-top: 18px; gap: 2px; overflow-x: auto }
+.tl-tabs button { font-size: 13px; color: var(--soft); padding: 7px 10px; border-radius: 3px 3px 0 0 }
+.tl-tabs button[aria-pressed=true] { color: var(--strong); background: var(--panel); box-shadow: inset 0 -2px var(--tl-accent) }
+.tl-content { padding: 14px 0 }
+.tl-content .tl-hint { margin: 5px 0 12px; color: var(--soft); font-size: 12px }
+.tl-content .tl-empty { padding: 18px; border: 1px dashed var(--rule); border-radius: 5px; color: var(--soft) }
+.tl-axis, .tl-unplaced, .tl-trip, .tl-edge, .tl-loop { margin-block: 10px; border: 1px solid var(--rule); background: var(--panel); border-radius: 5px }
+.tl-axis-head, .tl-position { display: grid; grid-template-columns: minmax(90px,1.1fr) minmax(70px,2fr) minmax(56px,.6fr); gap: 12px; align-items: center }
+.tl-axis-head { padding: 7px 12px; border-bottom: 1px solid var(--rule); background: var(--input) }
+.tl-axis-head b { color: var(--tl-accent); overflow-wrap: anywhere; font-size: 12px }
+.tl-axis-head span { grid-column: 2/-1; color: var(--soft); text-align: right; font: 11px var(--mono) }
+.tl-axis button.tl-position { display: grid; width: 100%; text-align: left; padding: 8px 12px; border-radius: 0; white-space: normal }
+.tl-mark-label { min-width: 0; overflow-wrap: anywhere }
+.tl-mark-label strong, .tl-mark-label small, .tl-stop span, .tl-stop small, .tl-stop b, .tl-loop li small { display: block }
+.tl-axis-rail { height: 6px; background: var(--rule); position: relative; border-radius: 3px }
+.tl-axis-rail i { position: absolute; top: 0; display: block; height: 6px; background: var(--tl-accent); min-width: 1px }
+.tl-axis-rail i::before { content: ''; display: block; position: absolute; top: -2px; left: -4px; height: 9px; width: 9px; border-radius: 50%; background: var(--tl-accent) }
+.tl-axis-value { text-align: right; overflow-wrap: anywhere; font: 12px var(--mono); color: var(--soft) }
+.tl-unplaced { padding: 9px 10px }
+.tl-unplaced h4, .tl-loop h4 { margin: 0; font-size: 13px }
+.tl-unplaced button { justify-content: flex-start; flex-wrap: wrap; width: 100%; text-align: left; overflow-wrap: anywhere; white-space: normal }
+.tl-unplaced button > span { color: var(--soft) }
+.tl-shell button.tl-edge { display: grid; width: 100%; justify-content: stretch; text-align: left; padding: 10px 12px; white-space: normal }
+.tl-route, .tl-trip-axis { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 10px }
+.tl-route b { overflow-wrap: anywhere }
+.tl-route-verb, .tl-arrow-link { color: var(--tl-accent); display: inline-flex; align-items: center; gap: 4px }
+.tl-edge-scope { color: var(--soft); font-size: 11px }
+.tl-trip, .tl-loop { padding: 11px 13px }
+.tl-trip .tl-stop { display: block; text-align: left; background: var(--input); border: 1px solid var(--rule); padding: 7px 10px; min-width: 0; white-space: normal; overflow-wrap: anywhere }
+.tl-stop span { color: var(--soft); font-size: 11px }
+.tl-trip-info { font-size: 12px; color: var(--soft); margin-top: 6px; overflow-wrap: anywhere }
+.tl-trip p, .tl-loop p, .tl-edge small { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text }
+.tl-loop ol { display: flex; align-items: center; flex-wrap: wrap; padding: 0; margin: 9px 0 0; list-style: none; gap: 8px }
+.tl-loop li { display: inline-flex; align-items: flex-start; gap: 7px; padding: 4px 7px; background: var(--input); border: 1px solid var(--rule); border-radius: 3px; overflow-wrap: anywhere }
+.tl-loop li > span { font: 11px var(--mono); color: var(--tl-accent); margin-top: 3px }
+.tl-dialog { width: min(550px,calc(100vw - 24px)) }
+.tl-endpoints { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+.tl-endpoint { min-width: 0; display: grid; gap: 6px; border: 1px solid var(--rule); padding: 8px; border-radius: 4px }
+.tl-member { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; gap: 6px; align-items: end }
+.tl-member-tools { gap: 0 }
+@container (max-width:700px) {
+  .tl-tree { display: none }
+  .tl-mobile-line { display: block }
+  .tl-library { align-items: end }
+  .tl-tabs { margin-top: 10px }
+  .tl-tabs button { padding: 7px }
+  .tl-content { padding-top: 10px }
+  .tl-axis-head, .tl-position { gap: 7px; grid-template-columns: minmax(70px,1fr) minmax(44px,1fr) minmax(34px,.6fr) }
+}
+@media (max-width: 460px) {
+  .tl-dialog { padding: 12px }
+  .tl-endpoints { gap: 5px }
+  .tl-endpoint { padding: 5px }
+  .tl-member-tools { flex-direction: column }
+}
