@@ -1,7 +1,8 @@
+import type {CommandId} from './commandSettings/registry'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, type IconName } from './Icons'
 
-export type Action = { label: string; icon: IconName; execute: () => void; key?: string; disabled?: boolean; separate?: boolean; checked?: boolean }
+export type Action = { command?: CommandId; label: string; icon: IconName; execute: () => void; key?: string; disabled?: boolean; separate?: boolean; checked?: boolean }
 
 export function Dialog({ title,children,close,busy,error }: {
   title:string;children:ReactNode;close:()=>void;busy:boolean;error?:string
@@ -69,7 +70,10 @@ export function CommandList({ commands, close }: {commands:Action[];close:()=>vo
   const [query,change] = useState('')
   const [index,set] = useState(0)
   const root = useRef<HTMLDivElement>(null)
-  const matches = commands.filter(a=> !a.disabled && (a.label + ' ' + (a.key || '')).toLowerCase().includes(query.toLowerCase().trim()))
+  const needle=query.trim().toLowerCase()
+  const shortcut=needle.replace(/(?<=\w)\s*\+\s*(?=\w)/g,' ')
+  const matches=commands.filter(a=>!a.disabled&&(a.label.toLowerCase().includes(needle)||
+    !!a.key&&a.key.toLowerCase().includes(shortcut)))
   function choose(a:Action) { close(); a.execute() }
   useLayoutEffect(() => { root.current?.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'}) },[index])
   return <>
@@ -77,8 +81,8 @@ export function CommandList({ commands, close }: {commands:Action[];close:()=>vo
       <Icon name="search"/>
       <input aria-label="查找命令" value={query} onChange={e=>{change(e.target.value);set(0)}}
         onKeyDown={e=>{
-          if(e.nativeEvent.isComposing || !matches.length) return
-          if(e.key==='Enter') { e.preventDefault(); choose(matches[index]) }
+          if(e.nativeEvent.isComposing || e.keyCode===229 || !matches.length) return
+          if(e.key==='Enter') { e.preventDefault(); if(!e.repeat&&matches[index])choose(matches[index]) }
           if(e.key==='ArrowDown' || e.key==='ArrowUp') {
             e.preventDefault(); set((index+(e.key==='ArrowDown'?1:-1)+matches.length)%matches.length)
           }
@@ -114,6 +118,8 @@ export function Help() {
       ['Alt + Shift + F','专注写作'],
       ['Ctrl + Space','最大化鼠标所在区域或还原'],
       ['F3 / Ctrl + K','搜索命令'],
+      ['帮助 → 自定义常用命令','配置附加快捷键、底部工具栏和右键菜单'],
+      ['Shift + F10','焦点位于底部常用工具时打开命令菜单'],
       ['拖动分隔线','调整相邻区域的大小'],
       ['从区域角落拖动','向内拆分，跨越边界合并'],
       ['Esc','取消当前操作或退出专注'],

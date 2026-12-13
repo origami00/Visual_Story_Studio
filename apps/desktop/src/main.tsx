@@ -36,6 +36,9 @@ import type { SearchMode, SearchNavigationTarget, SearchNavigator } from './sear
 import { selectProse,selectEntity } from './search/locate'
 import {prepareLocation,type PreparedLocation} from './search/prepareLocation'
 import './studio.css'
+import {CommandBar,useBindings} from './commandSettings/CommandBar'
+import {actionsFor,bindingFor,withBindings} from './commandSettings/registry'
+const CommandSettings=deferredDialog('自定义常用命令',()=>import('./commandSettings/CommandSettings').then(m=>m.CommandSettings))
 
 const StudioSearchDialog=deferredDialog('项目搜索',()=>import('./search/StudioSearchDialog').then(m=>m.StudioSearchDialog))
 
@@ -54,6 +57,7 @@ const titles = {project:'新建项目',work:'新建作品',commands:'搜索命�
 function Studio() {
   const writer = useWriter()
   const { project, work, chapter, busy, ready, error, saving, blockedExit } = writer
+  const bindings=useBindings()
   const [prefs, set] = usePreferences()
   const [popup,show] = useState<Popup>()
   const [focus, solo] = useState(false)
@@ -151,14 +155,14 @@ function Studio() {
   const creativeDraft = !draft ? project?.creativeDrafts?.[0] : undefined
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = !!documentUtility || !!creativeDraft || annotations.visible || promptTasks.visible || writingStats.visible || workSearch || !!projectSearch || searchDestination?.kind==='story' || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
+  const modal = bindings.customizing || !!documentUtility || !!creativeDraft || annotations.visible || promptTasks.visible || writingStats.visible || workSearch || !!projectSearch || searchDestination?.kind==='story' || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
   useWorkspaceLocation(async request=>{
     if (request.projectId!==project?.id || modal || busy || script || variantPanel || assembly || advanced || inspection || writer.composing.current) return false
     const {workId,documentId,chapterId}=request.target
     return writer.selectWorkspaceTarget(request.projectId,workId,documentId,chapterId,()=>windowsApi.validateLocate(request),enterChapter)
   })
   function showWorkCenter() {
-    if (busy || modal || writer.composing.current || !project) return
+    if (busy || (modal && popup!=='commands') || writer.composing.current || !project) return
     void writer.enterOverview(() => { setSearchDestination(undefined);search(false); solo(false); browse(true) })
   }
   function openProjectCenter() {
@@ -221,7 +225,7 @@ function Studio() {
     writer.markHistoryDialog(false)
   },[project?.id])
   function closeSearchStory(){setSearchDestination(undefined);writer.markPlanningDialog(false);activateEditor()}
-  function returnSearchOrigin(){if(!project||!searchOrigin||project.id!==searchOrigin.projectId||busy||modal||writer.composing.current)return;void writer.navigateDocument(async()=>({project:await native.refreshProject(project.id),documentId:searchOrigin.documentId,chapterId:searchOrigin.chapterId}),()=>{setSearchDestination(undefined);browse(false);activateEditor()})}
+  function returnSearchOrigin(){if(!project||!searchOrigin||project.id!==searchOrigin.projectId||busy||modal&&popup!=='commands'||writer.composing.current)return;void writer.navigateDocument(async()=>({project:await native.refreshProject(project.id),documentId:searchOrigin.documentId,chapterId:searchOrigin.chapterId}),()=>{setSearchDestination(undefined);browse(false);activateEditor()})}
   function openStory() {
     if (!work || busy || writer.composing.current || (popup !== 'commands' && modal)) return
     void writer.openPlanning(() => {
@@ -401,16 +405,16 @@ function Studio() {
   useEffect(()=>{ if(!blockedExit) askDiscard(false) },[blockedExit])
 
   const documents: Action[] = [
-    {label:'生成提示任务',icon:'document',execute:()=>requestAnimationFrame(()=>promptTasks.open('create')),disabled:!work||overview},
+    {command:'writing.prompt' as const,label:'生成提示任务',icon:'document',execute:()=>requestAnimationFrame(()=>promptTasks.open('create')),disabled:!work||overview},
     ...(workManuscripts.length>1 ? workManuscripts.map((item,index)=>({
       label:'小说文稿 · '+item.title+(workManuscripts.some((x,i)=>i!==index && x.title===item.title)?' · '+(index+1):''),
       icon:'document' as const, checked:item.documentId===work?.documentId, execute:()=>visit(item.documentId),
     })) : []),
-    {label:'本章扩展',icon:'layers',execute:()=>openDocumentUtility('extensions')},
+    {command:'writing.extensions' as const,label:'本章扩展',icon:'layers',execute:()=>openDocumentUtility('extensions')},
     {label:'从文件导入剧本',icon:'folderOpen',execute:()=>openDocumentUtility('exchange')},
-    {label:'高级版本',icon:'history',execute:editAdvanced,disabled:!chapter},
-    {label:'正文变体',icon:'layers',execute:editVariants},
-    {label:'跨版本组稿',icon:'document',execute:editAssembly},
+    {command:'writing.merge' as const,label:'高级版本',icon:'history',execute:editAdvanced,disabled:!chapter},
+    {command:'writing.variants' as const,label:'正文变体',icon:'layers',execute:editVariants},
+    {command:'writing.assembly' as const,label:'跨版本组稿',icon:'document',execute:editAssembly},
     {label:'新建剧本',icon:'filePlus',execute:()=>editScript()},
     ...workScripts.map((item,index)=>({
       label:'打开剧本 · '+item.title+(workScripts.some((x,i)=>i!==index && x.title===item.title)?' · '+(index+1):''),
@@ -422,18 +426,18 @@ function Studio() {
     ...(!project ? [
       {label:'管理扩展',icon:'layers' as const,execute:()=>openDocumentUtility('extensions'),disabled:!ready},
       {label:'打开项目',icon:'folderOpen' as const,key:'Ctrl O',execute:()=>void writer.open(native.open),disabled:!ready},
-      {label:'本机项目中心',icon:'layers' as const,execute:openProjectCenter,disabled:!ready},
+      {command:'library.center' as const,label:'本机项目中心',icon:'layers' as const,execute:openProjectCenter,disabled:!ready},
     ] : []),
     ...(work ? [
       {label:'保存正文',icon:'save' as const,key:'Ctrl S',execute:()=>void writer.saveNow(), separate:true},
-      {label:'创建命名版本',icon:'tag' as const,key:'Ctrl Alt S',execute:()=>historyAction('name')},
-      {label:'导出作品',icon:'download' as const,key:'Ctrl Shift E',execute:showExport},
+      {command:'writing.nameVersion' as const,label:'创建命名版本',icon:'tag' as const,key:'Ctrl Alt S',execute:()=>historyAction('name')},
+      {command:'writing.export' as const,label:'导出作品',icon:'download' as const,key:'Ctrl Shift E',execute:showExport},
       {label:'另存本章副本',icon:'download' as const,key:'Ctrl Shift S',execute:()=>void writer.exportDraft()},
     ] : []),
     ...(project ? [
-      {label:'作品管理',icon:'layers' as const,execute:showWorkCenter},
-      ...(work?[{label:storyTools.relations,icon:'graph' as const,execute:()=>void writer.enterStory('relations')}]:[]),
-      {label:'项目备份与恢复',icon:'download' as const,execute:()=>void writer.prepareBackups()},
+      {command:'project.works' as const,label:'作品管理',icon:'layers' as const,execute:showWorkCenter},
+      ...(work?[{command:'project.relations' as const,label:storyTools.relations,icon:'graph' as const,execute:()=>void writer.enterStory('relations')}]:[]),
+      {command:'project.backups' as const,label:'项目备份与恢复',icon:'download' as const,execute:()=>void writer.prepareBackups()},
     ] : []),
     ...(project ? [{label:'关闭项目',icon:'folder' as const, separate:true, execute:leaveProject}] : []),
     {label:'退出 vss',icon:'close',key:'Alt F4',execute:()=>void native.requestExit().catch(e=>writer.fail(explain(e))),separate:true},
@@ -452,46 +456,59 @@ function Studio() {
       key:'Ctrl Alt Z',execute:confirmStructure,disabled:!writer.undo,separate:true},
   ]
   const story:Action[]=[
-    {label:'故事骨架',icon:'layers',execute:openStory,disabled:!work},
-    {label:storyTools.cast,icon:'people',execute:()=>void writer.enterStory('cast')},
-    {label:storyTools.lore,icon:'world',execute:()=>void writer.enterStory('lore')},
-    {label:storyTools.events,icon:'graph',execute:()=>void writer.enterStory('events')},
-    {label:storyTools.arcs,icon:'people',execute:()=>void writer.enterStory('arcs')},
-    {label:storyTools.curves,icon:'curve',execute:()=>void writer.enterStory('curves')},
-    {label:storyTools.diagnostics,icon:'graph',execute:()=>void writer.enterStory('diagnostics')},
-    {label:storyTools.timelines,icon:'clockLine',execute:()=>void writer.enterStory('timelines')},
+    {command:'story.structure' as const,label:'故事骨架',icon:'layers',execute:openStory,disabled:!work},
+    {command:'story.cast' as const,label:storyTools.cast,icon:'people',execute:()=>void writer.enterStory('cast')},
+    {command:'story.lore' as const,label:storyTools.lore,icon:'world',execute:()=>void writer.enterStory('lore')},
+    {command:'story.events' as const,label:storyTools.events,icon:'graph',execute:()=>void writer.enterStory('events')},
+    {command:'story.arcs' as const,label:storyTools.arcs,icon:'people',execute:()=>void writer.enterStory('arcs')},
+    {command:'story.curves' as const,label:storyTools.curves,icon:'curve',execute:()=>void writer.enterStory('curves')},
+    {command:'story.diagnostics' as const,label:storyTools.diagnostics,icon:'graph',execute:()=>void writer.enterStory('diagnostics')},
+    {command:'story.timelines' as const,label:storyTools.timelines,icon:'clockLine',execute:()=>void writer.enterStory('timelines')},
   ]
   const visual:Action[]=[
-    {label:storyTools.assets,icon:'image',execute:()=>void writer.enterStory('assets')},
-    {label:storyTools.boards,icon:'grid',execute:()=>void writer.enterStory('boards')},
-    {label:storyTools.shots,icon:'film',execute:()=>void writer.enterStory('shots')},
-    {label:storyTools.maps,icon:'map',execute:()=>void writer.enterStory('maps')},
-    {label:storyTools.atlas,icon:'map',execute:()=>void writer.enterStory('atlas')},
+    {command:'visual.assets' as const,label:storyTools.assets,icon:'image',execute:()=>void writer.enterStory('assets')},
+    {command:'visual.boards' as const,label:storyTools.boards,icon:'grid',execute:()=>void writer.enterStory('boards')},
+    {command:'visual.shots' as const,label:storyTools.shots,icon:'film',execute:()=>void writer.enterStory('shots')},
+    {command:'visual.maps' as const,label:storyTools.maps,icon:'map',execute:()=>void writer.enterStory('maps')},
+    {command:'visual.atlas' as const,label:storyTools.atlas,icon:'map',execute:()=>void writer.enterStory('atlas')},
   ]
   const view:Action[]=[
-    {label:'辅助窗口',icon:'layers',execute:()=>{
+    {command:'workspace.windows' as const,label:'辅助窗口',icon:'layers',execute:()=>{
       if (project && work && chapter && !busy && !writer.composing.current && (!modal || popup==='commands')) showWorkspace(true)
     },disabled:!project || !work || !chapter},
-    {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work},
-    {label:'在正文中查找',icon:'search',key:'Ctrl F',execute:()=>findInText(true),disabled:!work},
-    {label:'书签与批注',icon:'tag',execute:()=>requestAnimationFrame(annotations.open),disabled:!work||overview},
-    {label:'提示任务记录',icon:'document',execute:()=>requestAnimationFrame(()=>promptTasks.open('review')),disabled:!work||overview},
-    {label:'写作统计',icon:'book',execute:()=>requestAnimationFrame(writingStats.open),disabled:!work},
+    {command:'writing.focus' as const,label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work},
+    {command:'writing.find' as const,label:'在正文中查找',icon:'search',key:'Ctrl F',execute:()=>findInText(true),disabled:!work},
+    {command:'writing.annotation' as const,label:'书签与批注',icon:'tag',execute:()=>requestAnimationFrame(annotations.open),disabled:!work||overview},
+    {command:'writing.promptHistory' as const,label:'提示任务记录',icon:'document',execute:()=>requestAnimationFrame(()=>promptTasks.open('review')),disabled:!work||overview},
+    {command:'writing.stats' as const,label:'写作统计',icon:'book',execute:()=>requestAnimationFrame(writingStats.open),disabled:!work},
     {label:'返回搜索前文档',icon:'chevronLeft',execute:returnSearchOrigin,disabled:!searchOrigin||searchOrigin.projectId!==project?.id},
-    {label:'项目搜索与引用',icon:'search',execute:()=>openProjectSearch('literal'),disabled:!work},
-    {label:'跨作品与世界关系检索',icon:'search',execute:()=>openProjectSearch('semantic'),disabled:!work},
-    {label:'跨章节查找与替换',icon:'search',execute:openWorkSearch,disabled:!work},
+    {command:'project.search' as const,label:'项目搜索与引用',icon:'search',execute:()=>openProjectSearch('literal'),disabled:!work},
+    {command:'project.semantic' as const,label:'跨作品与世界关系检索',icon:'search',execute:()=>openProjectSearch('semantic'),disabled:!work},
+    {command:'writing.search' as const,label:'跨章节查找与替换',icon:'search',execute:openWorkSearch,disabled:!work},
     {label:'增大字号',icon:'plus',key:'Ctrl +',execute:()=>set({font:limit(prefs.font+1,14,30)}),disabled:!work||prefs.font>=30,separate:true},
     {label:'减小字号',icon:'minus',key:'Ctrl −',execute:()=>set({font:limit(prefs.font-1,14,30)}),disabled:!work||prefs.font<=14},
-    {label:prefs.light?'切换深色主题':'切换浅色主题',icon:prefs.light?'moon':'sun',execute:()=>set({light:!prefs.light})},
+    {command:'app.appearance' as const,label:prefs.light?'切换深色主题':'切换浅色主题',icon:prefs.light?'moon':'sun',execute:()=>set({light:!prefs.light})},
     {label:'恢复默认布局',icon:'reset',execute:()=>open('reset'),disabled:!work,separate:true},
-    {label:'版本历史',icon:'history',key:'Ctrl H',execute:()=>historyAction('toggle'),checked:historyVisible&&!overview,disabled:!work},
+    {command:'writing.history' as const,label:'版本历史',icon:'history',key:'Ctrl H',execute:()=>historyAction('toggle'),checked:historyVisible&&!overview,disabled:!work},
   ]
+  function customize(){
+    if(busy||!ready||writer.composing.current||modal&&popup!=='commands')return
+    writer.markHistoryDialog(true)
+    bindings.show(true)
+  }
+  function finishCustomizing(){
+    bindings.show(false)
+    writer.markHistoryDialog(false)
+  }
   const help:Action[]=[
-    {label:'搜索命令',icon:'search',key:'F3',execute:()=>open('commands')},
-    {label:'操作与快捷键',icon:'keyboard',key:'F1',execute:()=>open('help')},
+    {command:'app.commands' as const,label:'搜索命令',icon:'search',key:'F3',execute:()=>open('commands')},
+    {command:'app.help' as const,label:'操作与快捷键',icon:'keyboard',key:'F1',execute:()=>open('help')},
+    {label:'自定义常用命令',icon:'keyboard',execute:customize,disabled:!ready},
   ]
-  const commandList:Action[]=[...file,...(work?[...chapterActions,...documents,...story,...visual]:[]),...view,help[1]]
+  const commandList:Action[]=[...file,...(work?[...chapterActions,...documents,...story,...visual]:[]),...view,help[1],help[2]]
+  const present=(actions:Action[])=>withBindings(actions,bindings.profile.settings)
+  const activeCommands=actionsFor(present([...commandList,help[0]]),
+    !project?'项目库':!work?'项目':overview?'总览':'正文')
   useEffect(()=>{
     // Native dialogs and menus can stop bubbling. A browser reload may not
     // discard the manuscript or a pending version name in any of them.
@@ -510,6 +527,10 @@ function Studio() {
       }
       if (script || modal || busy || !ready || composing ||
         document.querySelector('dialog[open]') || (e.target as HTMLElement)?.closest?.('.menu-list')) return
+      if(!(e.target as HTMLElement)?.closest?.('input,select,textarea:not(.prose),[contenteditable],.desk-menu')){
+        const extra=bindingFor(e,bindings.profile.settings,activeCommands)
+        if(extra){e.preventDefault();extra.execute();return}
+      }
       let execute:(()=>void)|undefined
       if (code==='F1') execute=help[1].execute
       if (code==='F3' || (e.ctrlKey && code==='KeyK')) execute=help[0].execute
@@ -605,13 +626,13 @@ function Studio() {
       <button className="brand" aria-label="项目库" title={project?'关闭当前项目并返回项目库':'项目库'}
         onClick={()=>project?leaveProject():void writer.refreshLibrary()} disabled={!!busy}>
         <Mark/><b>vss</b></button>
-      <Menu title="文件" commands={file} busy={!!busy}/>
-      {work && <Menu title="章节" commands={chapterActions} busy={!!busy}/>}
-      {work && <Menu title="文稿" commands={documents} busy={!!busy}/>}
-      {work && <Menu title="故事" commands={story} busy={!!busy}/>}
-      {work && <Menu title="视觉" commands={visual} busy={!!busy}/>}
-      <Menu title="视图" commands={view} busy={!!busy}/>
-      <Menu title="帮助" commands={help} busy={!!busy}/>
+      <Menu title="文件" commands={present(file)} busy={!!busy}/>
+      {work && <Menu title="章节" commands={present(chapterActions)} busy={!!busy}/>}
+      {work && <Menu title="文稿" commands={present(documents)} busy={!!busy}/>}
+      {work && <Menu title="故事" commands={present(story)} busy={!!busy}/>}
+      {work && <Menu title="视觉" commands={present(visual)} busy={!!busy}/>}
+      <Menu title="视图" commands={present(view)} busy={!!busy}/>
+      <Menu title="帮助" commands={present(help)} busy={!!busy}/>
       {project && <nav aria-label="工作区">
         <button aria-pressed={overview || !work} onClick={showWorkCenter} disabled={!!busy}><Icon name="layers" size={14}/>总览</button>
         <button aria-pressed={!!work && !overview} onClick={()=>work?activateEditor():create()}><Icon name="pen" size={14}/>写作</button>
@@ -662,6 +683,8 @@ function Studio() {
       <Icon name="warning"/><span>{error}</span><button aria-label="关闭错误提示" onClick={writer.clearError}><Icon name="close"/></button>
     </div>}
     <footer>
+      {!focus&&<CommandBar active={activeCommands} settings={bindings.profile.settings} blocked={modal||!!busy||!ready}
+        warning={bindings.profile.problem} customize={customize}/>}
       {focus && <button onClick={focusWriting} aria-label="退出专注模式"><Icon name="unfocus" size={14}/>退出专注</button>}
       {busy || writer.message ? <span className="foot-message" role="status" title={busy||writer.message}>{busy || writer.message}</span> :
         work ? <div className="hints"><Icon name="mouse" size={14}/><kbd>Ctrl Shift N</kbd>新建章节<span>·</span><kbd>F2</kbd>重命名<span>·</span>右键 区域菜单</div> :
@@ -711,6 +734,7 @@ function Studio() {
     {project && writer.backups && <BackupDialog project={project} onClose={writer.closeBackups} closeNotice={writer.message}/>}
     {writer.exporting && project && work && chapter && <ExportDialog projectId={project.id}
       work={work} currentId={chapter.id} closeNotice={writer.message} onClose={writer.finishExport}/>}
+    {bindings.customizing&&<CommandSettings onClose={finishCustomizing} profile={bindings.profile} install={bindings.install}/>}
     {promptTasks.dialog}
     {annotations.dialog}
     {writingStats.dialog}
@@ -736,7 +760,7 @@ function Studio() {
     {popup && <Dialog key={popup} title={titles[popup]} close={dismiss} error={blockedExit?'':error} busy={!!busy || !!blockedExit}>
       {popup==='project' && <NewProject writer={writer} cancel={dismiss} created={()=>show('work')}/>}
       {popup==='work' && <NewWork writer={writer} cancel={dismiss} created={()=>{dismiss();search(false);activateEditor()}}/>}
-      {popup==='commands' && <CommandList commands={commandList} close={dismiss}/>}
+      {popup==='commands' && <CommandList commands={present(commandList)} close={dismiss}/>}
       {popup==='help' && <Help/>}
       {popup==='reset' && <>
         <p>恢复默认三区布局、字号和配色。作品和正文会保留。</p>

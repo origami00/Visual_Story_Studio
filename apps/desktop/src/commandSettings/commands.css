@@ -1,0 +1,51 @@
+.cmd-bar{display:flex;align-items:center;gap:2px;flex:none;position:relative}
+.cmd-bar>button[aria-expanded=true]{background:var(--raised)}
+.studio .cmd-bar .cmd-pop{bottom:calc(100% + 5px);top:auto;max-height:calc(100dvh - 54px);max-width:calc(100vw - 24px);overflow:auto}
+.studio .cmd-pop button.menu-item{height:30px;padding-inline:9px;justify-content:flex-start}
+.cmd-dialog{background:var(--panel);color:var(--ink);width:min(824px,96vw);height:min(610px,94dvh);
+  max-width:none;max-height:none;border:1px solid var(--rule);box-shadow:0 14px 54px var(--shadow);
+  border-radius:8px;overflow:hidden;flex-direction:column;padding:0;margin:auto}
+.cmd-dialog[open]{display:flex}
+.cmd-dialog::backdrop{background:#0006}
+.cmd-dialog h2,.cmd-dialog h3{font-size:15px;margin:0;font-weight:600}
+.cmd-dialog p{line-height:1.6;color:var(--soft);overflow-wrap:anywhere}
+.cmd-dialog button:not(.tool),.cmd-dialog input[type=search],.cmd-dialog select{border-radius:4px;padding:6px 10px}
+.cmd-dialog select,.cmd-dialog input[type=search]{border:1px solid var(--rule);background:var(--input);height:32px}
+.cmd-dialog button:not(.tool){background:var(--bar)}
+.cmd-dialog button:enabled:hover{background:var(--hover);color:var(--strong)}
+.cmd-dialog button[aria-pressed=true],.cmd-dialog button.cmd-save{background:var(--select);color:var(--on-blue)}
+.cmd-dialog button[aria-pressed=true] small{color:inherit}
+.cmd-heading,.cmd-bottom,.cmd-line,.cmd-assignment,.cmd-move,.cmd-chips,.cmd-source label{
+  display:flex;align-items:center;gap:8px}
+.cmd-heading{border-bottom:1px solid var(--line);padding:10px 12px 10px 16px}
+.cmd-bottom{border-top:1px solid var(--line);padding:12px 16px;flex-wrap:wrap}
+.cmd-body{display:grid;grid-template-columns:minmax(220px,36%) minmax(0,1fr);min-height:0;flex:1}
+.cmd-source,.cmd-detail{min-height:0;min-width:0;display:flex;flex-direction:column;gap:12px;padding:16px}
+.cmd-detail{overflow:auto;background:var(--canvas);border-left:1px solid var(--line)}
+.cmd-source input[type=checkbox]{margin:0;accent-color:var(--blue)}
+.cmd-entries{display:flex;flex-direction:column;gap:2px;min-height:0;overflow:auto}
+.cmd-dialog .cmd-entries button{justify-content:space-between;flex:none;min-height:35px;background:transparent}
+.cmd-dialog .cmd-entries button[aria-pressed=true]{background:var(--select)}
+.cmd-entries span{text-overflow:ellipsis;overflow:hidden}
+.cmd-line{justify-content:space-between;flex-wrap:wrap}
+.cmd-line small{margin-left:10px}
+.cmd-collection,.cmd-assignment{border-top:1px solid var(--rule);padding-top:12px}
+.cmd-assignment label{display:flex;gap:10px;align-items:center;flex:1;flex-wrap:wrap}
+.cmd-assignment select{flex:1;min-width:132px}
+.cmd-collection{display:flex;flex-direction:column;gap:10px}
+.cmd-chips,.cmd-move,.cmd-assignment{flex-wrap:wrap}
+.cmd-dialog .cmd-chips button,.cmd-dialog .cmd-move button{padding:4px 8px;font-size:12px}
+.cmd-dialog .cmd-move button{background:transparent;border:1px solid var(--rule)}
+.cmd-dialog .cmd-alert{background:var(--top);color:var(--orange);padding:9px 16px}
+@media(max-width:620px){
+  .cmd-body{display:flex;flex-direction:column;overflow:auto}
+  .cmd-source{flex:none;height:206px;padding:12px;gap:8px}
+  .cmd-detail{flex:none;border-left:none;border-top:1px solid var(--line);padding:12px}
+  .cmd-bottom{padding:8px;gap:5px}
+  .cmd-bottom span[role=status]{flex-basis:100%}
+  .cmd-dialog .cmd-bottom button{padding:6px}
+}
+@media(max-width:820px){
+  .studio .cmd-bar>button{width:22px}
+  .studio .cmd-bar{gap:0}
+}
