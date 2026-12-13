@@ -237,3 +237,78 @@ fn work_bound_arc_versions_and_receipts_roll_back_and_retry_atomically() {
         .unwrap();
     assert_eq!(counts, (4, 4));
 }
+
+#[test]
+fn cross_work_arc_reference_pins_identity_version_fields_and_receipt() {
+    let mut db = fixture();
+    let source = id();
+    let target = id();
+    let first = mutate(
+        &mut db,
+        ACTOR,
+        &request(0, WORK2, DOCUMENT2, put_arc(&source, "旧灯塔")),
+    )
+    .unwrap();
+    let history_id = json!(first.arc_history)[0]["id"].clone();
+    mutate(
+        &mut db,
+        ACTOR,
+        &request(1, WORK2, DOCUMENT2, put_arc(&source, "新灯塔")),
+    )
+    .unwrap();
+    let mut action = put_arc(&target, "旧灯塔");
+    action["arc"]["initialState"] = json!("本作独立起点");
+    action["reference"] = json!({"workId":WORK2,"arcId":source,"historyId":history_id,"version":1,"headVersion":2,"fields":["finalState"]});
+    for (key, value, code) in [
+        ("arcId", json!(id()), "ARC_REFERENCE_CHANGED"),
+        ("workId", json!(WORK), SCOPE),
+        ("historyId", json!(id()), "ARC_REFERENCE_CHANGED"),
+        ("headVersion", json!(1), "ARC_REFERENCE_CHANGED"),
+        ("fields", json!(["characterId"]), INVALID),
+        ("fields", json!(["finalState", "finalState"]), INVALID),
+        ("fields", json!(["initialState"]), "ARC_REFERENCE_CHANGED"),
+    ] {
+        let mut invalid = action.clone();
+        invalid["reference"][key] = value;
+        check_error(
+            mutate(&mut db, ACTOR, &request(2, WORK, DOCUMENT, invalid)),
+            code,
+        );
+    }
+    let mut wrong_person = action.clone();
+    wrong_person["arc"]["characterId"] = json!(OTHER_CHARACTER);
+    check_error(
+        mutate(&mut db, ACTOR, &request(2, WORK, DOCUMENT, wrong_person)),
+        "ARC_REFERENCE_CHANGED",
+    );
+    check_error(
+        mutate(&mut db, ACTOR, &request(2, WORK, DOCUMENT2, action.clone())),
+        SCOPE,
+    );
+    let command = request(2, WORK, DOCUMENT, action.clone());
+    let out = mutate(&mut db, ACTOR, &command).unwrap();
+    assert_eq!(out.arcs[0]["finalState"], "旧灯塔");
+    assert_eq!(out.arcs[0]["initialState"], "本作独立起点");
+    assert_eq!(json!(out.arc_history)[0]["reference"], action["reference"]);
+    assert_eq!(
+        read(&db, PROJECT, WORK2).unwrap().arcs[0]["finalState"],
+        "新灯塔"
+    );
+    mutate(
+        &mut db,
+        ACTOR,
+        &request(3, WORK2, DOCUMENT2, json!({"kind":"removeArc","id":source})),
+    )
+    .unwrap();
+    assert_eq!(
+        mutate(&mut db, ACTOR, &command).unwrap().arcs[0]["version"],
+        1
+    );
+    check_error(
+        mutate(&mut db, ACTOR, &request(4, WORK, DOCUMENT, action)),
+        "ARC_REFERENCE_CHANGED",
+    );
+    let graph = read(&db, PROJECT, WORK).unwrap();
+    assert_eq!(graph.arc_history.len(), 1);
+    assert!(graph.changes.is_empty());
+}

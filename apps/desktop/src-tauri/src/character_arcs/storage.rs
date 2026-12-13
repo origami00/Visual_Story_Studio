@@ -22,6 +22,8 @@ pub(super) struct ArcVersion {
     created_at: i64,
     action: String,
     arc: Arc,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reference: Option<ArcReference>,
 }
 
 pub(super) fn check_work(
@@ -101,14 +103,19 @@ pub(super) fn graph(db: &Connection, project: &str, work: &str) -> Result<Graph,
         changes:rows(db,&format!("SELECT {CHANGE_JSON} FROM state_changes WHERE project_id=?1 ORDER BY created_at,id"),[project])?,
         arcs:rows(db,&format!("SELECT {ARC_JSON} FROM character_arcs WHERE project_id=?1 AND work_id=?2
             AND deleted_at IS NULL ORDER BY character_id,id"),params![project,work])?,
-        arc_history:history(db,project,work)?,
+        arc_history:history(db,project,work,None)?,
     })
 }
 
-fn history(db: &Connection, project: &str, work: &str) -> Result<Vec<ArcVersion>, String> {
+fn history(
+    db: &Connection,
+    project: &str,
+    work: &str,
+    only_id: Option<&str>,
+) -> Result<Vec<ArcVersion>, String> {
     let mut statement=db.prepare_cached(
         "SELECT r.id,r.subject_id,r.revision_number,r.created_at,r.operation_summary,r.snapshot_json,r.snapshot_hash,
-            EXISTS(SELECT 1 FROM edit_operations o
+            (SELECT coalesce(json_extract(o.operation_data_json,'$.arcReference'),'null') FROM edit_operations o
              JOIN command_receipts c ON c.operation_id=o.id AND c.command_id=o.command_id
                AND c.environment_id=o.environment_id AND c.project_id=o.project_id AND c.transaction_id=o.transaction_id
                AND c.session_id=o.session_id AND c.operation_group_id=o.operation_group_id AND c.command_type=o.operation_type
@@ -118,10 +125,10 @@ fn history(db: &Connection, project: &str, work: &str) -> Result<Vec<ArcVersion>
                AND o.operation_type=CASE WHEN r.operation_summary='removed' THEN 'character_arc.remove' ELSE 'character_arc.put' END
                AND json_extract(c.result_json,'$.entity_id')=r.subject_id)
          FROM revisions r JOIN character_arcs a ON a.id=r.subject_id AND a.project_id=r.project_id
-         WHERE r.subject_type='character_arc' AND r.project_id=?1 AND a.work_id=?2 AND r.environment_id='development'
+         WHERE r.subject_type='character_arc' AND r.project_id=?1 AND a.work_id=?2 AND r.environment_id='development' AND (?3 IS NULL OR r.id=?3)
          ORDER BY r.created_at DESC,r.subject_id,r.revision_number DESC").map_err(save::sql_error)?;
     let mut records = statement
-        .query(params![project, work])
+        .query(params![project, work, only_id])
         .map_err(save::sql_error)?;
     let mut versions = Vec::new();
     while let Some(row) = records.next().map_err(save::sql_error)? {
@@ -136,10 +143,11 @@ fn history(db: &Connection, project: &str, work: &str) -> Result<Vec<ArcVersion>
         let action: String = row.get(4).map_err(save::sql_error)?;
         let raw: String = row.get(5).map_err(save::sql_error)?;
         let digest: String = row.get(6).map_err(save::sql_error)?;
-        let linked: bool = row.get(7).map_err(save::sql_error)?;
+        let recorded: Option<String> = row.get(7).map_err(save::sql_error)?;
+        let reference: Option<ArcReference> =
+            serde_json::from_str(recorded.as_deref().ok_or(HISTORY)?).map_err(|_| HISTORY)?;
         require(
-            linked
-                && matches!(action.as_str(), "created" | "edited" | "removed")
+            matches!(action.as_str(), "created" | "edited" | "removed")
                 && format!("{:x}", Sha256::digest(raw.as_bytes())) == digest,
             HISTORY,
         )?;
@@ -152,6 +160,7 @@ fn history(db: &Connection, project: &str, work: &str) -> Result<Vec<ArcVersion>
             created_at,
             action,
             arc,
+            reference,
         });
     }
     Ok(versions)
@@ -352,6 +361,61 @@ fn active_arc(db: &Connection, project: &str, work: &str, id: &str) -> Result<Va
     .unwrap_or(Value::Null))
 }
 
+fn verify_reference(
+    db: &Connection,
+    project: &str,
+    work: &str,
+    arc: &Arc,
+    reference: &ArcReference,
+) -> Result<(), String> {
+    const STALE: &str = "ARC_REFERENCE_CHANGED";
+    require(
+        reference.work_id != work
+            && reference.arc_id != arc.id
+            && [&reference.work_id, &reference.arc_id, &reference.history_id]
+                .into_iter()
+                .all(|id| ids::valid_id(id))
+            && !reference.fields.is_empty()
+            && reference.fields.len() <= 6
+            && reference.version > 0
+            && reference.head_version >= reference.version,
+        SCOPE,
+    )?;
+    check_work(db, project, &reference.work_id, None)?;
+    require(exists(db,"SELECT EXISTS(SELECT 1 FROM character_arcs
+       WHERE id=?1 AND project_id=?2 AND work_id=?3 AND character_id=?4 AND revision=?5 AND deleted_at IS NULL)",
+       params![reference.arc_id,project,reference.work_id,arc.character_id,reference.head_version])?, STALE)?;
+    let version = history(db, project, &reference.work_id, Some(&reference.history_id))?
+        .pop()
+        .ok_or(STALE)?;
+    require(
+        version.arc_id == reference.arc_id
+            && version.arc.character_id == arc.character_id
+            && version.version == reference.version
+            && version.action != "removed",
+        STALE,
+    )?;
+    let source = json!(version.arc);
+    let target = json!(arc);
+    let mut seen = std::collections::HashSet::new();
+    for key in &reference.fields {
+        require(
+            matches!(
+                key.as_str(),
+                "arcType"
+                    | "initialState"
+                    | "coreBelief"
+                    | "centralConflict"
+                    | "transformationDirection"
+                    | "finalState"
+            ) && seen.insert(key),
+            INVALID,
+        )?;
+        require(source[key] == target[key], STALE)?;
+    }
+    Ok(())
+}
+
 fn put_arc(
     db: &Connection,
     project: &str,
@@ -465,7 +529,10 @@ pub(super) fn apply(
             Ok((before, Value::Null))
         }
         Action::AppendChange { change } => Ok((Value::Null, append(db, project, change, now)?)),
-        Action::PutArc { arc } => {
+        Action::PutArc { arc, reference } => {
+            if let Some(reference) = reference {
+                verify_reference(db, project, work, arc, reference)?;
+            }
             let before = active_arc(db, project, work, &arc.id)?;
             put_arc(db, project, work, arc, &before, now)?;
             let after = active_arc(db, project, work, &arc.id)?;
