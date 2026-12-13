@@ -1,0 +1,33 @@
+// UI-AT-13: real Device UI + browser Storage/locks + interrupted page lifetime.
+// No project, native window restore, physical filesystem bytes or power-loss claim.
+import assert from 'node:assert/strict'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {createServer,normalizePath} from 'vite'
+import {chromium} from 'playwright'
+import {chromiumExecutable,finishStudioCleanup} from './studio-native.mjs'
+const root=fileURLToPath(new URL('../',import.meta.url)),key='vss.writer.areas.v2',pending='vss.writer.areas.pending.v1',index='vss.writer.areas.preserved.index.v1'
+const original=' \r\n'+JSON.stringify({layout_schema_version:2,revision:17,layouts:{active:{id:'pair',axis:'x',ratio:.47,first:{id:'script',kind:'script'},second:{id:'preview',kind:'preview'}},previous:null,templates:[{name:'原模板',layout:{id:'script',kind:'script'}}]}},null,2)+'\r\n'
+const body='这段当前未保存的正文，不会被布局恢复回滚。🎬'
+const fixture=`
+ import{useRef,useState}from'react';import{createRoot}from'react-dom/client';import{Desk}from'./Desk';import{Manuscript}from'./Manuscript';import{LayoutStore,presets}from'./layoutTemplates';import'./studio.css';
+ if(!localStorage.getItem('${key}'))localStorage.setItem('${key}',${JSON.stringify(original)});
+ window.restores=[];window.stageInterrupted=()=>{const s=new LayoutStore();window.pendingLayout=s.write({...s.initial,active:presets[2].layout},()=>new Promise(()=>{}));};
+ window.loadedLayout=new LayoutStore();const noop=()=>{};function App(){const[value,setValue]=useState(${JSON.stringify(body)}),field=useRef(null);return<div className="studio"><Desk focus={false} blocked={false} resetKey={0} history={{handled:noop,reportVisible:noop}} render={(kind,id,toolbar)=>!toolbar&&kind==='script'?<Manuscript id="synthetic" view={1} fontSize={16} value={value} field={field} onChange={setValue} onComposition={noop} onCursor={noop}/>:null}/></div>}createRoot(document.getElementById('root')).render(<App/>);
+`
+let server,browser,failed=false
+try{
+ server=await createServer({root,configFile:false,logLevel:'error',server:{host:'127.0.0.1',port:0,hmr:false,watch:null},plugins:[{name:'layout-recovery-fixture',enforce:'pre',load(id){if(id===normalizePath(join(root,'src/main.tsx')))return fixture}}]});await server.listen();const url='http://127.0.0.1:'+server.httpServer.address().port+'/'
+ browser=await chromium.launch({headless:true,executablePath:chromiumExecutable()});const context=await browser.newContext({viewport:{width:1280,height:800}}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(15000);await page.goto(url);const editor=page.getByRole('textbox',{name:'正文',exact:true});await editor.waitFor();await editor.fill(body+'（正在工作）');const draft=await editor.inputValue(),handle=await editor.elementHandle()
+ const parent=page.getByRole('dialog',{name:'布局模板',exact:true}),dialog=page.getByRole('dialog',{name:'布局恢复与诊断',exact:true}),button=(scope,name)=>scope.getByRole('button',{name,exact:true}),raw=()=>page.evaluate(k=>localStorage.getItem(k),key)
+ async function open(){await button(page,'正文区域操作').click();await page.getByRole('menuitem',{name:'布局模板',exact:true}).click();await parent.waitFor();await button(parent,'布局恢复与诊断').click();await dialog.waitFor()}
+ async function close(){await button(dialog,'返回本机布局').click();await dialog.waitFor({state:'hidden'});await button(parent,'关闭').click();await parent.waitFor({state:'hidden'})}
+ async function unchanged(){assert.equal(await editor.inputValue(),draft);assert.equal(await editor.evaluate((el,old)=>el===old,handle),true);assert.deepEqual(await page.evaluate(()=>window.restores),[])}
+ const writer=await context.newPage();await writer.goto(url);await writer.locator('textarea.prose').waitFor();await writer.evaluate(()=>window.stageInterrupted());await writer.waitForFunction(k=>localStorage.getItem(k)!==null,pending);const attempted=await raw(),intent=await page.evaluate(k=>localStorage.getItem(k),pending);assert.notEqual(attempted,original);await writer.close()
+ await open();await dialog.getByText(/上次辅助窗口恢复中断或未确认/).waitFor();await dialog.getByLabel('布局恢复方案',{exact:true}).selectOption('previous');assert.equal(await button(dialog,'确认保全并恢复配置').isDisabled(),true);await dialog.getByRole('checkbox').check();await button(dialog,'确认保全并恢复配置').click();await dialog.getByRole('status').filter({hasText:'保全副本已核对'}).waitFor();assert.equal(await raw(),original);assert.equal(await page.evaluate(k=>localStorage.getItem(k),pending),null)
+ const backups=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).entries,index),first=backups[0];assert.equal(first.complete,true);assert.equal(await page.evaluate(k=>localStorage.getItem(k),'vss.writer.areas.preserved.'+first.id+'.primary'),attempted);assert.equal(await page.evaluate(k=>localStorage.getItem(k),'vss.writer.areas.preserved.'+first.id+'.intent'),intent);await unchanged();await close()
+ const reopened=await context.newPage();await reopened.goto(url);await reopened.locator('textarea.prose').waitFor();assert.equal(await reopened.evaluate(()=>window.loadedLayout.warning),undefined);assert.equal(await reopened.evaluate(()=>window.loadedLayout.initial.templates[0].name),'原模板');await reopened.close()
+ const corrupt=JSON.stringify({layout_schema_version:2,revision:21,layouts:{active:{id:'script',kind:'bad-role'},previous:null,templates:[]}});await page.evaluate(([k,v])=>localStorage.setItem(k,v),[key,corrupt]);await open();await dialog.getByLabel('布局恢复方案',{exact:true}).selectOption('safe');await dialog.getByLabel('恢复配置预览').waitFor();await dialog.getByRole('checkbox').check();await button(dialog,'确认保全并恢复配置').click();await dialog.getByRole('status').filter({hasText:'保全副本已核对'}).waitFor();const repaired=JSON.parse(await raw());assert.equal(repaired.revision,22);assert.equal(repaired.layouts.templates.length,0);await unchanged();await close()
+ const future=JSON.stringify({layout_schema_version:99,revision:200,layouts:{secret:'synthetic future state'}});await page.evaluate(([k,v])=>localStorage.setItem(k,v),[key,future]);await open();assert.equal(await dialog.getByLabel('布局恢复方案').count(),0);await dialog.getByRole('checkbox').check();assert.equal(await button(dialog,'确认保全并恢复配置').isDisabled(),true);await button(dialog,'仅保全原配置').click();await dialog.getByRole('status').filter({hasText:'保全副本已核对'}).waitFor();assert.equal(await raw(),future);await unchanged();await close()
+ assert.deepEqual(errors,[]);console.log('Passed UI-AT-13 Chromium: interrupted page, exact preservation, confirmed repair, reopen, future refusal and live draft unchanged')
+}catch(error){failed=true;throw error}finally{await finishStudioCleanup([()=>browser?.close(),()=>server?.close()],failed)}

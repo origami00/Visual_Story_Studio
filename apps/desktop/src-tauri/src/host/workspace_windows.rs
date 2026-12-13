@@ -4,6 +4,7 @@ use crate::{
     ids,
     manuscripts::{Chapter, Work},
     project::ProjectView,
+    workspace_geometry::{Area, Frame, PLACEMENT_SCALE, candidates},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -19,7 +20,6 @@ use tauri::{
 
 const PREFIX: &str = "vss-workspace-";
 const MAX_SLOTS: usize = 3;
-const PLACEMENT_SCALE: u16 = 10_000;
 const DENIED: &str = "辅助窗口与当前项目的绑定已失效。";
 const INVALID: &str = "辅助窗口的面板或章节不可用。";
 
@@ -417,102 +417,128 @@ fn pane(view: &ProjectView, spec: &Spec, light: bool) -> Result<Pane, String> {
     })
 }
 
-fn placement_coordinate(
-    origin: i32,
-    extent: u32,
-    size: u32,
-    index: usize,
-    fraction: Option<u16>,
-) -> i32 {
-    let available = i64::from(extent.saturating_sub(size));
-    let offset = fraction.map_or_else(
-        || (available / 2 + index as i64 * 38).clamp(0, available),
-        |fraction| available * i64::from(fraction) / i64::from(PLACEMENT_SCALE),
-    );
-    i32::try_from(i64::from(origin) + offset).unwrap_or(i32::MAX)
+const NOT_VISIBLE: &str = "未能确认辅助窗口完整可见。请检查显示器和缩放，再试一次。";
+const NO_SNAPSHOT: &str = "无法确认所有辅助窗口的位置。请将窗口移回屏幕后刷新，原布局已保留。";
+
+fn work_area(monitor: &tauri::Monitor) -> Area {
+    let area = monitor.work_area();
+    Area {
+        origin: [area.position.x, area.position.y],
+        size: [area.size.width, area.size.height],
+        scale: monitor.scale_factor(),
+    }
 }
 
-fn place(window: &WebviewWindow, main: &Window, index: usize, placement: Option<Placement>) {
+fn frame(window: &WebviewWindow) -> Option<Frame> {
+    let position = window.outer_position().ok()?;
+    let outer = window.outer_size().ok()?;
+    let client = window.inner_size().ok()?;
+    Some(Frame {
+        position: [position.x, position.y],
+        outer: [outer.width, outer.height],
+        client: [client.width, client.height],
+    })
+}
+
+fn areas(main: &Window, prefer_other: bool, index: usize) -> Vec<Area> {
     let Ok(monitors) = main.available_monitors() else {
-        return;
+        return Vec::new();
     };
-    let current = main.current_monitor().ok().flatten().and_then(|reported| {
-        monitors
-            .iter()
-            .find(|monitor| monitor.position() == reported.position())
-    });
-    let other = monitors
-        .iter()
-        .find(|monitor| current.is_some_and(|home| home.position() != monitor.position()));
-    let chosen = other
-        .filter(|_| placement.is_none_or(|hint| hint.prefer_other))
-        .or(current)
-        .or(monitors.first());
-    let Some(monitor) = chosen else { return };
-    let area = monitor.work_area();
-    if let (Ok(inner), Ok(outer)) = (window.inner_size(), window.outer_size()) {
-        let scale = monitor.scale_factor();
-        let logical = |value: u16| (f64::from(value) * scale).round() as u32;
-        let client_limit = |extent: u32, outer: u32, inner: u32| {
-            extent.saturating_sub(outer.saturating_sub(inner)).max(1)
-        };
-        let size = PhysicalSize::new(
-            placement
-                .map_or(inner.width, |hint| logical(hint.width))
-                .min(client_limit(area.size.width, outer.width, inner.width)),
-            placement
-                .map_or(inner.height, |hint| logical(hint.height))
-                .min(client_limit(area.size.height, outer.height, inner.height)),
-        );
-        if size != inner {
-            let _ = window.set_size(size);
+    let areas = monitors.iter().map(work_area).collect::<Vec<_>>();
+    let home = main
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| main.primary_monitor().ok().flatten());
+    candidates(&areas, home.as_ref().map(work_area), prefer_other, index)
+}
+
+fn visible_in(window: &WebviewWindow, area: Area) -> bool {
+    window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .as_ref()
+        .map(work_area)
+        == Some(area)
+        && frame(window).is_some_and(|actual| area.contains(actual))
+}
+
+fn place_in(
+    window: &WebviewWindow,
+    area: Area,
+    index: usize,
+    logical: [u32; 2],
+    anchor: Option<[u16; 2]>,
+) -> Option<()> {
+    // Crossing a mixed-DPI boundary changes the non-client frame. Re-read
+    // decorations after the move and verify the resulting physical bounds.
+    for _ in 0..2 {
+        let before = frame(window)?;
+        let plan = area.fit(before, logical, index, anchor)?;
+        if plan.client != before.client {
+            window
+                .set_size(PhysicalSize::new(plan.client[0], plan.client[1]))
+                .ok()?;
+        }
+        window
+            .set_position(PhysicalPosition::new(plan.position[0], plan.position[1]))
+            .ok()?;
+        let actual = frame(window)?;
+        if area.fit(actual, logical, index, anchor)? == plan
+            && actual.client == plan.client
+            && visible_in(window, area)
+        {
+            return Some(());
         }
     }
-    let Ok(size) = window.outer_size() else {
-        return;
+    // Some drivers quantize the client size or offset by a pixel. A fully
+    // reachable window is still preferable to discarding the user's layout.
+    visible_in(window, area).then_some(())
+}
+
+fn place(
+    window: &WebviewWindow,
+    main: &Window,
+    index: usize,
+    placement: Option<Placement>,
+    recover: bool,
+) -> Result<Area, String> {
+    let logical = match placement {
+        Some(hint) => [u32::from(hint.width), u32::from(hint.height)],
+        None => frame(window)
+            .and_then(|f| f.logical(window.scale_factor().ok()?))
+            .ok_or(NOT_VISIBLE)?,
     };
-    let x = placement_coordinate(
-        area.position.x,
-        area.size.width,
-        size.width,
-        index,
-        placement.map(|hint| hint.x),
-    );
-    let y = placement_coordinate(
-        area.position.y,
-        area.size.height,
-        size.height,
-        index,
-        placement.map(|hint| hint.y),
-    );
-    let _ = window.set_position(PhysicalPosition::new(x, y));
+    let anchor = placement.map(|p| [p.x, p.y]);
+    let prefer_other = !recover && placement.is_none_or(|hint| hint.prefer_other);
+    areas(main, prefer_other, index)
+        .into_iter()
+        .find(|area| place_in(window, *area, index, logical, anchor).is_some())
+        .ok_or_else(|| NOT_VISIBLE.into())
 }
 
 fn device_placement(window: &WebviewWindow, main: &Window) -> Option<Placement> {
+    // A minimized HWND can report the sentinel -32000 instead of a display
+    // position. Do not collapse it onto a corner and overwrite the last save.
+    if window.is_minimized().ok()? {
+        return None;
+    }
     let monitor = window.current_monitor().ok().flatten()?;
-    let area = monitor.work_area();
-    let pos = window.outer_position().ok()?;
-    let outer = window.outer_size().ok()?;
-    let inner = window.inner_size().ok()?;
-    let scale = monitor.scale_factor();
-    let fraction = |position: i32, origin: i32, extent: u32, window: u32| {
-        let max = i64::from(extent.saturating_sub(window)).max(1);
-        let offset = (i64::from(position) - i64::from(origin)).clamp(0, max);
-        (offset * i64::from(PLACEMENT_SCALE) / max) as u16
-    };
-    let logical = |value: u32, min: u16, max: u16| {
-        ((f64::from(value) / scale).round() as u16).clamp(min, max)
-    };
+    let area = work_area(&monitor);
+    let actual = frame(window)?;
+    let [x, y] = area.relative(actual)?;
+    let [width, height] = actual.logical(area.scale)?;
     Some(Placement {
         prefer_other: main
             .current_monitor()
             .ok()
             .flatten()
             .is_some_and(|home| home.position() != monitor.position()),
-        x: fraction(pos.x, area.position.x, area.size.width, outer.width),
-        y: fraction(pos.y, area.position.y, area.size.height, outer.height),
-        width: logical(inner.width, 420, 3840),
-        height: logical(inner.height, 320, 2160),
+        x,
+        y,
+        width: width.clamp(420, 3840) as u16,
+        height: height.clamp(320, 2160) as u16,
     })
 }
 
@@ -573,6 +599,7 @@ pub(crate) async fn workspace_open_slots(
             .saturating_sub(opening.labels.len())
     };
     let create = (|| {
+        let mut targets = Vec::with_capacity(opening.labels.len());
         for (index, label) in opening.labels.iter().enumerate() {
             let slot = windows.slot(label)?;
             let width = if slot.spec.role == Role::Reference {
@@ -603,20 +630,24 @@ pub(crate) async fn workspace_open_slots(
             .on_new_window(|_, _| NewWindowResponse::Deny)
             .build()
             .map_err(|_| "无法创建辅助窗口，当前工作台保持打开。")?;
-            place(
+            targets.push(place(
                 &secondary,
                 &window,
                 initial_index + index,
                 slot.spec.placement,
-            );
+                false,
+            )?);
         }
         directory.verify()?;
-        for label in &opening.labels {
+        for (label, target) in opening.labels.iter().zip(targets) {
             windows.slot(label)?;
-            app.get_webview_window(label)
-                .ok_or(DENIED)?
+            let secondary = app.get_webview_window(label).ok_or(DENIED)?;
+            secondary
                 .show()
                 .map_err(|_| "无法显示辅助窗口，当前工作台保持打开。")?;
+            if !visible_in(&secondary, target) {
+                return Err(NOT_VISIBLE.into());
+            }
         }
         Ok::<(), String>(())
     })();
@@ -661,14 +692,14 @@ pub(crate) async fn workspace_list_slots(
             windows.snapshot(&project_id)
         })
         .await?;
-    Ok(specs
+    specs
         .into_iter()
-        .filter_map(|(label, mut spec)| {
-            let secondary = app.get_webview_window(&label)?;
-            spec.placement = device_placement(&secondary, &window);
-            Some(spec)
+        .map(|(label, mut spec)| {
+            let secondary = app.get_webview_window(&label).ok_or(NO_SNAPSHOT)?;
+            spec.placement = Some(device_placement(&secondary, &window).ok_or(NO_SNAPSHOT)?);
+            Ok(spec)
         })
-        .collect())
+        .collect()
 }
 
 #[tauri::command]
@@ -681,18 +712,34 @@ pub(crate) async fn workspace_reveal_slots(
 ) -> Result<(), String> {
     owner(&window)?;
     let windows = windows.inner().clone();
-    let labels = desktop
+    let shared = windows.clone();
+    let binding = project_id.clone();
+    let slots = desktop
         .run(move |state| {
-            state.active(&project_id)?;
-            Ok(windows.project_labels(Some(&project_id)))
+            state.active(&binding)?;
+            shared.snapshot(&binding)
         })
         .await?;
-    for (index, label) in labels.iter().enumerate() {
-        if let Some(secondary) = app.get_webview_window(label) {
-            secondary.unminimize().map_err(|_| DENIED)?;
-            place(&secondary, &window, index, None);
-            secondary.show().map_err(|_| DENIED)?;
-        }
+    if slots.is_empty() {
+        return Err("当前没有可找回的辅助窗口，请刷新。".into());
+    }
+    let mut incomplete = false;
+    for (index, (label, _)) in slots.iter().enumerate() {
+        // One missing or closing window must not prevent recovery of its siblings.
+        let recovered = (|| {
+            let secondary = app.get_webview_window(label)?;
+            secondary.unminimize().ok()?;
+            if secondary.is_maximized().ok()? {
+                secondary.unmaximize().ok()?;
+            }
+            let target = place(&secondary, &window, index, None, true).ok()?;
+            secondary.show().ok()?;
+            visible_in(&secondary, target).then_some(())
+        })();
+        incomplete |= recovered.is_none();
+    }
+    if incomplete || windows.snapshot(&project_id)? != slots {
+        return Err(NOT_VISIBLE.into());
     }
     Ok(())
 }
@@ -993,22 +1040,5 @@ mod tests {
         state.remove(&previous);
         drop(empty);
         assert!(state.snapshot(&project).unwrap().is_empty());
-    }
-
-    #[test]
-    fn placement_projects_into_a_smaller_or_negatively_positioned_work_area() {
-        assert_eq!(
-            placement_coordinate(-1280, 1280, 620, 0, Some(PLACEMENT_SCALE)),
-            -620
-        );
-        assert_eq!(
-            placement_coordinate(0, 800, 620, 2, Some(PLACEMENT_SCALE)),
-            180
-        );
-        assert_eq!(
-            placement_coordinate(0, 620, 900, 2, Some(PLACEMENT_SCALE)),
-            0
-        );
-        assert_eq!(placement_coordinate(-50, 700, 620, 2, None), 30);
     }
 }

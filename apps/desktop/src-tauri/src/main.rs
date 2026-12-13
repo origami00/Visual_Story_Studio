@@ -87,6 +87,7 @@ mod studio_tests;
 mod timelines;
 mod variants;
 mod work_relations;
+mod workspace_geometry;
 mod worldbook;
 mod writing_activity;
 
