@@ -54,6 +54,7 @@ export interface EventRequest {
 
 export interface EventWorkspaceProps {
   initialEventId?: string
+  initialData?:EventGraph
   initialUsageId?:string
   initialUsageKind?:'eventPresentation'|'incitingIncident'
   projectId: string

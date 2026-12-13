@@ -8,6 +8,8 @@ import { descriptionError, worksApi, type WorkSummary } from './worksApi'
 import './work-center.css'
 
 type Props = {
+  initialRows?:WorkSummary[]
+  initialWorkId?:string
   project: Project
   onOpen: (id: string) => void
   onCreate: () => void
@@ -18,19 +20,21 @@ type Operation = 'rename' | 'archive' | 'restore'
 type Edit = { kind: Operation; row: WorkSummary }
 const labels = { rename: '编辑作品', archive: '归档作品', restore: '恢复作品' }
 
-export function WorkCenter({ project, onOpen, onCreate, onBackup, onChanged }: Props) {
-  const [rows, setRows] = useState<WorkSummary[]>([])
+export function WorkCenter({ project, initialRows,initialWorkId,onOpen, onCreate, onBackup, onChanged }: Props) {
+  const [rows, setRows] = useState<WorkSummary[]>(initialRows??[])
   const [archived, setArchived] = useState(false)
   const [query, setQuery] = useState('')
   const [version, refresh] = useState(0)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!initialRows)
   const [error, setError] = useState('')
   const [syncError, setSyncError] = useState('')
   const [edit, setEdit] = useState<Edit | null>(null)
   const [notice, setNotice] = useState('')
   const activeIds = useMemo(() => new Set(project.works.map(row => row.id)), [project.works])
   const heading = useId()
+  const seeded=useRef(!!initialRows)
   useEffect(() => {
+    if(seeded.current){seeded.current=false;return}
     let live = true
     setLoading(true)
     setError('')
@@ -80,10 +84,10 @@ export function WorkCenter({ project, onOpen, onCreate, onBackup, onChanged }: P
         !filtered.length ? <p className="work-feedback">{query.trim() ? '没有匹配的作品。' :
           archived ? '没有已归档的作品。' : '暂无活跃作品。可新建作品，或从“已归档”恢复。'}</p> :
         <ul className="work-list" aria-label={archived ? '已归档作品' : '活跃作品'}>{filtered.map(row =>
-          <li key={row.id} data-work-id={row.id}>
+          <li key={row.id} data-work-id={row.id} data-entity-kind="work" data-entity-id={row.id} aria-current={row.id===initialWorkId?true:undefined}>
             <div className="work-description">
-              <strong><Icon name="document"/>{row.title}</strong>
-              {row.description && <p className="work-summary" title={row.description}>{row.description}</p>}
+              <strong><Icon name="document"/><span data-search-field="title">{row.title}</span></strong>
+              {row.description && <p className="work-summary" data-search-field="description" title={row.description}>{row.description}</p>}
               <small>{row.archived ? '已归档' : '活跃'} · {row.chapterCount == null ? '章数未知' : row.chapterCount + ' 章'} · {row.characterCount == null ? '字数未知' : row.characterCount.toLocaleString('zh-CN') + ' 字'}</small>
               <small>更新于 {stamp(row.updatedAt, true)}</small>
             </div>

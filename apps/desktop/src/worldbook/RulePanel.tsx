@@ -22,16 +22,16 @@ function options(items: readonly { id: string, name: string }[]) {
 
 function RuleRow({ entry, onEdit }: { entry: RuleEntry; onEdit?: () => void }) {
   const { rule, state, explanation, chain } = entry
-  return <details className="wb-rule" data-state={state}>
+  return <details className="wb-rule" data-entity-kind="settingRule" data-entity-id={rule.id} data-state={state}>
     <summary>
       <span className="wbr-scope">{scopes[rule.ruleScope]}</span>
-      <strong>{rule.name}</strong>
+      <strong data-search-field="title">{rule.name}</strong>
       <small>{modes[rule.inheritanceMode]}</small>
       <span className="wbr-state">{states[state]}</span>
     </summary>
     <div className="wbr-details">
       {onEdit && <button type="button" onClick={onEdit}>编辑规则</button>}
-      {rule.description && <p>{rule.description}</p>}
+      {rule.description && <p data-search-field="description">{rule.description}</p>}
       <dl>
         <dt>来源链</dt><dd>{chain.map(label).join(' → ')}</dd>
         <dt>生效说明</dt><dd>{explanation}</dd>

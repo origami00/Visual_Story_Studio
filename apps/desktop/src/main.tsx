@@ -30,7 +30,12 @@ import { WorkspacePanel } from './workspaceWindows/WorkspacePanel'
 import { isAuxiliaryWindow,windowsApi } from './workspaceWindows/api'
 import { useWorkspaceLocation } from './workspaceWindows/useWorkspaceLocation'
 import type { MergeTarget } from './advancedHistory/native'
+import type { SearchMode, SearchNavigationTarget, SearchNavigator } from './search/navigation'
+import { selectProse,selectEntity } from './search/locate'
+import {prepareLocation,type PreparedLocation} from './search/prepareLocation'
 import './studio.css'
+
+const StudioSearchDialog=deferredDialog('项目搜索',()=>import('./search/StudioSearchDialog').then(m=>m.StudioSearchDialog))
 
 const StructureWorkspace = deferredDialog('故事骨架', () => import('./structure/StructureWorkspace').then(m => m.StructureWorkspace))
 const ExportDialog = deferredDialog('导出作品', () => import('./ExportDialog').then(m => m.ExportDialog))
@@ -51,6 +56,11 @@ function Studio() {
   const [popup,show] = useState<Popup>()
   const [focus, solo] = useState(false)
   const [find, search] = useState(false)
+  const [projectSearch,showProjectSearch]=useState<SearchMode>()
+  const searchEpoch=useRef(0)
+  const [located,setLocated]=useState<SearchNavigationTarget>()
+  const [searchDestination,setSearchDestination]=useState<PreparedLocation>()
+  const [searchOrigin,setSearchOrigin]=useState<{projectId:string;documentId:string;chapterId:string}>()
   const [workSearch, showWorkSearch] = useState(false)
   const [reset, resetKey] = useState(0)
   const [activation, activate] = useState({ sequence: 0, find: false })
@@ -130,7 +140,7 @@ function Studio() {
   const creativeDraft = !draft ? project?.creativeDrafts?.[0] : undefined
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = !!documentUtility || !!creativeDraft || annotations.visible || writingStats.visible || workSearch || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
+  const modal = !!documentUtility || !!creativeDraft || annotations.visible || writingStats.visible || workSearch || !!projectSearch || searchDestination?.kind==='story' || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
   useWorkspaceLocation(async request=>{
     if (request.projectId!==project?.id || modal || busy || script || variantPanel || assembly || advanced || inspection || writer.composing.current) return false
     const {workId,documentId,chapterId}=request.target
@@ -138,7 +148,7 @@ function Studio() {
   })
   function showWorkCenter() {
     if (busy || modal || writer.composing.current || !project) return
-    void writer.enterOverview(() => { search(false); solo(false); browse(true) })
+    void writer.enterOverview(() => { setSearchDestination(undefined);search(false); solo(false); browse(true) })
   }
   function openProjectCenter() {
     if (!ready || busy || project) return
@@ -156,6 +166,51 @@ function Studio() {
     writer.clearError()
     showProjectCenter(false)
   }
+  function openProjectSearch(mode:SearchMode){
+    if(!project||!work||busy||writer.composing.current||(popup!=='commands'&&modal))return
+    void writer.openPlanning(()=>{show(undefined);search(false);setSearchOrigin({projectId:project.id,documentId:work.documentId,chapterId:chapter?.id??''});showProjectSearch(mode);writer.markHistoryDialog(true)})
+  }
+  function closeProjectSearch(){searchEpoch.current++;showProjectSearch(undefined);writer.markHistoryDialog(false);writer.clearError()}
+  const navigateSearch:SearchNavigator=async(target,confirm)=>{
+    if(!projectSearch||!project||!work||!confirm)throw new Error('请从当前搜索结果重新定位。')
+    const epoch=searchEpoch.current;let failure:unknown;let checked:SearchNavigationTarget|undefined;let prepared:PreparedLocation|undefined
+    const ok=await writer.navigateDocument(async()=>{
+      try{
+        const current=await confirm()
+        const next=await native.refreshProject(project.id)
+        const location=await prepareLocation(next,current,work.documentId)
+        const final=await confirm()
+        if(searchEpoch.current!==epoch||final.sha256!==current.sha256||final.id!==current.id)throw new Error('搜索已取消或目标已变化。')
+        checked=final;prepared=location
+        return {project:next,documentId:location.documentId,chapterId:location.chapterId}
+      }catch(error){failure=error;throw error}
+    },()=>{browse(prepared?.kind==='work');search(false);solo(false);setSearchDestination(prepared?.kind==='prose'?undefined:prepared);if(prepared?.kind==='structure'){setNodeLocation({kind:'node',id:checked!.id,nodeId:checked!.id,documentId:prepared.documentId});targetNode(checked!.id);showStory(true);writer.markPlanningDialog(true)}if(prepared?.kind==='story')writer.markPlanningDialog(true);closeProjectSearch();if(checked)setLocated(checked)})
+    if(!ok)throw failure??new Error('当前正文尚未确认保存，已保留输入。请处理保存或输入法状态后再试。')
+  }
+  useLayoutEffect(()=>{
+    if(!located||located.projectId!==project?.id)return
+    let frame=0;let finished=false
+    const focus=()=>{if(finished)return;try{
+      if(located.kind==='text'||located.kind==='document'){
+        const area=writer.field.current;if(!area||!area.getClientRects().length||work?.documentId!==(located.context.documentId??located.id))return
+        selectProse(area,located)
+      }else if(!selectEntity(located))return
+      finished=true;setLocated(undefined)
+    }catch(error){finished=true;writer.fail(explain(error));setLocated(undefined)}}
+    const observer=new MutationObserver(focus);observer.observe(document.body,{childList:true,subtree:true});frame=requestAnimationFrame(focus)
+    const timeout=setTimeout(()=>{if(!finished){writer.fail('目标视图未能显示准确位置，请重新搜索。');setLocated(undefined)}},20000)
+    return()=>{observer.disconnect();cancelAnimationFrame(frame);clearTimeout(timeout)}
+  },[located,project?.id,work?.documentId,chapter?.id,writer.view])
+  useLayoutEffect(()=>{
+    searchEpoch.current++
+    showProjectSearch(undefined)
+    setLocated(undefined)
+    setSearchDestination(undefined)
+    setSearchOrigin(undefined)
+    writer.markHistoryDialog(false)
+  },[project?.id])
+  function closeSearchStory(){setSearchDestination(undefined);writer.markPlanningDialog(false);activateEditor()}
+  function returnSearchOrigin(){if(!project||!searchOrigin||project.id!==searchOrigin.projectId||busy||modal||writer.composing.current)return;void writer.navigateDocument(async()=>({project:await native.refreshProject(project.id),documentId:searchOrigin.documentId,chapterId:searchOrigin.chapterId}),()=>{setSearchDestination(undefined);browse(false);activateEditor()})}
   function openStory() {
     if (!work || busy || writer.composing.current || (popup !== 'commands' && modal)) return
     void writer.openPlanning(() => {
@@ -201,6 +256,7 @@ function Studio() {
     }
   }
   function closeStory() {
+    setSearchDestination(undefined)
     showStory(false)
     targetNode(undefined)
     setNodeLocation(undefined)
@@ -253,6 +309,7 @@ function Studio() {
   }
   function create() { open(project?'work':'project') }
   function visit(id: string) {
+    setSearchDestination(undefined)
     if (work?.documentId === id) activateEditor()
     else void writer.select(id, () => { search(false); activateEditor() })
   }
@@ -405,6 +462,9 @@ function Studio() {
     {label:'在正文中查找',icon:'search',key:'Ctrl F',execute:()=>findInText(true),disabled:!work},
     {label:'书签与批注',icon:'tag',execute:()=>requestAnimationFrame(annotations.open),disabled:!work||overview},
     {label:'写作统计',icon:'book',execute:()=>requestAnimationFrame(writingStats.open),disabled:!work},
+    {label:'返回搜索前文档',icon:'chevronLeft',execute:returnSearchOrigin,disabled:!searchOrigin||searchOrigin.projectId!==project?.id},
+    {label:'项目搜索与引用',icon:'search',execute:()=>openProjectSearch('literal'),disabled:!work},
+    {label:'跨作品与世界关系检索',icon:'search',execute:()=>openProjectSearch('semantic'),disabled:!work},
     {label:'跨章节查找与替换',icon:'search',execute:openWorkSearch,disabled:!work},
     {label:'增大字号',icon:'plus',key:'Ctrl +',execute:()=>set({font:limit(prefs.font+1,14,30)}),disabled:!work||prefs.font>=30,separate:true},
     {label:'减小字号',icon:'minus',key:'Ctrl −',execute:()=>set({font:limit(prefs.font-1,14,30)}),disabled:!work||prefs.font<=14},
@@ -563,7 +623,7 @@ function Studio() {
     </header>}
     <div className="stage" inert={!!busy || writer.exporting}>
       {!project && <Library writer={writer} create={create} help={()=>open('help')} openCenter={openProjectCenter}/>}
-      {project && (overview || !work) && <WorkCenter key={project.id} project={project} onOpen={visit}
+      {project && (overview || !work) && <WorkCenter key={project.id+':'+(searchDestination?.kind==='work'?searchDestination.target.id:'')} project={project} initialRows={searchDestination?.rows} initialWorkId={searchDestination?.kind==='work'?searchDestination.target.id:undefined} onOpen={visit}
         onCreate={create} onChanged={() => { browse(true); return writer.reloadProject() }} onBackup={()=>void writer.prepareBackups()}/>}
       {work && <div className="workspace-host" hidden={overview} inert={overview}>
         <EditorActivation.Provider value={activation.sequence}>
@@ -573,7 +633,8 @@ function Studio() {
         </EditorActivation.Provider>
       </div>}
     </div>
-    {planning && project && work && chapter && <StructureWorkspace project={project} work={work} currentId={chapter.id} initialNodeId={nodeTarget} initialLocation={nodeLocation}
+    {projectSearch&&project&&work&&<StudioSearchDialog mode={projectSearch} projectId={project.id} documentId={work.documentId} workId={work.id} onClose={closeProjectSearch} onNavigate={navigateSearch}/>}
+    {planning && project && work && chapter && <StructureWorkspace project={project} work={work} currentId={chapter.id} initialNodeId={nodeTarget} initialLocation={nodeLocation} initialData={searchDestination?.structure}
       onClose={closeStory} onOpenChapter={(documentId,id) => {
         void writer.selectLinkedChapter(project.id,work.id,documentId,id,closeStory)
       }}/>}
@@ -615,6 +676,7 @@ function Studio() {
       </Suspense>
     </DocumentUtilityDialog>}
     {writer.upgrade && <UpgradeDialog writer={writer} info={writer.upgrade}/>}
+    {project&&work&&searchDestination?.kind==='story'&&<StoryWorkspace tool={searchDestination.tool!} project={project} work={work} initialLocation={searchDestination.location} initialCastWorkId={searchDestination.target.occurrence?searchDestination.target.context.workId??undefined:undefined} initialData={searchDestination.data} notice={error||writer.message} onClose={closeSearchStory} onNavigate={async(next,nodeId,location,confirm)=>{await writer.select(next.documentId,()=>{closeSearchStory();if(nodeId){setNodeLocation(location);targetNode(nodeId);showStory(true);writer.markPlanningDialog(true)}},confirm)}}/>}
     {project && work && writer.storyTool && <StoryWorkspace tool={writer.storyTool} project={project} work={work}
       onClose={writer.closeStory} notice={error||writer.message}
       onNavigate={async(next,nodeId,location,confirm)=>{await writer.select(next.documentId,()=>{

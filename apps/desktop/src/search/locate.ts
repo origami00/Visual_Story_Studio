@@ -1,0 +1,37 @@
+import type { Chapter, Project, Work } from '../native'
+import { editorText } from '../lineEndings'
+import type { SearchNavigationTarget as Target } from './navigation'
+export function proseLocation(project:Project,target:Target):{work:Work;chapter:Chapter}{
+ if(target.projectId!==project.id||!['text','document'].includes(target.kind)||target.context.variantId)throw new Error('此目标当前不能在正文编辑器中精确定位。可查看上下文或选择已支持的引用。')
+ const documentId=target.kind==='document'?target.id:target.context.documentId
+ if(project.scripts?.some(row=>row.documentId===documentId))throw new Error('此目标是剧本文档，当前搜索入口尚未支持精确定位剧本元素。可查看命中上下文或从文稿菜单打开剧本。')
+ const work=project.works.find(row=>row.documentId===documentId)
+ if(!work&&project.manuscriptDocuments?.some(row=>row.documentId===documentId))throw new Error('此文稿当前无法在普通正文编辑器中准确定位。可查看命中上下文，或从文稿菜单打开对应文稿。')
+ if(!work||target.context.workId&&work.id!==target.context.workId||work.revision!==(target.context.documentRevision??target.revision))throw new Error('目标版本或文档身份已变化，请重新搜索。')
+ if(target.kind==='document'&&target.selection)throw new Error('当前尚未支持文档标题字段的精确定位，请选择正文命中或文档引用。')
+ const chapter=target.kind==='text'?work.chapters.find(row=>row.id===target.id&&!row.archived):work.chapters.find(row=>!row.archived)
+ if(!chapter)throw new Error('目标章节已隐藏或归档。')
+ if(target.selection){const span=target.selection;if(span.field!=='text'||editorText(chapter.text).slice(span.start,span.end)!==span.text)throw new Error('无法核对命中文字位置，请重新搜索。')}
+ return {work,chapter}
+}
+export function selectProse(area:HTMLTextAreaElement,target:Target){
+ const span=target.selection
+ if(span&&area.value.slice(span.start,span.end)!==span.text)throw new Error('编辑器中的命中位置已经变化。')
+ area.focus({preventScroll:true});if(span)area.setSelectionRange(span.start,span.end)
+ area.dispatchEvent(new Event('select',{bubbles:true}))
+}
+export function selectEntity(target:Target):boolean{
+ const owners=Array.from(document.querySelectorAll<HTMLElement>('[data-entity-kind][data-entity-id]')).filter(element=>element.dataset.entityKind===target.kind&&element.dataset.entityId===target.id&&(element.dataset.entityOccurrence??'')===(target.occurrence??''))
+ const span=target.selection
+ const owner=owners.find(element=>!span||element.dataset.searchField===span.field||Array.from(element.querySelectorAll<HTMLElement>('[data-search-field]')).some(field=>field.dataset.searchField===span.field))
+ if(!owner)return false
+ const element=span?(owner.dataset.searchField===span.field?owner:Array.from(owner.querySelectorAll<HTMLElement>('[data-search-field]')).find(field=>field.dataset.searchField===span.field)!):owner
+ for(let parent:HTMLElement|null=element;parent;parent=parent.parentElement)if(parent instanceof HTMLDetailsElement)parent.open=true
+ element.tabIndex=-1;element.focus({preventScroll:true});element.scrollIntoView({block:'center'});element.dataset.searchLocated='true'
+ if(span){const raw=element.textContent??'';if(editorText(raw).slice(span.start,span.end)!==span.text)throw new Error('当前显示的字段与命中已不一致，请重新搜索。')
+  const rawAt=(units:number)=>{let i=0;for(let n=0;n<units&&i<raw.length;n++)i+=raw[i]==='\r'&&raw[i+1]==='\n'?2:1;return i}
+  const walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);const nodes:Text[]=[];for(let node=walker.nextNode();node;node=walker.nextNode())nodes.push(node as Text)
+  const point=(offset:number):[Text,number]=>{for(const node of nodes){if(offset<=node.length)return[node,offset];offset-=node.length}throw new Error('当前字段尚未显示准确文字。')}
+  const [start,from]=point(rawAt(span.start)),[end,to]=point(rawAt(span.end));const range=document.createRange();range.setStart(start,from);range.setEnd(end,to);const selection=window.getSelection();selection?.removeAllRanges();selection?.addRange(range)
+ }return true
+}

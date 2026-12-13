@@ -23,15 +23,15 @@ function PersonDetails({ book, person, workId }: { book: Directory; person: Char
     {link?.active && <div className="cast-context">
       <strong>《{book.works.get(link.workId)!.title}》　{link.usageRole}</strong>
       <span>项目姓名　{person.name}</span>
-      {link.roleDescription && <p>{link.roleDescription}</p>}
+      {link.roleDescription && <p data-search-field="workRole">{link.roleDescription}</p>}
     </div>}
     {!!person.aliases.length && <div className="cast-aliases"><small>别名及称谓</small>
-      {person.aliases.map(alias => <span key={alias}>{alias}</span>)}</div>}
-    {person.description && <p className="cast-summary">{person.description}</p>}
+      {person.aliases.map((alias,i) => <span data-search-field={'aliases/'+i} key={alias}>{alias}</span>)}</div>}
+    {person.description && <p className="cast-summary" data-search-field="description">{person.description}</p>}
     <dl className="cast-traits">
       {populated.map(field => <div key={field}>
         <dt>{profileLabels[field]}{link?.active && Object.hasOwn(link.localProfile, field) && <small>本作</small>}</dt>
-        <dd>{profile[field]}</dd>
+        <dd data-search-field={'profile/'+field}>{profile[field]}</dd>
       </div>)}
     </dl>
     {!populated.length && !person.description && !person.aliases.length &&
@@ -131,7 +131,7 @@ function DirectoryPane({ book, initialCharacterId, initialWorkId, edit, onInspec
   const matches = useMemo(() => searchCharacters(book, query, workId, archived), [book, query, workId, archived])
   const match = matches.findIndex(row => row.id === selected)
   const index = Math.max(match, 0)
-  const person = matches[index]
+  const person = initialCharacterId&&selected===initialCharacterId&&match<0?undefined:matches[index]
   const start = Math.floor(index / pageSize) * pageSize
   const visible = matches.slice(start, start + pageSize)
   const scopeName = (row: Character) => localName(row, workLink(book, row.id, workId))
@@ -202,10 +202,10 @@ function DirectoryPane({ book, initialCharacterId, initialWorkId, edit, onInspec
         {visible.map(ch => <option key={ch.id} value={ch.id}>{scopeName(ch)} · 档案 {numbers.get(ch.id)}</option>)}
       </select>}
     </aside>
-    {person ? <div className="cast-main">
+    {person ? <div className="cast-main" data-entity-kind="character" data-entity-id={person.id} data-entity-occurrence={workLink(book,person.id,workId)?.id??''}>
       <div className="cast-person">
-        <div><h2>{scopeName(person)}</h2>
-          <small>{person.characterType}　档案 {numbers.get(person.id)} · 修订 {person.revision}{archived && ' · 已归档'}</small></div>
+        <div><h2 data-search-field={workId?'workDisplayName':'title'}>{scopeName(person)}</h2>
+          <small><span data-search-field="category">{person.characterType}</span>　档案 {numbers.get(person.id)} · 修订 {person.revision}{archived && ' · 已归档'}</small></div>
         {change && <button type="button" onClick={() => change({ type: 'saveCharacter', id: person.id })}>
           <Icon name="pen" size={14}/>编辑项目档案</button>}
       </div>

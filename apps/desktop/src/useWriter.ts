@@ -354,6 +354,21 @@ export function useWriter() {
       return true
     }, after)
   }
+  // Search uses a fresh native project and an exact DocumentItem identity.
+  // The resolver runs only after the existing save/IME boundary has passed.
+  function navigateDocument(load:()=>Promise<{project:Project;documentId:string;chapterId?:string}>,after:()=>void){
+    return run('正在核对并定位搜索目标',async()=>{
+      const current=session.current
+      if(!current||!await flush(true))return false
+      const plan=await load()
+      if(session.current!==current||plan.project.id!==current.project.id)throw new Error('项目已切换，请重新搜索。')
+      if(composing.current||current.saver&&current.saver.state.status!=='clean')throw new Error('当前输入尚未确认保存，请完成输入后重试。')
+      const next=plan.project.works.find(item=>item.documentId===plan.documentId)
+      if(!next||plan.chapterId&&!next.chapters.some(c=>c.id===plan.chapterId&&!c.archived))throw new Error('搜索目标已隐藏或归档。')
+      choose(plan.project,next,plan.chapterId)
+      return true
+    },after)
+  }
   function openPlanning(after:()=>void) {
     return run('正在保存正文并打开故事规划', async () => {
       if (!session.current?.work || !await flush(true)) return false
@@ -664,7 +679,7 @@ export function useWriter() {
     checkpoint, historyRefresh, resolveCreative, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
     undo: saving.status === 'clean' && reversible?.view===view && reversible.revision===work?.revision ? reversible.action : undefined,
     markHistoryDialog: (open:boolean) => { pendingHistory.current = open },
-    open, run, select, selectChapter, selectLinkedChapter, editChapter, replaceChapters, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary, openPlanning,
+    open, run, select, navigateDocument, selectChapter, selectLinkedChapter, editChapter, replaceChapters, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary, openPlanning,
     markPlanningDialog: (open:boolean) => { pendingPlanning.current = open },
     markChapterName: (pending:boolean) => { pendingChapterName.current = pending },
     clearError: () => setError(''), fail: setError, notice: setMessage,

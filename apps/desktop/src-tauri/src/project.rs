@@ -26,6 +26,7 @@ mod narrative_diagnostics;
 mod presentations;
 pub(crate) mod replace;
 mod shots;
+mod project_search;
 pub(crate) mod structure;
 mod timelines;
 pub(crate) mod works;

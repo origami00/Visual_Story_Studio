@@ -11,10 +11,10 @@ export function EventWorkspace(props: EventWorkspaceProps) {
   return <Workspace key={JSON.stringify([props.projectId, props.documentId,props.initialEventId,props.initialUsageId,props.initialUsageKind])} {...props}/>
 }
 
-function Workspace({projectId, documentId, works, onDirtyChange, onClose, initialEventId,initialUsageId,initialUsageKind}: EventWorkspaceProps) {
-  const [graph, setGraph] = useState<EventGraph | null>(null)
+function Workspace({projectId, documentId, works, onDirtyChange, onClose, initialEventId,initialUsageId,initialUsageKind,initialData}: EventWorkspaceProps) {
+  const [graph, setGraph] = useState<EventGraph | null>(initialData??null)
   const [attempt, setAttempt] = useState(0)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!initialData)
   const [loadError, setLoadError] = useState(false)
   const [selectedId, setSelectedId] = useState(initialEventId ?? '')
   const [workId, setWorkId] = useState('')
@@ -26,7 +26,9 @@ function Workspace({projectId, documentId, works, onDirtyChange, onClose, initia
   const dirtyCallback=useRef(onDirtyChange);dirtyCallback.current=onDirtyChange
   useLayoutEffect(()=>{dirtyCallback.current?.(usageProtected||eventProtected)},[usageProtected,eventProtected])
   useLayoutEffect(()=>()=>dirtyCallback.current?.(false),[])
+  const seeded=useRef(!!initialData)
   useEffect(() => {
+    if(seeded.current){seeded.current=false;return}
     let active = true
     setLoading(true)
     setLoadError(false)
@@ -49,7 +51,7 @@ function Workspace({projectId, documentId, works, onDirtyChange, onClose, initia
     return (graph?.events ?? []).filter(e => (!workId || used.has(e.id)) && (!term ||
       [e.title,e.description,e.eventCategory,...e.narrativeFunctions].some(value => value.toLocaleLowerCase().includes(term))))
   }, [graph, workId, query])
-  const selected = filtered.find(e => e.id === selectedId) ?? filtered[0]
+  const selected = filtered.find(e => e.id === selectedId) ?? (initialEventId&&selectedId===initialEventId?undefined:filtered[0])
   const links = graph?.workLinks.filter(l => l.eventId === selected?.id) ?? []
   const unusedWork = works.find(w => !links.some(l => l.workId === w.id))
   const otherEvent = graph?.events.find(e => e.id !== selected?.id)
@@ -108,12 +110,12 @@ function Workspace({projectId, documentId, works, onDirtyChange, onClose, initia
         onChange={e => select(e.target.value)}>{filtered.map(e => <option key={e.id} value={e.id}>{e.title}</option>)}</select></label>}
     </aside>
     {selected ? <div className="ev-detail">
-      <div className="ev-fact"><div className="ev-fact-top"><span className="ev-category">{selected.eventCategory}</span>
+      <div className="ev-fact" data-entity-kind="storyEvent" data-entity-id={selected.id}><div className="ev-fact-top"><span className="ev-category" data-search-field="category">{selected.eventCategory}</span>
         <span className="ev-importance">重要性 {selected.importance}/5</span>
         <button type="button" className="ev-text-action" disabled={!writable}
           onClick={() => edit({kind: 'putEvent', event: selected})}><Icon name="pen" size={14}/>编辑事实</button></div>
-        <h2>{selected.title}</h2>
-        {selected.description && <p className="ev-description">{selected.description}</p>}
+        <h2 data-search-field="title">{selected.title}</h2>
+        {selected.description && <p className="ev-description" data-search-field="description">{selected.description}</p>}
         {selected.narrativeFunctions.length > 0 && <div className="ev-functions-read"><small>叙事功能</small>
           {selected.narrativeFunctions.map(f => <span key={f}>{f}</span>)}</div>}
       </div>
