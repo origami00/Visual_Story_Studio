@@ -70,6 +70,7 @@ mod presentations;
 mod project;
 #[cfg(test)]
 mod project_tests;
+mod project_workspaces;
 mod prompt_tasks;
 mod recovery_read;
 mod save;
@@ -275,6 +276,8 @@ fn run() -> tauri::Result<()> {
                 host::work_relations::mutate_work_relation,
                 host::prompt_tasks::prompt_task_directory,
                 host::prompt_tasks::create_prompt_task,
+                host::project_workspaces::project_workspace_directory,
+                host::project_workspaces::mutate_project_workspace,
                 host::maps::image_map_directory,
                 host::maps::image_map_preview,
                 host::maps::image_map_commit,

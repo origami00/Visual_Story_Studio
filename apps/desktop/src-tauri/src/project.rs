@@ -25,6 +25,8 @@ mod maps;
 mod narrative_diagnostics;
 mod presentations;
 #[cfg(windows)]
+mod project_workspaces;
+#[cfg(windows)]
 mod prompt_tasks;
 pub(crate) mod replace;
 mod shots;

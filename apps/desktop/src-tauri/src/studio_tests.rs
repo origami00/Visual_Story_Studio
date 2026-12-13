@@ -109,6 +109,7 @@ pub(crate) fn invoke(
         | "mutate_timeline_graph"
         | "mutate_work_relation"
         | "create_prompt_task"
+        | "mutate_project_workspace"
         | "mutate_event_graph" => &request["projectId"],
         _ => &args["projectId"],
     };
@@ -132,6 +133,15 @@ pub(crate) fn invoke(
     }
     match cmd {
         "open_recent" | "refresh_project" => view(db),
+        "project_workspace_directory" => Ok(json!(crate::project_workspaces::load(
+            db, project, document
+        )?)),
+        "mutate_project_workspace" => Ok(json!(crate::project_workspaces::commit(
+            db,
+            project,
+            actor,
+            decode!()
+        )?)),
         "prompt_task_directory" => Ok(json!(crate::prompt_tasks::load(db, project, document)?)),
         "create_prompt_task" => Ok(json!(crate::prompt_tasks::commit(
             db,
