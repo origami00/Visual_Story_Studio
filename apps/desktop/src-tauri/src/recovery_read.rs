@@ -1,6 +1,8 @@
 //! Read-only projections from a separately verified preservation copy. The
 //! Windows adapter supplies native registration and full bundle proof; paths,
 //! Project IDs and this reader never grant activation or business write access.
+pub(crate) mod media;
+
 use crate::{
     ids, manuscripts, save::sql_error, screenplay, screenplay_history, snapshots, variants,
 };

@@ -70,6 +70,12 @@ pub(crate) enum Read {
         selection: recovery_read::Selection,
         start: usize,
     },
+    Media {
+        after: Option<String>,
+    },
+    Image {
+        selection: recovery_read::media::Selection,
+    },
 }
 fn seal(value: &impl Serialize) -> Result<String, String> {
     let bytes = serde_jcs::to_vec(value).map_err(|_| STALE)?;
@@ -80,14 +86,18 @@ struct Context {
     entry: storage::Record,
     hash: String,
 }
+fn source_hash(binding: &Binding, entry: &storage::Record) -> Result<String, String> {
+    seal(
+        &json!({"schema":"vss.readonly-preservation-context.v2","binding":binding,
+        "registrationGeneration":binding.preservation_generation()?,"entry":entry}),
+    )
+}
 fn context(profile: &Path, project: &str, backup: &str) -> Result<Context, String> {
     // Reading this native record does not access the registered project's drive.
     let binding = Binding::read(profile, project)?;
     let catalog = storage::load(profile, project)?;
     let entry = catalog.entry(backup)?.clone();
-    let hash = seal(
-        &json!({"schema":"vss.readonly-preservation-context.v1","binding":binding,"entry":entry}),
-    )?;
+    let hash = source_hash(&binding, &entry)?;
     Ok(Context {
         binding,
         entry,
@@ -95,7 +105,7 @@ fn context(profile: &Path, project: &str, backup: &str) -> Result<Context, Strin
     })
 }
 fn selected(profile: &Path, source: &Source) -> Result<Context, String> {
-    let context = context(profile, &source.project_id, &source.backup_id)?;
+    let context = context(profile, &source.project_id, &source.backup_id).map_err(|_| STALE)?;
     if context.hash != source.context_hash || context.entry.report.manifest_sha256.is_none() {
         return Err(STALE.into());
     }
@@ -107,7 +117,9 @@ fn opened(
     context: &Context,
 ) -> Result<Arc<FolderGuard>, String> {
     if let Some(token) = &source.copy_token {
-        state.token(token, &source.project_id, Purpose::Inspect)
+        state
+            .token(token, &source.project_id, Purpose::Inspect)
+            .map_err(|_| STALE.into())
     } else {
         Ok(Arc::new(context.entry.directory.open()?))
     }
@@ -123,7 +135,8 @@ fn verify_copy(
         .manifest_sha256
         .as_deref()
         .ok_or(STALE)?;
-    let checked = backup::verify_preservation(folder, &context.binding.id, Some(expected), flag)?;
+    let checked =
+        backup::verify_preservation_for_inspection(folder, &context.binding.id, expected, flag)?;
     let mut report: Report = checked.report.clone().into();
     // A restored copy has a new native location, so compare every sealed content
     // property separately from path. Neither location becomes a writable binding.
@@ -138,18 +151,27 @@ fn with_copy<T>(
     state: &BackupState,
     source: &Source,
     flag: &AtomicBool,
-    action: impl FnOnce(&recovery_read::Reader<'_>) -> Result<T, String>,
+    action: impl FnOnce(&recovery_read::Reader<'_>, &VerifiedBundle) -> Result<T, String>,
 ) -> Result<T, String> {
     check(flag)?;
     let context = selected(s.profile.path(), source)?;
+    let _registration = context
+        .binding
+        .pin_current(s.profile.path())
+        .map_err(|_| STALE)?;
     let folder = opened(state, source, &context)?;
     let checked = verify_copy(&folder, &context, flag)?;
     let reader = recovery_read::Reader::new(&checked.db, &context.binding.id)?;
-    let result = action(&reader)?;
+    let result = action(&reader, &checked)?;
     check(flag)?;
     checked.revalidate(&folder, flag)?;
     if selected(s.profile.path(), source)?.hash != context.hash {
         return Err(STALE.into());
+    }
+    if let Some(token) = &source.copy_token {
+        state
+            .token(token, &source.project_id, Purpose::Inspect)
+            .map_err(|_| STALE)?;
     }
     Ok(result)
 }
@@ -161,11 +183,32 @@ pub(crate) async fn recovery_copy_sources(
     project_id: String,
 ) -> Result<Sources, String> {
     owner(&window)?;
-    store.run(move|s|{
-  let binding=Binding::read(s.profile.path(),&project_id)?;let catalog=storage::load(s.profile.path(),&project_id)?;
-  let mut entries=vec![];for entry in catalog.entries {let hash=seal(&json!({"schema":"vss.readonly-preservation-context.v1","binding":binding,"entry":entry}))?;let eligible=entry.report.manifest_sha256.is_some();entries.push(SourceEntry{report:entry.report,context_hash:hash,eligible,diagnostic:(!eligible).then(||"此旧清单没有可信清单摘要。原项目恢复前不能将其提升为可核验来源。".into())})}
-  Ok(Sources{project_id,title:binding.title,entries,can_activate:false,diagnostic:BLOCKED})
- }).await
+    store
+        .run(move |s| {
+            let binding = Binding::read(s.profile.path(), &project_id)?;
+            let catalog = storage::load(s.profile.path(), &project_id)?;
+            let mut entries = Vec::new();
+            for entry in catalog.entries {
+                let context_hash = source_hash(&binding, &entry)?;
+                let eligible = entry.report.manifest_sha256.is_some();
+                entries.push(SourceEntry {
+                    report: entry.report,
+                    context_hash,
+                    eligible,
+                    diagnostic: (!eligible).then(|| {
+                        "此旧清单没有可信清单摘要。原项目恢复前不能将其提升为可核验来源。".into()
+                    }),
+                });
+            }
+            Ok(Sources {
+                project_id,
+                title: binding.title,
+                entries,
+                can_activate: false,
+                diagnostic: BLOCKED,
+            })
+        })
+        .await
 }
 /// Select the enclosing directory containing backup.json and project/. A path
 /// is a read capability only, never registration or a write permission.
@@ -225,20 +268,15 @@ pub(crate) async fn recovery_copy_inspect(
     let state = backup.inner().clone();
     let result = store
         .run(move |s| {
-            let context = selected(s.profile.path(), &source)?;
-            let folder = opened(&state, &source, &context)?;
-            let checked = verify_copy(&folder, &context, &flag)?;
-            let content =
-                recovery_read::Reader::new(&checked.db, &context.binding.id)?.catalog(None)?;
-            checked.revalidate(&folder, &flag)?;
-            selected(s.profile.path(), &source)?;
-            Ok(Overview {
-                report: checked.report.into(),
-                context_hash: context.hash,
-                read_only: true,
-                can_activate: false,
-                diagnostic: BLOCKED,
-                content,
+            with_copy(s, &state, &source, &flag, |reader, checked| {
+                Ok(Overview {
+                    report: checked.report.clone().into(),
+                    context_hash: source.context_hash.clone(),
+                    read_only: true,
+                    can_activate: false,
+                    diagnostic: BLOCKED,
+                    content: reader.catalog(None)?,
+                })
             })
         })
         .await;
@@ -260,7 +298,7 @@ pub(crate) async fn recovery_copy_read(
     let state = backup.inner().clone();
     let result = store
         .run(move |s| {
-            with_copy(s, &state, &source, &flag, |reader| match request {
+            with_copy(s, &state, &source, &flag, |reader, checked| match request {
                 Read::Catalog { after } => Ok(json!(reader.catalog(after.as_deref())?)),
                 Read::Units { state, after } => Ok(json!(reader.units(&state, after.as_deref())?)),
                 Read::Versions { target, before } => Ok(json!(reader.versions(&target, before)?)),
@@ -268,6 +306,10 @@ pub(crate) async fn recovery_copy_read(
                     &reader.text(&selection)?,
                     start
                 )?)),
+                Read::Media { after } => Ok(json!(reader.media(after.as_deref())?)),
+                Read::Image { selection } => Ok(json!(
+                    checked.media_image(reader.media_file(&selection)?, &flag)?
+                )),
             })
         })
         .await;
@@ -330,7 +372,7 @@ pub(crate) async fn recovery_copy_export(
     let expected = expected_sha256.clone();
     store
         .run(move |s| {
-            with_copy(s, &state, &initial, &flag, |reader| {
+            with_copy(s, &state, &initial, &flag, |reader, _| {
                 let text = reader.text(&selected_text)?;
                 if format!("{:x}", Sha256::digest(text.text.as_bytes())) != expected {
                     return Err(STALE.into());
@@ -350,7 +392,9 @@ pub(crate) async fn recovery_copy_export(
             let bundle = opened(&state, &source, &context)?;
             let destination = FolderGuard::open(&path)?;
             export_destination(&destination, s.profile.path(), &context.binding, &bundle)?;
-            let text = with_copy(s, &state, &source, &flag, |reader| reader.text(&selection))?;
+            let text = with_copy(s, &state, &source, &flag, |reader, _| {
+                reader.text(&selection)
+            })?;
             if format!("{:x}", Sha256::digest(text.text.as_bytes())) != expected_sha256 {
                 return Err(STALE.into());
             }
@@ -362,6 +406,10 @@ pub(crate) async fn recovery_copy_export(
     drop(job);
     result
 }
+#[cfg(test)]
+#[path = "inspection_media_tests.rs"]
+mod media_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

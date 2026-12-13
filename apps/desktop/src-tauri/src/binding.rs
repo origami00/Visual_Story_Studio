@@ -158,6 +158,16 @@ impl Binding {
         })
     }
 
+    /// A read-only inspection context can expire when the registration file
+    /// is replaced, even if the serialized registration bytes are identical.
+    #[cfg(windows)]
+    pub(crate) fn preservation_generation(&self) -> Result<String, String> {
+        use sha2::{Digest, Sha256};
+        let generation = self.registration_generation.ok_or(INVALID)?;
+        let bytes = serde_json::to_vec(&generation).map_err(|_| INVALID)?;
+        Ok(format!("{:x}", Sha256::digest(bytes)))
+    }
+
     pub fn verify(&self, path: &Path, database: &Path) -> Result<(), String> {
         let expected = (self.root_id, self.database_id);
         if !same_name(&self.path, path)

@@ -1,6 +1,7 @@
 import { useEffect,useRef,useState } from 'react'
 import { explain } from '../native'
-import { recoveryCopyApi,validPage,type Catalog,type Entry,type Overview,type Selection,type Source,type Sources,type State,type TextPage,type Unit,type Units,type Version,type Versions } from './api'
+import { recoveryCopyApi,validPage,imageSource,mediaErrors,validMediaPage,type MediaCatalog,type MediaEntry,type MediaImage,type Catalog,type Entry,type Overview,type Selection,type Source,type Sources,type State,type TextPage,type Unit,type Units,type Version,type Versions } from './api'
+import { PreservedMedia } from './PreservedMedia'
 import './inspector.css'
 /** Independent route: no editing session or selected disk path is installed in the writer. */
 type Props={projectId:string;closeRequest?:number;onClose:()=>void}
@@ -20,6 +21,10 @@ function InspectionPanel({projectId,closeRequest=0,onClose}:Props){
  const [page,setPage]=useState<TextPage>()
  const [starts,setStarts]=useState<number[]>([0])
  const [ack,setAck]=useState(false)
+ const [mediaVisible,showMedia]=useState(false)
+ const [media,setMedia]=useState<MediaCatalog>()
+ const [mediaEntry,setMediaEntry]=useState<MediaEntry>()
+ const [preview,setPreview]=useState<string>()
  const [busy,setBusy]=useState(false)
  const [error,setError]=useState('')
  const [message,setMessage]=useState('')
@@ -30,7 +35,13 @@ function InspectionPanel({projectId,closeRequest=0,onClose}:Props){
  async function run(action:()=>Promise<void>){
   if(active.current)return
   active.current=true;setBusy(true);setError('');setMessage('')
-  try{await action()}catch(reason){if(live.current)setError(explain(reason))}
+  try{await action()}catch(reason){
+   if(live.current){
+    const code=reason instanceof Error?reason.message:String(reason)
+    if(code==='RECOVERY_MEDIA_MISSING'||code==='RECOVERY_MEDIA_MISMATCH'||(mediaVisible&&code==='RECOVERY_COPY_STALE'))clearContent()
+    setError(Object.hasOwn(mediaErrors,code)?mediaErrors[code]:explain(reason))
+   }
+  }
   finally{active.current=false;if(live.current){setBusy(false);if(queued.current){queued.current=false;onClose()}}}
  }
  useEffect(()=>{
@@ -39,7 +50,7 @@ function InspectionPanel({projectId,closeRequest=0,onClose}:Props){
   return()=>{live.current=false;cancel();if(copyToken.current)void recoveryCopyApi.release(copyToken.current).catch(()=>{})}
  },[projectId])
  useEffect(()=>{if(lastClose.current!==closeRequest){lastClose.current=closeRequest;if(active.current){queued.current=true;cancel()}else onClose()}},[closeRequest])
- function clearContent(){setOverview(undefined);setCatalog(undefined);setEntry(undefined);setVersions([]);setState(undefined);setUnits([]);setSelection(undefined);setPage(undefined);setAck(false);setStarts([0])}
+ function clearContent(){setOverview(undefined);setCatalog(undefined);setEntry(undefined);setVersions([]);setState(undefined);setUnits([]);setSelection(undefined);setPage(undefined);setAck(false);setStarts([0]);showMedia(false);setMedia(undefined);setMediaEntry(undefined);setPreview(undefined)}
  async function useSource(id:string){
   const chosen=sources?.entries.find(e=>e.report.id===id);if(!chosen?.eligible)return
   if(copyToken.current){await recoveryCopyApi.release(copyToken.current);copyToken.current=null}
@@ -67,6 +78,26 @@ function InspectionPanel({projectId,closeRequest=0,onClose}:Props){
   if(start!==0&&page&&(page.sha256!==loaded.sha256||page.bytes!==loaded.bytes||page.utf16Units!==loaded.utf16Units))throw Error('RECOVERY_COPY_STALE')
   setSelection(selected);setPage(loaded)
  }
+ async function loadMedia(after:string|null){
+  if(!source)return
+  setAck(false);setMediaEntry(undefined);setPreview(undefined);showMedia(true)
+  if(after===null)setMedia(undefined)
+  try{
+   const page=validMediaPage(await task(id=>recoveryCopyApi.read<MediaCatalog>(source,{kind:'media',after},id)),after)
+   if(live.current&&!queued.current)setMedia(after!==null&&media?{...page,items:[...media.items,...page.items]}:page)
+  }catch(reason){
+   if(reason==='RECOVERY_COPY_STALE'||(reason instanceof Error&&reason.message==='RECOVERY_COPY_STALE'))clearContent()
+   throw reason
+  }
+ }
+ async function chooseMedia(item:MediaEntry){
+  if(!source)return
+  setMediaEntry(item);setPreview(undefined)
+  if(!item.canPreview)return
+  const image=await task(id=>recoveryCopyApi.read<MediaImage>(source,{kind:'image',selection:{target:item.target,expectedSha256:item.sha256}},id))
+  const src=imageSource(image,item)
+  if(live.current&&!queued.current)setPreview(src)
+ }
  const labels:Record<string,string>={novel:'小说正文',screenplay:'剧本元素',variant:'正文变体'}
  return <section className="preservation-inspector" onKeyDown={e=>{if(e.ctrlKey&&e.code==='KeyW'){e.preventDefault();if(active.current){queued.current=true;cancel()}else onClose()}}}>
   <header><strong>{sources?.title??'已登记项目'} · 保全副本只读检查</strong><span className="spacer"/><button disabled={busy} onClick={onClose}>返回项目库</button></header>
@@ -86,6 +117,12 @@ function InspectionPanel({projectId,closeRequest=0,onClose}:Props){
    </div>}
    {overview&&<>
     <p role="status">完整清单与数据库已核验 · 只读 · {overview.report.files} 个文件 · {overview.report.bytes.toLocaleString()} 字节</p><p className="preservation-path">{overview.report.path}</p>
+    <div className="actions" role="group" aria-label="保全内容">
+     <button type="button" aria-pressed={!mediaVisible} disabled={busy} onClick={()=>{showMedia(false);setMediaEntry(undefined);setPreview(undefined)}}>文稿与历史</button>
+     <button type="button" aria-pressed={mediaVisible} disabled={busy} onClick={()=>void run(()=>loadMedia(null))}>视觉素材</button>
+    </div>
+    {mediaVisible?<PreservedMedia catalog={media} selected={mediaEntry} preview={preview} busy={busy}
+     onSelect={item=>void run(()=>chooseMedia(item))} onMore={()=>{if(media?.nextAfter)void run(()=>loadMedia(media.nextAfter))}}/>:<>
     <p>历史列表仅含不可变检查点；增量操作、软删除记录和其他格式继续保留在完整副本中。剧本按原生元素逐段查看，另存保留所选元素的原文字节。</p>
     {!!(catalog?.retainedDocuments||catalog?.retainedVariants)&&<p>另保留软删除文档 {catalog?.retainedDocuments} 份、变体 {catalog?.retainedVariants} 份；本视图不会将其激活。</p>}
     <div className="preservation-grid"><aside><h2>文稿</h2>
@@ -106,7 +143,7 @@ function InspectionPanel({projectId,closeRequest=0,onClose}:Props){
       <label><input type="checkbox" disabled={busy} checked={ack} onChange={e=>setAck(e.target.checked)}/>已核对来源与选中段落，另存此段完整文本</label>
       <button className="primary" disabled={busy||!ack} onClick={()=>void run(async()=>{const path=await task(id=>recoveryCopyApi.export(source!,selection,page.sha256,id));if(path)setMessage('已另存核验文本：'+path)})}>另存整段核验文本</button>
      </>}
-    </section></div>
+    </section></div></>}
    </>}
   </div>
   {error&&<p className="notice error" role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
