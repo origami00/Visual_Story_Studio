@@ -165,11 +165,28 @@ pub(super) fn add(
             return Ok((asset.into(), version, false));
         }
     }
-    let reusable = existing(db, project, input)?
-        .into_iter()
-        .find(|(physical, _, _)| !input.recovered || physical.relative == destination);
+    // A legacy project can hold several physical copies of one digest. Select
+    // a verified copy. If all matching records fail, preserve their evidence.
+    let mut reusable = None;
+    let mut unavailable = None;
+    for candidate in existing(db, project, input)? {
+        if input.recovered && candidate.0.relative != destination {
+            continue;
+        }
+        match file(&candidate.0, false) {
+            Ok(()) => {
+                reusable = Some(candidate);
+                break;
+            }
+            Err(error) => unavailable = Some(error),
+        }
+    }
+    if reusable.is_none()
+        && let Some(error) = unavailable
+    {
+        return Err(error);
+    }
     let physical_id = if let Some((physical, asset, version)) = reusable {
-        file(&physical, false)?;
         if requested.is_none() {
             return Ok((asset, version, false));
         }
