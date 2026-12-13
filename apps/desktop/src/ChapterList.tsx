@@ -2,7 +2,7 @@ import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type Keyboar
 import { Icon } from './Icons'
 import { clamp } from './layout'
 import type { Chapter, Work } from './native'
-import { count, stamp } from './settings'
+import { chapterCount, stamp } from './settings'
 import type { Action } from './UI'
 import './chapter-list.css'
 
@@ -151,8 +151,8 @@ function useChapterSort(disabled: boolean, onMove: Props['onMove']) {
   return { list, cue, moved, begin, update, finish, stop }
 }
 
-const CharacterCount = memo(function CharacterCount({ text }: { text: string }) {
-  const characters = count(text).characters.toLocaleString('zh-CN')
+const CharacterCount = memo(function CharacterCount({ chapter }: { chapter: Chapter }) {
+  const characters = chapterCount(chapter).characters.toLocaleString('zh-CN')
   return <small className="chapter-count" title={characters + ' 字符'}>{characters}</small>
 })
 
@@ -299,7 +299,7 @@ function Directory({ work, currentId, disabled, modified, onSelect, onMove, onAc
                 <span className="chapter-number">{String(index + 1).padStart(2, '0')}</span>
                 <span className="chapter-title">{chapter.title}</span>
                 {current && modified && <i className="modified" title="未保存"/>}
-                <CharacterCount text={chapter.text}/>
+                <CharacterCount chapter={chapter}/>
               </button>
               <button className="chapter-more" title={label} aria-label={label} disabled={disabled}
                 aria-haspopup="menu" aria-expanded={menu?.id === chapter.id}

@@ -1,5 +1,5 @@
 import type { Chapter, Work } from '../native'
-import { count } from '../settings'
+import { chapterCount } from '../settings'
 
 export interface Counts {
   net: number
@@ -22,7 +22,7 @@ function measure(chapter: Chapter) {
     if (word.test(ch)) net++
     if (han.test(ch)) chinese++
   }
-  const counts = Object.freeze({ ...count(chapter.text), net, han:chinese })
+  const counts = Object.freeze({ ...chapterCount(chapter), net, han:chinese })
   cache.set(chapter, counts)
   return counts
 }
