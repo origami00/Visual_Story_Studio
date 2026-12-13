@@ -21,6 +21,7 @@ STATIC_STEPS = (
     "package-tools", "web-typecheck", "web-tests", "web-build", "rust-format",
     "desktop-services", "migration-runner", "large-project-native", "large-project-browser",
 )
+REUSABLE_STEPS = ("package-tools", "web-typecheck", "web-tests", "rust-format", "desktop-services", "migration-runner")
 RELEASE_STEPS = ("candidate-archive", "portable-rollback", "packaged-runtime", "owner-review")
 WINDOWS_STEPS = RELEASE_STEPS + ("windows-extensions",)
 OPTIONAL_STEPS = ("windows-cross-check",)
@@ -36,7 +37,7 @@ def add_arguments(parser):
     parser.add_argument("--cargo-target", type=Path, help="Existing build cache reserved for this checkout.")
     parser.add_argument("--only", action="append", choices=ALL_STEPS, help="Run these steps and mark all others skipped.")
     parser.add_argument("--reuse", type=Path, help="Prior local evidence directory from the same checkout and tools.")
-    parser.add_argument("--reuse-step", action="append", choices=STATIC_STEPS,
+    parser.add_argument("--reuse-step", action="append", choices=REUSABLE_STEPS,
                         help="Reuse only the selected portable checks; repeat to select more.")
     parser.add_argument("--windows-cross-check", action="store_true", help="Run the Linux GNU cross-compile check.")
     parser.add_argument("--require-windows", action="store_true", help="Fail unless all Windows acceptance steps pass.")
@@ -180,7 +181,7 @@ def reuse_step(ctx, name, key, previous, directory):
 
 def static_steps(ctx, args, report):
     selected = set(args.only or ALL_STEPS)
-    reusable = set(args.reuse_step or STATIC_STEPS)
+    reusable = set(args.reuse_step or REUSABLE_STEPS)
     previous = None
     if args.reuse is not None:
         previous, _ = read_proof(args.reuse / "report.json")
@@ -229,6 +230,8 @@ def package_steps(ctx, args, report):
         selected.add("candidate-archive")
     for name in WINDOWS_STEPS:
         steps[name] = skipped("not selected" if name not in selected else "required input or prerequisite unavailable")
+        if name in selected and not ctx["windows"] and name != "candidate-archive":
+            steps[name] = skipped("a Windows x64 NTFS host is required")
     if "candidate-archive" not in selected:
         return
     if args.candidate_zip is None:
@@ -247,9 +250,6 @@ def package_steps(ctx, args, report):
     if steps["candidate-archive"]["status"] != "passed":
         return
     if not ctx["windows"]:
-        for name in WINDOWS_STEPS[1:]:
-            if name in selected:
-                steps[name] = skipped("a Windows x64 NTFS host is required")
         return
     candidate = report["candidate"]
     candidate_flags = package_flags("candidate", args.candidate_zip, args.candidate_sha256, args.commit)
