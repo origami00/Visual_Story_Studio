@@ -16,7 +16,7 @@ export function descendants(graph: TimelineGraph, id: string) {
 }
 
 export const nouns = {
-  putTimeline: '时间线', putEventTime: '事件时间', putTimeRelation: '时间关系', putTransfer: '转移路径', putLoop: '闭环',
+  putTimeline: '时间线', putEventTime: '事件时间', putTimeRelation: '时间关系', putTransfer: '转移路径', putLoop: '闭环', putTemporalRule:'时空规则',
 } as const
 
 export function current(edit: TimelineEdit, graph: TimelineGraph): TimelineEdit | undefined {
@@ -37,6 +37,10 @@ export function current(edit: TimelineEdit, graph: TimelineGraph): TimelineEdit 
       const transfer = graph.transfers.find(t => t.id === edit.transfer.id)
       return transfer && {kind: edit.kind, transfer}
     }
+    case 'putTemporalRule': {
+      const rule=graph.rules?.find(r=>r.id===edit.rule.id)
+      return rule&&{kind:edit.kind,rule}
+    }
     case 'putLoop': {
       const loop = graph.loops.find(l => l.id === edit.loop.id)
       return loop && {kind: edit.kind, loop}
@@ -49,6 +53,7 @@ export function remove(edit: TimelineEdit): TimelineAction {
     case 'putEventTime': return {kind: 'removeEventTime', id: edit.eventTime.id}
     case 'putTimeRelation': return {kind: 'removeTimeRelation', id: edit.relation.id}
     case 'putTransfer': return {kind: 'removeTransfer', id: edit.transfer.id}
+    case 'putTemporalRule': return {kind:'removeTemporalRule',id:edit.rule.id}
     case 'putLoop': return {kind: 'removeLoop', id: edit.loop.id}
   }
 }
@@ -89,9 +94,13 @@ export function summary(edit: TimelineEdit, graph: TimelineGraph) {
         worldName(graph,t.targetWorldId) + ' / ' + timelineName(graph,t.targetTimelineId), eventTitle(graph,t.triggerEventId),
         t.sourceEventTimeId && point(t.sourceEventTimeId), t.targetEventTimeId && point(t.targetEventTimeId), t.description]
     }
+    case 'putTemporalRule': {
+      const r=edit.rule
+      return [r.name,r.scope==='project'?'项目':r.scope==='world'?worldName(graph,r.worldId!):timelineName(graph,r.lineId!),r.status,r.description,r.conditions,r.consequences]
+    }
     case 'putLoop': {
       const l = edit.loop
-      return [l.name,loopTypes[l.loopType],...l.events.map(e => eventTitle(graph,e.eventId) + (e.role ? ' · ' + e.role : '')),l.description]
+      return [l.name,loopTypes[l.loopType],l.consistencyStatus,l.originStatus,...l.events.map(e => eventTitle(graph,e.eventId) + (e.role ? ' · ' + e.role : '')),l.description]
     }
   }
 }
@@ -115,6 +124,7 @@ function summaryDescription(edit: Exclude<TimelineEdit,{kind:'putEventTime'}>) {
     case 'putTimeline': return edit.timeline.description
     case 'putTimeRelation': return edit.relation.description
     case 'putTransfer': return edit.transfer.description
+    case 'putTemporalRule': return edit.rule.description
     case 'putLoop': return edit.loop.description
   }
 }
@@ -155,8 +165,21 @@ export function validate(edit: TimelineEdit, graph: TimelineGraph) {
       if (!t.sourceTimelineId || !t.targetTimelineId) return '请选择来源和目标时间线。'
       break
     }
+    case 'putTemporalRule': {
+      const r=edit.rule
+      if(r.schemaVersion!==1)return '当前规则版本仅能查看。'
+      if(!r.name.trim()||size(r.name)>150)return '请填写 1 至 150 字的规则名称。'
+      if(!Number.isSafeInteger(r.priority))return '优先级须为安全整数。'
+      if(r.scope==='world'&&!graph.worlds.some(w=>w.id===r.worldId)||r.scope==='timeline'&&!graph.timelines.some(t=>t.id===r.lineId))return '请选择有效的规则范围。'
+      for(const v of [r.conditions,r.consequences]){
+        try{const parsed=JSON.parse(v);if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))return '规则条件与结果须为 JSON 对象。'}
+        catch{return '规则条件与结果须为有效的 JSON 对象。'}
+      }
+      break
+    }
     case 'putLoop': {
       const l = edit.loop
+      if([l.consistencyStatus,l.originStatus].some(v=>v!==undefined&&(!v.trim()||size(v)>150)))return '请填写 1 至 150 字的一致性与起源判断。'
       if (size(l.name) > 150) return '闭环名称最多 150 字。'
       if (!l.name.trim()) return '请填写闭环名称。'
       if (l.events.length > 128) return '每个闭环最多 128 个参与位置。'

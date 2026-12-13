@@ -82,8 +82,8 @@ fn proof_preserves_independent_clocks_orders_scopes_and_opaque_coordinates() {
     assert_eq!(proof["presentations"].as_array().unwrap().len(), 4);
     assert_eq!(proof["causalEdges"].as_array().unwrap().len(), 2);
     assert_eq!(proof["graph"]["transfers"][0]["sourceEventTimeId"], id(22));
-    assert_eq!(proof["loopDetails"][0]["origin"], "unresolved");
-    assert_eq!(proof["rules"][0]["lineId"], id(3));
+    assert_eq!(proof["graph"]["loops"][0]["originStatus"], "unresolved");
+    assert_eq!(proof["graph"]["rules"][0]["lineId"], id(3));
     let time = proof["graph"]["eventTimes"]
         .as_array()
         .unwrap()
@@ -107,6 +107,51 @@ fn proof_preserves_independent_clocks_orders_scopes_and_opaque_coordinates() {
         .unwrap(),
         "旧历三候"
     );
+    let rule_id = id(41);
+    let mut rule = proof["graph"]["rules"][0].clone();
+    rule["name"] = json!("潮钟校准");
+    let original = r#"{ "保留":90071992547409930012345, "单位":"潮" }"#;
+    rule["conditions"] = json!(original);
+    let edit:Request=serde_json::from_value(json!({"projectId":p,"documentId":work.document_id,"expectedRevision":0,"commandId":ids::new_id().unwrap(),
+        "action":{"kind":"putTemporalRule","rule":rule}})).unwrap();
+    assert_eq!(mutate(&mut db, &actor, &edit).unwrap().revision, 1);
+    assert_eq!(mutate(&mut db, &actor, &edit).unwrap().revision, 1);
+    assert_eq!(
+        db.query_row(
+            "SELECT conditions_json FROM temporal_rules WHERE id=?",
+            [&rule_id],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        original
+    );
+    for (field, value) in [
+        ("lineId", json!(id(909))),
+        ("conditions", json!("[]")),
+        ("consequences", json!("{")),
+        ("schemaVersion", json!(2)),
+    ] {
+        let mut input = rule.clone();
+        input[field] = value;
+        let invalid=serde_json::from_value(json!({"projectId":p,"documentId":work.document_id,"expectedRevision":1,"commandId":ids::new_id().unwrap(),"action":{"kind":"putTemporalRule","rule":input}})).unwrap();
+        assert!(mutate(&mut db, &actor, &invalid).is_err());
+    }
+    let mut legacy = proof["graph"]["loops"][0].clone();
+    legacy.as_object_mut().unwrap().remove("consistencyStatus");
+    legacy.as_object_mut().unwrap().remove("originStatus");
+    legacy["description"] = json!("作者补充内容");
+    let loop_edit=serde_json::from_value(json!({"projectId":p,"documentId":work.document_id,"expectedRevision":1,"commandId":ids::new_id().unwrap(),"action":{"kind":"putLoop","loop":legacy}})).unwrap();
+    let saved = json!(mutate(&mut db, &actor, &loop_edit).unwrap());
+    assert_eq!(saved["loops"][0]["consistencyStatus"], "consistent");
+    assert_eq!(saved["loops"][0]["originStatus"], "unresolved");
+    db.execute(
+        "UPDATE temporal_rules SET schema_version=2 WHERE id=?",
+        [&rule_id],
+    )
+    .unwrap();
+    let removal=serde_json::from_value(json!({"projectId":p,"documentId":work.document_id,"expectedRevision":2,"commandId":ids::new_id().unwrap(),"action":{"kind":"removeTemporalRule","id":rule_id}})).unwrap();
+    assert!(mutate(&mut db, &actor, &removal).is_err());
+    assert_eq!(read(&db, &p).unwrap().revision, 2);
     assert!(proof::read(&db, &ids::new_id().unwrap(), &work.document_id).is_err());
 }
 

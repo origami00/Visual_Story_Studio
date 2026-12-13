@@ -56,19 +56,27 @@ export interface CausalLoop {
   id: string
   name: string
   loopType: keyof typeof loopTypes
+  consistencyStatus?:string
+  originStatus?:string
   description: string
   events: {eventId: string; role: string}[]
+}
+export interface TemporalRule {
+  id:string;scope:'project'|'world'|'timeline';worldId:string|null;lineId:string|null;name:string
+  description:string;status:'draft'|'active'|'unresolved'|'archived';priority:number;schemaVersion:number
+  conditions:string;consequences:string
 }
 export interface TimelineGraph {
   revision: number
   worlds: {id: string; name: string}[]
-  events: {id: string; title: string}[]
+  events: {id: string; title: string;archived?:boolean}[]
   calendars?: {id: string; name: string; worldId: string | null}[]
   timelines: Timeline[]
   eventTimes: EventTime[]
   timeRelations: TimeRelation[]
   transfers: TimelineTransfer[]
   loops: CausalLoop[]
+  rules?:TemporalRule[]
 }
 export type TimelineEdit =
   | {kind: 'putTimeline'; timeline: Timeline}
@@ -76,8 +84,9 @@ export type TimelineEdit =
   | {kind: 'putTimeRelation'; relation: TimeRelation}
   | {kind: 'putTransfer'; transfer: TimelineTransfer}
   | {kind: 'putLoop'; loop: CausalLoop}
+  | {kind:'putTemporalRule';rule:TemporalRule}
 
-export type TimelineAction = TimelineEdit | {kind: 'removeTimeline' | 'removeEventTime' | 'removeTimeRelation' | 'removeTransfer' | 'removeLoop'; id: string}
+export type TimelineAction = TimelineEdit | {kind: 'removeTimeline' | 'removeEventTime' | 'removeTimeRelation' | 'removeTransfer' | 'removeLoop' | 'removeTemporalRule'; id: string}
 export interface TimelineRequest {
   projectId: string
   documentId: string

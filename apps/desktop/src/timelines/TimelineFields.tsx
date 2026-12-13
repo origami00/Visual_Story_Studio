@@ -30,6 +30,24 @@ export function TimelineFields({draft, set, graph, existing}: {
     .map(t => ({id:t.id,label:[t.localTimeLabel || precisions[t.precision],coordinates(t),calendarName(graph,t.calendarId)].filter(Boolean).join(' · ')}))
 
   switch (draft.kind) {
+    case 'putTemporalRule': {
+      const r=draft.rule,patch=(v:Partial<typeof r>)=>set({...draft,rule:{...r,...v}})
+      return <>
+        <Text label="规则名称" value={r.name} change={name=>patch({name})}/>
+        <Pick label="规则范围" value={r.scope} options={entries({project:'项目',world:'世界',timeline:'时间线'})} change={val=>{
+          const scope=val as typeof r.scope
+          patch({scope,worldId:scope==='world'?worlds[0]?.id??null:null,lineId:scope==='timeline'?tracks[0]?.id??null:null})
+        }}/>
+        {r.scope==='world'&&<Pick label="适用世界" value={r.worldId} options={worlds} change={worldId=>patch({worldId})}/>}
+        {r.scope==='timeline'&&<Pick label="适用时间线" value={r.lineId} options={tracks} change={lineId=>patch({lineId})}/>}
+        <div className="ev-field-pair"><Pick label="规则状态" value={r.status} options={entries({draft:'草稿',active:'生效',unresolved:'待确定',archived:'归档'})} change={v=>patch({status:v as typeof r.status})}/>
+        <label>规则优先级<input type="number" step="1" value={r.priority} onChange={e=>patch({priority:Number(e.target.value)})}/></label></div>
+        <Text label="规则说明" value={r.description} change={description=>patch({description})} multiline/>
+        <details><summary>结构化条件与结果</summary>
+          <Text label="条件 JSON 对象" value={r.conditions} change={conditions=>patch({conditions})} multiline/>
+          <Text label="结果 JSON 对象" value={r.consequences} change={consequences=>patch({consequences})} multiline/></details>
+      </>
+    }
     case 'putTimeline': {
       const t = draft.timeline
       const patch = (v:Partial<typeof t>) => set({...draft,timeline:{...t,...v}})
@@ -121,6 +139,10 @@ export function TimelineFields({draft, set, graph, existing}: {
       const patch = (v:Partial<typeof l>) => set({...draft,loop:{...l,...v}})
       const next = events.find(e => !l.events.some(member => member.eventId === e.id)) ?? events[0]
       return <>
+        <div className="ev-field-pair"><label>作者判定的一致性<input list="tl-consistency" value={l.consistencyStatus??'unresolved'} onChange={e=>patch({consistencyStatus:e.target.value})}/></label>
+          <datalist id="tl-consistency"><option value="unresolved">待确定</option><option value="consistent">自洽</option><option value="inconsistent">有矛盾</option></datalist>
+          <label>作者判定的起源<input list="tl-origin" value={l.originStatus??'unresolved'} onChange={e=>patch({originStatus:e.target.value})}/></label>
+          <datalist id="tl-origin"><option value="unresolved">待确定</option><option value="known">已知</option><option value="unknown">未知</option></datalist></div>
         <Text label="闭环名称" value={l.name} change={name => patch({name})}/>
         <Pick label="闭环类型" value={l.loopType} options={entries(loopTypes)} change={v => patch({loopType:v as typeof l.loopType})}/>
         <Text label="闭环说明" multiline value={l.description} change={description => patch({description})}/>
