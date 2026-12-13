@@ -5,7 +5,7 @@ import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {mkdtempSync,readFileSync,readdirSync,mkdirSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {isAbsolute,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {desktopSchema} from './development-lineage.mjs'
 
@@ -15,6 +15,8 @@ const root=fileURLToPath(new URL('../../../',import.meta.url))
 const desktop=join(root,'apps','desktop')
 const commit=process.argv[2]
 assert.match(commit,/^[0-9a-f]{40}$/u)
+const output=process.argv[3]
+assert.ok(process.argv.length===3 || (process.argv.length===4 && isAbsolute(output)))
 const probe=mkdtempSync(join(tmpdir(),'vss-zip-check-'))
 const archive=join(probe,'vss-development.zip')
 const destination=join(probe,'portable')
@@ -66,3 +68,23 @@ assert.equal(hash(archive),archiveSha256)
 assert.deepEqual(tool('current',destination),active)
 writeFileSync(join(probe,'verified.json'),JSON.stringify(receipt,null,2)+'\n',{flag:'wx'})
 console.log('Passed staged Development EXE, CLI and WebView2',JSON.stringify(receipt))
+
+// Export only the tested bytes and a path-free proof, never the exercise
+// directory, credentials, machine profile or generated project folders.
+if(output){
+  const launch=evidence.launches[0]
+  assert.equal(launch.transport,'webview2-controller')
+  assert.equal(launch.debugPort,0)
+  assert.equal(launch.bindingsEmpty,true)
+  assert.equal(launch.sha256,exeSha256)
+  assert.deepEqual(evidence.ipc,{listProjects:0,registeredProjects:0,invalidRegistrations:0})
+  const proof={...receipt,cli:true,projectCenter:evidence.projectCenter,
+    nativeClose:evidence.nativeClose,webview:evidence.webview,transport:launch.transport,
+    debugPort:launch.debugPort,ipc:evidence.ipc,exitCode:evidence.exits[0].code}
+  mkdirSync(output)
+  const dest=join(output,'candidate.zip')
+  writeFileSync(dest,readFileSync(archive),{flag:'wx'})
+  assert.equal(hash(dest),archiveSha256)
+  writeFileSync(join(output,'verified.json'),JSON.stringify(proof,null,2)+'\n',{flag:'wx'})
+  console.log('Exact Windows build verified',JSON.stringify(proof))
+}
