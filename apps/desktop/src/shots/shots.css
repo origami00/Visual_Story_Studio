@@ -60,3 +60,16 @@
 .sh-exchange-rows{max-height:240px;overflow:auto;padding-inline-start:18px;margin:8px 0}
 .sh-exchange-rows li{padding:6px 4px;border-top:1px solid var(--rule);overflow-wrap:anywhere}
 .sh-exchange-rows small{color:var(--soft)}
+.modal:has(.sh-source-review) { width:min(700px,calc(100vw - 24px)) }
+.sh-source-review { display:grid;gap:12px }
+.sh-source-review section { display:grid;gap:5px;border-top:1px solid var(--rule);padding-top:9px }
+.sh-source-review section label { display:flex;align-items:center;gap:6px }
+.sh-source-review section label input[type=checkbox] { width:auto }
+.sh-source-label { display:grid;gap:4px;overflow-wrap:anywhere }
+.sh-source-label small,.sh-source-compare dt { color:var(--soft);font-size:12px }
+.sh-source-compare { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 }
+.sh-source-compare>div { border:1px solid var(--rule);border-radius:5px;padding:6px;background:var(--input) }
+.sh-source-compare dd { margin:4px 0 0;max-height:126px;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap }
+.sh-source-image { height:clamp(110px,24vh,200px);overflow:hidden;background:var(--input);border-radius:5px }
+.sh-source-review ul { margin:0;padding-left:18px;overflow-wrap:anywhere }
+@media(max-width:490px) { .sh-source-compare { grid-template-columns:minmax(0,1fr) } }

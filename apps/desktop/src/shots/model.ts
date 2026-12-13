@@ -7,12 +7,14 @@ export interface Brief {shotSize:string;cameraAngle:string;movement:string;lens:
 export interface Pin {assetId:string;versionId:string;usageRole:string}
 export interface Shot {id:string;title:string;sourceType:'original'|'node'|'board';nodeId:string|null;sourceBoardId:string|null;sourceItemId:string|null
   durationMs:number|null;productionStatus:ProductionStatus;brief:Brief;pins:Pin[]}
-export interface Source {active:boolean;boardId:string;boardTitle:string;itemId:string;title:string;description:string;nodeId:string|null;assetId:string|null;versionId:string|null}
+export interface Source {active:boolean;boardId:string;boardTitle:string;itemId:string;title:string;description:string;nodeId:string|null;assetId:string|null;versionId:string|null;fingerprint:string}
 export interface Version {assetId:string;versionId:string;title:string;version:number;mimeType:string;availability:string}
 export interface ShotGraph {revision:number;workTitle:string;shots:Shot[];nodes:{id:string;title:string}[];sources:Source[];assets:Version[]}
 export interface ShotWorkspaceProps extends Pick<BoardWorkspaceProps,'projectId'|'workId'|'documentId'|'onClose'|'onDirtyChange'> {initialBoardId?:string;initialCardId?:string}
 export type Action={kind:'putShot';shot:Shot}|{kind:'removeShot';id:string}|{kind:'moveShot';id:string;beforeId:string|null}
   |{kind:'reviewShot';id:string;productionStatus:'approved'|'filmed';pin:Pin|null}
+  |{kind:'adoptShotSource';id:string;sourceFingerprint:string;selection:SourceSelection}
+export interface SourceSelection {title:boolean;visual:boolean;image:boolean}
 export interface ShotRequest {projectId:string;documentId:string;workId:string;commandId:string;expectedRevision:number;action:Action}
 export const readShots=(projectId:string,workId:string)=>invoke<ShotGraph>('read_shot_list',{projectId,workId})
 export const mutateShots=(request:ShotRequest)=>invoke<ShotGraph>('mutate_shot_list',{request})

@@ -128,6 +128,83 @@ fn production_changes_preserve_sources_versions_order_and_d10_receipts() {
             .unwrap()
     );
 }
+
+#[test]
+fn source_adoption_is_scoped_to_both_snapshots_and_retains_previous_pins() {
+    use sha2::{Digest, Sha256};
+    let mut scene = Scene::new();
+    let shot = scene.shot();
+    let initial = scene.req(Action::Put {
+        shot: Box::new(shot.clone()),
+    });
+    let original = scene.run(&initial).unwrap();
+    let card_id = scene.card.clone();
+    let source = |graph: &Graph| {
+        graph
+            .sources
+            .iter()
+            .find(|c| c.item_id == card_id)
+            .unwrap()
+            .fingerprint
+            .clone()
+    };
+    let initial_fingerprint = source(&original);
+    let request = |scene: &Scene, fingerprint: &str, image: bool| {
+        scene.req(Action::AdoptSource {
+            id: shot.id.clone(),
+            source_fingerprint: fingerprint.into(),
+            selection: serde_json::from_value(json!({"title":true,"visual":false,"image":image}))
+                .unwrap(),
+        })
+    };
+    let stale = request(&scene, &initial_fingerprint, false);
+    let bytes = include_bytes!("../../../tests/fixtures/shoreline-2.png");
+    let hash = format!("{:x}", Sha256::digest(bytes));
+    let relative = format!("assets/vss-{hash}.png");
+    let path = scene.f.root.path().join(&relative);
+    let file_id = id();
+    let version = id();
+    scene.f.db.execute("INSERT INTO assets(id,project_id,asset_type,file_name,relative_path,mime_type,file_size,hash,availability_status,created_at,updated_at)
+        VALUES(?1,?2,'image','重新排演.png',?3,'image/png',?4,?5,'available',1,1)",
+        params![file_id,scene.f.project,relative,bytes.len() as i64,hash]).unwrap();
+    scene.f.db.execute("INSERT INTO asset_library_versions(id,asset_id,project_id,file_asset_id,version_no,source_name,created_at)
+        VALUES(?1,?2,?3,?4,2,'重新排演.png',1)",params![version,scene.f.asset,scene.f.project,file_id]).unwrap();
+    scene.f.db.execute("UPDATE board_items SET asset_version_id=?1,
+        display_json=json_set(display_json,'$.title','重新排演','$.description','使用新构图。') WHERE id=?2",
+        params![version,scene.card]).unwrap();
+    assert_eq!(scene.run(&stale).unwrap_err(), "SHOT_SOURCE_CHANGED");
+    assert_eq!(scene.graph().revision, original.revision);
+    let fresh_fingerprint = source(&scene.graph());
+    let current = request(&scene, &fresh_fingerprint, true);
+    assert!(scene.run(&current).is_err());
+    assert_eq!(scene.graph().shots[0], shot);
+    std::fs::write(path, bytes).unwrap();
+    let adopted = scene.run(&current).unwrap();
+    assert_eq!(adopted.revision, original.revision + 1);
+    assert_eq!(adopted.shots[0].title, "重新排演");
+    assert_eq!(adopted.shots[0].brief, shot.brief);
+    assert_eq!(adopted.shots[0].production_status, shot.production_status);
+    assert_eq!(adopted.shots[0].pins[0], shot.pins[0]);
+    assert_eq!(adopted.shots[0].pins[1].version_id, version);
+    let proof: (i64, String) = scene.f.db.query_row(
+        "SELECT count(*),json_extract(operation_data_json,'$.source.fingerprint') FROM edit_operations
+            WHERE command_id=?1 AND target_type='production_shot' AND target_id=?2",
+        params![current.command_id,shot.id],|r|Ok((r.get(0)?,r.get(1)?)),
+    ).unwrap();
+    assert_eq!(proof, (1, fresh_fingerprint.clone()));
+    scene
+        .f
+        .db
+        .execute(
+            "UPDATE visual_boards SET status='archived' WHERE id=?1",
+            [&scene.board],
+        )
+        .unwrap();
+    scene.f.reopen();
+    assert_eq!(scene.run(&current).unwrap().shots, adopted.shots);
+    let archived = request(&scene, &fresh_fingerprint, false);
+    assert_eq!(scene.run(&archived).unwrap_err(), "SHOT_SOURCE_CHANGED");
+}
 #[test]
 fn retains_archived_source_but_denies_foreign_context_new_stale_sources_and_partial_production() {
     let mut s = Scene::new();
