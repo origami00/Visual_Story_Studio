@@ -311,7 +311,10 @@ impl Batch<'_> {
                 inverse,
                 result: child.result(self.request),
             },
-            Some((&self.request.query, &self.request.replacement)),
+            Some(crate::annotations::Mapping::All(
+                &self.request.query,
+                &self.request.replacement,
+            )),
         )?;
         // Mirror set_text's postconditions for the next snapshot. Reload the
         // entire work only once at the end, not for each chapter of a novel.

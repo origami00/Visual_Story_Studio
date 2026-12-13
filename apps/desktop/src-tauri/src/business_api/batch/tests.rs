@@ -81,7 +81,7 @@ fn setup() -> (Connection, manuscripts::Work, Draft) {
 
 fn invoke(db: &mut Connection, purpose: Purpose, selection: Selection) -> Result<Value, String> {
     let lease = id();
-    let authorization = approve(&lease, ACTOR, purpose, selection, |_| true)?;
+    let authorization = approve(db, &lease, ACTOR, purpose, selection, |_| true)?;
     operate(db, PROJECT, &lease, ACTOR, purpose, authorization)
 }
 
@@ -223,14 +223,27 @@ fn deny_cancel_and_mid_batch_failure_preserve_all_bytes_and_retry_original_selec
     };
     let lease = id();
     assert_eq!(
-        approve(&lease, ACTOR, Purpose::Execute, selection.clone(), |_| {
-            false
-        })
+        approve(
+            &db,
+            &lease,
+            ACTOR,
+            Purpose::Execute,
+            selection.clone(),
+            |_| { false }
+        )
         .err()
         .as_deref(),
         Some(DENIED)
     );
-    let approval = approve(&lease, ACTOR, Purpose::Recover, selection.clone(), |_| true).unwrap();
+    let approval = approve(
+        &db,
+        &lease,
+        ACTOR,
+        Purpose::Recover,
+        selection.clone(),
+        |_| true,
+    )
+    .unwrap();
     assert_eq!(
         operate(&mut db, PROJECT, &lease, ACTOR, Purpose::Execute, approval).unwrap_err(),
         DENIED
@@ -583,7 +596,15 @@ fn same_work_prose_documents_commit_atomically_and_reopen_with_their_own_history
         plan,
     };
     let lease = id();
-    let approval = approve(&lease, ACTOR, Purpose::Execute, selection.clone(), |_| true).unwrap();
+    let approval = approve(
+        &db,
+        &lease,
+        ACTOR,
+        Purpose::Execute,
+        selection.clone(),
+        |_| true,
+    )
+    .unwrap();
     let applied = operate(&mut db, &project, &lease, ACTOR, Purpose::Execute, approval).unwrap();
     assert_eq!(applied["outcome"], "committed");
     assert_eq!(batch_counts(&db), (2, 1, 2));
@@ -624,7 +645,15 @@ fn same_work_prose_documents_commit_atomically_and_reopen_with_their_own_history
     assert_eq!(anchor["start"], 6);
 
     let lease = id();
-    let approval = approve(&lease, ACTOR, Purpose::Recover, selection, |_| true).unwrap();
+    let approval = approve(
+        &reopened,
+        &lease,
+        ACTOR,
+        Purpose::Recover,
+        selection,
+        |_| true,
+    )
+    .unwrap();
     let recovered = operate(
         &mut reopened,
         &project,
@@ -745,3 +774,134 @@ fn diff_preflight_uses_actual_bytes_and_failed_item_without_reissuing_a_batch() 
 
 #[path = "revert_tests.rs"]
 mod revert_tests;
+
+#[test]
+fn receipt_consent_cannot_fall_through_to_a_forward_batch_if_the_group_disappears() {
+    let (mut db, original, draft) = setup();
+    let selection = Selection {
+        selected_command_ids: vec![draft.items[0].command_id.clone()],
+        plan: preview(&db, PROJECT, draft).unwrap(),
+    };
+    let lease = id();
+    let grant = approve_presented(
+        &lease,
+        ACTOR,
+        Purpose::Execute,
+        selection,
+        Intent::Receipt,
+        |_, intent| matches!(intent, Intent::Receipt),
+    )
+    .unwrap();
+    assert_eq!(
+        operate(&mut db, PROJECT, &lease, ACTOR, Purpose::Execute, grant).unwrap_err(),
+        DENIED
+    );
+    assert_eq!(batch_counts(&db), (0, 0, 0));
+    assert_eq!(
+        manuscripts::get(&db, PROJECT, &original.document_id)
+            .unwrap()
+            .chapters,
+        original.chapters
+    );
+}
+
+#[test]
+fn changed_consent_metadata_before_forward_commit_requires_fresh_review() {
+    let (mut db, original, draft) = setup();
+    let selection = Selection {
+        selected_command_ids: vec![draft.items[0].command_id.clone()],
+        plan: preview(&db, PROJECT, draft).unwrap(),
+    };
+    let lease = id();
+    let grant = approve(&db, &lease, ACTOR, Purpose::Execute, selection, |_| true).unwrap();
+    // A document title is shown in native confirmation but is not part of
+    // the historical chapter preview. Keep this an out-of-band fixture.
+    assert_eq!(
+        db.execute(
+            "UPDATE documents SET title='不同的文稿标题' WHERE id=?1",
+            [&original.document_id]
+        )
+        .unwrap(),
+        1
+    );
+    assert_eq!(
+        operate(&mut db, PROJECT, &lease, ACTOR, Purpose::Execute, grant).unwrap_err(),
+        CONFLICT
+    );
+    assert_eq!(batch_counts(&db), (0, 0, 0));
+    assert_eq!(
+        manuscripts::get(&db, PROJECT, &original.document_id)
+            .unwrap()
+            .chapters,
+        original.chapters
+    );
+}
+
+#[test]
+fn author_activity_skips_verified_system_edits_but_rejects_bad_batch_digests() {
+    let (mut db, original, draft) = setup();
+    let ids = draft
+        .items
+        .iter()
+        .map(|e| e.command_id.clone())
+        .collect::<Vec<_>>();
+    let selection = Selection {
+        selected_command_ids: ids.clone(),
+        plan: preview(&db, PROJECT, draft).unwrap(),
+    };
+    invoke(&mut db, Purpose::Execute, selection).unwrap();
+    let work = manuscripts::get(&db, PROJECT, &original.document_id).unwrap();
+    let query = crate::writing_activity::ActivityQuery {
+        project_id: PROJECT.into(),
+        work_id: work.id.clone(),
+        document_id: work.document_id.clone(),
+        expected_revision: work.revision,
+        session_start_revision: Some(1),
+        day_start: 0,
+        day_end: 1,
+    };
+    let check = || history::events::activity(&db, PROJECT, ACTOR, &work, &query);
+    let authors = check().unwrap();
+    assert_eq!(authors.len(), 3);
+    assert!(
+        authors
+            .iter()
+            .all(|op| op.source == "user" && !ids.contains(&op.command_id))
+    );
+    // Never disable the immutable-receipt trigger, even in this fixture.
+    let (receipt,transaction,digest,forward,inverse):(String,String,String,String,String)=db.query_row(
+        "SELECT r.result_json,r.transaction_id,r.request_hash,o.operation_data_json,o.inverse_data_json
+         FROM command_receipts r JOIN edit_operations o ON o.id=r.operation_id WHERE r.command_id=?1",
+        [&ids[1]],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?))
+    ).unwrap();
+    let parse = |wire: &str| serde_json::from_str::<Value>(wire).unwrap();
+    let (sealed, forward, inverse) = (parse(&receipt), parse(&forward), parse(&inverse));
+    let span: EditSpan = serde_json::from_value(sealed["editSpan"].clone()).unwrap();
+    let check_digest = |digest: &str| {
+        span.verify(
+            &db,
+            AppliedBatch {
+                project: PROJECT,
+                transaction: &transaction,
+                digest,
+                sealed: &sealed,
+                after: &work.chapters[1].text,
+                delta: (
+                    forward["offset_bytes"].as_u64().unwrap() as usize,
+                    inverse["insert"].as_str().unwrap(),
+                    forward["insert"].as_str().unwrap(),
+                ),
+            },
+        )
+    };
+    check_digest(&digest).unwrap();
+    assert_eq!(check_digest(&"0".repeat(64)).unwrap_err(), INVALID_HISTORY);
+    assert!(
+        db.execute(
+            "UPDATE command_receipts SET request_hash=?1 WHERE command_id=?2",
+            rusqlite::params!["0".repeat(64), ids[1]]
+        )
+        .is_err()
+    );
+    assert_eq!(check().unwrap().len(), 3);
+}

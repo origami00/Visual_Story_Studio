@@ -1,4 +1,5 @@
 pub(crate) mod revert;
+mod span;
 use super::{CONFLICT, DENIED, INVALID, MAX_REVISION, Purpose, display_control};
 use crate::{
     history, ids, manuscripts,
@@ -8,6 +9,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+pub(crate) use span::{AppliedBatch, EditSpan, present_span};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_ITEMS: usize = 12;
@@ -405,17 +407,41 @@ pub(crate) struct Approval {
     actor: String,
     purpose: Purpose,
     selection: Selection,
+    presented: Intent,
 }
 
+#[cfg(test)]
 pub(super) fn approve(
+    db: &Connection,
     lease: &str,
     actor: &str,
     purpose: Purpose,
     selection: Selection,
     consent: impl FnOnce(&[(&Edit, &Snapshot)]) -> bool,
 ) -> Result<Approval, String> {
+    let presented = intent(
+        db,
+        &selection.plan.draft.project_id,
+        actor,
+        purpose,
+        &selection,
+    )
+    .map_err(|e| e.code)?;
+    approve_presented(lease, actor, purpose, selection, presented, |items, _| {
+        consent(items)
+    })
+}
+
+pub(super) fn approve_presented(
+    lease: &str,
+    actor: &str,
+    purpose: Purpose,
+    selection: Selection,
+    presented: Intent,
+    consent: impl FnOnce(&[(&Edit, &Snapshot)], &Intent) -> bool,
+) -> Result<Approval, String> {
     let edits = selection.edits()?;
-    if !ids::valid_id(lease) || !ids::valid_id(actor) || !consent(&edits) {
+    if !ids::valid_id(lease) || !ids::valid_id(actor) || !consent(&edits, &presented) {
         return Err(DENIED.into());
     }
     Ok(Approval {
@@ -423,6 +449,7 @@ pub(super) fn approve(
         actor: actor.into(),
         purpose,
         selection,
+        presented,
     })
 }
 
@@ -433,12 +460,53 @@ struct Pending<'a> {
     command: Command<'a>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LineBoundary {
+    Join,
+    Split,
+}
+
 #[derive(PartialEq, Eq)]
 pub(crate) struct ConsentItem {
     pub(super) document: super::Document,
     pub(super) chapter_title: String,
     pub(super) difference: LineDifference,
     pub(super) line: usize,
+    pub(super) boundary: Option<LineBoundary>,
+}
+
+impl ConsentItem {
+    fn new(
+        document: super::Document,
+        chapter: &manuscripts::Chapter,
+        offset: usize,
+        edit: &Edit,
+    ) -> Self {
+        let text = &chapter.text;
+        let adjacent =
+            text[..offset].ends_with('\r') && text[offset + edit.find.len()..].starts_with('\n');
+        let boundary = if adjacent && edit.find.is_empty() {
+            Some(LineBoundary::Split)
+        } else if adjacent && edit.replace.is_empty() {
+            Some(LineBoundary::Join)
+        } else {
+            None
+        };
+        // The original preview is part of the request fingerprint. Only the
+        // live, verified consent view needs the CRLF boundary interpretation.
+        let line = line_number(
+            text,
+            offset - usize::from(boundary == Some(LineBoundary::Split)),
+            true,
+        );
+        Self {
+            document,
+            chapter_title: chapter.title.clone(),
+            difference: line_difference(text, offset, edit),
+            line,
+            boundary,
+        }
+    }
 }
 
 pub(crate) enum Intent {
@@ -450,7 +518,6 @@ fn preflight(
     tx: &Transaction<'_>,
     project: &str,
     entries: &[Pending<'_>],
-    describe: bool,
 ) -> Result<Vec<ConsentItem>, Failure> {
     let mut checked = BTreeSet::new();
     let mut descriptions = Vec::new();
@@ -469,16 +536,11 @@ fn preflight(
             {
                 return Err(DRAFT_PENDING.into());
             }
-            if describe {
+            {
                 let document = super::read_document(tx, project, &entry.edit.document_id)?;
                 let chapter = save::selected(&work, Some(&entry.edit.chapter_id))?;
                 let offset = entry.snapshot.offset_bytes;
-                descriptions.push(ConsentItem {
-                    document,
-                    chapter_title: chapter.title.clone(),
-                    difference: line_difference(&chapter.text, offset, entry.edit),
-                    line: line_number(&chapter.text, offset, true),
-                });
+                descriptions.push(ConsentItem::new(document, chapter, offset, entry.edit));
             }
             Ok(())
         };
@@ -502,16 +564,7 @@ fn apply_one(
         return Err(CONFLICT.into());
     }
     let (_, value) = patch(chapter, entry.edit)?;
-    let literal = Some((entry.edit.find.as_str(), entry.edit.replace.as_str()));
-    persist_change(
-        tx,
-        project,
-        &work,
-        entry,
-        (trace, transaction),
-        &value,
-        literal,
-    )
+    persist_change(tx, project, &work, entry, (trace, transaction), &value)
 }
 
 fn persist_change(
@@ -521,14 +574,23 @@ fn persist_change(
     entry: Pending<'_>,
     (trace, transaction): (&Value, &str),
     value: &str,
-    literal: Option<(&str, &str)>,
 ) -> Result<Value, String> {
     let chapter = save::selected(work, Some(&entry.edit.chapter_id))?;
+    let mapping = crate::annotations::Mapping::exact(
+        &chapter.text,
+        value,
+        entry.snapshot.offset_bytes,
+        &entry.edit.find,
+        &entry.edit.replace,
+    )?;
     let now = ids::now_ms().max(work.updated_at).max(chapter.updated_at);
     let revision = manuscripts::set_text(tx, work, chapter, value, now)?;
     let (mut forward, mut inverse) = save::changes(chapter, value);
     forward["batch"] = trace.clone();
     inverse["batch"] = trace.clone();
+    let span = EditSpan::approved(entry.edit, entry.snapshot);
+    forward["editSpan"] = json!(span);
+    inverse["editSpan"] = json!(span.inverse());
     history::on_save(tx, project, work, chapter, transaction, now, &forward)?;
     let result = sealed_result(entry.edit, entry.snapshot, revision, trace);
     entry.command.start(tx, work, now)?;
@@ -542,7 +604,7 @@ fn persist_change(
             inverse,
             group: ids::new_id()?,
         },
-        literal,
+        Some(mapping),
     )?;
     Ok(result)
 }
@@ -556,6 +618,7 @@ fn sealed_result(edit: &Edit, snapshot: &Snapshot, revision: i64, trace: &Value)
         "before_sha256": snapshot.before_sha256,
         "after_sha256": snapshot.after_sha256,
         "batch": trace,
+        "editSpan": EditSpan::approved(edit,snapshot),
     })
 }
 
@@ -637,7 +700,15 @@ fn sealed_group(
             {
                 let result: Value =
                     serde_json::from_str(&receipt.result_json).map_err(|_| INVALID_HISTORY)?;
-                if result != sealed_result(entry.edit, entry.snapshot, entry.revision, trace)
+                let mut expected = sealed_result(entry.edit, entry.snapshot, entry.revision, trace);
+                span::verify_operations(tx, project, entry, &result, trace)?;
+                if result.get("editSpan").is_none() {
+                    expected
+                        .as_object_mut()
+                        .ok_or(INVALID_HISTORY)?
+                        .remove("editSpan");
+                }
+                if result != expected
                     || !ids::valid_id(&receipt.transaction_id)
                     || !ids::valid_id(&receipt.operation_group_id)
                     || !groups.insert(receipt.operation_group_id)
@@ -673,7 +744,7 @@ pub(crate) fn intent(
     let intent = if known || purpose == Purpose::Recover {
         Intent::Receipt
     } else {
-        Intent::Change(preflight(&tx, project, &prepared.entries, true)?)
+        Intent::Change(preflight(&tx, project, &prepared.entries)?)
     };
     tx.commit().map_err(save::sql_error)?;
     Ok(intent)
@@ -725,7 +796,14 @@ pub(crate) fn operate_diagnostic(
         Some(receipts) => ("replayed", receipts),
         None if purpose == Purpose::Recover => ("notCommitted", Vec::new()),
         None => {
-            preflight(&tx, project, &entries, false)?;
+            let Intent::Change(confirmed) = approval.presented else {
+                // A receipt lookup must never become a mutation if the
+                // observed group disappears before this transaction.
+                return Err(DENIED.into());
+            };
+            if preflight(&tx, project, &entries)? != confirmed {
+                return Err(CONFLICT.into());
+            }
             let mut receipts = Vec::with_capacity(entries.len());
             for (index, entry) in entries.into_iter().enumerate() {
                 let edit = entry.edit;

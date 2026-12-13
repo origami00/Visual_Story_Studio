@@ -372,7 +372,7 @@ impl<'a> Command<'a> {
         self.record_mapped(tx, work, now, effect, None)
     }
 
-    // Trusted literal replacement provenance avoids guessing between repeated
+    // Trusted replacement provenance avoids guessing between repeated
     // quotations when a batch has several disjoint changes in one chapter.
     pub(crate) fn record_mapped(
         self,
@@ -380,7 +380,7 @@ impl<'a> Command<'a> {
         work: &Work,
         now: i64,
         mut effect: Effect,
-        literal: Option<(&str, &str)>,
+        mapping: Option<crate::annotations::Mapping<'_>>,
     ) -> Result<(), String> {
         if self.kind.starts_with("chapter.") && self.kind != "chapter.save" {
             crate::structure_undo::seal::bind(tx, work, &mut effect)?;
@@ -392,7 +392,7 @@ impl<'a> Command<'a> {
             self.kind,
             now,
             &effect,
-            literal,
+            mapping,
         )?;
         let (target_type, target_id) = if matches!(
             self.kind,

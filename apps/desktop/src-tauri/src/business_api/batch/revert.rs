@@ -233,12 +233,12 @@ fn inspect(
             checks.push(Confirmation {
                 edit: edit.clone(),
                 proof: item.snapshot.clone(),
-                details: ConsentItem {
-                    document: super::super::read_document(tx, project, &edit.document_id)?,
-                    chapter_title: chapter.title.clone(),
-                    difference: line_difference(&chapter.text, offset, edit),
-                    line: line_number(&chapter.text, offset, true),
-                },
+                details: ConsentItem::new(
+                    super::super::read_document(tx, project, &edit.document_id)?,
+                    chapter,
+                    offset,
+                    edit,
+                ),
             });
             Ok(())
         };
@@ -366,7 +366,6 @@ pub(crate) fn operate(
                         entry,
                         (&plan.trace, &plan.transaction),
                         &value,
-                        None,
                     )?;
                     Ok(result.to_string())
                 };
@@ -383,3 +382,7 @@ pub(crate) fn operate(
             "replayed":outcome=="replayed"})).collect::<Vec<_>>() }),
     )
 }
+
+#[cfg(test)]
+#[path = "revert_audit.rs"]
+mod audit;
