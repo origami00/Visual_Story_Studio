@@ -32,7 +32,10 @@ await runStudio(async ({page,open,commands})=>{
   await button('提交确认').click()
   await button('确认设定').click()
   await button('确认采用').click()
-  await page.locator('.wb-heading h2').filter({hasText:'北岸旧站'}).waitFor()
+  // The review desk displays the proposed heading before the write returns.
+  // Only the canonical library shows the confirmed revision.
+  await page.locator('.wb-heading').filter({has:page.locator('.wb-confirmed')})
+    .filter({hasText:'北岸旧站'}).getByText('已确认 · 版本 1',{exact:true}).waitFor()
   await button('关闭资料面板').click()
   await show('故事事件与因果网络')
   await button('新建事件').click()
@@ -65,7 +68,10 @@ await runStudio(async ({page,open,commands})=>{
   }
   await button('关闭叙事时空').click()
   await show('世界观与设定集')
-  await page.locator('.wb-heading h2').filter({hasText:'北岸旧站'}).waitFor()
+  // The review desk displays the proposed heading before the write returns.
+  // Only the canonical library shows the confirmed revision.
+  await page.locator('.wb-heading').filter({has:page.locator('.wb-confirmed')})
+    .filter({hasText:'北岸旧站'}).getByText('已确认 · 版本 1',{exact:true}).waitFor()
   await button('人物').click()
   await exact('她带着旧站的钥匙。').waitFor()
   assert.equal(commands.filter(x=>x==='mutate_timeline_graph').length,4)
