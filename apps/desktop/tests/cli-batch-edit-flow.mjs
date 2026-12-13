@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { lstat, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { exchangeCli } from './cli-desktop-process.mjs'
 
 // Run through writing-smoke in an isolated Windows Development exercise.
 export async function run(ctx) {
-  const original=['第一稿旧灯下雨','第二稿旧灯独立']
-  const written=['第一稿新灯下雨','第二稿远灯独立']
+  const original=['第一稿旧灯下雨\n第一稿保留后段','第二稿旧灯独立\n第二稿保留后段']
+  const written=['第一稿新灯下雨\n第一稿保留后段','第二稿远灯独立\n第二稿保留后段']
   await ctx.launch()
   await ctx.createProject()
   await ctx.draft().fill(original[0])
@@ -65,6 +67,12 @@ export async function run(ctx) {
   assert.equal(preview.ok,true)
   assert.deepEqual(preview.result.snapshots.map(item=>item.workId),[fixture.work,fixture.work])
   assert.notEqual(preview.result.snapshots[0].blockId,preview.result.snapshots[1].blockId)
+  for(let i=0;i<2;i++) {
+    const difference=preview.result.snapshots[i].difference
+    assert.equal(difference.before,original[i].split('\n')[0])
+    assert.equal(difference.after,written[i].split('\n')[0])
+    assert.equal(difference.originalLineEnding,'lf')
+  }
   assert.match(preview.result.fingerprint,/^[0-9a-f]{64}$/u)
   const selection={plan:preview.result,selectedCommandIds:draft.items.map(item=>item.commandId)}
   const apply={type:'batchApply',selection}
@@ -74,6 +82,32 @@ export async function run(ctx) {
     text:(index===0?'文档：正文':'文档：对照文稿'),fingerprint:plan.fingerprint,
   })
   const recall={projectId:fixture.project,text:'允许读取这批已选章节改写的封存收据',fingerprint:selection.plan.fingerprint}
+  const exercise=ctx.evidence.exercise
+  assert.match(exercise,/^[0-9a-f-]{36}$/u)
+  const bindings=join(process.env.LOCALAPPDATA,'com.visualstorystudio.desktop.development','writer-v1','exercises',exercise,'bindings')
+  const record=join(bindings,fixture.project+'.dev-project.json')
+  const file=await lstat(record)
+  assert.ok(file.isFile()&&!file.isSymbolicLink())
+  const registration=await readFile(record)
+  const grant=JSON.parse(registration)
+  assert.equal(grant.id,fixture.project)
+  assert.equal(await realpath(grant.path),await realpath(ctx.location))
+  const retired=join(bindings,'retired-'+randomUUID())
+  let movedGrant=false,newGrant=false
+  try {
+    const replaceAfterPrompt=async()=>{
+      await rename(record,retired)
+      movedGrant=true
+      await writeFile(record,registration,{flag:'wx'})
+      newGrant=true
+    }
+    assert.deepEqual(await expect(apply,[review(0),{...review(1),beforeChoice:replaceAfterPrompt}],3),
+      {ok:false,code:'COMMAND_PERMISSION_DENIED'})
+  } finally {
+    if(newGrant) await rm(record)
+    if(movedGrant) await rename(retired,record)
+  }
+  assert.deepEqual(await currentText(),{texts:original,revisions:fixture.revisions,groups:[0,0,0]})
   assert.deepEqual(await expect(apply,[review(0),review(1,'cancel')],3),{ok:false,code:'COMMAND_PERMISSION_DENIED'})
   assert.deepEqual(await currentText(),{texts:original,revisions:fixture.revisions,groups:[0,0,0]})
   assert.equal((await expect(recover,[recall])).result.outcome,'notCommitted')
@@ -83,6 +117,8 @@ export async function run(ctx) {
   const recovered=await expect(recover,[recall])
   assert.equal(recovered.result.outcome,'replayed')
   assert.deepEqual(recovered.result.receipts.map(row=>row.resultJson),committed.result.receipts.map(row=>row.resultJson))
+  const replayed=await expect(apply,[recall])
+  assert.equal(replayed.result.outcome,'replayed')
   assert.deepEqual(await currentText(),{texts:written,revisions:fixture.revisions.map(revision=>revision+1),groups:[2,1,2]})
 
   const staleDraft={...draft,batchId:randomUUID(),items:draft.items.map(item=>({
@@ -105,8 +141,9 @@ export async function run(ctx) {
   await closeProject()
   const staleApply={type:'batchApply',selection:{plan:stalePreview.result,
     selectedCommandIds:staleDraft.items.map(item=>item.commandId)}}
-  const stalePrompts=[0,1].map(index=>review(index,'approve',stalePreview.result))
-  assert.deepEqual(await expect(staleApply,stalePrompts,5),{ok:false,code:'REVISION_CONFLICT'})
+  assert.deepEqual(await expect(staleApply,[],5),{ok:false,code:'REVISION_CONFLICT',failedItem:{
+    index:0,commandId:staleDraft.items[0].commandId,documentId:fixture.documents[0],chapterId:fixture.chapters[0],
+  }})
   assert.deepEqual(await currentText(),{texts:[edited,written[1]],
     revisions:[fixture.revisions[0]+2,fixture.revisions[1]+1],groups:[2,1,2]})
   await ctx.pass('Native CLI cancelled and atomically edited two reopened prose documents of one Work, recovered sealed receipts, and rejected a stale plan')
