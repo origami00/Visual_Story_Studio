@@ -104,6 +104,12 @@ struct Builder {
     findings: Vec<Finding>,
     summary: Vec<Summary>,
 }
+struct Rule {
+    key: &'static str,
+    domain: &'static str,
+    title: &'static str,
+    question: &'static str,
+}
 impl Builder {
     fn location(&self, kind: &str, id: &str) -> Location {
         Location {
@@ -132,23 +138,14 @@ impl Builder {
             location,
         }
     }
-    fn observe(
-        &mut self,
-        rule: &str,
-        id: &str,
-        domain: &str,
-        title: &str,
-        observation: String,
-        question: &str,
-        evidence: Vec<Evidence>,
-    ) {
+    fn observe(&mut self, rule: Rule, id: &str, observation: String, evidence: Vec<Evidence>) {
         self.findings.push(Finding {
-            id: format!("{rule}:{id}"),
-            rule: rule.into(),
-            domain: domain.into(),
-            title: title.into(),
+            id: format!("{}:{id}", rule.key),
+            rule: rule.key.into(),
+            domain: rule.domain.into(),
+            title: rule.title.into(),
             observation,
-            question: question.into(),
+            question: rule.question.into(),
             evidence,
         })
     }
