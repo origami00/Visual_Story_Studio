@@ -166,12 +166,25 @@ class WindowsPortableTests(unittest.TestCase):
     def test_prevents_automatic_rollback_across_schema_changes(self):
         before = self.mounted("before")
         after = self.mounted("after", ROWS + [[5, "d09_assets", "4" * 64]])
-        portable.select_release(self.root, before)
-        portable.select_release(self.root, after)
+        initial = portable.preflight(self.root, before)
+        self.assertIsNone(initial["activeArchiveSha256"])
+        self.assertFalse((self.root / portable.POINTER).exists())
+        portable.select_release(self.root, before, expected_pointer=initial["expectedPointerSha256"])
+        pointer_before = (self.root / portable.POINTER).read_bytes()
+        planned = portable.preflight(self.root, after)
+        self.assertEqual((planned["activeOpenVersion"], planned["candidateOpenVersion"]), (4, 5))
+        self.assertEqual((planned["activeArchiveSha256"], planned["candidateArchiveSha256"]), (before, after))
+        self.assertFalse(planned["retainsProgramRollback"])
+        self.assertEqual((self.root / portable.POINTER).read_bytes(), pointer_before)
+        with self.assertRaisesRegex(PackageError, "changed after preflight"):
+            portable.select_release(self.root, after, expected_pointer=initial["expectedPointerSha256"])
+        portable.select_release(self.root, after, expected_pointer=planned["expectedPointerSha256"])
         with self.assertRaisesRegex(PackageError, "identical project schema"):
             portable.select_release(self.root, None, rollback=True)
         with self.assertRaisesRegex(PackageError, "downgrade"):
             portable.select_release(self.root, before)
+        with self.assertRaisesRegex(PackageError, "downgrade"):
+            portable.preflight(self.root, before)
         self.assertEqual(portable.current_release(self.root)["active"], after)
         self.assert_project_untouched()
 
@@ -179,10 +192,14 @@ class WindowsPortableTests(unittest.TestCase):
         before = self.mounted("before")
         after = self.mounted("after", commit="f" * 40)
         portable.select_release(self.root, before)
+        planned = portable.preflight(self.root, after)
+        self.assertTrue(planned["retainsProgramRollback"])
         staged = self.root / "releases" / after / portable.EXE
         staged.write_bytes(executable())
         with self.assertRaisesRegex(PackageError, "Staged file differs"):
-            portable.select_release(self.root, after)
+            portable.select_release(self.root, after, expected_pointer=planned["expectedPointerSha256"])
+        with self.assertRaisesRegex(PackageError, "Staged file differs"):
+            portable.preflight(self.root, after)
         self.assertEqual(portable.current_release(self.root)["active"], before)
         self.assert_project_untouched()
 

@@ -99,6 +99,9 @@ pub(crate) fn invoke(
         | "save_document"
         | "mutate_shot_list"
         | "save_visual_board"
+        | "preview_board_handoff"
+        | "publish_board_handoff"
+        | "verify_board_handoff_no_clobber_fixture"
         | "mutate_story_usage"
         | "mutate_character_arcs"
         | "mutate_curves"
@@ -316,6 +319,14 @@ pub(crate) fn invoke(
             args["characterId"].as_str().ok_or("COMMAND_INVALID")?
         )?)),
         "character_directory" => Ok(json!(crate::characters::load(db, project)?)),
+        "worldbook_trace" => Ok(json!(crate::worldbook::trace::load(
+            db,
+            project,
+            actor,
+            args["documentId"].as_str().ok_or("COMMAND_INVALID")?,
+            serde_json::from_value(args["kind"].clone()).map_err(|_| "COMMAND_INVALID")?,
+            args["id"].as_str()
+        )?)),
         "worldbook_directory" => Ok(json!(crate::worldbook::load(db, project)?)),
         "character_commit" => {
             let change = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
@@ -419,6 +430,70 @@ pub(crate) fn invoke(
             decode!(),
             |tx, a, v| fixture::pin_version(tx, root, project, a, v)
         )?)),
+        "preview_board_handoff"
+        | "publish_board_handoff"
+        | "verify_board_handoff_no_clobber_fixture" => {
+            use crate::boards::handoff;
+            let req: &handoff::Request = decode!();
+            let rendered = handoff::render(db, project, req, |tx, asset, version| {
+                fixture::handoff_image(tx, root, project, asset, version)
+            })?;
+            if cmd == "preview_board_handoff" {
+                return Ok(json!(rendered.preview));
+            }
+            let seal = args["seal"].as_str().ok_or("COMMAND_INVALID")?;
+            let folder = root.join("synthetic-board-delivery");
+            std::fs::create_dir_all(&folder).map_err(|_| "BOARD_HANDOFF_IO")?;
+            let duplicate = if cmd == "verify_board_handoff_no_clobber_fixture" {
+                let name = rendered
+                    .preview
+                    .file_name
+                    .as_deref()
+                    .ok_or("BOARD_HANDOFF_IO")?;
+                let path = folder.join(name);
+                let original = std::fs::read(&path).map_err(|_| "BOARD_HANDOFF_IO")?;
+                Some((path, original))
+            } else {
+                None
+            };
+            #[cfg(windows)]
+            let result = rendered.publish(&crate::folder::FolderGuard::open(&folder)?, seal);
+            #[cfg(not(windows))]
+            let result = (|| -> Result<String, String> {
+                let (name, bytes) = rendered.into_publication(seal)?;
+                let mut file =
+                    tempfile::NamedTempFile::new_in(&folder).map_err(|_| "BOARD_HANDOFF_IO")?;
+                file.write_all(&bytes).map_err(|_| "BOARD_HANDOFF_IO")?;
+                file.as_file().sync_all().map_err(|_| "BOARD_HANDOFF_IO")?;
+                file.persist_noclobber(folder.join(&name))
+                    .map_err(|_| "BOARD_HANDOFF_IO")?;
+                Ok(name)
+            })();
+            if let Some((path, original)) = duplicate {
+                if result.err().as_deref() != Some("BOARD_HANDOFF_IO")
+                    || std::fs::read(path).map_err(|_| "BOARD_HANDOFF_IO")? != original
+                {
+                    return Err("BOARD_HANDOFF_NO_CLOBBER_FAILED".into());
+                }
+                return Ok(json!(true));
+            }
+            Ok(json!(result?))
+        }
+        "reopen_board_handoff_fixture" => {
+            let name = args["name"].as_str().ok_or("COMMAND_INVALID")?;
+            let digest = name
+                .strip_prefix("storyboard-")
+                .and_then(|value| value.strip_suffix(".html"))
+                .filter(|value| {
+                    value.len() == 20 && value.bytes().all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f'))
+                })
+                .ok_or("COMMAND_INVALID")?;
+            let file = root
+                .join("synthetic-board-delivery")
+                .join(format!("storyboard-{digest}.html"));
+            let content = std::fs::read_to_string(file).map_err(|_| "BOARD_HANDOFF_IO")?;
+            Ok(json!(content))
+        }
         "read_visual_boards" => Ok(json!(crate::boards::read(db, project, work_id)?)),
         "save_visual_board" => Ok(json!(crate::boards::save(
             db,

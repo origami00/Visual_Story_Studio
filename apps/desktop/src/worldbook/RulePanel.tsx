@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../Icons'
 import { RuleEditor, ruleModes as modes, ruleScopes as scopes } from './RuleEditor'
 import { resolveRules, type RuleEntry } from './rules'
@@ -20,9 +20,16 @@ function options(items: readonly { id: string, name: string }[]) {
     <option key={id} value={id}>{repeated.has(name) ? name + ' · ' + id : name}</option>)
 }
 
-function RuleRow({ entry, onEdit }: { entry: RuleEntry; onEdit?: () => void }) {
+function RuleRow({ entry, focused, onTrace, onEdit }: { entry: RuleEntry; focused: boolean; onTrace?: (id:string)=>void; onEdit?: () => void }) {
   const { rule, state, explanation, chain } = entry
-  return <details className="wb-rule" data-state={state}>
+  const ref = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    if (focused && ref.current) {
+      ref.current.open = true
+      ref.current.querySelector('summary')?.focus()
+    }
+  }, [focused])
+  return <details ref={ref} className="wb-rule" data-state={state} data-rule-id={rule.id}>
     <summary>
       <span className="wbr-scope">{scopes[rule.ruleScope]}</span>
       <strong>{rule.name}</strong>
@@ -30,6 +37,7 @@ function RuleRow({ entry, onEdit }: { entry: RuleEntry; onEdit?: () => void }) {
       <span className="wbr-state">{states[state]}</span>
     </summary>
     <div className="wbr-details">
+      {onTrace && <button type="button" onClick={()=>onTrace(rule.id)}>追溯此规则</button>}
       {onEdit && <button type="button" onClick={onEdit}>编辑规则</button>}
       {rule.description && <p>{rule.description}</p>}
       <dl>
@@ -49,8 +57,9 @@ function label(rule: SettingRule) {
   return scopes[rule.ruleScope] + ' · ' + rule.name
 }
 
-export function RulePanel({ data, disabled = false, readOnly = true, initialRuleId, onDirtyChange, onSubmit }: {
+export function RulePanel({ data, disabled = false, readOnly = true, initialRuleId, onTrace, onDirtyChange, onSubmit }: {
   data: WorldbookData; disabled?: boolean; readOnly?: boolean; initialRuleId?: string
+  onTrace?: (id:string)=>void
   onDirtyChange?: (dirty: boolean) => void; onSubmit?: (change: RuleChange) => void
 }) {
   const initial = data.rules.find(rule => rule.id === initialRuleId)
@@ -111,7 +120,7 @@ export function RulePanel({ data, disabled = false, readOnly = true, initialRule
           </div>
         </li>)}
       </ul>}
-      {visible.map(entry => <RuleRow key={entry.rule.id} entry={entry} onEdit={readOnly || disabled || !onSubmit ? undefined : () => edit(entry.rule)}/>)}
+      {visible.map(entry => <RuleRow key={entry.rule.id} entry={entry} onTrace={disabled?undefined:onTrace} focused={entry.rule.id===initialRuleId} onEdit={readOnly || disabled || !onSubmit ? undefined : () => edit(entry.rule)}/>)}
       {!visible.length && <p className="wbr-empty">{onlyConflicts ? '当前范围没有待裁决的冲突。' : '当前范围还没有适用规则。'}</p>}
     </div>
   </section>

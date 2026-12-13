@@ -70,6 +70,7 @@ run('node',['tests/narrative-diagnostics-documents.mjs'])
 run('node',['tests/studio-native-cleanup.mjs'])
 run('node',['tests/temporal-proof.mjs'])
 run('node',['tests/temporal-calendars.mjs'])
+run('node',['tests/world-history.mjs'])
 run('node',['tests/annotations-sqlite-ui.mjs'])
 run('node',['tests/studio-creative.mjs'])
 run('node',['tests/studio-document-tools.mjs'])
@@ -84,6 +85,9 @@ run('node',['tests/studio-story-path.mjs'])
 run('node',['tests/studio-atlas-climate.mjs'])
 run('node',['tests/studio-playback.mjs'])
 run('node',['tests/studio-boards.mjs'])
+run('node',['tests/studio-shot-review.mjs'])
+run('node',['tests/studio-shot-review-video.mjs'])
+run('node',['tests/studio-board-handoff.mjs'])
 // Both modes must run the real embedded browser. Picker, print and editing
 // scenarios additionally require an interactive desktop and a fixed NTFS drive.
 const scenarios=['webview']

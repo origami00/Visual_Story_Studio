@@ -371,3 +371,100 @@ fn pin_is_acquired_once_and_released_only_after_the_receipt_becomes_visible() {
     assert_eq!(calls, 1);
     assert_eq!(visible.get(), 1);
 }
+
+#[test]
+fn saved_board_handoff_checks_exact_bytes_and_seals_authored_content() {
+    let mut fixture = Fixture::new();
+    let (board, card) = fixture.seed_board();
+    fixture.db.execute(
+        "UPDATE board_items SET display_json=json_set(display_json,'$.description',?1) WHERE id=?2",
+        params!["文字 <script>合成</script> & 尾行",card],
+    ).unwrap();
+    let request = handoff::Request {
+        project_id: fixture.project.clone(),
+        work_id: fixture.work.id.clone(),
+        document_id: fixture.work.document_id.clone(),
+        board_id: board,
+        board_revision: read(&fixture.db, &fixture.project, &fixture.work.id)
+            .unwrap()
+            .revision,
+    };
+    let render = |context: &Fixture| {
+        handoff::render(&context.db, &context.project, &request, |tx, a, v| {
+            crate::asset_library::fixture::handoff_image(
+                tx,
+                context.root.path(),
+                &context.project,
+                a,
+                v,
+            )
+        })
+    };
+    let checked = render(&fixture).unwrap();
+    let seal = checked.preview.seal.clone().unwrap();
+    assert_eq!(checked.preview.images, 2);
+    let (name, bytes) = checked.into_publication(&seal).unwrap();
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(name.starts_with("storyboard-") && name.ends_with(".html"));
+    assert!(text.contains("文字 &lt;script&gt;合成&lt;/script&gt; &amp; 尾行"));
+    assert!(!text.contains("<script>"));
+    assert!(!text.contains(fixture.root.path().to_str().unwrap()));
+    assert!(text.contains("data:image/png;base64,"));
+    #[cfg(windows)]
+    {
+        let destination = tempfile::tempdir().unwrap();
+        let folder = crate::folder::FolderGuard::open(destination.path()).unwrap();
+        let first = render(&fixture).unwrap().publish(&folder, &seal).unwrap();
+        assert_eq!(name, first);
+        assert_eq!(
+            render(&fixture)
+                .unwrap()
+                .publish(&folder, &seal)
+                .unwrap_err(),
+            "BOARD_HANDOFF_IO"
+        );
+        assert_eq!(
+            std::fs::read_to_string(destination.path().join(first)).unwrap(),
+            text
+        );
+    }
+    fixture.reopen();
+    assert_eq!(
+        render(&fixture).unwrap().preview.seal.as_deref(),
+        Some(seal.as_str())
+    );
+    fixture
+        .db
+        .execute(
+            "UPDATE works SET shot_list_revision=shot_list_revision+1 WHERE id=?1",
+            [&fixture.work.id],
+        )
+        .unwrap();
+    assert_eq!(
+        render(&fixture)
+            .unwrap()
+            .into_publication(&seal)
+            .unwrap_err(),
+        "REVISION_CONFLICT"
+    );
+    let relative: String = fixture
+        .db
+        .query_row(
+            "SELECT relative_path FROM assets WHERE id=?1",
+            [&fixture.asset],
+            |row| row.get(0),
+        )
+        .unwrap();
+    std::fs::write(
+        fixture.root.path().join(relative),
+        b"synthetic changed file",
+    )
+    .unwrap();
+    let broken = render(&fixture).unwrap();
+    assert_eq!(broken.preview.missing.len(), 2);
+    assert!(broken.preview.file_name.is_none());
+    assert_eq!(
+        broken.into_publication(&seal).unwrap_err(),
+        "BOARD_HANDOFF_MISSING"
+    );
+}

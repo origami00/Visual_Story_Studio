@@ -29,3 +29,21 @@ pub(crate) async fn worldbook_commit(
         })
         .await
 }
+
+#[tauri::command]
+pub(crate) async fn worldbook_trace(
+    window: Window,
+    store: State<'_, Desktop>,
+    project_id: String,
+    document_id: String,
+    kind: crate::worldbook::trace::Kind,
+    id: Option<String>,
+) -> Result<crate::worldbook::trace::Trace, String> {
+    owner(&window)?;
+    store
+        .run(move |s| {
+            s.active(&project_id)?
+                .worldbook_trace(&document_id, kind, id.as_deref())
+        })
+        .await
+}

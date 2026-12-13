@@ -9,7 +9,7 @@ import { access, lstat, mkdir, readFile, realpath, writeFile, readdir } from 'no
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { randomUUID, createHash } from 'node:crypto'
-import { basename, join, resolve } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 
@@ -268,9 +268,16 @@ async function verifyFixture() {
     assert.equal(identities.get(path),id,'exercise path identity changed')
   }
 }
-async function inspectDatabase(lines) {
+async function inspectDatabase(lines, path=database) {
   await verifyFixture()
-  const inspect=spawn('python',['-I','-B','-c',lines.join('\n'),database],{windowsHide:true,timeout:30000})
+  if (path!==database) {
+    const child=relative(root,path)
+    assert.ok(child && child!=='..' && !child.startsWith('..'+sep) && !isAbsolute(child))
+    const stat=await lstat(path)
+    assert.ok(stat.isFile() && stat.nlink===1)
+    assert.equal((await realpath(path)).toLowerCase(),path.toLowerCase())
+  }
+  const inspect=spawn('python',['-I','-B','-c',lines.join('\n'),path],{windowsHide:true,timeout:30000})
   let value=''
   inspect.stdout.on('data',d=>{value+=d})
   inspect.stderr.on('data',d=>{value+=d})
@@ -668,7 +675,7 @@ try {
   if (mode==='cli-batch-edit') await (await import('./cli-batch-edit-flow.mjs')).run(ctx)
   if (mode==='cli-chapter-structure') await (await import('./cli-chapter-structure-flow.mjs')).run(ctx)
   if (exportMode) await (await import('./export-flow.mjs')).run(ctx)
-  const expected={webview:1,'webview-cdp':1,export:2,'export-scale':2,'export-pdf':1,backup:3,'upgrade-work':3,'chapter-failure':2,'chapter-legacy':5,'chapter-layout':2,
+  const expected={webview:1,'webview-cdp':1,export:2,'export-scale':2,'export-pdf':1,backup:3,'upgrade-work':4,'chapter-failure':2,'chapter-legacy':5,'chapter-layout':2,
     history:3,'history-structure':2,'history-recovery':7,'history-performance':2,'history-guards':3,'workspace-windows':3,'cli-inspect':2,
     'cli-batch-edit':2,'cli-chapter-structure':2}
   assert.equal(evidence.exits.length,expected[mode]??3)

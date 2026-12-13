@@ -4,6 +4,7 @@ mod read;
 mod rules;
 #[cfg(test)]
 pub(crate) mod tests;
+pub(crate) mod trace;
 mod types;
 
 pub(crate) use types::{CommitResult, Data, Request};

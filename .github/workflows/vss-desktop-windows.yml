@@ -80,3 +80,37 @@ jobs:
         env:
           VSS_HEAD: ${{ github.event.pull_request.head.sha }}
         run: node apps/desktop/tests/windows-package.mjs $env:VSS_HEAD
+
+  upgrade-native-services:
+    # A dedicated disposable runner checks old and current native services.
+    if: github.head_ref == 'codex/vss-upgrade-services-ci-cloud-20261213' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 5a69299585a5d54dac89ccf48ea2858d44f4b632
+          path: legacy-004
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: '11.7.0'
+          run_install: false
+      - name: Install the audited MSVC toolchain
+        shell: pwsh
+        run: rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc
+      - name: Exercise fixed 004 native services, explicit upgrade, and offline rollback
+        working-directory: candidate
+        shell: pwsh
+        env:
+          VSS_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node apps/desktop/tests/windows-upgrade-services.mjs ../legacy-004 $env:VSS_HEAD

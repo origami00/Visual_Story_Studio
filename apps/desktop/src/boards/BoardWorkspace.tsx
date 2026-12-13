@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { Icon } from '../Icons'
 import { BoardCanvas, CardFace } from './BoardCanvas'
 import { BoardInspector } from './BoardInspector'
+import { BoardHandoff,type HandoffRequest } from './BoardHandoff'
 import { copyBoard, newBoard, newCard, orderCards, readBoards, saveBoard,
   type Board, type BoardCard, type BoardGraph, type BoardWorkspaceProps, type SaveBoardRequest } from './model'
 import '../events/events.css'
@@ -26,6 +27,8 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
   const [conflict,setConflict]=useState(false)
   const [confirm,setConfirm]=useState(false)
   const [closing,setClosing]=useState(false)
+  const [handoff,setHandoff]=useState<HandoffRequest|null>(null)
+  const [publishing,setPublishing]=useState(false)
   const [moving,setMoving]=useState(false)
   const [composing,setComposing]=useState(false)
   const [dragId,setDragId]=useState('')
@@ -35,8 +38,8 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
   notify.current=onDirtyChange
   const {board}=draft
   const dirty=!same(draft.board,draft.baseline)
-  const guarded=dirty || composing || !!retry || busy || moving
-  const locked=busy || !!retry || conflict || confirm
+  const guarded=dirty || composing || !!retry || busy || moving || publishing
+  const locked=busy || !!retry || conflict || confirm || !!handoff
   const current=board?.cards.find(c=>c.id===selected)??board?.cards[0]
   const index=board && current?board.cards.indexOf(current):-1
   useLayoutEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;notify.current?.(false)}},[])
@@ -111,7 +114,8 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
     finally{lock.current=false;if(mounted.current)setBusy(false)}
   }
   function close() {
-    if(busy || composing || retry || moving)return
+    if(busy || composing || retry || moving || publishing)return
+    if(handoff){setHandoff(null);return}
     if(dirty){setConfirm(true);return}
     onClose()
   }
@@ -148,6 +152,8 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
         {board && <><i/><button disabled={locked} onClick={()=>add('shot')}><Icon name="film"/>添加分镜</button>
           <button disabled={locked} onClick={()=>add('note')}><Icon name="pen"/>添加笔记</button>
           {onOpenShots && <button disabled={guarded || locked || !draft.baseline} onClick={()=>onOpenShots(board.id,current?.id)}><Icon name="film"/>镜头管理</button>}
+          <button type="button" disabled={guarded || locked || !draft.baseline || board.boardType!=='storyboard' || !board.cards.some(c=>c.display.kind==='shot')}
+            onClick={()=>setHandoff({projectId,workId,documentId,boardId:board.id,boardRevision:graph.revision})}>图文分镜交付</button>
           <span className="ev-grow"/><button aria-label="撤销故事板编辑" disabled={locked || !draft.undo.length} onClick={()=>travel(true)}><Icon name="undo"/></button>
           <button aria-label="重做故事板编辑" disabled={locked || !draft.redo.length} onClick={()=>travel(false)}><Icon name="redo"/></button>
           <button className="ev-primary" disabled={!dirty || locked || moving} onClick={()=>void commit()}><Icon name="saved"/>保存故事板</button></>}
@@ -170,5 +176,7 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
             connections:board.connections.filter(e=>e.sourceId!==current.id && e.targetId!==current.id)});setSelected('')}}}/>
       </div>:<div className="bd-start"><Icon name="film" size={38}/><h3>尚无故事板</h3><p>新建故事板，安排分镜、作品节点与参考图片。</p></div>}
     </>}
+    {handoff&&<BoardHandoff request={handoff} onClose={()=>{if(!publishing)setHandoff(null)}}
+      onReload={()=>{setHandoff(null);void resolve(false)}} onPublishing={setPublishing}/>}
   </section>
 }
