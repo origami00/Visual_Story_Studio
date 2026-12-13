@@ -10,6 +10,7 @@ from zipfile import BadZipFile
 
 from candidate_evidence import MANUAL_CHECKS, RUN_GROUPS, manual_template, runtime_proof, validate
 from candidate_exercise import check_current, exercise, portable, release, require_windows
+from candidate_installer import build_installer, exercise_installers, installer_plan
 from candidate_local import add_arguments, local
 
 
@@ -79,11 +80,20 @@ def main():
     runtime_cli = sub.add_parser("runtime", help="Run native Windows checks against the packaged executable.")
     template = sub.add_parser("manual-template", help="Prepare an incomplete exact-candidate review document.")
     add_arguments(sub.add_parser("local", help="Run layered checks with preinstalled tools and record local evidence."))
-    for command in (exercise_cli, validate_cli, runtime_cli, template):
+    setup_plan = sub.add_parser("setup-plan", help="Verify inputs and plan a Development setup fixture.")
+    setup_build = sub.add_parser("setup-build", help="Build an isolated setup fixture with preinstalled MakeNSIS.")
+    setup_exercise = sub.add_parser("setup-exercise", help="Exercise disposable Windows install, upgrade and program retirement.")
+    for command in (exercise_cli, validate_cli, runtime_cli, template, setup_plan, setup_build, setup_exercise):
         package_arguments(command, "candidate")
         command.add_argument("--out", type=Path, help="Write a new evidence file, or print JSON if omitted.")
-    for command in (exercise_cli, validate_cli):
+    for command in (exercise_cli, validate_cli, setup_exercise):
         package_arguments(command, "previous")
+    setup_build.add_argument("--makensis", type=Path, required=True)
+    setup_build.add_argument("--makensis-sha256", type=portable.release_key, required=True)
+    setup_build.add_argument("--installer-dir", type=Path, required=True, help="New artifact directory.")
+    for role in ("previous", "candidate"):
+        setup_exercise.add_argument(f"--{role}-installer-dir", type=Path, required=True)
+        setup_exercise.add_argument(f"--{role}-installer-sha256", type=portable.release_key, required=True)
     validate_cli.add_argument("--exercise-report", required=True, type=Path)
     validate_cli.add_argument("--runtime-evidence", required=True, type=Path)
     validate_cli.add_argument("--manual-review", required=True, type=Path)
@@ -98,6 +108,20 @@ def main():
             result, status = local(args)
             write_result(None, result)
             return status
+        if args.action.startswith("setup-"):
+            candidate_input = (args.candidate_zip, args.candidate_sha256, args.candidate_commit)
+            if args.action == "setup-plan":
+                result = installer_plan(*candidate_input)
+            elif args.action == "setup-build":
+                result = build_installer(*candidate_input, args.makensis, args.makensis_sha256, args.installer_dir)
+            else:
+                previous_input = (args.previous_zip, args.previous_sha256, args.previous_commit,
+                                  args.previous_installer_dir, args.previous_installer_sha256)
+                result = exercise_installers(previous_input, (
+                    *candidate_input, args.candidate_installer_dir, args.candidate_installer_sha256,
+                ))
+            write_result(args.out, result)
+            return 0
         candidate = release(args.candidate_zip, args.candidate_sha256, args.candidate_commit)
         if args.action == "manual-template":
             result = manual_template(candidate)
@@ -115,7 +139,7 @@ def main():
                 result = validate(previous, candidate, args.exercise_report, args.runtime_evidence,
                                   args.manual_review, args.legacy_exe_sha256)
         write_result(args.out, result)
-    except (portable.PackageError, OSError, ValueError, BadZipFile, subprocess.CalledProcessError) as error:
+    except (portable.PackageError, OSError, ValueError, BadZipFile, subprocess.SubprocessError) as error:
         print(f"Candidate evidence incomplete: {error}", file=sys.stderr)
         return 1
     return 0
