@@ -135,6 +135,7 @@ pub(super) fn apply(
             })
         }
         Action::RemoveWorkLink { event_id, work_id } => {
+            crate::presentations::require_event_link_detachable(tx, project, event_id, work_id)?;
             let before = graph
                 .work_links
                 .iter()

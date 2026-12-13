@@ -27,6 +27,7 @@ mod ids;
 mod manuscripts;
 #[cfg(windows)]
 mod picker;
+mod presentations;
 mod project;
 #[cfg(test)]
 mod project_tests;
@@ -122,6 +123,8 @@ fn run() -> tauri::Result<()> {
             host::structure::structure_read,
             host::structure::structure_edit,
             host::structure::structure_history,
+            host::presentations::read_story_usage,
+            host::presentations::mutate_story_usage,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,

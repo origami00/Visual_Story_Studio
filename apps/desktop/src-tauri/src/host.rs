@@ -4,6 +4,7 @@ pub(crate) mod diagnostics;
 pub(crate) mod events;
 pub(crate) mod history;
 pub(crate) mod management;
+pub(crate) mod presentations;
 pub(crate) mod structure;
 pub(crate) mod timelines;
 pub(crate) mod worldbook;

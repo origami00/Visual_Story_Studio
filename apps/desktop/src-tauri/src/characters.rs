@@ -170,6 +170,13 @@ impl Data {
                     })
                     .ok_or(MISSING)?;
                 self.active_work(&link.work_id)?;
+                crate::presentations::require_character_link_detachable(
+                    tx,
+                    project,
+                    link_id,
+                    character_id,
+                    &link.work_id,
+                )?;
                 require_one(tx.execute(
                     "UPDATE character_work_links SET status='archived', updated_at=max(updated_at, ?4),
                        revision=revision+1 WHERE project_id=?1 AND id=?2 AND character_id=?3 AND status='active'",
