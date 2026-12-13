@@ -5,6 +5,7 @@ mod bootstrap;
 mod chapter_cut;
 mod chapter_store;
 mod chapters;
+mod characters;
 mod checkpoints;
 mod copy_text;
 mod exit_guard;
@@ -71,6 +72,8 @@ fn run() -> tauri::Result<()> {
             host::close_project,
             host::create_work,
             host::edit_chapters,
+            host::characters::character_directory,
+            host::characters::character_commit,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,
