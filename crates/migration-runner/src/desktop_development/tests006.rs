@@ -334,3 +334,75 @@ fn typed_asset_links_leave_no_partial_tables_or_receipt_when_023_is_interrupted(
             .unwrap()
     );
 }
+
+#[cfg(feature = "desktop-development-story")]
+#[test]
+fn typed_marker_links_leave_no_partial_tables_or_receipt_when_024_is_interrupted() {
+    let f = Fixture::new();
+    let locked = paths::LockedProject::open(&f.ctx, false).unwrap();
+    MigrationRunner::default()
+        .migrate_at(&f.ctx, &locked.root, &locked.database, 23, || Ok(()), None)
+        .unwrap();
+    drop(locked);
+    let runner = MigrationRunner {
+        hook: Some(|db, version, phase| {
+            if version == 24 && phase == crate::tests::Phase::BeforeCommit {
+                assert!(
+                    db.prepare("SELECT map_id,target_revision FROM image_marker_character_links")
+                        .is_ok()
+                );
+                assert!(
+                    db.prepare("SELECT 1 FROM schema_migrations WHERE version=24")
+                        .unwrap()
+                        .exists([])
+                        .unwrap()
+                );
+                return Err(invalid(
+                    "synthetic interruption after map marker link registration",
+                ));
+            }
+            Ok(())
+        }),
+    };
+    let failure = migrate_with_runner(&runner, &f.ctx, || Ok(()), None).unwrap_err();
+    assert_eq!(failure.last_confirmed_version, Some(23));
+    assert_eq!(failure.backup_version, Some(23));
+    assert_eq!(verify(&f.ctx, || Ok(())).unwrap().version, 23);
+    assert!(
+        !f.db()
+            .prepare("SELECT 1 FROM schema_migrations WHERE version=24")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+    for name in [
+        "image_marker_story_node_links",
+        "image_marker_story_event_links",
+        "image_marker_character_links",
+    ] {
+        assert!(
+            !f.db()
+                .prepare("SELECT 1 FROM sqlite_schema WHERE name=?1")
+                .unwrap()
+                .exists([name])
+                .unwrap()
+        );
+    }
+    let retried = migrate(&f.ctx, || Ok(())).unwrap();
+    assert_eq!(
+        (retried.from_version, retried.to_version),
+        (23, MAXIMUM_SCHEMA)
+    );
+    assert!(
+        f.db()
+            .prepare("SELECT node_id,map_id FROM image_marker_story_node_links")
+            .is_ok()
+    );
+    assert!(
+        !f.db()
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+}
