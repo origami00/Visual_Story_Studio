@@ -49,7 +49,8 @@ await runStudio(async({page,open,commands,ready,samples,openMs})=>{
   const latencies=await page.evaluate(()=>window.largeInput)
   assert.equal(await prose.inputValue(),initial+'帆'.repeat(12))
   const saveStart=performance.now();await prose.press('Control+s')
-  await page.waitForFunction(()=>performance.getEntriesByName('vss:save_document','measure').length>0)
+  await page.locator('button.save-state.clean').waitFor()
+  assert.ok(commands.includes('save_document'))
   const saveMs=performance.now()-saveStart
   const reopened=performance.now();await open()
   await page.waitForFunction(()=>document.querySelector('textarea.prose')?.value.endsWith('帆'.repeat(12)))
