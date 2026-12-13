@@ -5,7 +5,7 @@ import {ShotEditor} from './ShotEditor'
 import {EditExchange,type EditExchangeContext} from './EditExchange'
 import {ShotReview} from './ShotReview'
 import {ShotSourceReview,type ShotSourceContext} from './ShotSourceReview'
-import {delivery,durationText,fromSource,issues,mutateShots,newShot,parseDuration,readShots,schedule,sourceName,statusLabels,timecode,
+import {delivery,durationText,fromSource,issues,mutateShots,newShot,parseDuration,readShots,reviewEvidenceLabel,schedule,sourceName,statusLabels,timecode,
   type Action,type Shot,type ShotGraph,type ShotRequest,type ShotWorkspaceProps} from './model'
 import '../events/events.css'
 import './shots.css'
@@ -173,7 +173,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
       <div className="sh-summary"><div><small>作品镜头表</small><h3>{graph.workTitle}</h3></div>
         <div><small>镜头数</small><strong>{graph.shots.length}</strong></div>
         <div><small>{missing?'已知时长':'总时长'}</small><strong>{timecode(known)}</strong>{!!missing && <small>{missing} 个镜头时长待定</small>}</div>
-        <div><small>已验收</small><strong>{graph.shots.filter(s=>s.productionStatus==='approved').length}</strong></div>
+        <div><small>制作已验收</small><strong>{graph.shots.filter(s=>s.productionStatus==='approved').length}</strong></div>
         <button type="button" disabled={uiDisabled || !graph.shots.length} onClick={()=>setReview(value=>!value)}>{review?'返回镜头表':'镜头审片'}</button>
         <button type="button" disabled={uiDisabled || review || !graph.shots.length}
           onClick={()=>setExchange({projectId,workId,documentId,shotRevision:graph.revision})}>剪辑时间线交换</button>
@@ -197,7 +197,8 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
         {!!graph.shots.length && <div className="sh-list-actions"><button disabled={uiDisabled || index<=0} onClick={()=>shift(-1)}><Icon name="up" size={13}/>前移镜头</button>
           <button disabled={uiDisabled || index<0 || index>=graph.shots.length-1} onClick={()=>shift(1)}><Icon name="down" size={13}/>后移镜头</button></div>}
       </section><section className="sh-detail" aria-label="镜头详情">
-        {shot?<><div className="sh-head"><div><h3>{shot.title||'新镜头'}</h3><small>{sourceName(graph,shot)}</small></div>
+        {shot?<><div className="sh-head"><div><h3>{shot.title||'新镜头'}</h3><small>{sourceName(graph,shot)}</small>
+          {!changed && stored?.productionStatus==='approved' && <small className="sh-review-evidence">{reviewEvidenceLabel(graph,stored)}</small>}</div>
           {stored?.sourceType==='board' && <button type="button" disabled={uiDisabled}
             onClick={()=>setSourceReview({projectId,workId,documentId,shotId:stored.id})}>核对分镜来源</button>}
           <span className="ev-grow"/>{changed?<button disabled={locked} onClick={()=>setConfirm('discard')}>放弃更改</button>:

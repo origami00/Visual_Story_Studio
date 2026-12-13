@@ -9,7 +9,8 @@ export interface Shot {id:string;title:string;sourceType:'original'|'node'|'boar
   durationMs:number|null;productionStatus:ProductionStatus;brief:Brief;pins:Pin[]}
 export interface Source {active:boolean;boardId:string;boardTitle:string;itemId:string;title:string;description:string;nodeId:string|null;assetId:string|null;versionId:string|null;fingerprint:string}
 export interface Version {assetId:string;versionId:string;title:string;version:number;mimeType:string;availability:string}
-export interface ShotGraph {revision:number;workTitle:string;shots:Shot[];nodes:{id:string;title:string}[];sources:Source[];assets:Version[]}
+export interface ReviewEvidence {shotId:string;pin:Pin;applies:boolean}
+export interface ShotGraph {revision:number;workTitle:string;shots:Shot[];nodes:{id:string;title:string}[];sources:Source[];assets:Version[];reviewEvidence?:ReviewEvidence[]}
 export interface ShotWorkspaceProps extends Pick<BoardWorkspaceProps,'projectId'|'workId'|'documentId'|'onClose'|'onDirtyChange'> {initialBoardId?:string;initialCardId?:string}
 export type Action={kind:'putShot';shot:Shot}|{kind:'removeShot';id:string}|{kind:'moveShot';id:string;beforeId:string|null}
   |{kind:'reviewShot';id:string;productionStatus:'approved'|'filmed';pin:Pin|null}
@@ -70,12 +71,22 @@ export function sourceName(graph:ShotGraph,s:Shot) {
   const origin=graph.sources.find(c=>c.itemId===s.sourceItemId && c.boardId===s.sourceBoardId)
   return origin?origin.boardTitle+' / '+origin.title+(origin.active?'':'（已停用）'):'已停用的分镜卡片'
 }
+export function reviewEvidenceLabel(graph:ShotGraph,shot:Shot) {
+  if(shot.productionStatus!=='approved')return ''
+  const record=graph.reviewEvidence?.find(item=>item.shotId===shot.id)
+  if(!record)return '暂无固定素材验收记录'
+  if(!record.applies)return '固定素材验收记录需复核'
+  const version=graph.assets.find(item=>item.assetId===record.pin.assetId && item.versionId===record.pin.versionId)
+  return '固定素材验收记录 · '+(version ? version.title+' · v'+version.version : '原版本不可用')
+}
 export function delivery(graph:ShotGraph):string {
   const lines=[graph.workTitle+' · 镜头交付单','作品镜头表版本 '+graph.revision+' · '+graph.shots.length+' 个镜头','']
   for(const [index,{shot:s,start,end}] of schedule(graph.shots).entries()){
     const linesForShot=[String(index+1).padStart(3,'0')+'  '+s.title+'  ['+statusLabels[s.productionStatus]+']',
       '时码 '+timecode(start)+' → '+timecode(end)+'  |  时长 '+(s.durationMs===null?'待定':durationText(s.durationMs)+' 秒'),
       '来源 '+sourceName(graph,s)+'  |  镜头 ID '+s.id]
+    const evidence=reviewEvidenceLabel(graph,s)
+    if(evidence)linesForShot.push(evidence)
     if(s.nodeId)linesForShot.push('作品节点 '+s.nodeId)
     if(s.sourceBoardId)linesForShot.push('故事板 '+s.sourceBoardId+' / 卡片 '+s.sourceItemId)
     for(const [title,value] of [['景别',s.brief.shotSize],['机位',s.brief.cameraAngle],['运镜',s.brief.movement],['镜头 / 焦段',s.brief.lens],

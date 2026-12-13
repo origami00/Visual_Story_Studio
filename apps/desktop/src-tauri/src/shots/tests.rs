@@ -440,6 +440,71 @@ fn review_checks_the_exact_pinned_source_before_committing_status() {
 }
 
 #[test]
+fn manual_status_cannot_create_evidence_and_only_current_sealed_reviews_apply() {
+    let mut scene = Scene::new();
+    let mut shot = scene.shot();
+    shot.production_status = "approved".into();
+    let manual = scene.req(Action::Put {
+        shot: Box::new(shot.clone()),
+    });
+    let declared = scene.run(&manual).unwrap();
+    assert_eq!(declared.shots[0].production_status, "approved");
+    assert!(declared.review_evidence.is_empty());
+    let approval = |scene: &Scene, shot: &Shot| {
+        scene.req(Action::Review {
+            id: shot.id.clone(),
+            production_status: "approved".into(),
+            pin: Some(shot.pins[0].clone()),
+        })
+    };
+    let review = approval(&scene, &shot);
+    let failure = mutate(
+        &mut scene.f.db,
+        &scene.f.project,
+        &scene.f.actor,
+        &review,
+        |_, _, _| Err::<(), _>("ASSET_FILE_MISSING".into()),
+    )
+    .unwrap_err();
+    assert_eq!(failure, "ASSET_FILE_MISSING");
+    assert_eq!(scene.graph(), declared);
+    let verified = scene.run(&review).unwrap();
+    assert_eq!(
+        json!(verified)["reviewEvidence"][0]["pin"]["versionId"],
+        scene.f.version
+    );
+    assert!(verified.review_evidence[0].applies);
+    assert_eq!(scene.run(&review).unwrap(), verified);
+
+    shot.duration_ms = Some(5678);
+    let changed = scene.req(Action::Put {
+        shot: Box::new(shot.clone()),
+    });
+    assert!(!scene.run(&changed).unwrap().review_evidence[0].applies);
+    let rereview = approval(&scene, &shot);
+    assert!(scene.run(&rereview).unwrap().review_evidence[0].applies);
+    scene.f.reopen();
+    assert!(scene.graph().review_evidence[0].applies);
+
+    shot.production_status = "filmed".into();
+    let returned = scene.req(Action::Put {
+        shot: Box::new(shot.clone()),
+    });
+    scene.run(&returned).unwrap();
+    shot.production_status = "approved".into();
+    let declared_again = scene.req(Action::Put {
+        shot: Box::new(shot),
+    });
+    assert!(
+        scene
+            .run(&declared_again)
+            .unwrap()
+            .review_evidence
+            .is_empty()
+    );
+}
+
+#[test]
 fn edit_exchange_seals_real_saved_shots_and_reports_offline_media() {
     use super::exchange::{self, Rate};
     let mut scene = Scene::new();
