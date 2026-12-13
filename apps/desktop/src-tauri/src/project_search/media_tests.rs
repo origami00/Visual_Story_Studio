@@ -156,6 +156,17 @@ fn primary_pins_use_indexed_reverse_lookups_and_bounded_legacy_reads() {
         )
         .unwrap()
     };
+    let schema: i64 =
+        f.db.pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+    if schema >= 28 {
+        let installed = crate::project_search::media::registrations(&f.db).unwrap();
+        assert!(installed.indexed_asset && installed.indexed_node);
+        for (kind, lookup, _) in sources {
+            let (edges, partial) = read(kind, lookup);
+            assert!(!partial && edges.iter().any(|r| r.target.id == sought));
+        }
+    }
     // Only this disposable database is modified. All business records remain.
     f.db.execute_batch("DROP INDEX IF EXISTS idx_board_items_asset_version; DROP INDEX IF EXISTS idx_board_items_story_node").unwrap();
     let mut legacy = f.query("地图图片", vec![Kind::AssetVersion]);
