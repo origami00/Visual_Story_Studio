@@ -1,7 +1,6 @@
 //! The Development writer never opens a managed/production package and never
 //! grants access based on a path supplied by the webview.
 mod annotations;
-mod node_screenplays;
 #[cfg(windows)]
 mod asset_library;
 #[cfg(windows)]
@@ -24,6 +23,7 @@ mod interchange;
 #[cfg(windows)]
 mod maps;
 mod narrative_diagnostics;
+mod node_screenplays;
 mod presentations;
 mod project_search;
 #[cfg(windows)]

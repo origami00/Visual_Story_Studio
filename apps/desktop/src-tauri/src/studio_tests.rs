@@ -852,7 +852,14 @@ fn invoke_with_search(
             |tx, asset, version| fixture::pin_image(tx, root, project, asset, version)
         )?)),
         "mutate_character_arcs" => Ok(json!(crate::character_arcs::mutate(db, actor, decode!())?)),
-        "read_curve_evidence" => Ok(json!(crate::curves::evidence::load(db,project,document,work_id,args["seriesId"].as_str().ok_or("COMMAND_INVALID")?,args["characterId"].as_str())?)),
+        "read_curve_evidence" => Ok(json!(crate::curves::evidence::load(
+            db,
+            project,
+            document,
+            work_id,
+            args["seriesId"].as_str().ok_or("COMMAND_INVALID")?,
+            args["characterId"].as_str()
+        )?)),
         "read_curves" => Ok(json!(crate::curves::read(db, project, document, work_id)?)),
         "mutate_curves" => Ok(json!(crate::curves::mutate(
             db,

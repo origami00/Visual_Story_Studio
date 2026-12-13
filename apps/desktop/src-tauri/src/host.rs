@@ -1,4 +1,3 @@
-pub(crate) mod node_screenplays;
 pub(crate) mod asset_library;
 pub(crate) mod atlas;
 pub(crate) mod backup;
@@ -15,6 +14,7 @@ pub(crate) mod interchange;
 pub(crate) mod management;
 pub(crate) mod maps;
 pub(crate) mod narrative_diagnostics;
+pub(crate) mod node_screenplays;
 pub(crate) mod presentations;
 pub(crate) mod project_search;
 pub(crate) mod prompt_tasks;
