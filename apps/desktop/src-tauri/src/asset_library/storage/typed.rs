@@ -36,6 +36,11 @@ fn source(kind: &str) -> Result<&'static Source, String> {
         .ok_or_else(|| INVALID.into())
 }
 
+// Shared static target projection for the map and asset reference services.
+pub(crate) fn target_projection(kind: &str) -> Result<&'static str, String> {
+    Ok(source(kind)?.targets)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct Query {

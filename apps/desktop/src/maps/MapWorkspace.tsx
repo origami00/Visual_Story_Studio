@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../Icons'
 import { readAssetLibrary, type AssetLibrary } from '../assets/api'
+import {MarkerLinks,MarkerLinkForm} from './MarkerLinks'
 import { MapCanvas } from './MapCanvas'
 import { ImagePicker, MarkerForm, MetadataFields } from './MapForms'
 import { Replacement } from './Replacement'
 import {
   geometryNames,mapFailure,mapNative,useMapImage,type Geometry,type ImageKey,type Layer,
-  type MapData,type MapEdit,type MapFields,type Marker,type MarkFields,type Vertex,
+  type MapData,type MapEdit,type MarkerLink,type MapFields,type Marker,type MarkFields,type Vertex,
 } from './api'
 
 interface Props {
@@ -21,6 +22,7 @@ type Draft =
   | { kind:'metadata'; fields:MapFields }
   | { kind:'layer'; layerId:string|null; name:string;visible:boolean }
   | { kind:'marker'; markerId:string|null; fields:MarkFields }
+  | { kind:'link'; marker:Marker; old?:MarkerLink }
   | { kind:'replace' }
 const emptyFields = {name:'',description:'',worldId:null,loreEntityId:null}
 const emptyAssets: AssetLibrary = {revision:0,assets:[],versions:[],references:[],targets:[]}
@@ -33,6 +35,10 @@ function acknowledged(next:MapData, edit:MapEdit, id:string) {
     case 'orderLayers': return id===edit.mapId &&
       JSON.stringify(next.layers.filter(l=>l.mapId===id).map(l=>l.id))===JSON.stringify(edit.layerIds)
     case 'saveMarker': return (!edit.markerId || edit.markerId===id) && next.markers.some(m=>m.id===id && m.mapId===edit.mapId && m.name===edit.fields.name)
+    case 'linkMarker': return next.storyLinks?.some(link=>link.id===id && link.markerId===edit.markerId &&
+      link.mapId===edit.mapId && link.targetType===edit.target.targetType && link.targetId===edit.target.targetId &&
+      link.targetRevision===edit.target.targetRevision && link.usageRole===edit.target.usageRole)===true
+    case 'unlinkMarker': return id===edit.linkId && !next.storyLinks?.some(link=>link.id===id)
     case 'archiveMarker': return id===edit.markerId && next.markers.some(m=>m.id===id && m.mapId===edit.mapId && m.archived===edit.archived)
     case 'replaceImage': return id===edit.mapId && next.maps.some(m=>m.id===id && m.assetVersionId===edit.image.assetVersionId)
   }
@@ -202,7 +208,9 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange}
           </div>
         </div>
         <aside className="map-side" aria-label="图层与标注">
-          {draft?.kind==='marker' ? <MarkerForm layers={layers} lore={data.lore} worlds={data.worlds}
+          {draft?.kind==='link' ? <MarkerLinkForm projectId={projectId} documentId={documentId}
+            marker={draft.marker} old={draft.old} locked={locked} busy={busy} cancel={cancel}
+            submit={edit=>void commit(edit)}/> : draft?.kind==='marker' ? <MarkerForm layers={layers} lore={data.lore} worlds={data.worlds}
             fields={draft.fields} disabled={locked} onChange={fields=>setDraft({...draft,fields})}
             onSave={()=>void commit({kind:'saveMarker',mapId:map.id,markerId:draft.markerId,fields:draft.fields})} onCancel={cancel} canCancel={!busy}/> : <>
             <section className="map-layer-list">
@@ -249,6 +257,10 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange}
                 }})} archive={!writable||!!draft||busy?undefined:()=>void commit({
                   kind:'archiveMarker',mapId:map.id,markerId:selectedMarker.id,archived:!selectedMarker.archived,
                 })}/>}
+              {selectedMarker && selectedMarker.archived===showArchive && <MarkerLinks marker={selectedMarker}
+                links={data.storyLinks??[]} disabled={!writable||!!draft||busy}
+                link={()=>begin({kind:'link',marker:selectedMarker})}
+                unlink={old=>begin({kind:'link',marker:selectedMarker,old})}/>}
             </section>
           </>}
         </aside>

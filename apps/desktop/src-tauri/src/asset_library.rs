@@ -21,7 +21,7 @@ mod storage;
 #[cfg(windows)]
 pub(crate) use files::{AssetPin, Selected};
 pub(crate) use storage::typed::{
-    Matches as TargetMatches, Query as TargetQuery, search as search_targets,
+    Matches as TargetMatches, Query as TargetQuery, search as search_targets, target_projection,
 };
 #[cfg(test)]
 pub(crate) mod fixture;

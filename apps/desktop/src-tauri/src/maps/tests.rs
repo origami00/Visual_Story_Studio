@@ -311,3 +311,194 @@ fn rejects_foreign_assets_wrong_document_and_cross_map_layer() {
             .unwrap()
     );
 }
+
+#[test]
+fn marker_links_recheck_target_scope_and_retain_evidence_after_retirement() {
+    let (mut db, project) = crate::studio_tests::migrated_memory();
+    let actor = ids::new_id().unwrap();
+    let work = crate::save::create_work(
+        &mut db,
+        &project,
+        &actor,
+        "地理核验",
+        &ids::new_id().unwrap(),
+    )
+    .unwrap();
+    let image = asset(&db, &project, None);
+    let base = load(&db, &project).unwrap();
+    let execute = |db: &mut Connection, prior: &Data, edit: Edit, command: &str| {
+        commit(
+            db,
+            &project,
+            &actor,
+            &work.document_id,
+            Request {
+                project_id: project.clone(),
+                work_id: work.id.clone(),
+                command_id: command.into(),
+                snapshot: prior.snapshot.clone(),
+                edit,
+            },
+            |_, _, _| Ok(()),
+        )
+    };
+    let saved = execute(&mut db, &base, map(image.clone()), &ids::new_id().unwrap()).unwrap();
+    let map_id = saved.receipt.record_id;
+    let point = execute(
+        &mut db,
+        &saved.data,
+        Edit::SaveMarker {
+            map_id: map_id.clone(),
+            marker_id: None,
+            fields: MarkFields {
+                name: "潮汐站".into(),
+                note: String::new(),
+                layer_id: saved.data.layers[0].id.clone(),
+                lore_entity_id: None,
+                geometry_kind: Kind::Point,
+                vertices: vec![[0.1, 0.7]],
+            },
+        },
+        &ids::new_id().unwrap(),
+    )
+    .unwrap();
+    let marker = point.receipt.record_id;
+    let person = ids::new_id().unwrap();
+    let other = ids::new_id().unwrap();
+    let foreign = ids::new_id().unwrap();
+    db.execute(
+        "INSERT INTO projects(id,name,created_at,updated_at) VALUES(?1,'另一项目',1,1)",
+        [&foreign],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO characters(id,project_id,name,character_type,created_at,updated_at)
+        VALUES(?1,?2,'周渡','调查员',1,1),(?3,?4,'周渡','调查员',1,1)",
+        params![person, project, other, foreign],
+    )
+    .unwrap();
+    let link = |id: &str, revision| Edit::LinkMarker {
+        map_id: map_id.clone(),
+        marker_id: marker.clone(),
+        target: links::Target {
+            target_type: "character".into(),
+            target_id: id.into(),
+            target_revision: revision,
+            usage_role: "驻地".into(),
+        },
+    };
+    for bad in [link(&other, 1), link(&person, 2)] {
+        assert!(execute(&mut db, &point.data, bad, &ids::new_id().unwrap()).is_err());
+        assert_eq!(load(&db, &project).unwrap().snapshot, point.data.snapshot);
+    }
+    let proof = ids::new_id().unwrap();
+    db.execute_batch("CREATE TRIGGER stop_commit BEFORE INSERT ON command_receipts WHEN NEW.command_type='map.link_marker'
+        BEGIN SELECT RAISE(ABORT,'synthetic'); END;").unwrap();
+    assert!(execute(&mut db, &point.data, link(&person, 1), &proof).is_err());
+    assert_eq!(load(&db, &project).unwrap().snapshot, point.data.snapshot);
+    db.execute_batch("DROP TRIGGER stop_commit").unwrap();
+    let added = execute(&mut db, &point.data, link(&person, 1), &proof).unwrap();
+    let replay = execute(&mut db, &point.data, link(&person, 1), &proof).unwrap();
+    assert_eq!(added.receipt.record_id, replay.receipt.record_id);
+    assert_eq!(replay.data.story_links.len(), 1);
+    assert!(
+        execute(
+            &mut db,
+            &added.data,
+            link(&person, 1),
+            &ids::new_id().unwrap()
+        )
+        .is_err()
+    );
+    let link_id = added.receipt.record_id;
+    assert!(
+        db.execute(
+            "UPDATE image_marker_character_links SET usage_role='覆盖' WHERE id=?1",
+            [&link_id]
+        )
+        .is_err()
+    );
+    assert!(
+        db.execute(
+            "DELETE FROM image_marker_character_links WHERE id=?1",
+            [&link_id]
+        )
+        .is_err()
+    );
+    let replacement = asset(&db, &project, Some(&image));
+    let changed = execute(
+        &mut db,
+        &added.data,
+        Edit::ReplaceImage {
+            map_id: map_id.clone(),
+            image: replacement,
+            calibration: Calibration::Keep,
+        },
+        &ids::new_id().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(changed.data.story_links[0].id, link_id);
+    let archive = |archived| Edit::ArchiveMarker {
+        map_id: map_id.clone(),
+        marker_id: marker.clone(),
+        archived,
+    };
+    let retired = execute(
+        &mut db,
+        &changed.data,
+        archive(true),
+        &ids::new_id().unwrap(),
+    )
+    .unwrap();
+    let unlink = || Edit::UnlinkMarker {
+        map_id: map_id.clone(),
+        marker_id: marker.clone(),
+        link_id: link_id.clone(),
+    };
+    assert!(execute(&mut db, &retired.data, unlink(), &ids::new_id().unwrap()).is_err());
+    let live = execute(
+        &mut db,
+        &retired.data,
+        archive(false),
+        &ids::new_id().unwrap(),
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE characters SET status='archived',revision=revision+1 WHERE id=?1",
+        [&person],
+    )
+    .unwrap();
+    assert_eq!(
+        execute(&mut db, &live.data, unlink(), &ids::new_id().unwrap())
+            .err()
+            .as_deref(),
+        Some(CONFLICT)
+    );
+    let refreshed = load(&db, &project).unwrap();
+    let value = json!(&refreshed.story_links[0]);
+    assert!(value["targetTitle"].is_null());
+    assert_eq!(value["targetId"], person);
+    let command = ids::new_id().unwrap();
+    let done = execute(&mut db, &refreshed, unlink(), &command).unwrap();
+    assert!(done.data.story_links.is_empty());
+    assert_ne!(done.data.snapshot, point.data.snapshot);
+    assert_eq!(
+        execute(&mut db, &refreshed, unlink(), &command)
+            .unwrap()
+            .receipt
+            .record_id,
+        link_id
+    );
+    assert!(
+        db.prepare("SELECT 1 FROM image_marker_character_links WHERE deleted_at IS NOT NULL")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+    assert!(
+        !db.prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+}

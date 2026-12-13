@@ -112,6 +112,7 @@ pub(super) fn data(db: &Connection, project: &str) -> Result<Data, String> {
         maps,
         layers,
         markers,
+        story_links: super::links::load(db, project)?,
         worlds,
         lore,
     };

@@ -119,3 +119,15 @@ button.map-primary:enabled:hover { background: var(--select) }
   .map-anchor-fields > div { grid-template-columns:1fr 1fr }
   .map-anchor-fields > div > span { grid-column:1/-1 }
 }
+
+.map-story-links { border-top:1px solid var(--rule); margin-top:8px; padding-top:10px }
+.map-story-links > p, .map-link-form > p { color:var(--soft); line-height:1.55; overflow-wrap:anywhere }
+.map-linked-target { display:flex; align-items:center; gap:6px; padding:8px 0; border-top:1px solid var(--rule) }
+.map-linked-target > div { display:grid; min-width:0; overflow-wrap:anywhere; gap:4px; flex:1 }
+.map-linked-target small, .map-link-form small { color:var(--soft); font-size:12px; line-height:1.5; overflow-wrap:anywhere }
+.map-link-form, .map-link-form fieldset, .map-link-form .asset-target-picker {
+  min-width:0; display:grid; gap:12px; grid-template-columns:minmax(0,1fr)
+}
+.map-link-form fieldset { padding:0; border:none; margin:0 }
+.map-link-form .map-form-actions { flex-wrap:wrap }
+.map-link-form .asset-target-proof { font-family:monospace; user-select:text }
