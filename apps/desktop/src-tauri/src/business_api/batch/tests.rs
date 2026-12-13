@@ -128,7 +128,7 @@ fn selected_chapters_commit_as_one_group_with_consecutive_revisions_and_sealed_r
 
     let first = invoke(&mut db, Purpose::Execute, selection.clone()).unwrap();
     assert_eq!(first["outcome"], "committed");
-    assert_eq!(batch_counts(&db), (2, 1, 1));
+    assert_eq!(batch_counts(&db), (2, 1, 2));
     let updated = manuscripts::get(&db, PROJECT, &before.document_id).unwrap();
     assert_eq!(updated.revision, before.revision + 2);
     assert_eq!(updated.chapters[0].text, "第一章 𠮷岸放晴。\n下一行。");
@@ -163,6 +163,19 @@ fn selected_chapters_commit_as_one_group_with_consecutive_revisions_and_sealed_r
             updated.chapters[i].text
         );
     }
+    save::save(
+        &mut db,
+        PROJECT,
+        ACTOR,
+        save::Edit {
+            document: &before.document_id,
+            chapter: Some(&before.chapters[2].id),
+            expected: updated.revision,
+            text: "重试前的新稿。",
+            command: &id(),
+        },
+    )
+    .unwrap();
     // Reordering selectors does not change the approved plan order.
     selection.selected_command_ids.reverse();
     for purpose in [Purpose::Execute, Purpose::Recover] {
@@ -174,9 +187,20 @@ fn selected_chapters_commit_as_one_group_with_consecutive_revisions_and_sealed_r
                 first["receipts"][i]["resultJson"]
             );
             assert_eq!(replay["receipts"][i]["replayed"], true);
+            let sealed: String = db
+                .query_row(
+                    "SELECT result_json FROM command_receipts WHERE command_id=?1",
+                    [&draft.items[i].command_id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(replay["receipts"][i]["resultJson"], sealed);
         }
     }
-    assert_eq!(batch_counts(&db), (2, 1, 1));
+    assert_eq!(batch_counts(&db), (2, 1, 2));
+    let after_retry = manuscripts::get(&db, PROJECT, &before.document_id).unwrap();
+    assert_eq!(after_retry.revision, updated.revision + 1);
+    assert_eq!(after_retry.chapters[2].text, "重试前的新稿。");
     selection.selected_command_ids.pop();
     assert_eq!(
         invoke(&mut db, Purpose::Recover, selection).unwrap_err(),
@@ -233,7 +257,7 @@ fn deny_cancel_and_mid_batch_failure_preserve_all_bytes_and_retry_original_selec
         invoke(&mut db, Purpose::Execute, selection).unwrap()["outcome"],
         "committed"
     );
-    assert_eq!(batch_counts(&db), (3, 1, 1));
+    assert_eq!(batch_counts(&db), (3, 1, 3));
     assert!(
         !db.prepare("PRAGMA foreign_key_check")
             .unwrap()
@@ -321,4 +345,74 @@ fn draft_checkpoint_stale_scope_and_ambiguous_matches_fail_closed() {
         patch(&chapter, &draft.items[0]).unwrap_err(),
         EXACT_MATCH_REQUIRED
     );
+}
+
+#[test]
+fn independent_works_keep_separate_revision_chains_and_leave_untargeted_drafts_available() {
+    let (mut db, first, mut draft) = setup();
+    draft.items.truncate(1);
+    let second = save::create_work(&mut db, PROJECT, ACTOR, "另一部小说", &id()).unwrap();
+    let third = save::create_work(&mut db, PROJECT, ACTOR, "待恢复的作品", &id()).unwrap();
+    let second_revision = save::save(
+        &mut db,
+        PROJECT,
+        ACTOR,
+        save::Edit {
+            document: &second.document_id,
+            chapter: Some(&second.chapters[0].id),
+            expected: second.revision,
+            text: "另有一只旧木船",
+            command: &id(),
+        },
+    )
+    .unwrap();
+    checkpoints::stage(
+        &mut db,
+        PROJECT,
+        ACTOR,
+        save::Edit {
+            document: &third.document_id,
+            chapter: Some(&third.chapters[0].id),
+            expected: third.revision,
+            text: "独立的未保存草稿",
+            command: &id(),
+        },
+    )
+    .unwrap();
+    draft.items.push(Edit {
+        command_id: id(),
+        document_id: second.document_id.clone(),
+        chapter_id: second.chapters[0].id.clone(),
+        expected_revision: second_revision,
+        find: "旧木船".into(),
+        replace: "新桨船".into(),
+    });
+    let selected_command_ids = draft
+        .items
+        .iter()
+        .map(|item| item.command_id.clone())
+        .collect();
+    let plan = preview(&db, PROJECT, draft).unwrap();
+    let reply = invoke(
+        &mut db,
+        Purpose::Execute,
+        Selection {
+            plan,
+            selected_command_ids,
+        },
+    )
+    .unwrap();
+    assert_eq!(reply["outcome"], "committed");
+    assert_eq!(
+        manuscripts::get(&db, PROJECT, &first.document_id)
+            .unwrap()
+            .revision,
+        first.revision + 1
+    );
+    let second = manuscripts::get(&db, PROJECT, &second.document_id).unwrap();
+    assert_eq!(second.revision, second_revision + 1);
+    assert_eq!(second.chapters[0].text, "另有一只新桨船");
+    let pending = checkpoints::pending(&db, PROJECT, ACTOR, &third).unwrap();
+    assert_eq!(pending[0].text, "独立的未保存草稿");
+    assert!(pending[0].can_restore);
 }

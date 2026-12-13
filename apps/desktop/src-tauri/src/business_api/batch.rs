@@ -329,7 +329,7 @@ fn apply_one(
             result: result.clone(),
             forward,
             inverse,
-            group: transaction.into(),
+            group: ids::new_id()?,
         },
     )?;
     Ok(result)
@@ -409,17 +409,26 @@ pub(crate) fn operate(
         .transaction_with_behavior(mode)
         .map_err(save::sql_error)?;
     let mut receipts = Vec::new();
+    let mut committed_transactions = BTreeSet::new();
+    let mut committed_groups = BTreeSet::new();
     for entry in &entries {
         let work = manuscripts::get(&tx, project, &entry.edit.document_id)?;
         save::selected(&work, Some(&entry.edit.chapter_id))?;
-        if let Some(result) = entry.command.replay(&tx)? {
-            if result != sealed_result(entry.edit, entry.snapshot, entry.revision, &trace) {
+        if let Some(receipt) = entry.command.sealed_receipt(&tx)? {
+            let result: Value =
+                serde_json::from_str(&receipt.result_json).map_err(|_| INVALID_HISTORY)?;
+            if result != sealed_result(entry.edit, entry.snapshot, entry.revision, &trace)
+                || !ids::valid_id(&receipt.transaction_id)
+                || !ids::valid_id(&receipt.operation_group_id)
+                || !committed_groups.insert(receipt.operation_group_id)
+            {
                 return Err(INVALID_HISTORY.into());
             }
-            receipts.push(result.to_string());
+            committed_transactions.insert(receipt.transaction_id);
+            receipts.push(receipt.result_json);
         }
     }
-    let outcome = if receipts.len() == entries.len() {
+    let outcome = if receipts.len() == entries.len() && committed_transactions.len() == 1 {
         "replayed"
     } else if !receipts.is_empty() {
         return Err(INVALID_HISTORY.into());

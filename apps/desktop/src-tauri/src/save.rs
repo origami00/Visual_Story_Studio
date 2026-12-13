@@ -45,6 +45,12 @@ pub(crate) struct Command<'a> {
     transaction: String,
 }
 
+pub(crate) struct SealedReceipt {
+    pub result_json: String,
+    pub transaction_id: String,
+    pub operation_group_id: String,
+}
+
 impl<'a> Command<'a> {
     pub(crate) fn new(
         project: &'a str,
@@ -133,6 +139,17 @@ impl<'a> Command<'a> {
     }
 
     pub(crate) fn replay(&self, tx: &Transaction<'_>) -> Result<Option<Value>, String> {
+        self.sealed_receipt(tx)?
+            .map(|receipt| {
+                serde_json::from_str(&receipt.result_json).map_err(|_| SQL_FAILED.into())
+            })
+            .transpose()
+    }
+
+    pub(crate) fn sealed_receipt(
+        &self,
+        tx: &Transaction<'_>,
+    ) -> Result<Option<SealedReceipt>, String> {
         let receipt = tx
             .query_row(
                 "SELECT r.request_hash, r.command_type, r.result_schema_version, r.result_json,
@@ -141,7 +158,8 @@ impl<'a> Command<'a> {
                           AND o.operation_type=r.command_type AND o.session_id=r.session_id
                           AND o.project_id=r.project_id AND o.environment_id=r.environment_id
                           AND o.transaction_id=r.transaction_id AND o.operation_group_id=r.operation_group_id
-                          AND s.status='closed' AND s.environment_id=r.environment_id AND s.project_id=r.project_id)
+                          AND s.status='closed' AND s.environment_id=r.environment_id AND s.project_id=r.project_id),
+                        r.transaction_id, r.operation_group_id
                  FROM command_receipts r
                  WHERE r.environment_id=?1 AND r.project_id=?2 AND r.command_id=?3",
                 params![ENVIRONMENT, self.project, self.id],
@@ -152,12 +170,16 @@ impl<'a> Command<'a> {
                         row.get::<_, i64>(2)?,
                         row.get::<_, String>(3)?,
                         row.get::<_, bool>(4)?,
+                        row.get::<_, String>(5)?,
+                        row.get::<_, Option<String>>(6)?,
                     ))
                 },
             )
             .optional()
             .map_err(sql_error)?;
-        let Some((sealed_hash, kind, version, result, linked)) = receipt else {
+        let Some((sealed_hash, kind, version, result_json, linked, transaction_id, group)) =
+            receipt
+        else {
             if tx
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM edit_operations
@@ -174,12 +196,17 @@ impl<'a> Command<'a> {
         if sealed_hash != self.hash {
             return Err("IDEMPOTENCY_KEY_REUSED".into());
         }
+        let Some(operation_group_id) = group else {
+            return Err(SQL_FAILED.into());
+        };
         if kind != self.kind || version != 1 || !linked {
             return Err(SQL_FAILED.into());
         }
-        serde_json::from_str(&result)
-            .map(Some)
-            .map_err(|_| SQL_FAILED.into())
+        Ok(Some(SealedReceipt {
+            result_json,
+            transaction_id,
+            operation_group_id,
+        }))
     }
 
     /// A new Work must already exist inside this transaction for the EditSession
