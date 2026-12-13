@@ -1,7 +1,9 @@
 import { useEffect,useRef,useState } from 'react'
 import { explain } from '../native'
 import { recoveryCopyApi,validPage,imageSource,mediaErrors,validMediaPage,type MediaCatalog,type MediaEntry,type MediaImage,type Catalog,type Entry,type Overview,type Selection,type Source,type Sources,type State,type TextPage,type Unit,type Units,type Version,type Versions } from './api'
+import { PreservedCompare } from './PreservedCompare'
 import { PreservedMedia } from './PreservedMedia'
+import { compareErrors,validComparison,type CheckpointNumbers,type ComparePair,type CompareReply,type PreservedComparison } from './compare'
 import './inspector.css'
 /** Independent route: no editing session or selected disk path is installed in the writer. */
 type Props={projectId:string;closeRequest?:number;onClose:()=>void}
@@ -21,6 +23,7 @@ function InspectionPanel({projectId,closeRequest=0,onClose}:Props){
  const [page,setPage]=useState<TextPage>()
  const [starts,setStarts]=useState<number[]>([0])
  const [ack,setAck]=useState(false)
+ const [comparison,setComparison]=useState<PreservedComparison>()
  const [mediaVisible,showMedia]=useState(false)
  const [media,setMedia]=useState<MediaCatalog>()
  const [mediaEntry,setMediaEntry]=useState<MediaEntry>()
@@ -38,8 +41,9 @@ function InspectionPanel({projectId,closeRequest=0,onClose}:Props){
   try{await action()}catch(reason){
    if(live.current){
     const code=reason instanceof Error?reason.message:String(reason)
+    if(code==='RECOVERY_COPY_STALE'||code==='RECOVERY_COPY_INVALID')setComparison(undefined)
     if(code==='RECOVERY_MEDIA_MISSING'||code==='RECOVERY_MEDIA_MISMATCH'||(mediaVisible&&code==='RECOVERY_COPY_STALE'))clearContent()
-    setError(Object.hasOwn(mediaErrors,code)?mediaErrors[code]:explain(reason))
+    setError(Object.hasOwn(compareErrors,code)?compareErrors[code]:Object.hasOwn(mediaErrors,code)?mediaErrors[code]:explain(reason))
    }
   }
   finally{active.current=false;if(live.current){setBusy(false);if(queued.current){queued.current=false;onClose()}}}
@@ -50,11 +54,12 @@ function InspectionPanel({projectId,closeRequest=0,onClose}:Props){
   return()=>{live.current=false;cancel();if(copyToken.current)void recoveryCopyApi.release(copyToken.current).catch(()=>{})}
  },[projectId])
  useEffect(()=>{if(lastClose.current!==closeRequest){lastClose.current=closeRequest;if(active.current){queued.current=true;cancel()}else onClose()}},[closeRequest])
- function clearContent(){setOverview(undefined);setCatalog(undefined);setEntry(undefined);setVersions([]);setState(undefined);setUnits([]);setSelection(undefined);setPage(undefined);setAck(false);setStarts([0]);showMedia(false);setMedia(undefined);setMediaEntry(undefined);setPreview(undefined)}
+ function clearContent(){setOverview(undefined);setCatalog(undefined);setEntry(undefined);setVersions([]);setBefore(null);setState(undefined);setUnits([]);setAfterUnit(null);setSelection(undefined);setPage(undefined);setAck(false);setStarts([0]);setComparison(undefined);showMedia(false);setMedia(undefined);setMediaEntry(undefined);setPreview(undefined)}
  async function useSource(id:string){
-  const chosen=sources?.entries.find(e=>e.report.id===id);if(!chosen?.eligible)return
+  const chosen=sources?.entries.find(e=>e.report.id===id);if(id&&!chosen?.eligible)return
+  clearContent();setSource(undefined)
   if(copyToken.current){await recoveryCopyApi.release(copyToken.current);copyToken.current=null}
-  clearContent();setSource({projectId,backupId:id,copyToken:null,contextHash:chosen.contextHash})
+  if(chosen)setSource({projectId,backupId:id,copyToken:null,contextHash:chosen.contextHash})
  }
  async function inspect(selected:Source){
   clearContent();const checked=await task(id=>recoveryCopyApi.inspect(selected,id))
@@ -63,12 +68,12 @@ function InspectionPanel({projectId,closeRequest=0,onClose}:Props){
  }
  async function loadUnits(next:State){
   if(!source)return
-  setState(next);setUnits([]);setSelection(undefined);setPage(undefined);setAck(false);setStarts([0])
+  setState(next);setUnits([]);setAfterUnit(null);setSelection(undefined);setPage(undefined);setAck(false);setStarts([0]);setComparison(undefined)
   const loaded=await task(id=>recoveryCopyApi.read<Units>(source!,{kind:'units',state:next,after:null},id));setUnits(loaded.items);setAfterUnit(loaded.nextAfter)
  }
  async function chooseEntry(item:Entry){
   if(!source||!item.target)return
-  setEntry(item);setVersions([]);setState(undefined);setUnits([]);setSelection(undefined);setPage(undefined);setAck(false);setStarts([0])
+  setEntry(item);setVersions([]);setBefore(null);setState(undefined);setUnits([]);setSelection(undefined);setPage(undefined);setAck(false);setStarts([0]);setComparison(undefined)
   const loaded=await task(id=>recoveryCopyApi.read<Versions>(source!,{kind:'versions',target:item.target!,before:null},id));setVersions(loaded.items);setBefore(loaded.nextBefore)
   await loadUnits({target:item.target,historyId:null})
  }
@@ -78,9 +83,21 @@ function InspectionPanel({projectId,closeRequest=0,onClose}:Props){
   if(start!==0&&page&&(page.sha256!==loaded.sha256||page.bytes!==loaded.bytes||page.utf16Units!==loaded.utf16Units))throw Error('RECOVERY_COPY_STALE')
   setSelection(selected);setPage(loaded)
  }
+ async function loadComparison(pair:ComparePair,numbers:CheckpointNumbers){
+  if(!source)return
+  setAck(false);setComparison(undefined)
+  try{
+   const response=await task(id=>recoveryCopyApi.read<CompareReply>(source,{kind:'compare',pair},id))
+   const checked=await validComparison(response,source,pair,numbers)
+   if(live.current&&!queued.current)setComparison(checked)
+  }catch(reason){
+   if((reason instanceof Error?reason.message:String(reason))==='RECOVERY_COPY_STALE')clearContent()
+   throw reason
+  }
+ }
  async function loadMedia(after:string|null){
   if(!source)return
-  setAck(false);setMediaEntry(undefined);setPreview(undefined);showMedia(true)
+  setAck(false);setComparison(undefined);setMediaEntry(undefined);setPreview(undefined);showMedia(true)
   if(after===null)setMedia(undefined)
   try{
    const page=validMediaPage(await task(id=>recoveryCopyApi.read<MediaCatalog>(source,{kind:'media',after},id)),after)
@@ -105,11 +122,12 @@ function InspectionPanel({projectId,closeRequest=0,onClose}:Props){
    <label>本机已登记保全记录<select aria-label="保全记录" value={source?.backupId??''} disabled={busy} onChange={e=>{const id=e.target.value;void run(()=>useSource(id))}}>
     <option value="">选择记录…</option>{sources?.entries.map(e=><option key={e.report.id} value={e.report.id} disabled={!e.eligible}>{new Date(e.report.createdAt*1000).toLocaleString()} · {e.report.files} 个文件{e.eligible?'':' · 缺少可信清单摘要'}</option>)}
    </select></label>
-   <button disabled={busy} onClick={()=>void run(async()=>{if(copyToken.current){await recoveryCopyApi.release(copyToken.current);copyToken.current=null}clearContent();setSource(undefined);const next=await recoveryCopyApi.sources(projectId);if(next.projectId!==projectId||next.canActivate!==false)throw Error('RECOVERY_COPY_INVALID');setSources(next)})}>重新读取本机记录</button>
+   <button disabled={busy} onClick={()=>void run(async()=>{clearContent();setSource(undefined);if(copyToken.current){await recoveryCopyApi.release(copyToken.current);copyToken.current=null}const next=await recoveryCopyApi.sources(projectId);if(next.projectId!==projectId||next.canActivate!==false)throw Error('RECOVERY_COPY_INVALID');setSources(next)})}>重新读取本机记录</button>
    {sources&&!sources.entries.length&&<p>没有本机登记的保全记录。请保留原项目、故障日志及现有副本，不能以相同项目 ID 重新登记。</p>}
    {source&&<div className="actions">
-    <button disabled={busy} onClick={()=>void run(async()=>{if(copyToken.current){await recoveryCopyApi.release(copyToken.current);copyToken.current=null}const next={...source,copyToken:null};setSource(next);await inspect(next)})}>核验登记位置的副本</button>
+    <button disabled={busy} onClick={()=>void run(async()=>{setComparison(undefined);if(copyToken.current){await recoveryCopyApi.release(copyToken.current);copyToken.current=null}const next={...source,copyToken:null};setSource(next);await inspect(next)})}>核验登记位置的副本</button>
     <button disabled={busy} onClick={()=>void run(async()=>{
+     setComparison(undefined)
      const chosen=await recoveryCopyApi.choose(source);if(!chosen)return;if(!live.current){await recoveryCopyApi.release(chosen.token);return}
      if(copyToken.current)await recoveryCopyApi.release(copyToken.current)
      copyToken.current=chosen.token;const next={...source,copyToken:chosen.token};setSource(next);await inspect(next)
@@ -131,7 +149,7 @@ function InspectionPanel({projectId,closeRequest=0,onClose}:Props){
     </aside><section><h2>{entry?.label??'选择文稿'}</h2>
      {entry?.target&&<label>记录<select aria-label="检查记录" disabled={busy} value={state?.historyId??''} onChange={e=>{const id=e.target.value;void run(()=>loadUnits({target:entry.target!,historyId:id||null}))}}><option value="">保全时的当前稿</option>{versions.map(v=><option key={v.id} value={v.id}>{v.label} · 第 {v.number} 次记录</option>)}</select></label>}
      {before&&entry?.target&&<button disabled={busy} onClick={()=>void run(async()=>{const next=await task(id=>recoveryCopyApi.read<Versions>(source!,{kind:'versions',target:entry.target!,before},id));setVersions(items=>[...items,...next.items]);setBefore(next.nextBefore)})}>加载更早检查点</button>}
-     <div className="preservation-units">{units.map(unit=><button key={unit.id} disabled={busy} aria-pressed={selection?.unitId===unit.id} onClick={()=>void run(async()=>{setPage(undefined);setStarts([0]);await loadText({state:state!,unitId:unit.id},0)})}>{unit.label}{unit.archived?' · 已归档章':''}</button>)}
+     <div className="preservation-units">{units.map(unit=><button key={unit.id} disabled={busy} aria-pressed={selection?.unitId===unit.id} onClick={()=>void run(async()=>{setPage(undefined);setStarts([0]);setComparison(undefined);await loadText({state:state!,unitId:unit.id},0)})}>{unit.label}{unit.archived?' · 已归档章':''}</button>)}
       {afterUnit&&state&&<button disabled={busy} onClick={()=>void run(async()=>{const next=await task(id=>recoveryCopyApi.read<Units>(source!,{kind:'units',state:state!,after:afterUnit},id));setUnits(items=>[...items,...next.items]);setAfterUnit(next.nextAfter)})}>加载更多段落</button>}
      </div>
      {page&&selection&&<>
@@ -142,6 +160,9 @@ function InspectionPanel({projectId,closeRequest=0,onClose}:Props){
       </div>
       <label><input type="checkbox" disabled={busy} checked={ack} onChange={e=>setAck(e.target.checked)}/>已核对来源与选中段落，另存此段完整文本</label>
       <button className="primary" disabled={busy||!ack} onClick={()=>void run(async()=>{const path=await task(id=>recoveryCopyApi.export(source!,selection,page.sha256,id));if(path)setMessage('已另存核验文本：'+path)})}>另存整段核验文本</button>
+      {source&&<PreservedCompare key={JSON.stringify([source,selection])} source={source} overview={overview}
+       selection={selection} versions={versions} hasMore={before!==null} result={comparison} busy={busy}
+       onClear={()=>setComparison(undefined)} onCompare={(pair,numbers)=>void run(()=>loadComparison(pair,numbers))}/>}
      </>}
     </section></div></>}
    </>}
