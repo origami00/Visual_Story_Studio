@@ -396,6 +396,22 @@ fn invoke_with_search(
     }
     match cmd {
         "open_recent" | "refresh_project" => view(db),
+        "edit_chapters" => {
+            let action: crate::chapters::ChapterAction =
+                serde_json::from_value(args["action"].clone()).map_err(|_| "COMMAND_INVALID")?;
+            Ok(json!(crate::chapters::edit(
+                db,
+                project,
+                actor,
+                crate::chapters::Request {
+                    document,
+                    expected: args["expectedRevision"].as_i64().ok_or("COMMAND_INVALID")?,
+                    id: args["chapterId"].as_str().ok_or("COMMAND_INVALID")?,
+                    action: &action,
+                    command: args["commandId"].as_str().ok_or("COMMAND_INVALID")?,
+                },
+            )?))
+        }
         "prompt_task_directory" => Ok(json!(crate::prompt_tasks::load(db, project, document)?)),
         "create_prompt_task" => Ok(json!(crate::prompt_tasks::commit(
             db,
