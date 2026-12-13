@@ -110,7 +110,15 @@ impl WorkspaceWindows {
                 } if sent == token => (),
                 _ => return Err(DENIED.into()),
             }
-            let remaining = timeout.checked_sub(start.elapsed()).ok_or(TIMEOUT)?;
+            let Some(remaining) = timeout.checked_sub(start.elapsed()) else {
+                // Native creation of a later sibling can itself be slow.
+                // A renderer that already failed its activation must not
+                // subsequently be counted as ready for publication.
+                registry.slots.remove(label);
+                registry.order.retain(|s| s != label);
+                self.1.notify_all();
+                return Err(TIMEOUT.into());
+            };
             registry = self
                 .1
                 .wait_timeout(registry, remaining)

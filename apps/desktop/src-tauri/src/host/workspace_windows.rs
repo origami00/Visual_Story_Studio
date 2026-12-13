@@ -494,3 +494,6 @@ mod tests {
 #[cfg(test)]
 #[path = "workspace_windows/delivery_tests.rs"]
 mod delivery_tests;
+#[cfg(test)]
+#[path = "workspace_windows/transfer_tests.rs"]
+mod transfer_tests;

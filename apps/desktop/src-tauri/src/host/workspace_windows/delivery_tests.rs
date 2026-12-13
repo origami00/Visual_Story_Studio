@@ -298,3 +298,21 @@ fn chromium_group() {
         "ok"
     );
 }
+
+#[test]
+fn an_activation_timeout_withdraws_even_a_previously_ready_view() {
+    let state = WorkspaceWindows::default();
+    let project = ids::new_id().unwrap();
+    let original = source(&state, &project);
+    let (mut group, old) = state.reserve(&project, &[spec()], true, false).unwrap();
+    let label = &group.labels[0];
+    let token = confirm(&state, label);
+    assert!(
+        state
+            .wait_for_activation(label, &token, Duration::ZERO)
+            .is_err()
+    );
+    assert!(group.publish(&old, |_| Ok(7)).is_err());
+    drop(group);
+    assert_eq!(state.project_labels(None), vec![original]);
+}
