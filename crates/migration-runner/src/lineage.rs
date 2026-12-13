@@ -169,6 +169,15 @@ pub(crate) const STORY_MIGRATIONS: &[Migration] = &[
         post_checks: COMMON_CHECKS,
         sql: include_str!("../database/migrations/012_setting_rules.sql"),
     },
+    Migration {
+        version: 13,
+        name: "annotations",
+        sha256: "b0a6ac6dcaa8ed6cec31f38437253e8b9d74dda585809cc25806c0ab90695884",
+        depends_on: Some(12),
+        script_resource: "database/migrations/013_annotations.sql",
+        post_checks: COMMON_CHECKS,
+        sql: include_str!("../database/migrations/013_annotations.sql"),
+    },
 ];
 
 pub(crate) fn sha256(bytes: &[u8]) -> String {

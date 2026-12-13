@@ -1,0 +1,78 @@
+.annotations {
+  width: min(844px, calc(100vw - 32px));
+  height: min(610px, calc(100dvh - 32px));
+  padding: 0;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  box-shadow: 0 20px 64px var(--shadow);
+  overflow: hidden;
+}
+.annotations[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto }
+.annotations::backdrop { background: #0006 }
+.annotations h2 { font-size: 14px; color: var(--strong); white-space: nowrap }
+.annotations button:not(.tool) { padding: 5px 10px; border: 1px solid var(--rule); background: var(--raised) }
+.annotations button:not(.tool):enabled:hover { background: var(--hover); border-color: var(--soft) }
+.annotations button.an-primary { background: var(--blue); color: var(--on-blue); border-color: var(--blue) }
+.annotations button.an-primary:enabled:hover { background: var(--select); color: var(--on-blue) }
+.annotations :is(input,textarea,select) {
+  min-width: 0; padding: 5px 8px; border: 1px solid var(--rule); border-radius: 3px;
+  background: var(--input); color: var(--strong);
+}
+.annotations textarea { resize: vertical; min-height: 88px; max-height: 36vh; width: 100%; line-height: 1.8 }
+.annotations .an-clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.an-head, .an-target, .an-find, .an-line, .an-foot, .an-foot form { display: flex; gap: 8px; align-items: center }
+.an-head, .an-target { border-bottom: 1px solid var(--line); padding: 10px 16px }
+.an-head { background: var(--bar); padding-block: 7px }
+.an-head > span { color: var(--soft); margin-left: 6px }
+.an-head > button { margin-left: auto }
+.an-target > div { flex: 1 }
+.an-target p { color: var(--soft); user-select: text; margin-top: 4px }
+.an-main { display: grid; grid-template-columns: minmax(262px, 36%) minmax(0, 1fr); min-height: 0 }
+.an-nav { display: flex; flex-direction: column; min-height: 0; background: var(--top); border-right: 1px solid var(--line) }
+.an-find { padding: 10px; gap: 6px }
+.an-find input { flex: 1 }
+.an-list, .an-detail { overflow: auto; min-height: 0; scrollbar-gutter: stable }
+.annotations .an-list button:not(.tool) {
+  display: flex; flex-direction: column; align-items: stretch; text-align: left;
+  width: 100%; padding: 10px 12px; border: 0; border-left: 3px solid transparent;
+  background: transparent; border-radius: 0; color: var(--soft); gap: 3px;
+}
+.an-list button b { font-weight: 500; color: var(--ink) }
+.annotations .an-list button[aria-pressed=true]:not(.tool) {
+  border-color: var(--ring); background: var(--select); color: var(--on-blue);
+}
+.an-list button[aria-pressed=true] :is(b,small) { color: inherit }
+.an-list button small { color: var(--orange) }
+.an-detail { padding: 20px; background: var(--canvas); overflow-wrap: anywhere }
+.an-detail .an-line { flex-wrap: wrap }
+.an-detail .an-line b { color: var(--strong) }
+.an-detail .an-line span { color: var(--soft) }
+.an-detail blockquote, .an-detail .an-body {
+  margin: 16px 0; font-size: 14px; line-height: 1.85; white-space: pre-wrap; user-select: text;
+}
+.an-detail blockquote {
+  background: var(--panel); padding: 9px 12px; border-left: 2px solid var(--ring);
+  color: var(--copy); max-height: 22vh; overflow-y: auto;
+}
+.an-detail .an-warning { color: var(--orange); margin: 12px 0 }
+.an-detail label { display: grid; gap: 6px; margin: 12px 0 }
+.an-empty { margin: 20px 12px; color: var(--soft); text-align: center; line-height: 1.8 }
+.an-foot { padding: 8px 14px; border-top: 1px solid var(--rule); flex-wrap: wrap; color: var(--soft) }
+.an-foot > span { flex: 1; min-width: 100px; overflow-wrap: anywhere }
+.an-foot [role=alert] { color: var(--negative) }
+.an-foot form { margin-left: auto; white-space: nowrap }
+.an-foot input { width: 6em; text-align: right; font-family: var(--mono) }
+@media (max-width: 645px) {
+  .an-main { grid-template-columns: 1fr; grid-template-rows: minmax(90px, 38%) minmax(0, 1fr) }
+  .an-nav { border-right: none; border-bottom: 1px solid var(--line) }
+  .an-target { flex-wrap: wrap; padding: 8px 12px }
+  .an-target > div { flex-basis: 100% }
+  .an-detail { padding: 12px }
+  .an-find { padding: 6px }
+}
+@media (max-height: 460px) {
+  .annotations { overflow: auto }
+  .annotations[open] { grid-template-rows: auto auto minmax(236px, 1fr) auto }
+}

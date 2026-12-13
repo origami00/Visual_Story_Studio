@@ -29,6 +29,7 @@ type Props = {
   search: (show:boolean) => void
   onFocus: () => void
   choose: (id:string) => void
+  onAnnotations: () => void
   chapterAction: (kind:ChapterDialogKind,id:string)=>void
   visitChapter:(id:string)=>void
   moveChapter:(id:string,index:number)=>void
@@ -136,6 +137,8 @@ export function Writing(props:Props) {
           read(!reading)
           if (reading) requestAnimationFrame(()=>writer.field.current?.focus())
         }}><Icon name={reading?'pen':'book'} size={15}/></button>
+        <button className="tool" aria-label="书签与批注" title="标记当前正文选区或段落" disabled={reading}
+          onClick={props.onAnnotations}><Icon name="tag" size={15}/></button>
         <button className="tool" aria-label="从光标拆分" title="从光标拆分章节　Ctrl+Shift+Enter"
           onClick={()=>props.chapterAction('split',chapter.id)}><Icon name="splitY" size={15}/></button>
         <button className="tool" aria-label="在正文中查找" title="查找正文   Ctrl+F" aria-pressed={find} onClick={()=>search(!find)}><Icon name="search" size={14}/></button>

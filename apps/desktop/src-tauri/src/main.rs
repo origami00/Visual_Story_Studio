@@ -8,6 +8,7 @@ compile_error!(
     "The VSS desktop executable requires Windows. Use cargo test for portable service checks."
 );
 
+mod annotations;
 mod binding;
 mod bootstrap;
 mod chapter_cut;
@@ -127,6 +128,8 @@ fn run() -> tauri::Result<()> {
             host::structure::structure_history,
             host::replace_chapters,
             host::writing_activity,
+            host::list_annotations,
+            host::change_annotation,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,
