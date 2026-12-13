@@ -433,8 +433,14 @@ fn run_batch(
     let lease = ids::new_id().map_err(|_| DENIED)?;
     let plan_id = selection.plan.draft.batch_id.clone();
     let preview_fingerprint = selection.plan.fingerprint.clone();
-    let approval = batch::approve(&lease, project.cli_actor(), purpose, selection, |items| {
-        match &intent {
+    let approval = batch::approve_presented(
+        &lease,
+        project.cli_actor(),
+        purpose,
+        selection,
+        intent,
+        |items, intent| {
+            match intent {
             batch::Intent::Receipt => consent(&format!(
                 "允许读取这批已选章节改写的封存收据？\n{}\n批次：{}\n预览指纹：{}\n选中命令：{}\n\n这里只读取收据。",
                 label(&binding), plan_id, preview_fingerprint,
@@ -457,7 +463,8 @@ fn run_batch(
                 ))
             }),
         }
-    })?;
+        },
+    )?;
     profile.verify().map_err(|_| PROFILE)?;
     project
         .cli_batch_operate(profile.path(), &lease, purpose, approval)
@@ -688,12 +695,16 @@ mod tests {
             selected_command_ids: vec![command_id],
         };
         let lease = ids::new_id().unwrap();
-        let approval = batch::approve(
+        let presented = project
+            .cli_batch_intent(&profile, Purpose::Execute, &selection)
+            .unwrap();
+        let approval = batch::approve_presented(
             &lease,
             project.cli_actor(),
             Purpose::Execute,
             selection.clone(),
-            |_| true,
+            presented,
+            |_, _| true,
         )
         .unwrap();
         let registration = profile.join(format!("{}.dev-project.json", project.id()));
@@ -726,12 +737,16 @@ mod tests {
             Some(&project_id),
         )
         .unwrap();
-        let recover = batch::approve(
+        let presented = project
+            .cli_batch_intent(&profile, Purpose::Recover, &selection)
+            .unwrap();
+        let recover = batch::approve_presented(
             &lease,
             project.cli_actor(),
             Purpose::Recover,
             selection,
-            |_| true,
+            presented,
+            |_, _| true,
         )
         .unwrap();
         assert_eq!(

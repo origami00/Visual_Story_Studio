@@ -407,17 +407,41 @@ pub(crate) struct Approval {
     actor: String,
     purpose: Purpose,
     selection: Selection,
+    presented: Intent,
 }
 
+#[cfg(test)]
 pub(super) fn approve(
+    db: &Connection,
     lease: &str,
     actor: &str,
     purpose: Purpose,
     selection: Selection,
     consent: impl FnOnce(&[(&Edit, &Snapshot)]) -> bool,
 ) -> Result<Approval, String> {
+    let presented = intent(
+        db,
+        &selection.plan.draft.project_id,
+        actor,
+        purpose,
+        &selection,
+    )
+    .map_err(|e| e.code)?;
+    approve_presented(lease, actor, purpose, selection, presented, |items, _| {
+        consent(items)
+    })
+}
+
+pub(super) fn approve_presented(
+    lease: &str,
+    actor: &str,
+    purpose: Purpose,
+    selection: Selection,
+    presented: Intent,
+    consent: impl FnOnce(&[(&Edit, &Snapshot)], &Intent) -> bool,
+) -> Result<Approval, String> {
     let edits = selection.edits()?;
-    if !ids::valid_id(lease) || !ids::valid_id(actor) || !consent(&edits) {
+    if !ids::valid_id(lease) || !ids::valid_id(actor) || !consent(&edits, &presented) {
         return Err(DENIED.into());
     }
     Ok(Approval {
@@ -425,6 +449,7 @@ pub(super) fn approve(
         actor: actor.into(),
         purpose,
         selection,
+        presented,
     })
 }
 
@@ -493,7 +518,6 @@ fn preflight(
     tx: &Transaction<'_>,
     project: &str,
     entries: &[Pending<'_>],
-    describe: bool,
 ) -> Result<Vec<ConsentItem>, Failure> {
     let mut checked = BTreeSet::new();
     let mut descriptions = Vec::new();
@@ -512,7 +536,7 @@ fn preflight(
             {
                 return Err(DRAFT_PENDING.into());
             }
-            if describe {
+            {
                 let document = super::read_document(tx, project, &entry.edit.document_id)?;
                 let chapter = save::selected(&work, Some(&entry.edit.chapter_id))?;
                 let offset = entry.snapshot.offset_bytes;
@@ -720,7 +744,7 @@ pub(crate) fn intent(
     let intent = if known || purpose == Purpose::Recover {
         Intent::Receipt
     } else {
-        Intent::Change(preflight(&tx, project, &prepared.entries, true)?)
+        Intent::Change(preflight(&tx, project, &prepared.entries)?)
     };
     tx.commit().map_err(save::sql_error)?;
     Ok(intent)
@@ -772,7 +796,14 @@ pub(crate) fn operate_diagnostic(
         Some(receipts) => ("replayed", receipts),
         None if purpose == Purpose::Recover => ("notCommitted", Vec::new()),
         None => {
-            preflight(&tx, project, &entries, false)?;
+            let Intent::Change(confirmed) = approval.presented else {
+                // A receipt lookup must never become a mutation if the
+                // observed group disappears before this transaction.
+                return Err(DENIED.into());
+            };
+            if preflight(&tx, project, &entries)? != confirmed {
+                return Err(CONFLICT.into());
+            }
             let mut receipts = Vec::with_capacity(entries.len());
             for (index, entry) in entries.into_iter().enumerate() {
                 let edit = entry.edit;

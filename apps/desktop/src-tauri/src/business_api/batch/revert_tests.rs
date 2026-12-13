@@ -372,8 +372,15 @@ fn chapter_reversal_history() {
                 plan: preview(db, project, draft).unwrap(),
             };
             let lease = id();
-            let stage =
-                approve(&lease, actor, Purpose::Execute, selection.clone(), |_| true).unwrap();
+            let stage = approve(
+                db,
+                &lease,
+                actor,
+                Purpose::Execute,
+                selection.clone(),
+                |_| true,
+            )
+            .unwrap();
             operate(db, project, &lease, actor, Purpose::Execute, stage).unwrap();
             let Call::BatchReview{selection}=business_api::parse(&serde_json::to_vec(&json!({
             "schemaVersion":1,"environmentId":"development","command":{"type":"batchReview","selection":selection}

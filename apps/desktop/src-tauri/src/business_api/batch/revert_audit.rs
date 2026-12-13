@@ -70,9 +70,15 @@ fn select<'a>(
 
 fn apply(db: &mut Connection, project: &str, selection: Selection) -> Request {
     let lease = id();
-    let original =
-        super::super::approve(&lease, ACTOR, Purpose::Execute, selection.clone(), |_| true)
-            .unwrap();
+    let original = super::super::approve(
+        db,
+        &lease,
+        ACTOR,
+        Purpose::Execute,
+        selection.clone(),
+        |_| true,
+    )
+    .unwrap();
     let committed =
         super::super::operate(db, project, &lease, ACTOR, Purpose::Execute, original).unwrap();
     assert_eq!(committed["outcome"], "committed");
@@ -513,7 +519,7 @@ fn stored_spans_prove_the_approved_position_and_reject_missing_misoriented_or_ch
         "reviewed"
     );
     let forward =
-        super::super::approve(&lease, ACTOR, Purpose::Recover, planned, |_| true).unwrap();
+        super::super::approve(&db, &lease, ACTOR, Purpose::Recover, planned, |_| true).unwrap();
     let forward =
         super::super::operate(&mut db, PROJECT, &lease, ACTOR, Purpose::Recover, forward).unwrap();
     let granted = approve_for(&db, Purpose::Recover, &request, &lease);
