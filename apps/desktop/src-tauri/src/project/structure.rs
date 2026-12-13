@@ -244,9 +244,10 @@ fn current(db: &Connection, project: &str, work_id: &str) -> Result<(Work, Struc
     }
     let document: String = db
         .query_row(
-            "SELECT d.id FROM works w JOIN documents d ON d.work_id=w.id
+            "SELECT CASE WHEN count(*)=1 THEN min(d.id) END FROM works w JOIN documents d ON d.work_id=w.id
          WHERE w.project_id=?1 AND w.id=?2 AND w.deleted_at IS NULL AND w.archived_at IS NULL
-           AND d.deleted_at IS NULL",
+           AND d.deleted_at IS NULL AND d.document_type IN ('notes','novel') AND d.format='prose'
+           AND d.editor_type='novel' AND d.assembly_mode='custom' HAVING count(*)=1",
             params![project, work_id],
             |r| r.get(0),
         )

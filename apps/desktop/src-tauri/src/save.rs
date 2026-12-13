@@ -44,6 +44,7 @@ pub(crate) struct Command<'a> {
     hash: String,
     session: String,
     transaction: String,
+    target_hint: Option<(&'static str, String)>,
 }
 
 impl<'a> Command<'a> {
@@ -60,6 +61,18 @@ impl<'a> Command<'a> {
         if !ids::valid_id(id) || !ids::valid_id(project) {
             return Err("COMMAND_INVALID".into());
         }
+        let target_hint = payload
+            .get("document_id")
+            .or_else(|| payload.get("documentId"))
+            .and_then(Value::as_str)
+            .map(|id| ("document", id.to_owned()))
+            .or_else(|| {
+                payload
+                    .get("variant_id")
+                    .or_else(|| payload.get("variantId"))
+                    .and_then(Value::as_str)
+                    .map(|id| ("content_variant", id.to_owned()))
+            });
         // Generated IDs and timestamps are execution details, excluded from the digest.
         let bytes = serde_jcs::to_vec(&json!({
             "schema_version": 1,
@@ -78,6 +91,7 @@ impl<'a> Command<'a> {
             hash: format!("{:x}", Sha256::digest(&bytes)),
             session: ids::new_id()?,
             transaction: ids::new_id()?,
+            target_hint,
         })
     }
 
@@ -89,7 +103,28 @@ impl<'a> Command<'a> {
         &self.transaction
     }
 
-    pub(crate) fn replay(&self, tx: &Transaction<'_>) -> Result<Option<Value>, String> {
+    pub(crate) fn replay(&self, tx: &Connection) -> Result<Option<Value>, String> {
+        self.replay_bound(tx, None)
+    }
+
+    /// A session's document is the editing context, not the target of a
+    /// character, event, comment or other domain operation. Bind both here.
+    /// For generated IDs the recorded result supplies the authoritative ID.
+    pub(crate) fn replay_scoped(
+        &self,
+        tx: &Connection,
+        document: &str,
+        target: &str,
+        id: Option<&str>,
+    ) -> Result<Option<Value>, String> {
+        self.replay_bound(tx, Some((document, target, id)))
+    }
+
+    fn replay_bound(
+        &self,
+        tx: &Connection,
+        scope: Option<(&str, &str, Option<&str>)>,
+    ) -> Result<Option<Value>, String> {
         let receipt = tx
             .query_row(
                 "SELECT r.request_hash, r.command_type, r.result_schema_version, r.result_json,
@@ -98,10 +133,29 @@ impl<'a> Command<'a> {
                           AND o.operation_type=r.command_type AND o.session_id=r.session_id
                           AND o.project_id=r.project_id AND o.environment_id=r.environment_id
                           AND o.transaction_id=r.transaction_id AND o.operation_group_id=r.operation_group_id
-                          AND s.status='closed' AND s.environment_id=r.environment_id AND s.project_id=r.project_id)
+                          AND s.status='closed' AND s.environment_id=r.environment_id AND s.project_id=r.project_id
+                          AND o.sequence_no=1
+                          AND ((?6 IS NOT NULL AND s.document_id=?6 AND s.variant_id IS NULL
+                            AND o.target_type=?7
+                            AND o.target_id=COALESCE(?8,json_extract(r.result_json,'$.recordId'),json_extract(r.result_json,'$.id'))
+                            AND EXISTS(SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id
+                              WHERE d.id=?6 AND w.project_id=r.project_id AND d.deleted_at IS NULL
+                                AND w.deleted_at IS NULL AND w.archived_at IS NULL))
+                          OR (?6 IS NULL AND (?4 IS NULL OR (o.target_type=?4 AND o.target_id=?5))
+                            AND ((o.target_type='document' AND s.document_id=o.target_id AND s.variant_id IS NULL
+                              AND (r.command_type<>'screenplay.create' OR o.target_id=json_extract(r.result_json,'$.documentId')))
+                            OR (o.target_type='content_variant' AND s.variant_id=o.target_id AND s.document_id IS NULL
+                              AND (r.command_type<>'variant.create' OR o.target_id=json_extract(r.result_json,'$.variant_id')))
+                            OR (o.target_type='work' AND r.command_type IN
+                                ('work.create','work.rename','work.archive','work.restore','structure.edit')
+                              AND s.variant_id IS NULL AND o.target_id=json_extract(r.result_json,'$.work_id')
+                              AND EXISTS(SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id
+                                WHERE d.id=s.document_id AND d.work_id=o.target_id AND w.project_id=r.project_id))))))
                  FROM command_receipts r
                  WHERE r.environment_id=?1 AND r.project_id=?2 AND r.command_id=?3",
-                params![ENVIRONMENT, self.project, self.id],
+                params![ENVIRONMENT, self.project, self.id,
+                    self.target_hint.as_ref().map(|t|t.0),self.target_hint.as_ref().map(|t|t.1.as_str()),
+                    scope.map(|s|s.0),scope.map(|s|s.1),scope.and_then(|s|s.2)],
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
@@ -220,6 +274,38 @@ impl<'a> Command<'a> {
         self.record_target(tx, target_type, target_id, now, effect, &adjustments)
     }
 
+    pub(crate) fn commit_variant(
+        self,
+        tx: Transaction<'_>,
+        variant: &str,
+        now: i64,
+        effect: Effect,
+    ) -> Result<(), String> {
+        self.start_variant(&tx, variant, now)?;
+        self.finish_variant(tx, variant, now, effect)
+    }
+    pub(crate) fn start_variant(
+        &self,
+        tx: &Transaction<'_>,
+        variant: &str,
+        now: i64,
+    ) -> Result<(), String> {
+        require_one(tx.execute("INSERT INTO edit_sessions(id,environment_id,project_id,editor_type,variant_id,started_at,last_activity_at)
+          SELECT ?1,?2,?3,v.editor_type,v.id,?4,?4 FROM content_variants v JOIN story_nodes n ON n.id=v.node_id JOIN works w ON w.id=n.work_id
+          WHERE v.id=?5 AND w.project_id=?3 AND v.deleted_at IS NULL AND n.deleted_at IS NULL AND w.deleted_at IS NULL AND w.archived_at IS NULL",
+          params![self.session,ENVIRONMENT,self.project,now,variant]))
+    }
+    pub(crate) fn finish_variant(
+        self,
+        tx: Transaction<'_>,
+        variant: &str,
+        now: i64,
+        effect: Effect,
+    ) -> Result<(), String> {
+        self.record_target(&tx, "content_variant", variant, now, effect, &[])?;
+        tx.commit().map_err(|_| "MIGRATION_COMMIT_UNKNOWN".into())
+    }
+
     fn record_target(
         self,
         tx: &Transaction<'_>,
@@ -281,7 +367,7 @@ impl<'a> Command<'a> {
                 inverse.to_string(),
                 self.id,
                 now,
-                if self.kind == "checkpoint.stage" {
+                if self.kind.ends_with("checkpoint.stage") {
                     "system"
                 } else {
                     "user"
@@ -538,6 +624,16 @@ fn splice(before: &str, after: &str) -> (Value, Value) {
         })
     };
     (edit(removed.len(), inserted), edit(inserted.len(), removed))
+}
+
+pub(crate) fn linked_history_transaction(
+    db: &Connection,
+    project: &str,
+    kind: &str,
+    target: &str,
+    transaction: &str,
+) -> Result<bool, String> {
+    db.query_row("SELECT EXISTS(SELECT 1 FROM edit_operations o JOIN command_receipts r ON r.operation_id=o.id AND r.command_id=o.command_id AND r.session_id=o.session_id AND r.transaction_id=o.transaction_id AND r.operation_group_id=o.operation_group_id AND r.command_type=o.operation_type AND r.project_id=o.project_id AND r.environment_id=o.environment_id JOIN edit_sessions s ON s.id=o.session_id AND s.project_id=o.project_id AND s.environment_id=o.environment_id WHERE o.project_id=?1 AND o.environment_id='development' AND o.target_type=?2 AND o.target_id=?3 AND o.transaction_id=?4 AND s.status='closed' AND ((?2='document' AND s.document_id=?3) OR(?2='content_variant' AND s.variant_id=?3)))",params![project,kind,target,transaction],|r|r.get(0)).map_err(sql_error)
 }
 
 #[cfg(test)]

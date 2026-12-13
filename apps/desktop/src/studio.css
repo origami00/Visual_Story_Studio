@@ -306,3 +306,4 @@ button.primary:enabled:hover, .actions button.primary:enabled:hover { background
 @media(prefers-reduced-motion:reduce) {
   *, *::before, *::after { transition:none !important; animation:none !important; scroll-behavior:auto !important }
 }
+.creative-recovery-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:250px;overflow:auto;padding:12px;background:var(--input);font:14px/1.8 var(--mono)}

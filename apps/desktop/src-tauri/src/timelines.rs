@@ -214,7 +214,7 @@ pub(crate) fn mutate(db: &mut Connection, actor: &str, request: &Request) -> Res
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(save::sql_error)?;
-    if let Some(receipt) = command.replay(&tx)? {
+    if let Some(receipt) = command.replay_scoped(&tx, document_id, target_type, Some(target_id))? {
         if receipt["entity_id"].as_str() != Some(target_id)
             || receipt["revision"].as_i64() != Some(expected_revision + 1)
         {

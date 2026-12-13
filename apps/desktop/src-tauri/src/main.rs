@@ -17,6 +17,8 @@ mod chapters;
 mod characters;
 mod checkpoints;
 mod copy_text;
+mod creative_recovery;
+mod documents;
 mod events;
 #[cfg(windows)]
 mod exit_guard;
@@ -33,11 +35,14 @@ mod project;
 #[cfg(test)]
 mod project_tests;
 mod save;
+mod screenplay;
+mod screenplay_history;
 mod snapshots;
 mod structure_undo;
 #[cfg(test)]
 mod studio_tests;
 mod timelines;
+mod variants;
 mod worldbook;
 mod writing_activity;
 
@@ -122,6 +127,21 @@ fn run() -> tauri::Result<()> {
             host::timelines::mutate_timeline_graph,
             host::events::read_event_graph,
             host::events::mutate_event_graph,
+            host::list_creative_drafts,
+            host::stage_creative_draft,
+            host::resolve_creative_draft,
+            host::screenplay_history,
+            host::restore_screenplay,
+            host::list_variants,
+            host::variant_history,
+            host::create_variant,
+            host::save_variant,
+            host::check_variant_save,
+            host::set_primary_variant,
+            host::open_screenplay,
+            host::create_screenplay,
+            host::save_screenplay,
+            host::check_screenplay_save,
             host::edit_chapters,
             host::structure::structure_read,
             host::structure::structure_edit,

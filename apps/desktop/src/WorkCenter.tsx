@@ -88,8 +88,8 @@ export function WorkCenter({ project, onOpen, onCreate, onBackup, onChanged }: P
               <small>更新于 {stamp(row.updatedAt, true)}</small>
             </div>
             <div className="work-actions">
-              {!archived && <button type="button" disabled={!activeIds.has(row.id) || !!syncError}
-                onClick={() => onOpen(row.id)}>打开</button>}
+              {!archived && <button type="button" disabled={!row.documentId || !activeIds.has(row.id) || !!syncError}
+                onClick={() => { if (row.documentId) onOpen(row.documentId) }}>打开</button>}
               <button type="button" onClick={() => setEdit({ kind: 'rename', row })}>编辑作品</button>
               <button type="button" onClick={() => setEdit({ kind: archived ? 'restore' : 'archive', row })}>{archived ? '恢复' : '归档'}</button>
             </div>

@@ -1,0 +1,117 @@
+.sp-proof-root {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  background: var(--canvas);
+  color: var(--copy);
+}
+.sp-proof-reader {
+  width: min(100%, 760px);
+  padding: 2em clamp(16px, 5%, 46px) 5em;
+  margin: 0 auto;
+  font: 17px/1.85 "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+}
+.sp-proof-reader h2 {
+  margin: 0 0 1.4em;
+  text-align: center;
+  color: var(--strong);
+  font-size: 1.4em;
+  overflow-wrap: anywhere;
+}
+.sp-proof-root .sp-proof-line {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 1lh;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  user-select: text;
+}
+/* Keep a final explicit newline visible, except at a page seam. */
+.sp-proof-line[data-blank-end=true]::after { content: "\200b" }
+.sp-proof-root .sp-proof-line[data-gap=true] { margin-top: 1lh }
+.sp-proof-root .sp-proof-line[data-kind=scene_heading],
+.sp-proof-root .sp-proof-line[data-kind=character_cue] { font-weight: 700 }
+.sp-proof-reader .sp-proof-line[data-kind=scene_heading] { color: var(--ring) }
+.sp-proof-root .sp-proof-line[data-kind=character_cue] { text-align: center }
+.sp-proof-root .sp-proof-line[data-kind=parenthetical] { width: 56%; margin-inline: auto }
+.sp-proof-root .sp-proof-line:is([data-kind=dialogue], [data-kind=voice_over], [data-kind=off_screen_dialogue]) {
+  width: 70%;
+  margin-inline: auto;
+}
+.sp-proof-root .sp-proof-line[data-kind=transition] { text-align: right }
+.sp-proof-reader .sp-proof-line[data-kind=parenthetical] { color: var(--soft) }
+.sp-proof-root button.sp-proof-line:enabled:hover {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.sp-proof-root[data-mode=print] { background: var(--wall) }
+.sp-proof-pages { padding-block: 18px; zoom: var(--sp-proof-scale, 1) }
+.sp-proof-sheet, .sp-proof-meter {
+  box-sizing: border-box;
+  width: 210mm;
+  padding-inline: 26mm 21mm;
+  color: #191919;
+  background: #fff;
+  font: 12pt/18pt "Courier New", "SimSun", "Noto Serif CJK SC", serif;
+}
+.sp-proof-meter {
+  position: absolute;
+  top: 0;
+  right: 0;
+  visibility: hidden;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.sp-proof-sheet {
+  margin: 0 auto;
+  min-height: 297mm;
+  padding-block: 16mm;
+  box-shadow: 0 2px 10px var(--shadow);
+}
+.sp-proof-sheet + .sp-proof-sheet { margin-top: 18px }
+.sp-proof-running {
+  display: flex;
+  justify-content: space-between;
+  gap: 8mm;
+  margin-bottom: 5mm;
+  height: 7mm;
+  color: #555;
+  font: 10pt/5mm "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  border-bottom: 1px solid #ccc;
+  white-space: nowrap;
+}
+.sp-proof-running span:first-child { overflow: hidden; text-overflow: ellipsis }
+.sp-proof-running span:last-child { flex: none }
+
+@page sp-proof-paper { size: A4; margin: 0 }
+@media print {
+  .sp-proof-root[data-mode=print] {
+    page: sp-proof-paper;
+    height: auto;
+    width: auto;
+    overflow: visible;
+    scrollbar-gutter: auto;
+    background: white;
+  }
+  .sp-proof-meter { display: none }
+  .sp-proof-pages { zoom: 1; padding: 0 }
+  .sp-proof-sheet { min-height: 296mm; margin: 0; box-shadow: none }
+  .sp-proof-sheet + .sp-proof-sheet { margin-top: 0; break-before: page }
+  .sp-proof-sheet button.sp-proof-line { outline: none; pointer-events: none }
+}

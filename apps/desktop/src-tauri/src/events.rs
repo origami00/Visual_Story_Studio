@@ -9,7 +9,7 @@ use crate::{
     ids,
     save::{Command, Effect, require_one, sql_error},
 };
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -216,7 +216,27 @@ pub(crate) fn mutate(
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sql_error)?;
-    let previous = command.replay(&tx)?;
+    // Work usage has a generated key. Its pair stays unique, even after
+    // retirement, so an old receipt can be checked without resurrecting it.
+    let link_key =
+        |event: &str, work: &str| {
+            tx.query_row(
+            "SELECT id FROM event_work_links WHERE project_id=?1 AND event_id=?2 AND work_id=?3",
+            params![project, event, work], |row| row.get::<_, String>(0),
+        ).optional().map_err(sql_error)
+        };
+    let (target, id) = match &request.action {
+        Action::PutEvent { event } => ("story_event", Some(event.id.clone())),
+        Action::PutWorkLink { link } => {
+            ("event_work_link", link_key(&link.event_id, &link.work_id)?)
+        }
+        Action::RemoveWorkLink { event_id, work_id } => {
+            ("event_work_link", link_key(event_id, work_id)?)
+        }
+        Action::PutRelation { relation } => ("event_relation", Some(relation.id.clone())),
+        Action::RemoveRelation { id } => ("event_relation", Some(id.clone())),
+    };
+    let previous = command.replay_scoped(&tx, &request.document_id, target, id.as_deref())?;
     let graph = store::load(&tx, project)?;
     if let Some(receipt) = previous {
         // The receipt seals a revision, not a whole manuscript-sized graph.

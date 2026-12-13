@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import type { CreativeDraft } from './creativeRecovery'
 import { measuredInvoke, type RecoveryDraft } from './historyApi'
 
 export interface ProjectSummary {
@@ -36,7 +37,9 @@ export interface Work {
 }
 export interface Project extends ProjectSummary {
   works: Work[]
+  scripts?: {documentId:string;workId:string;title:string;kind:'screenplay'}[]
   drafts?: RecoveryDraft[]
+  creativeDrafts?: CreativeDraft[]
 }
 export interface UpgradeInfo {
   token: string; title: string; path: string; from: number; to: number; bytes: number
@@ -53,6 +56,16 @@ export interface Choice { selection: string; name: string; path: string }
 
 const explanations: Record<string, string> = {
   WORK_UPDATED_CONFLICT: '作品信息已变更，请重新载入作品中心后再试。',
+  RECOVERY_INVALID: '恢复缓冲完整性校验失败，原记录已保留。请备份完整项目目录。',
+  RECOVERY_PENDING: '请先处理此目标已有的恢复草稿，再继续编辑。',
+  RECOVERY_NOT_FOUND: '这份恢复草稿已处理或不可用，请重新打开项目核对。',
+  VARIANT_UNSUPPORTED: '当前正文变体包含无法完整读取的结构，已停止写入。请保留原项目。',
+  READ_ONLY: '此稿是只读引用，请先选择复制后编辑。',
+  INVALID_RECEIPT: '保存回执与当前变体不匹配，请保留输入并重试。',
+  INVALID_SCRIPT: '剧本文档或元素格式无效，已停止写入。',
+  INVALID_SOURCE: '无法核对正文来源，已保留当前输入。',
+  INVALID_CHARACTER: '人物关联尚不可用，请保留稿件并核对人物。',
+  DOCUMENT_UNSUPPORTED: '项目包含当前版本无法完整读取的文档，已停止操作。请保留原项目。',
   COMMAND_PERMISSION_DENIED: '无法确认此项目的写入权限。请保留草稿，核对项目目录。',
   COMMAND_INVALID: '此操作无法执行。请核对章名、位置，并至少保留一个可写章节。',
   MIGRATION_SQL_FAILED: '写入失败。请确认项目可写且磁盘空间充足，再重试。',

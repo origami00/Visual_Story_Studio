@@ -19,6 +19,7 @@ export interface ExportOptions {
 export interface ExportRequest {
   projectId: string
   workId: string
+  documentId: string
   revision: number
   chapterIds: string[]
   options: ExportOptions

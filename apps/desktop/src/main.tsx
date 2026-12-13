@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useWriter } from './useWriter'
 import { explain, native, type ChapterDialogKind } from './native'
@@ -16,9 +16,13 @@ import { EditorActivation } from './Desk'
 import { useAnnotations } from './reader/useAnnotations'
 import { useWritingStats } from './writingStats/useWritingStats'
 import { readWritingActivity } from './writingStats/activity'
+import { deferredDialog } from './deferredDialog'
+import { CreativeRecoveryDialog } from './CreativeRecoveryDialog'
 import { RecoveryDialog } from './RecoveryDialog'
 import type { StructuralChange } from './historyApi'
-import { deferredDialog } from './deferredDialog'
+import type { ScriptSnapshot } from './screenplay'
+import { openScreenplay, createScreenplay } from './screenplay/native'
+import { variantNative, type Catalog as VariantCatalog } from './variants/native'
 import './studio.css'
 
 const StructureWorkspace = deferredDialog('故事骨架', () => import('./structure/StructureWorkspace').then(m => m.StructureWorkspace))
@@ -50,10 +54,52 @@ function Studio() {
   const [historyIntent, requestHistory] = useState<'toggle'|'show'|'name'>()
   const annotations = useAnnotations(writer, enterChapter, writer.markHistoryDialog)
   const writingStats = useWritingStats(writer, writer.markHistoryDialog, readWritingActivity)
+  const [script, setScript] = useState<{snapshot:ScriptSnapshot; Editor:typeof import('./screenplay/NativeScreenplay').NativeScreenplay}>()
+  const [variantPanel,setVariantPanel] = useState<{workId:string;title:string;catalog:VariantCatalog;Editor:typeof import('./variants/VariantStudio').VariantStudio}>()
+  const [closeScriptRequest, requestScriptClose] = useState(0)
+  const quitFromScript = useRef(false)
+  const scriptCreate = useRef<{projectId:string;workId:string;title:string;key:string} | undefined>(undefined)
+  const [createdScripts, setCreatedScripts] = useState<NonNullable<typeof project>['scripts']>([])
+  const scripts = [...(project?.scripts ?? []),...(createdScripts ?? []).filter(d=>project?.works.some(w=>w.id===d.workId) && !project?.scripts?.some(s=>s.documentId===d.documentId))]
+  const workScripts = scripts.filter(item=>item.workId===work?.id)
+  writer.externalClose.current = (script || variantPanel) ? () => { quitFromScript.current = true; requestScriptClose(n=>n+1) } : null
+  function editScript(documentId?:string) {
+    if (!project || busy || writer.composing.current) return
+    if (!work || (documentId && !workScripts.some(item=>item.documentId===documentId))) return
+    if (!documentId && (scriptCreate.current?.workId !== work.id || scriptCreate.current.projectId!==project.id)) {
+      const names=new Set(workScripts.map(d=>d.title))
+      let title='剧本'
+      for(let n=2;names.has(title);n++)title='剧本 '+n
+      scriptCreate.current={projectId:project.id,workId:work.id,title,key:crypto.randomUUID()}
+    }
+    void writer.openDocument(async()=>{
+      const {NativeScreenplay}=await import('./screenplay/NativeScreenplay')
+      const snapshot = documentId ? await openScreenplay(project.id,documentId) : work &&
+        await createScreenplay(project.id,work.id,scriptCreate.current!.title,scriptCreate.current!.key)
+      if (!snapshot || snapshot.projectId!==project.id || snapshot.workId!==work.id ||
+          (documentId && snapshot.documentId!==documentId)) throw new Error('无法核对当前剧本。')
+      if (!documentId) {
+        scriptCreate.current = undefined
+        setCreatedScripts(items=>[...(items ?? []),{documentId:snapshot.documentId,workId:snapshot.workId,title:snapshot.title,kind:'screenplay'}])
+      }
+      quitFromScript.current = false
+      setScript({snapshot,Editor:NativeScreenplay})
+    })
+  }
+  function editVariants() {
+    if (!project || !work || busy || writer.composing.current) return
+    void writer.openDocument(async()=>{
+      const {VariantStudio}=await import('./variants/VariantStudio')
+      const catalog=await variantNative.list(project.id,work.id)
+      quitFromScript.current=false
+      setVariantPanel({workId:work.id,title:work.title,catalog,Editor:VariantStudio})
+    })
+  }
   const draft = project?.drafts?.[0]
+  const creativeDraft = !draft ? project?.creativeDrafts?.[0] : undefined
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = annotations.visible || writingStats.visible || workSearch || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning || writer.exporting
+  const modal = !!creativeDraft || annotations.visible || writingStats.visible || workSearch || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning || writer.exporting
   function showWorkCenter() {
     if (busy || modal || writer.composing.current || !project) return
     void writer.enterOverview(() => { search(false); solo(false); browse(true) })
@@ -129,7 +175,7 @@ function Studio() {
   }
   function create() { open(project?'work':'project') }
   function visit(id: string) {
-    if (work?.id === id) activateEditor()
+    if (work?.documentId === id) activateEditor()
     else void writer.select(id, () => { search(false); activateEditor() })
   }
   function enterChapter() {
@@ -195,6 +241,8 @@ function Studio() {
   }
   useEffect(()=>{
     if (!project) {
+      setCreatedScripts([])
+      scriptCreate.current=undefined
       browse(false); search(false); solo(false); askDiscard(false); setForm(undefined)
       showHistory(false); requestHistory(undefined); setStructure(undefined)
       showStory(false); writer.markPlanningDialog(false)
@@ -204,6 +252,14 @@ function Studio() {
   },[project?.id, work?.id, chapter?.title])
   useEffect(()=>{ if(!blockedExit) askDiscard(false) },[blockedExit])
 
+  const documents: Action[] = [
+    {label:'正文变体',icon:'layers',execute:editVariants},
+    {label:'新建剧本',icon:'filePlus',execute:()=>editScript()},
+    ...workScripts.map((item,index)=>({
+      label:'打开剧本 · '+item.title+(workScripts.some((x,i)=>i!==index && x.title===item.title)?' · '+(index+1):''),
+      icon:'document' as const, separate:index===0, execute:()=>editScript(item.documentId),
+    })),
+  ]
   const file: Action[] = [
     {label:project?'新建作品':'新建项目',icon:project?'filePlus':'folderPlus',key:'Ctrl N',execute:create,disabled:!ready},
     ...(!project ? [
@@ -259,7 +315,7 @@ function Studio() {
     {label:'搜索命令',icon:'search',key:'F3',execute:()=>open('commands')},
     {label:'操作与快捷键',icon:'keyboard',key:'F1',execute:()=>open('help')},
   ]
-  const commandList:Action[]=[...file,...(work?[...chapterActions,...story]:[]),...view,help[1]]
+  const commandList:Action[]=[...file,...(work?[...chapterActions,...documents,...story]:[]),...view,help[1]]
   useEffect(()=>{
     // Native dialogs and menus can stop bubbling. A browser reload may not
     // discard the manuscript or a pending version name in any of them.
@@ -269,13 +325,14 @@ function Studio() {
     function onKey(e:KeyboardEvent) {
       const code=e.code
       const composing = writer.composing.current || e.isComposing || e.keyCode === 229
+      if (script || variantPanel) return
       if (e.ctrlKey && ['KeyR','KeyP','KeyW'].includes(code) || code==='F5') {
         e.preventDefault()
         if (e.ctrlKey && code==='KeyW' && project && !busy && !modal && !composing && !e.repeat && !document.querySelector('dialog[open]'))
           leaveProject()
         return
       }
-      if (modal || busy || !ready || composing ||
+      if (script || modal || busy || !ready || composing ||
         document.querySelector('dialog[open]') || (e.target as HTMLElement)?.closest?.('.menu-list')) return
       let execute:(()=>void)|undefined
       if (code==='F1') execute=help[1].execute
@@ -310,6 +367,20 @@ function Studio() {
     }
   })
 
+  if (variantPanel && project) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
+    <variantPanel.Editor projectId={project.id} workId={variantPanel.workId} title={variantPanel.title} initial={variantPanel.catalog}
+      closeRequest={closeScriptRequest} onClose={()=>{
+        setVariantPanel(undefined)
+        if (quitFromScript.current) {quitFromScript.current=false;void writer.leave('quit')}
+      }}/>
+  </div>
+  if (script) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
+    <script.Editor key={script.snapshot.documentId} initial={script.snapshot}
+      closeRequest={closeScriptRequest} onClose={()=>{
+        setScript(undefined)
+        if (quitFromScript.current) { quitFromScript.current=false; void writer.leave('quit') }
+      }}/>
+  </div>
   return <div className={'studio' + (focus?' focused':'')} data-theme={prefs.light?'light':'dark'}
     onPointerDownCapture={e=>{
       if (writer.composing.current && (e.target as HTMLElement).closest('button,select,summary')) {
@@ -327,6 +398,7 @@ function Studio() {
         <Mark/><b>vss</b></button>
       <Menu title="文件" commands={file} busy={!!busy}/>
       {work && <Menu title="章节" commands={chapterActions} busy={!!busy}/>}
+      {work && <Menu title="文稿" commands={documents} busy={!!busy}/>}
       {work && <Menu title="故事" commands={story} busy={!!busy}/>}
       <Menu title="视图" commands={view} busy={!!busy}/>
       <Menu title="帮助" commands={help} busy={!!busy}/>
@@ -401,7 +473,7 @@ function Studio() {
     {writer.upgrade && <UpgradeDialog writer={writer} info={writer.upgrade}/>}
     {project && work && writer.storyTool && <StoryWorkspace tool={writer.storyTool} project={project} work={work}
       onClose={writer.closeStory} notice={error||writer.message}
-      onNavigate={(next,nodeId)=>void writer.select(next.id,()=>{
+      onNavigate={(next,nodeId)=>void writer.select(next.documentId,()=>{
         writer.closeStory()
         browse(false)
         search(false)
@@ -418,6 +490,8 @@ function Studio() {
     {writingStats.dialog}
     {workSearch && work && <WorkSearchDialog work={work} onClose={closeWorkSearch}
       onLocate={locateWorkHit} onReplace={writer.replaceChapters}/>}
+    {creativeDraft && project && <CreativeRecoveryDialog key={creativeDraft.id+creativeDraft.hash} draft={creativeDraft} projectId={project.id}
+      busy={!!busy} error={error} resolve={writer.resolveCreative} later={()=>void writer.leave('library')}/>}
     {draft && recoveryWork && recoveryChapter && <RecoveryDialog draft={draft} work={recoveryWork}
       chapter={recoveryChapter} busy={!!busy} onResolve={writer.resolveDraft} onLater={leaveProject}/>}
     {structure && work && <Dialog title={(structure.redo?'重做':'撤销')+structure.name} busy={!!busy}

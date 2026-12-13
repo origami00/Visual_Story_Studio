@@ -16,10 +16,11 @@ impl Project {
     pub(crate) fn export_work(
         &self,
         work_id: &str,
+        document_id: &str,
         revision: i64,
         chapter_ids: &[String],
     ) -> Result<Work, String> {
-        if !ids::valid_id(work_id) || revision < 1 {
+        if !ids::valid_id(work_id) || !ids::valid_id(document_id) || revision < 1 {
             return Err(CHANGED.into());
         }
         if chapter_ids.is_empty() {
@@ -40,8 +41,9 @@ impl Project {
             .query_row(
                 "SELECT d.id FROM works w JOIN documents d ON d.work_id=w.id
                  WHERE w.project_id=?1 AND w.id=?2 AND d.revision=?3
-                   AND w.deleted_at IS NULL AND d.deleted_at IS NULL",
-                rusqlite::params![self.id(), work_id, revision],
+                   AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.id=?4 AND d.deleted_at IS NULL
+                   AND d.document_type IN ('notes','novel') AND d.format='prose' AND d.editor_type='novel' AND d.assembly_mode='custom' ",
+                rusqlite::params![self.id(), work_id, revision, document_id],
                 |row| row.get(0),
             )
             .optional()
@@ -128,7 +130,7 @@ mod tests {
             .save_text(&work.document_id, work.revision, body, &command())
             .unwrap();
         let legacy = project
-            .export_work(&work.id, rev, slice::from_ref(first))
+            .export_work(&work.id, &work.document_id, rev, slice::from_ref(first))
             .unwrap();
         assert!(!legacy.sectioned);
         assert_eq!(legacy.chapters[0].text, body);
@@ -138,7 +140,7 @@ mod tests {
         project.db.execute_batch("PRAGMA query_only=ON").unwrap();
         let changes = project.db.total_changes();
         let result = project
-            .export_work(&three.id, three.revision, &ids)
+            .export_work(&three.id, &three.document_id, three.revision, &ids)
             .unwrap();
         assert_eq!(result.id, three.id);
         assert_eq!(result.document_id, three.document_id);
@@ -164,7 +166,9 @@ mod tests {
         let current = edit(&mut project, &two, second, ChapterAction::Archive);
         project.db.execute_batch("PRAGMA query_only=ON").unwrap();
         let changes = project.db.total_changes();
-        let read = |ids: &[String]| project.export_work(&current.id, current.revision, ids);
+        let read = |ids: &[String]| {
+            project.export_work(&current.id, &current.document_id, current.revision, ids)
+        };
         assert!(read(&[]).is_err());
         for bad in [
             String::new(),
@@ -183,7 +187,7 @@ mod tests {
         ] {
             assert_eq!(
                 project
-                    .export_work(id, revision, slice::from_ref(first))
+                    .export_work(id, &current.document_id, revision, slice::from_ref(first))
                     .unwrap_err(),
                 CHANGED
             );
@@ -193,7 +197,12 @@ mod tests {
         project.binding.title.push('改');
         assert!(
             project
-                .export_work(&current.id, current.revision, slice::from_ref(first))
+                .export_work(
+                    &current.id,
+                    &current.document_id,
+                    current.revision,
+                    slice::from_ref(first)
+                )
                 .is_err()
         );
         assert_eq!(project.db.total_changes(), changes);
@@ -215,8 +224,9 @@ mod tests {
             })
             .unwrap();
         project.db.execute_batch("PRAGMA query_only=ON").unwrap();
-        let read =
-            |w: &Work, id: &String| project.export_work(&w.id, w.revision, slice::from_ref(id));
+        let read = |w: &Work, id: &String| {
+            project.export_work(&w.id, &w.document_id, w.revision, slice::from_ref(id))
+        };
         assert_eq!(read(&two, first).unwrap_err(), DRAFT);
         assert!(read(&two, &two.chapters[1].id).is_ok());
         assert!(read(&other, &other.chapters[0].id).is_ok());

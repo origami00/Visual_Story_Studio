@@ -92,13 +92,13 @@ function Stats({writer, prefs, set, prose, setProse}: Pick<Props,'writer'|'prefs
 }
 function Reference({projectId, works, initial, style}: {projectId:string;works:Work[];initial:string;style:ProsePreferences}) {
   const [selected, select] = useState(initial)
-  const item = works.find(w => w.id === selected) ?? works.find(w=>w.chapters.some(c=>c.id===initial)) ?? works[0]
+  const item = works.find(w => w.documentId === selected) ?? works.find(w=>w.chapters.some(c=>c.id===initial)) ?? works[0]
   const chapter = item.chapters.find(c=>c.id===initial && !c.archived) ?? item.chapters.find(c=>!c.archived)
   return <div className="reference pane-fill">
-    <select aria-label="对照作品" value={item.id} onChange={e=>select(e.target.value)}>
-      {works.map(w=><option key={w.id} value={w.id}>{w.title}</option>)}
+    <select aria-label="对照作品" value={item.documentId} onChange={e=>select(e.target.value)}>
+      {works.map(w=><option key={w.documentId} value={w.documentId}>{w.title}</option>)}
     </select>
-    <ContinuousReader key={item.id} projectId={projectId} work={item} currentId={chapter?.id ?? ''} style={style} slot="reference"/>
+    <ContinuousReader key={item.documentId} projectId={projectId} work={item} currentId={chapter?.id ?? ''} style={style} slot="reference"/>
   </div>
 }
 export function Writing(props:Props) {
@@ -127,8 +127,8 @@ export function Writing(props:Props) {
       return <>
         <label className="work-select">
           <span>{work.title}</span><Icon name="down" size={12}/>
-          <select aria-label="当前作品" value={work.id} onChange={e=>choose(e.target.value)}>
-            {project.works.map(w=><option key={w.id} value={w.id}>{w.title}</option>)}
+          <select aria-label="当前作品" value={work.documentId} onChange={e=>choose(e.target.value)}>
+            {project.works.map(w=><option key={w.documentId} value={w.documentId}>{w.title}</option>)}
           </select>
         </label>
         <span className="spacer"/>

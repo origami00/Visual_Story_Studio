@@ -484,3 +484,159 @@ mod tests {
         assert_eq!(project.current_work(doc).unwrap().revision, 4);
     }
 }
+
+#[tauri::command]
+pub async fn open_screenplay(
+    store: State<'_, Desktop>,
+    project_id: String,
+    document_id: String,
+) -> Result<crate::screenplay::Snapshot, String> {
+    store
+        .run(move |s| s.active(&project_id)?.script(&document_id))
+        .await
+}
+#[tauri::command]
+pub async fn create_screenplay(
+    store: State<'_, Desktop>,
+    project_id: String,
+    work_id: String,
+    title: String,
+    command_id: String,
+) -> Result<crate::screenplay::Snapshot, String> {
+    store
+        .run(move |s| {
+            s.active(&project_id)?
+                .create_script(&work_id, &title, &command_id)
+        })
+        .await
+}
+#[tauri::command]
+pub async fn save_screenplay(
+    store: State<'_, Desktop>,
+    request: crate::screenplay::Request,
+) -> Result<crate::screenplay::Receipt, String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.save_script(&request))
+        .await
+}
+#[tauri::command]
+pub async fn check_screenplay_save(
+    store: State<'_, Desktop>,
+    request: crate::screenplay::Request,
+) -> Result<Option<crate::screenplay::Receipt>, String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.check_script(&request))
+        .await
+}
+
+#[tauri::command]
+pub async fn list_variants(
+    store: State<'_, Desktop>,
+    project_id: String,
+    work_id: String,
+) -> Result<crate::variants::Catalog, String> {
+    store
+        .run(move |s| s.active(&project_id)?.variants(&work_id))
+        .await
+}
+#[tauri::command]
+pub async fn variant_history(
+    store: State<'_, Desktop>,
+    project_id: String,
+    work_id: String,
+    variant_id: String,
+) -> Result<Vec<crate::variants::Version>, String> {
+    store
+        .run(move |s| {
+            s.active(&project_id)?
+                .variant_history(&work_id, &variant_id)
+        })
+        .await
+}
+#[tauri::command]
+pub async fn create_variant(
+    store: State<'_, Desktop>,
+    request: crate::variants::Create,
+) -> Result<crate::variants::Variant, String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.create_variant(&request))
+        .await
+}
+#[tauri::command]
+pub async fn save_variant(
+    store: State<'_, Desktop>,
+    request: crate::variants::Edit,
+) -> Result<crate::variants::Variant, String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.save_variant(&request))
+        .await
+}
+#[tauri::command]
+pub async fn check_variant_save(
+    store: State<'_, Desktop>,
+    request: crate::variants::Edit,
+) -> Result<Option<crate::variants::Variant>, String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.check_variant(&request))
+        .await
+}
+#[tauri::command]
+pub async fn set_primary_variant(
+    store: State<'_, Desktop>,
+    request: crate::variants::Primary,
+) -> Result<crate::variants::Variant, String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.primary_variant(&request))
+        .await
+}
+
+#[tauri::command]
+pub async fn list_creative_drafts(
+    store: State<'_, Desktop>,
+    project_id: String,
+) -> Result<Vec<crate::creative_recovery::Draft>, String> {
+    store
+        .run(move |s| s.active(&project_id)?.creative_drafts())
+        .await
+}
+#[tauri::command]
+pub async fn stage_creative_draft(
+    store: State<'_, Desktop>,
+    request: crate::creative_recovery::Stage,
+) -> Result<(), String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.stage_creative(&request))
+        .await
+}
+#[tauri::command]
+pub async fn resolve_creative_draft(
+    store: State<'_, Desktop>,
+    request: crate::creative_recovery::Resolve,
+) -> Result<ProjectView, String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.resolve_creative(&request))
+        .await
+}
+#[tauri::command]
+pub async fn screenplay_history(
+    store: State<'_, Desktop>,
+    project_id: String,
+    work_id: String,
+    document_id: String,
+) -> Result<Vec<crate::screenplay_history::Version>, String> {
+    store
+        .run(move |s| {
+            s.active(&project_id)?
+                .script_history(&work_id, &document_id)
+        })
+        .await
+}
+#[tauri::command]
+pub async fn restore_screenplay(
+    store: State<'_, Desktop>,
+    request: crate::screenplay_history::Restore,
+) -> Result<crate::screenplay::Snapshot, String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.restore_script(&request))
+        .await
+}

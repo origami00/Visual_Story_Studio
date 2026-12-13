@@ -198,7 +198,7 @@ pub(crate) fn change(
     let work = manuscripts::get(&tx, project, &wanted.document_id)?;
     scope(&work, &wanted, false)?;
     let records = store::load(&tx, project, &wanted.document_id)?;
-    if let Some(reply) = command.replay(&tx)? {
+    if let Some(reply) = command.replay_scoped(&tx, &wanted.document_id, "comment", None)? {
         let result: Version = serde_json::from_value(reply).map_err(|_| INVALID)?;
         let row = records
             .iter()

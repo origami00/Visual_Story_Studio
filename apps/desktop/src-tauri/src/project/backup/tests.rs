@@ -254,3 +254,26 @@ fn repeated_backups_copy_the_locked_file_without_releasing_it() {
     drop(project);
     probe.try_lock().unwrap();
 }
+
+#[test]
+fn matching_file_list_cannot_hide_a_missing_migration_lock() {
+    let fixture = Fixture::new();
+    let project = fixture.project();
+    let report = project
+        .create_backup(
+            &fixture.profile,
+            &fixture.destination(),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    let bundle = FolderGuard::open(&report.path).unwrap();
+    let path = report.path.join(INDEX);
+    let mut index: Index = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    index.files.retain(|file| file.path != MIGRATION_LOCK);
+    fs::write(&path, serde_json::to_vec_pretty(&index).unwrap()).unwrap();
+    let missing = report.path.join(PAYLOAD).join(MIGRATION_LOCK);
+    fs::remove_file(&missing).unwrap();
+    assert!(project.verify_backup(&fixture.profile, &bundle).is_err());
+    assert!(!missing.exists());
+    assert!(fixture.root.join(MIGRATION_LOCK).is_file());
+}

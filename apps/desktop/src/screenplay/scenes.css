@@ -1,0 +1,73 @@
+.sp-nav-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--panel);
+}
+.sp-nav-toolbar, .sp-nav-search, .sp-nav-pages {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+  gap: 4px;
+}
+.sp-nav-toolbar {
+  padding: 4px 6px 4px 11px;
+  border-bottom: 1px solid var(--rule);
+}
+.sp-nav-toolbar strong { flex: none }
+.sp-nav-toolbar small, .sp-nav-pages small {
+  margin: 0 auto 0 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sp-nav-toolbar button, .sp-nav-pages button { flex: none; height: 26px; width: 26px }
+.sp-nav-search {
+  margin: 8px 7px 5px;
+  padding: 0 3px 0 7px;
+  height: 28px;
+  color: var(--soft);
+  background: var(--input);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+}
+.sp-nav-search:focus-within { border-color: var(--ring) }
+.sp-nav-search input { min-width: 0; flex: 1; height: 100%; color: var(--ink); font-size: 12px }
+.sp-nav-search input::placeholder { color: var(--muted) }
+.sp-nav-search input:focus-visible { outline: none }
+.sp-nav-search button { flex: none; height: 22px; width: 22px }
+.sp-nav-list { min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; padding: 0 5px 6px }
+.sp-nav-note { padding: 8px 6px; color: var(--soft); font-size: 12px; overflow-wrap: anywhere }
+.sp-nav-item {
+  display: grid;
+  grid-template-columns: minmax(24px, 19%) minmax(0, 1fr);
+  align-items: start;
+  width: 100%;
+  padding: 6px;
+  gap: 8px;
+  text-align: left;
+}
+.sp-nav-number, .sp-nav-title, .sp-nav-summary {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-nav-number { text-align: right; color: var(--soft); font: 12px/19px var(--mono) }
+.sp-nav-copy { display: block; min-width: 0 }
+.sp-nav-meta { display: flex; gap: 5px; color: var(--soft); font-size: 11px; margin-top: 2px; overflow: hidden }
+.sp-nav-meta b { color: var(--negative) }
+.sp-nav-item[aria-current], .sp-nav-item[aria-current]:enabled:hover {
+  color: var(--on-blue);
+  background: var(--select);
+  outline-color: var(--on-blue);
+}
+.sp-nav-item[aria-current] :is(.sp-nav-number, .sp-nav-meta, .sp-nav-meta b) { color: inherit }
+.sp-nav-item[aria-current] .sp-nav-title { font-weight: 600 }
+.sp-nav-pages { justify-content: center; border-top: 1px solid var(--rule); padding: 3px }
+.sp-nav-pages small { margin: 0 5px; font-family: var(--mono) }
