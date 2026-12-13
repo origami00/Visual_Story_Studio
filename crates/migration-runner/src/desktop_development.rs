@@ -270,3 +270,6 @@ mod tests006;
 
 #[cfg(all(test, feature = "desktop-development-story"))]
 mod tests025;
+
+#[cfg(all(test, feature = "desktop-development-story"))]
+mod tests026;

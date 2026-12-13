@@ -26,6 +26,8 @@ mod maps;
 mod narrative_diagnostics;
 mod presentations;
 mod project_search;
+#[cfg(windows)]
+mod prompt_tasks;
 pub(crate) mod replace;
 mod shots;
 pub(crate) mod structure;
