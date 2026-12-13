@@ -25,7 +25,8 @@ export function NativeScreenplay({initial,closeRequest,onClose}:{initial:ScriptS
  },[closeRequest,busy])
  async function openHistory(){
   if(guard.dirty||guard.busy||guard.pending||guard.composing||busy)return
-  setShow(true);setBusy(true);setError('')
+  // A failed refresh must leave no stale version available for restoration.
+  setVersions([]);select(undefined);setShow(true);setBusy(true);setError('')
   try{const rows=await screenplayHistory(current.projectId,current.workId,current.documentId);setVersions(rows);select(rows[0])}catch(reason){setError(explain(reason))}finally{setBusy(false)}
  }
  async function restore(){
@@ -48,7 +49,9 @@ export function NativeScreenplay({initial,closeRequest,onClose}:{initial:ScriptS
   <ScreenplayStudio key={lease} initial={current} host={screenplayHost} autoSaveMs={1200} onGuardChange={setGuard} closeRequest={editorClose}
    onClose={()=>{if(busy||pending.current)closeQueued.current=true;else onClose()}}/>
   {show&&<Dialog title="剧本历史" busy={busy||!!pending.current} error={error} close={()=>{if(!pending.current)setShow(false)}}>
-   <div className="variant-history">{versions.map(version=><button key={version.id} disabled={busy||!!pending.current} aria-pressed={selected?.id===version.id} onClick={()=>select(version)}>第 {version.number} 次记录 · {labels[version.kind]??'历史记录'}</button>)}</div>
+   {busy&&!selected&&<p role="status">正在读取剧本历史…</p>}
+   {!busy&&!selected&&!error&&<p>当前没有已保存的剧本历史。</p>}
+   <div className="variant-history" aria-busy={busy}>{versions.map(version=><button key={version.id} disabled={busy||!!pending.current} aria-pressed={selected?.id===version.id} onClick={()=>select(version)}>第 {version.number} 次记录 · {labels[version.kind]??'历史记录'}</button>)}</div>
    {selected&&<><pre className="creative-recovery-preview">{selected.snapshot.lines.map(line=>line.text).join('\n\n')||'（空白剧本）'}</pre>
     <p>将恢复整个剧本的元素和顺序，追加恢复前后记录，保留当前稿件和后续历史。</p>
     <div className="actions"><button disabled={busy||!!pending.current} onClick={()=>setShow(false)}>返回剧本</button><button disabled={busy} className="primary" onClick={()=>void restore()}>{pending.current?'重试未确认恢复':'追加恢复此剧本'}</button></div>
