@@ -38,7 +38,7 @@ pub(crate) fn migrated_memory() -> (Connection, String) {
     (db, seed)
 }
 
-fn connect(path: &Path) -> Connection {
+pub(crate) fn connect(path: &Path) -> Connection {
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
     db.execute_batch(
         "PRAGMA foreign_keys=ON;PRAGMA recursive_triggers=ON;PRAGMA trusted_schema=OFF;",
@@ -47,7 +47,7 @@ fn connect(path: &Path) -> Connection {
     db
 }
 
-fn invoke(
+pub(crate) fn invoke(
     db: &mut Connection,
     project: &str,
     actor: &str,
@@ -169,6 +169,14 @@ fn invoke(
             let work = manuscripts::get(db, project, document)?;
             Ok(json!(structure_undo::candidate(db, project, &work)?))
         }
+        "history_preview" => Ok(json!(history::preview(
+            db,
+            project,
+            actor,
+            document,
+            args["chapterId"].as_str().ok_or("COMMAND_INVALID")?,
+            args["id"].as_str().ok_or("COMMAND_INVALID")?
+        )?)),
         "history_list" => Ok(json!(history::list(
             db,
             project,
