@@ -55,10 +55,11 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
     const inWork = new Set(library.references.filter(r=>(r.targetType==='work' && r.targetId===workId) ||
       (r.targetType==='document' && r.targetId===documentId)).map(r=>r.assetId))
     const search=query.trim().toLocaleLowerCase()
-    return library.assets.filter(asset=>(!type || asset.assetType===type) &&
+    return library.assets.filter(asset=>(!type || typeName(asset)===typeNames[type]) &&
       (!search || [asset.title,asset.fileName,asset.description].some(s=>s.toLocaleLowerCase().includes(search))) &&
       (!filter || (filter==='work' ? inWork.has(asset.id) : filter==='unused' ? !used.has(asset.id) : asset.availability!=='available')))
   },[library,query,type,filter,workId,documentId])
+  const currentVersions = useMemo(() => new Map(library?.versions.filter(v=>v.current).map(v=>[v.assetId,v])), [library])
   const selected = matches.find(a=>a.id===selectedId) ?? matches[0]
   const version = library?.versions.find(v=>v.assetId===selected?.id && v.id===versionId) ??
     library?.versions.find(v=>v.assetId===selected?.id && v.current)
@@ -112,7 +113,7 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
   return <section className="ev-shell asset-shell" aria-label="视觉资产库">
     <header className="ev-top"><span className="ev-app-icon"><Icon name="image" size={20}/></span><h2>视觉资产</h2>
       <span className="ev-top-meta">{library && library.assets.length+' 项资产'}</span><span className="ev-grow"/>
-      <span className="ev-status" role="status">{loading?'正在读取…':picking?'正在选择文件…':notice}</span>
+      <span className="ev-status asset-status" data-warning={notice.includes('文件缺失') || notice.includes('内容不匹配')} role="status">{loading?'正在读取…':picking?'正在选择文件…':notice}</span>
       <button type="button" className="ev-icon-btn" disabled={loading || picking || !!editor} aria-label="刷新资产库"
         onClick={()=>{setPickerError('');setAttempt(n=>n+1)}}><Icon name="refresh"/></button>
       <button type="button" disabled={picking} className="ev-icon-btn" aria-label="关闭视觉资产" onClick={onClose}><Icon name="close"/></button></header>
@@ -130,7 +131,7 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
           <option value="work">当前作品及文档引用</option><option value="unused">尚无引用</option><option value="check">需核对文件</option></select></div>
       {matches.length ? <>
         <div className="asset-grid">{matches.map(asset=>{
-          const current=library.versions.find(v=>v.assetId===asset.id && v.current)
+          const current=currentVersions.get(asset.id)
           const preview=imageFormats.includes(asset.mimeType) && (asset.availability==='available' || asset.availability==='unverified')
           return <button type="button" className="asset-card" key={asset.id} aria-label={'选择资产 · '+asset.title+' · '+asset.sha256.slice(0,8)}
             aria-pressed={asset.id===selected?.id} onClick={()=>select(asset.id)}>

@@ -7,7 +7,7 @@ export const statusNames: Record<Availability,string> = {
 }
 export const targetNames: Record<AssetTarget['targetType'],string> = {work:'作品', document:'文档'}
 export function typeName(asset:AssetEntry) {
-  return typeNames[asset.assetType] ?? '附件'
+  return Object.hasOwn(typeNames,asset.assetType) ? typeNames[asset.assetType] : '附件'
 }
 export function assetIcon(asset:AssetEntry): IconName {
   if (asset.assetType === 'image') return 'image'

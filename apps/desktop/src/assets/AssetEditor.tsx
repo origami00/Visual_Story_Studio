@@ -84,7 +84,7 @@ export function AssetEditor({initial,library,projectId,documentId,workId,dismiss
       const code = failure instanceof Error ? failure.message : String(failure)
       if (code==='REVISION_CONFLICT') {
         setOutcome('conflict');setError('资产库已经更新。请先对照最新记录。')
-      } else if (Object.hasOwn(messages,code) || code.startsWith('ASSET_')) {
+      } else if (Object.hasOwn(messages,code) || (code.startsWith('ASSET_') && !code.includes('COMMIT_UNKNOWN'))) {
         setOutcome('editing');setError(messages[code] ?? '资产服务未接受这项操作。请核对文件、版本和引用后重试。')
       } else {
         setOutcome('unknown');setError('暂时无法确认提交结果。核对时将重用原命令。')

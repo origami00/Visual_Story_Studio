@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../Icons'
 import { readAssetImage } from './preview'
+import './asset-image.css'
 
 interface Props {
   projectId: string
