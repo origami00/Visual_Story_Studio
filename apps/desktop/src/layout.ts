@@ -25,10 +25,15 @@ export function replace(node: Node, id: string, child: Node): Node {
 }
 
 export function removeView(node: Node, id: string): Node {
-  if (id === 'script' || 'kind' in node) return node
+  return id === 'script' ? node : detach(node,id)
+}
+
+function detach(node: Node, id: string): Node {
+  if ('kind' in node) return node
   if (node.first.id === id) return node.second
   if (node.second.id === id) return node.first
-  return { ...node, first: removeView(node.first, id), second: removeView(node.second, id) }
+  const first=detach(node.first,id), second=detach(node.second,id)
+  return first===node.first && second===node.second ? node : {...node,first,second}
 }
 
 export function splitView(root: Node, view: View, axis: Axis, ratio: number, before: boolean, copy: View, id: string = uid()): Node {
@@ -36,6 +41,16 @@ export function splitView(root: Node, view: View, axis: Axis, ratio: number, bef
     id, axis, ratio: clamp(ratio, .02, .98),
     first: before ? copy : view, second: before ? view : copy,
   })
+}
+
+/** Move the same editor instance beside an existing pane. No editor state is copied. */
+export function dockView(root:Node, source:string, target:string, axis:Axis, before:boolean, splitId:string=uid()):Node {
+  if (source===target) return root
+  const panes=leaves(root)
+  const item=panes.find(view=>view.id===source)
+  const destination=panes.find(view=>view.id===target)
+  if (!item || !destination) return root
+  return splitView(detach(root,source),destination,axis,.5,before,item,splitId)
 }
 
 /** The minimum is computed from the actual tree, never from a fixed grid. */

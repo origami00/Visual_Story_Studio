@@ -13,6 +13,7 @@ import { chapterCount, stamp, type Preferences } from './settings'
 import { ChapterList } from './ChapterList'
 import './chapter-writing.css'
 import type { Writer } from './useWriter'
+import { windowsApi, type Spec } from './workspaceWindows/api'
 
 export const saveLabels = { clean: '已保存', dirty: '未保存', saving: '保存中', error: '保存失败' }
 
@@ -105,6 +106,18 @@ export function Writing(props:Props) {
   const index = active.findIndex(c=>c.id===chapter.id)
   const amount = chapterCount(chapter).characters
   const inputText = useMemo(()=>editorText(chapter.text),[chapter.text])
+  async function restoreTaskWindows(slots: Spec[]) {
+    let reason: unknown
+    const restored = await writer.openAuxiliary(async () => {
+      try {
+        await windowsApi.open(project.id, slots, true, prefs.light)
+      } catch (error) {
+        reason = error
+        throw error
+      }
+    })
+    if (!restored) throw new Error(reason ? explain(reason) : '无法切换辅助窗口。请确认正文已保存后重试。')
+  }
   function render(kind:Pane, id:string, tools:boolean, openName = 0) {
     if (tools) {
       if (kind==='tree') return <button className="tool" title="新建作品   Ctrl+N" aria-label="添加作品" onClick={create}><Icon name="plus"/></button>
@@ -178,5 +191,6 @@ export function Writing(props:Props) {
       </div>
     </div>
   }
-  return <Desk focus={focus} blocked={blocked} resetKey={reset} render={render} history={props.history} onDialog={writer.markHistoryDialog}/>
+  return <Desk focus={focus} blocked={blocked} resetKey={reset} render={render} history={props.history} onDialog={writer.markHistoryDialog}
+    taskWindows={{ projectId: project.id, capture: () => windowsApi.list(project.id), restore: restoreTaskWindows }}/>
 }

@@ -1,14 +1,19 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from './Icons'
 import { arrange, leaves, measure, type Node, type View } from './layout'
-import { nameError, nameLimit, names, planTemplate, presets, type Layouts, type Template } from './layoutTemplates'
+import {
+  nameError, nameLimit, names, planTemplate, presets, templatesForProject,
+  type ApplyLayout, type Layouts, type TaskWindows, type Template,
+} from './layoutTemplates'
 import './layoutTemplates.css'
 
 type Props = {
   layouts: Layouts
   bounds: { width: number; height: number }
   warning?: string
-  save: (next: Layouts) => Promise<void>
+  readError: boolean
+  taskWindows?: TaskWindows
+  save: (next: Layouts, options?: ApplyLayout) => Promise<void>
   close: () => void
 }
 
@@ -35,7 +40,7 @@ function Diagram({ layout, hidden, bounds }: { layout: Node; hidden: View[]; bou
   </div>
 }
 
-export function LayoutTemplateDialog({ layouts, bounds, warning, save, close }: Props) {
+export function LayoutTemplateDialog({ layouts, bounds, warning, readError, taskWindows, save, close }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const composing = useRef(false)
   const [selected, select] = useState(presets[0].name)
@@ -43,9 +48,11 @@ export function LayoutTemplateDialog({ layouts, bounds, warning, save, close }: 
   const [error, report] = useState('')
   const [message, notify] = useState('')
   const [pending, setPending] = useState(false)
+  const [includeWindows, include] = useState(false)
   const [confirm, ask] = useState<'switch' | 'delete'>()
-  const last = layouts.previous ? [{ name: '上次布局', layout: layouts.previous }] : []
-  const current = [...presets, ...last, ...layouts.templates].find(t => t.name === selected) ?? presets[0]
+  const last: Template[] = layouts.previous ? [{ name: '上次布局', layout: layouts.previous }] : []
+  const available = templatesForProject(layouts.templates, taskWindows?.projectId)
+  const current = [...presets, ...last, ...available].find(t => t.name === selected) ?? presets[0]
   const custom = layouts.templates.includes(current)
   const plan = planTemplate(layouts.active, current.layout, bounds)
   const changed = JSON.stringify(layouts.active) !== JSON.stringify(plan.next)
@@ -75,7 +82,7 @@ export function LayoutTemplateDialog({ layouts, bounds, warning, save, close }: 
     else close()
   }
   async function submit(action: 'save' | 'delete' | 'switch') {
-    if (pending || composing.current) return
+    if (pending || composing.current || (readError && action !== 'switch')) return
     const title = name.trim()
     report('')
     notify('')
@@ -84,7 +91,6 @@ export function LayoutTemplateDialog({ layouts, bounds, warning, save, close }: 
       if (issue) { report(issue); return }
     }
     const next = { ...layouts }
-    if (action === 'save') next.templates = [...layouts.templates, { name: title, layout: layouts.active }]
     if (action === 'delete') next.templates = layouts.templates.filter(t => t !== current)
     if (action === 'switch') {
       next.previous = layouts.active
@@ -92,10 +98,18 @@ export function LayoutTemplateDialog({ layouts, bounds, warning, save, close }: 
     }
     setPending(true)
     try {
-      await save(next)
+      if (action === 'save') {
+        const template: Template = { name: title, layout: layouts.active }
+        if (includeWindows && taskWindows) {
+          template.task = { projectId: taskWindows.projectId, slots: await taskWindows.capture() }
+        }
+        next.templates = [...layouts.templates, template]
+      }
+      await save(next, action === 'switch' ? { task: current.task, temporary: readError } : undefined)
       if (action === 'save') {
         select(title)
         setName('')
+        include(false)
         notify('已保存当前布局。')
       } else if (action === 'delete') {
         select(presets[0].name)
@@ -133,12 +147,12 @@ export function LayoutTemplateDialog({ layouts, bounds, warning, save, close }: 
         <div className="lt-list" role="group" aria-label="可用布局" inert={!!confirm}>
           <small>预设</small>{list(presets)}
           {last.length > 0 && <><small>恢复</small>{list(last)}</>}
-          {layouts.templates.length > 0 && <><small>我的模板</small>{list(layouts.templates)}</>}
+          {available.length > 0 && <><small>我的模板</small>{list(available)}</>}
         </div>
         <div className="lt-detail">
           <div className="lt-heading">
             <strong>{current.name}</strong>
-            {custom && !confirm && <button type="button" className="tool" aria-label="删除模板" title="删除模板"
+            {custom && !readError && !confirm && <button type="button" className="tool" aria-label="删除模板" title="删除模板"
               disabled={pending} onClick={() => { report(''); notify(''); ask('delete') }}><Icon name="trash" size={15}/></button>}
           </div>
           <Diagram layout={plan.next} bounds={bounds} hidden={plan.hidden}/>
@@ -146,13 +160,16 @@ export function LayoutTemplateDialog({ layouts, bounds, warning, save, close }: 
             <div className="lt-diff" aria-live="polite">
               {plan.added.length > 0 && <p>将打开　{labels(plan.added)}</p>}
               {plan.removed.length > 0 && <p className="lt-removal">将关闭　{labels(plan.removed)}</p>}
-              {!changed && <p>当前已使用此布局。</p>}
+              {!changed && !current.task && <p>当前已使用此布局。</p>}
               {changed && !plan.added.length && !plan.removed.length && <p>仅调整区域的位置和大小。</p>}
               {plan.hidden.length > 0 && <p>窗口较小，暂时收起{labels(plan.hidden)}。放大窗口可见。</p>}
+              {current.task && <p>{current.task.slots.length > 0
+                ? '将当前辅助窗口替换为此任务的 ' + current.task.slots.length + ' 个窗口。'
+                : '将关闭当前项目的所有辅助窗口。'}</p>}
             </div>}
         </div>
       </div>
-      {!confirm && <div className="lt-save">
+      {!confirm && !readError && <div className="lt-save">
         <label htmlFor="lt-name">保存副本</label>
         <input id="lt-name" aria-label="模板名称" placeholder="为当前布局命名" maxLength={nameLimit}
           autoComplete="off" disabled={pending} value={name}
@@ -164,22 +181,26 @@ export function LayoutTemplateDialog({ layouts, bounds, warning, save, close }: 
             }
           }}/>
         <button type="button" disabled={pending} onClick={() => void submit('save')}><Icon name="save" size={14}/>保存当前布局</button>
+        {taskWindows && <label className="lt-task">
+          <input type="checkbox" checked={includeWindows} disabled={pending} onChange={e=>include(e.target.checked)}/>
+          连同本项目辅助窗口
+        </label>}
       </div>}
       {(error || warning) && <p className="lt-warning" role="alert">{error || warning}</p>}
     </div>
     <div className="lt-actions">
-      <small role="status">{switching ? '确认关闭列出的区域？正文和选区会保留。' :
-        confirm ? '删除后无法撤销。' : message || '仅保存区域和尺寸，不含正文。'}</small>
+      <small role="status">{switching ? '确认切换？正文和选区会保留。' :
+        confirm ? '删除后无法撤销。' : message || '模板保存区域、尺寸和所选的辅助窗口位置。'}</small>
       {confirm ? <>
         <button type="button" key="confirm" className={switching ? 'lt-apply' : 'lt-delete'} disabled={pending}
           onClick={() => void submit(confirm)}>{switching ? '确认切换' : '确认删除'}</button>
         <button type="button" key="cancel" className="lt-cancel" disabled={pending} onClick={dismiss}>取消</button>
       </> : <>
         <button type="button" key="close" disabled={pending} onClick={dismiss}>关闭</button>
-        <button type="button" key="preview" className="lt-apply" disabled={pending || !changed} onClick={() => {
-          if (plan.removed.length) { report(''); notify(''); ask('switch') }
+        <button type="button" key="preview" className="lt-apply" disabled={pending || (!changed && !current.task)} onClick={() => {
+          if (plan.removed.length || current.task) { report(''); notify(''); ask('switch') }
           else void submit('switch')
-        }}>应用布局</button>
+        }}>{readError ? '在此窗口应用' : '应用布局'}</button>
       </>}
     </div>
   </dialog>
