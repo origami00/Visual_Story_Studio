@@ -1,6 +1,7 @@
 //! Film production is work-scoped; a shot references its source and can then
 //! evolve independently of the source board, story node and physical asset.
 pub(crate) mod exchange;
+mod source_review;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -68,6 +69,7 @@ struct Source {
     node_id: Option<String>,
     asset_id: Option<String>,
     version_id: Option<String>,
+    fingerprint: String,
 }
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -106,6 +108,12 @@ enum Action {
         id: String,
         production_status: String,
         pin: Option<Pin>,
+    },
+    #[serde(rename = "adoptShotSource")]
+    AdoptSource {
+        id: String,
+        source_fingerprint: String,
+        selection: source_review::Selection,
     },
     #[serde(rename = "moveShot")]
     Move {
@@ -292,7 +300,10 @@ pub(crate) fn mutate<VersionPin>(
 ) -> Result<Graph, String> {
     let target = match &r.action {
         Action::Put { shot } => &shot.id,
-        Action::Remove { id } | Action::Move { id, .. } | Action::Review { id, .. } => id,
+        Action::Remove { id }
+        | Action::Move { id, .. }
+        | Action::Review { id, .. }
+        | Action::AdoptSource { id, .. } => id,
     };
     if r.project_id != p
         || !ids::valid_id(&r.document_id)
@@ -336,6 +347,7 @@ pub(crate) fn mutate<VersionPin>(
     let old = index.map(|i| &graph.shots[i]);
     let now = ids::now_ms();
     let mut held = Vec::new();
+    let mut source_effect = None;
     match &r.action {
         Action::Put { shot } => {
             if !shot.valid() {
@@ -391,6 +403,20 @@ pub(crate) fn mutate<VersionPin>(
                 params![production_status, now, id, r.work_id, p],
             ))?;
         }
+        Action::AdoptSource {
+            source_fingerprint,
+            selection,
+            ..
+        } => {
+            let previous = old.ok_or(SCOPE)?;
+            let adopted = source_review::prepare(&graph, previous, source_fingerprint, selection)?;
+            adopted.shot.validate_references(&graph, old)?;
+            if let Some(pin) = &adopted.image {
+                held.push(pin_version(&tx, &pin.asset_id, &pin.version_id)?);
+            }
+            store::put(&tx, p, &r.work_id, &adopted.shot, now)?;
+            source_effect = Some(adopted.effect);
+        }
         Action::Remove { id } => {
             if old.is_none() {
                 return Err(SCOPE.into());
@@ -418,8 +444,12 @@ pub(crate) fn mutate<VersionPin>(
     require_one(tx.execute("UPDATE works SET shot_list_revision=shot_list_revision+1,updated_at=max(updated_at,?1) WHERE id=?2 AND project_id=?3 AND shot_list_revision=?4",
         params![now,r.work_id,p,r.expected_revision]))?;
     let after = store::load(&tx, p, &r.work_id)?;
+    let mut forward = json!({"action":r.action,"revision":after.revision});
+    if let Some(source) = source_effect {
+        forward["source"] = source;
+    }
     cmd.commit_scoped(tx,&r.document_id,"production_shot",target,now,Effect{
-        result:json!({"revision":after.revision}),forward:json!({"action":r.action,"revision":after.revision}),
+        result:json!({"revision":after.revision}),forward,
         inverse:json!({"shot":old,"beforeId":index.and_then(|i|graph.shots.get(i+1)).map(|s|&s.id)}),group:ids::new_id()?
     })?;
     drop(held);

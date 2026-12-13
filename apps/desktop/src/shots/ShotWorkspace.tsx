@@ -4,6 +4,7 @@ import {native} from '../native'
 import {ShotEditor} from './ShotEditor'
 import {EditExchange,type EditExchangeContext} from './EditExchange'
 import {ShotReview} from './ShotReview'
+import {ShotSourceReview,type ShotSourceContext} from './ShotSourceReview'
 import {delivery,durationText,fromSource,issues,mutateShots,newShot,parseDuration,readShots,schedule,sourceName,statusLabels,timecode,
   type Action,type Shot,type ShotGraph,type ShotRequest,type ShotWorkspaceProps} from './model'
 import '../events/events.css'
@@ -17,6 +18,8 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   const [selected,setSelected]=useState('')
   const [review,setReview]=useState(false)
   const [exchange,setExchange]=useState<EditExchangeContext|null>(null)
+  const [sourceReview,setSourceReview]=useState<ShotSourceContext|null>(null)
+  const [sourcePending,setSourcePending]=useState(false)
   const [publishing,setPublishing]=useState(false)
   const [refreshFrame,setRefreshFrame]=useState(0)
   const [draft,setDraft]=useState<Shot|null>(null)
@@ -37,8 +40,8 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   const shot=draft??stored
   const secondsShown=draft?seconds:durationText(stored?.durationMs??null)
   const changed=!!draft && (!stored || JSON.stringify(draft)!==JSON.stringify(stored) || seconds!==durationText(stored.durationMs))
-  const guarded=changed || composing || busy || !!pending || !!confirm || publishing
-  const locked=busy || !!pending || conflict || !!confirm || !!exchange
+  const guarded=changed || composing || busy || !!pending || !!confirm || publishing || sourcePending
+  const locked=busy || !!pending || conflict || !!confirm || !!exchange || !!sourceReview
   const scheduleRows=graph?schedule(graph.shots):[]
   const index=graph?.shots.findIndex(s=>s.id===selected)??-1
   const missing=graph?.shots.filter(s=>s.durationMs===null).length??0
@@ -69,7 +72,8 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   }
   function select(id:string){setSelected(id);setDraft(null);setNotice('');setError('')}
   function close(){
-    if(busy || composing || pending || publishing)return
+    if(busy || composing || pending || publishing || sourcePending)return
+    if(sourceReview){setSourceReview(null);return}
     if(exchange){setExchange(null);return}
     if(changed || conflict){setConfirm('close');return}
     onClose()
@@ -194,6 +198,8 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
           <button disabled={uiDisabled || index<0 || index>=graph.shots.length-1} onClick={()=>shift(1)}><Icon name="down" size={13}/>后移镜头</button></div>}
       </section><section className="sh-detail" aria-label="镜头详情">
         {shot?<><div className="sh-head"><div><h3>{shot.title||'新镜头'}</h3><small>{sourceName(graph,shot)}</small></div>
+          {stored?.sourceType==='board' && <button type="button" disabled={uiDisabled}
+            onClick={()=>setSourceReview({projectId,workId,documentId,shotId:stored.id})}>核对分镜来源</button>}
           <span className="ev-grow"/>{changed?<button disabled={locked} onClick={()=>setConfirm('discard')}>放弃更改</button>:
             <button disabled={locked || !stored} onClick={()=>setConfirm('remove')}><Icon name="trash" size={13}/>移除镜头</button>}
           <button className="ev-primary" disabled={!changed || locked} onClick={save}><Icon name="saved" size={14}/>保存镜头</button></div>
@@ -204,5 +210,12 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
     </>}
     {exchange&&<EditExchange context={exchange} onPublishing={setPublishing} onClose={()=>{if(!publishing)setExchange(null)}}
       onReload={()=>{setExchange(null);void reload(false)}}/>}
+    {sourceReview&&<ShotSourceReview context={sourceReview} onPending={setSourcePending}
+      onClose={()=>{setSourceReview(null);if(sourcePending)void reload(false)}}
+      onSaved={(updated,id)=>{
+        setSourceReview(null);setGraph(updated)
+        select(updated.shots.some(item=>item.id===id)?id:updated.shots[0]?.id??'')
+        setNotice('已采用所选分镜内容')
+      }}/>}
   </section>
 }
