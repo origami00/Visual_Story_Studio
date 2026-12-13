@@ -59,10 +59,12 @@ async function verifyText(side: CompareSide) {
 }
 
 export async function validComparison(reply: CompareReply, source: Source, pair: ComparePair, numbers: CheckpointNumbers) {
-  const comparison = reply?.comparison
-  if (!comparison || !validSize(comparison.left) || !validSize(comparison.right) ||
+  if (!reply?.comparison) throw Error('RECOVERY_COPY_INVALID')
+  if (reply.contextHash !== source.contextHash) throw Error('RECOVERY_COPY_STALE')
+  const { comparison } = reply
+  if (!validSize(comparison.left) || !validSize(comparison.right) ||
     comparison.left.bytes + comparison.right.bytes > maxPairBytes) throw Error('RECOVERY_COPY_INVALID')
-  if (reply.contextHash !== source.contextHash || !sameTarget(comparison.target, pair.target) ||
+  if (!sameTarget(comparison.target, pair.target) ||
     comparison.unitId !== pair.unitId || comparison.left.historyId !== pair.leftHistoryId ||
     comparison.right.historyId !== pair.rightHistoryId || comparison.left.number !== numbers.left ||
     (numbers.right !== null && comparison.right.number !== numbers.right)) throw Error('RECOVERY_COPY_STALE')
@@ -71,6 +73,6 @@ export async function validComparison(reply: CompareReply, source: Source, pair:
 }
 
 export const compareErrors: Record<string, string> = {
-  RECOVERY_COMPARE_BUDGET: '两份完整正文合计超过 4 MiB，无法生成对照。仍可逐份核验与另存。',
+  RECOVERY_COMPARE_BUDGET: '两份完整正文合计超过 4 MiB，无法生成对照。可返回单份核验，完整正文保留在副本中。',
   RECOVERY_COMPARE_CHECKPOINT_UNAVAILABLE: '无法核对选中的历史检查点是否包含这段正文。请选择同一段正文的其他检查点。',
 }

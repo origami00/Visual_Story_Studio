@@ -12,10 +12,10 @@ const browser = await chromium.launch({
 const page = await browser.newPage({ viewport: { width: 1160, height: 830 } })
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
+const url = `http://127.0.0.1:${server.httpServer.address().port}/tests/preservation-fixture.html`
 
 try {
-  const address = server.httpServer.address()
-  await page.goto(`http://127.0.0.1:${address.port}/tests/preservation-fixture.html`)
+  await page.goto(url)
   const source = page.getByLabel('保全记录', { exact: true })
   const chooseCopy = page.getByRole('button', { name: '选择恢复出的独立副本并核验' })
   const chooseChapter = page.getByRole('button', { name: '第一章', exact: true })
@@ -67,6 +67,11 @@ try {
   await page.getByRole('alert').filter({ hasText: '合计超过 4 MiB' }).waitFor()
   assert.equal(await reader.count(), 0)
   assert.equal(await page.getByLabel('核验文本').isVisible(), true)
+  await page.evaluate(() => window.preservationFixture.failCompare('badDigest'))
+  await compare.click()
+  await page.getByRole('alert').filter({ hasText: '只读文本校验未通过' }).waitFor()
+  assert.equal(await reader.count(), 0)
+  assert.equal(await page.getByLabel('核验文本').isVisible(), true)
   await page.evaluate(() => window.preservationFixture.failCompare(''))
   await compare.click()
   await reader.getByText('历史检查点 2', { exact: true }).waitFor()
@@ -106,8 +111,30 @@ try {
   assert.equal(final.outputs.length, 0)
   assert.equal(final.calls.some(call => call.command === 'backup_release'), true)
   assert.equal(final.calls.some(call => call.command === 'backup_cancel'), true)
+
+  const fallback = await browser.newPage({ viewport: { width: 1160, height: 830 } })
+  fallback.on('pageerror', error => errors.push(error.message))
+  await fallback.route('**/src/HistoryCompare.tsx*', route => route.abort())
+  await fallback.goto(url)
+  await fallback.getByLabel('保全记录', { exact: true }).selectOption('backup')
+  await fallback.getByRole('button', { name: '核验登记位置的副本' }).click()
+  await fallback.getByRole('button', { name: '核验小说 · 小说正文', exact: true }).click()
+  await fallback.getByRole('button', { name: '第一章', exact: true }).click()
+  await fallback.getByLabel('左栏检查点').selectOption('history')
+  await fallback.getByRole('button', { name: '核验并对照' }).click()
+  await fallback.getByRole('alert').filter({ hasText: '未能载入差异对照工具' }).waitFor()
+  assert.equal(await fallback.getByLabel('历史检查点 1原文', { exact: true }).textContent(), original.historical)
+  const raw = fallback.getByLabel('保全时的当前稿 · 修订 5原文', { exact: true })
+  let completeFallback = await raw.textContent()
+  const nextRaw = fallback.getByRole('button', { name: '保全时的当前稿 · 修订 5下一页', exact: true })
+  while (!await nextRaw.isDisabled()) {
+    await nextRaw.click()
+    completeFallback += await raw.textContent()
+  }
+  assert.equal(completeFallback, original.current)
+  assert.equal(await fallback.getByLabel('核验文本').isVisible(), true)
   assert.deepEqual(errors, [])
-  console.log('PASS preserved comparison: exact paged text, two checkpoints, archive, budget, source proof and guarded close')
+  console.log('PASS preserved comparison: exact paged text, two checkpoints, archive, budget, source proof, guarded close and original text fallback')
 } finally {
   await browser.close()
   await server.close()

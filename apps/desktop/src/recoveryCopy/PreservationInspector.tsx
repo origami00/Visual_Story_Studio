@@ -83,15 +83,17 @@ function InspectionPanel({projectId,closeRequest=0,onClose}:Props){
   if(start!==0&&page&&(page.sha256!==loaded.sha256||page.bytes!==loaded.bytes||page.utf16Units!==loaded.utf16Units))throw Error('RECOVERY_COPY_STALE')
   setSelection(selected);setPage(loaded)
  }
- async function loadComparison(pair:ComparePair,numbers:CheckpointNumbers){
-  if(!source)return
-  setAck(false);setComparison(undefined)
-  try{
-   const response=await task(id=>recoveryCopyApi.read<CompareReply>(source,{kind:'compare',pair},id))
-   const checked=await validComparison(response,source,pair,numbers)
-   if(live.current&&!queued.current)setComparison(checked)
-  }catch(reason){
-   if((reason instanceof Error?reason.message:String(reason))==='RECOVERY_COPY_STALE')clearContent()
+ async function loadComparison(pair: ComparePair, numbers: CheckpointNumbers) {
+  if (!source) return
+  setAck(false)
+  setComparison(undefined)
+  try {
+   const response = await task(id => recoveryCopyApi.read<CompareReply>(source, { kind: 'compare', pair }, id))
+   const checked = await validComparison(response, source, pair, numbers)
+   if (live.current && !queued.current) setComparison(checked)
+  } catch (reason) {
+   const code = reason instanceof Error ? reason.message : String(reason)
+   if (code === 'RECOVERY_COPY_STALE') clearContent()
    throw reason
   }
  }

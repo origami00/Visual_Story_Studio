@@ -65,8 +65,9 @@ Object.assign(window,{__TAURI_INTERNALS__:{async invoke(command:string,args:any)
     if(!version)throw Error('RECOVERY_COMPARE_CHECKPOINT_UNAVAILABLE')
     return {...version,historyId,bytes:new TextEncoder().encode(version.text).length,sha256:await hash(version.text)}
    }
-   return {contextHash:compareFailure==='wrongSource'?h:contextHash,
-    comparison:{...pair,left:await side(pair.leftHistoryId),right:await side(pair.rightHistoryId)}} satisfies CompareReply
+   const left=await side(pair.leftHistoryId),right=await side(pair.rightHistoryId)
+   if(compareFailure==='badDigest')right.sha256='f'.repeat(64)
+   return {contextHash:compareFailure==='wrongSource'?h:contextHash,comparison:{...pair,left,right}} satisfies CompareReply
   }
   if(request.kind==='versions')return{items:[
    {id:'elsewhere',number:3,kind:'manual',label:'其他章节的记录',nextUnitId:'other-chapter'},

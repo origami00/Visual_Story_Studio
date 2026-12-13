@@ -1,8 +1,7 @@
-import { Fragment, lazy, Suspense, useState } from 'react'
+import { Fragment, useState } from 'react'
+import { DeferredComparison } from '../DeferredComparison'
 import type { Overview, Selection, Source, Version } from './api'
 import type { CheckpointNumbers, ComparePair, CompareSide, PreservedComparison } from './compare'
-
-const HistoryCompare = lazy(() => import('../HistoryCompare').then(module => ({ default: module.HistoryCompare })))
 
 interface Props {
   source: Source
@@ -29,10 +28,11 @@ export function PreservedCompare({ source, overview, selection, versions, hasMor
   const left = checkpoints.find(version => version.id === leftId)
   const right = checkpoints.find(version => version.id === rightId)
   const canCompare = left && (rightId === '' || (right && left.id !== right.id))
+  const unitName = target.kind === 'novel' ? '章节' : target.kind === 'screenplay' ? '剧本元素' : '变体'
 
   return <section className="preservation-compare" aria-label="保全正文对照">
-    <h3>对照选中段落</h3>
-    {checkpoints.length === 0 ? <p>{hasMore ? '加载更早检查点，查找这段正文的历史。' : '这段正文暂无可对照的已保存检查点。'}</p> :
+    <h3>对照所选{unitName}</h3>
+    {checkpoints.length === 0 ? <p>{hasMore ? '加载更早检查点，查找所选正文的历史。' : '所选正文暂无可对照的已保存检查点。'}</p> :
       <div className="preservation-compare-controls">
         <label>左栏检查点
           <select value={leftId} disabled={busy} onChange={event => {
@@ -72,7 +72,7 @@ export function PreservedCompare({ source, overview, selection, versions, hasMor
             <dt>节点</dt><dd>{target.nodeId}</dd>
             <dt>变体</dt><dd>{target.variantId}</dd>
           </> : <><dt>文稿</dt><dd>{target.documentId}</dd></>}
-          <dt>段落标识</dt><dd>{result.unitId}</dd>
+          <dt>{unitName}标识</dt><dd>{result.unitId}</dd>
           {[result.left, result.right].map((side, index) => <Fragment key={index}>
             <dt>{index === 0 ? '左栏' : '右栏'} · {comparedLabel(side)}</dt>
             {side.historyId !== null && <dd>{side.historyId}</dd>}
@@ -81,10 +81,8 @@ export function PreservedCompare({ source, overview, selection, versions, hasMor
         </dl>
       </details>
       <div className="preservation-compare-body">
-        <Suspense fallback={<p role="status">正在加载正文对照…</p>}>
-          <HistoryCompare left={result.left.text} right={result.right.text}
-            leftLabel={comparedLabel(result.left)} rightLabel={comparedLabel(result.right)} />
-        </Suspense>
+        <DeferredComparison left={result.left.text} right={result.right.text}
+          leftLabel={comparedLabel(result.left)} rightLabel={comparedLabel(result.right)} />
       </div>
     </>}
   </section>
