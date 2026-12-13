@@ -23,6 +23,10 @@ import type { StructuralChange } from './historyApi'
 import type { ScriptSnapshot } from './screenplay'
 import { openScreenplay, createScreenplay } from './screenplay/native'
 import { variantNative, type Catalog as VariantCatalog } from './variants/native'
+import { AuxiliaryWindow } from './workspaceWindows/AuxiliaryWindow'
+import { WorkspacePanel } from './workspaceWindows/WorkspacePanel'
+import { isAuxiliaryWindow,windowsApi } from './workspaceWindows/api'
+import { useWorkspaceLocation } from './workspaceWindows/useWorkspaceLocation'
 import './studio.css'
 
 const StructureWorkspace = deferredDialog('故事骨架', () => import('./structure/StructureWorkspace').then(m => m.StructureWorkspace))
@@ -49,6 +53,7 @@ function Studio() {
   const [chapterForm, setForm] = useState<{kind:ChapterDialogKind;id:string;offset:number}>()
   const [structure, setStructure] = useState<StructuralChange>()
   const [planning, showStory] = useState(false)
+  const [workspaceOpen, showWorkspace] = useState(false)
   const [nodeTarget, targetNode] = useState<string>()
   const [historyVisible, showHistory] = useState(false)
   const [historyIntent, requestHistory] = useState<'toggle'|'show'|'name'>()
@@ -62,6 +67,7 @@ function Studio() {
   const [createdScripts, setCreatedScripts] = useState<NonNullable<typeof project>['scripts']>([])
   const scripts = [...(project?.scripts ?? []),...(createdScripts ?? []).filter(d=>project?.works.some(w=>w.id===d.workId) && !project?.scripts?.some(s=>s.documentId===d.documentId))]
   const workScripts = scripts.filter(item=>item.workId===work?.id)
+  const workManuscripts = (project?.manuscriptDocuments ?? []).filter(item=>item.workId===work?.id)
   writer.externalClose.current = (script || variantPanel) ? () => { quitFromScript.current = true; requestScriptClose(n=>n+1) } : null
   function editScript(documentId?:string) {
     if (!project || busy || writer.composing.current) return
@@ -99,7 +105,12 @@ function Studio() {
   const creativeDraft = !draft ? project?.creativeDrafts?.[0] : undefined
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = !!creativeDraft || annotations.visible || writingStats.visible || workSearch || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning || writer.exporting
+  const modal = !!creativeDraft || annotations.visible || writingStats.visible || workSearch || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
+  useWorkspaceLocation(async request=>{
+    if (request.projectId!==project?.id || modal || busy || script || variantPanel || writer.composing.current) return false
+    const {workId,documentId,chapterId}=request.target
+    return writer.selectWorkspaceTarget(request.projectId,workId,documentId,chapterId,()=>windowsApi.validateLocate(request),enterChapter)
+  })
   function showWorkCenter() {
     if (busy || modal || writer.composing.current || !project) return
     void writer.enterOverview(() => { search(false); solo(false); browse(true) })
@@ -241,6 +252,7 @@ function Studio() {
   }
   useEffect(()=>{
     if (!project) {
+      showWorkspace(false)
       setCreatedScripts([])
       scriptCreate.current=undefined
       browse(false); search(false); solo(false); askDiscard(false); setForm(undefined)
@@ -253,6 +265,10 @@ function Studio() {
   useEffect(()=>{ if(!blockedExit) askDiscard(false) },[blockedExit])
 
   const documents: Action[] = [
+    ...(workManuscripts.length>1 ? workManuscripts.map((item,index)=>({
+      label:'小说文稿 · '+item.title+(workManuscripts.some((x,i)=>i!==index && x.title===item.title)?' · '+(index+1):''),
+      icon:'document' as const, checked:item.documentId===work?.documentId, execute:()=>visit(item.documentId),
+    })) : []),
     {label:'正文变体',icon:'layers',execute:editVariants},
     {label:'新建剧本',icon:'filePlus',execute:()=>editScript()},
     ...workScripts.map((item,index)=>({
@@ -309,6 +325,9 @@ function Studio() {
     {label:storyTools.atlas,icon:'map',execute:()=>void writer.enterStory('atlas')},
   ]
   const view:Action[]=[
+    {label:'辅助窗口',icon:'layers',execute:()=>{
+      if (project && work && chapter && !busy && !writer.composing.current && (!modal || popup==='commands')) showWorkspace(true)
+    },disabled:!project || !work || !chapter},
     {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work},
     {label:'在正文中查找',icon:'search',key:'Ctrl F',execute:()=>findInText(true),disabled:!work},
     {label:'书签与批注',icon:'tag',execute:()=>requestAnimationFrame(annotations.open),disabled:!work||overview},
@@ -452,10 +471,11 @@ function Studio() {
       </div>}
     </div>
     {planning && project && work && chapter && <StructureWorkspace project={project} work={work} currentId={chapter.id} initialNodeId={nodeTarget}
-      onClose={closeStory} onOpenChapter={(workId,id) => {
-        if (workId !== work.id) return
-        void writer.selectChapter(id,closeStory)
+      onClose={closeStory} onOpenChapter={(documentId,id) => {
+        void writer.selectLinkedChapter(project.id,work.id,documentId,id,closeStory)
       }}/>}
+    {workspaceOpen && project && work && chapter && <WorkspacePanel key={project.id} projectId={project.id} writer={writer}
+      target={{workId:work.id,documentId:work.documentId,chapterId:chapter.id}} light={prefs.light} onClose={()=>showWorkspace(false)}/>}
     {error && !modal && <div role="alert" className="notice error">
       <Icon name="warning"/><span>{error}</span><button aria-label="关闭错误提示" onClick={writer.clearError}><Icon name="close"/></button>
     </div>}
@@ -559,4 +579,4 @@ function Studio() {
   </div>
 }
 
-createRoot(document.getElementById('root')!).render(<Studio/>)
+createRoot(document.getElementById('root')!).render(isAuxiliaryWindow()?<AuxiliaryWindow/>:<Studio/>)

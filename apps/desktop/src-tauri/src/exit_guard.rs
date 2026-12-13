@@ -87,6 +87,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 pub fn confirm_close(window: Window, state: State<'_, ExitGuard>) -> Result<(), String> {
     // close() would dispatch another CloseRequested and restart the handshake.
     state.confirm(window.label(), || {
+        crate::host::workspace_windows::close_all(window.app_handle());
         window.destroy().map_err(|err| {
             eprintln!("Failed to close the editor window: {err}");
             "无法关闭窗口，请重试。".to_string()

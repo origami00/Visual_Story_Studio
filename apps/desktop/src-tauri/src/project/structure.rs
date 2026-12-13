@@ -94,6 +94,15 @@ struct Link {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LinkVariant {
+    id: String,
+    node_id: String,
+    name: String,
+    primary: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Entry {
     id: String,
     revision: i64,
@@ -115,6 +124,8 @@ pub(crate) struct StructureView {
     links: Vec<Link>,
     history: Vec<Entry>,
     selected_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    link_variants: Vec<LinkVariant>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     scene_available: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -134,6 +145,8 @@ impl StructureView {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct StructureRequest {
     work_id: String,
+    #[serde(default)]
+    document_id: Option<String>,
     expected_revision: i64,
     command_id: String,
     action: Action,
@@ -226,12 +239,17 @@ pub(crate) fn validate_links(db: &Connection, project: &str, work: &Work) -> Res
         )
         .map_err(sql)?;
     if linked {
-        store::view(db, project, work)?;
+        store::view(db, project, work, false)?;
     }
     Ok(())
 }
 
-fn current(db: &Connection, project: &str, work_id: &str) -> Result<(Work, StructureView), String> {
+fn current(
+    db: &Connection,
+    project: &str,
+    work_id: &str,
+    document_id: Option<&str>,
+) -> Result<(Work, StructureView), String> {
     if !ids::valid_id(work_id) {
         return Err(TARGET.into());
     }
@@ -242,32 +260,55 @@ fn current(db: &Connection, project: &str, work_id: &str) -> Result<(Work, Struc
                 .into(),
         );
     }
-    let document: String = db
-        .query_row(
-            "SELECT CASE WHEN count(*)=1 THEN min(d.id) END FROM works w JOIN documents d ON d.work_id=w.id
-         WHERE w.project_id=?1 AND w.id=?2 AND w.deleted_at IS NULL AND w.archived_at IS NULL
-           AND d.deleted_at IS NULL AND d.document_type IN ('notes','novel') AND d.format='prose'
-           AND d.editor_type='novel' AND d.assembly_mode='custom' HAVING count(*)=1",
+    let document: String = if let Some(id) = document_id {
+        if !ids::valid_id(id) {
+            return Err(TARGET.into());
+        }
+        id.into()
+    } else {
+        db.query_row(
+            "SELECT min(d.id) FROM works w JOIN documents d ON d.work_id=w.id
+             WHERE w.project_id=?1 AND w.id=?2 AND w.deleted_at IS NULL AND w.archived_at IS NULL
+               AND d.deleted_at IS NULL AND d.status<>'archived'
+               AND d.document_type IN ('notes','novel') AND d.format='prose'
+               AND d.editor_type='novel' AND d.assembly_mode='custom' HAVING count(*)=1",
             params![project, work_id],
             |r| r.get(0),
         )
         .optional()
         .map_err(sql)?
-        .ok_or(TARGET)?;
+        .ok_or("请先选择这部作品中要使用的小说文稿。")?
+    };
+    let active: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id
+         WHERE d.id=?1 AND d.work_id=?2 AND w.project_id=?3 AND d.deleted_at IS NULL
+           AND d.status<>'archived' AND w.deleted_at IS NULL AND w.archived_at IS NULL)",
+            params![document, work_id, project],
+            |row| row.get(0),
+        )
+        .map_err(sql)?;
+    if !active {
+        return Err(TARGET.into());
+    }
     let work = manuscripts::get(db, project, &document)?;
     if work.id != work_id {
         return Err(TARGET.into());
     }
-    let mut view = store::view(db, project, &work)?;
+    let mut view = store::view(db, project, &work, true)?;
     history::populate(db, project, &mut view)?;
     Ok((work, view))
 }
 
 impl Project {
-    pub(crate) fn structure_read(&self, work_id: &str) -> Result<StructureView, String> {
+    pub(crate) fn structure_read(
+        &self,
+        work_id: &str,
+        document_id: Option<&str>,
+    ) -> Result<StructureView, String> {
         let tx = self.db.unchecked_transaction().map_err(sql)?;
         self.verify()?;
-        let (_, view) = current(&tx, self.id(), work_id)?;
+        let (_, view) = current(&tx, self.id(), work_id, document_id)?;
         tx.commit().map_err(sql)?;
         Ok(view)
     }
@@ -275,11 +316,12 @@ impl Project {
     pub(crate) fn structure_history(
         &self,
         work_id: &str,
+        document_id: Option<&str>,
         id: &str,
     ) -> Result<StructureView, String> {
         let tx = self.db.unchecked_transaction().map_err(sql)?;
         self.verify()?;
-        let (_, view) = current(&tx, self.id(), work_id)?;
+        let (_, view) = current(&tx, self.id(), work_id, document_id)?;
         let entry = view.history.iter().find(|e| e.id == id).ok_or(TARGET)?;
         let old = history::preview(&tx, self.id(), &view, entry)?;
         tx.commit().map_err(sql)?;
@@ -308,18 +350,29 @@ fn edit(
     if !(1..MAX).contains(&request.expected_revision) {
         return Err(CONFLICT.into());
     }
+    let mut payload = json!({"work_id": request.work_id, "expected_revision": request.expected_revision,
+                            "action": request.action});
+    // Old receipts have no routing assertion. They remain replayable only
+    // through the unambiguous legacy route that created them.
+    if let Some(document_id) = &request.document_id {
+        payload["editor_document_id"] = json!(document_id);
+    }
     let command = Command::new(
         project,
         actor,
         &request.command_id,
         "structure.edit",
-        json!({"work_id": request.work_id, "expected_revision": request.expected_revision,
-                   "action": request.action}),
+        payload,
     )?;
     let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate).map_err(sql)?;
     verify()?;
-    let replay = command.replay(&tx)?;
-    let (work, mut before) = current(&tx, project, &request.work_id)?;
+    let (work, mut before) = current(
+        &tx,
+        project,
+        &request.work_id,
+        request.document_id.as_deref(),
+    )?;
+    let replay = command.replay_scoped(&tx, &work.document_id, "work", Some(&work.id))?;
     if let Some(receipt) = replay {
         let latest = before.history.first().ok_or(HISTORY)?;
         if before.revision != request.expected_revision + 1
@@ -362,7 +415,12 @@ fn edit(
     command.record(&tx, &work, now, effect)?;
     // Before committing, exercise the same path as reopening the work.
     // Late faults in a session, operation or locator must also roll back.
-    let (actual, mut live) = current(&tx, project, &request.work_id)?;
+    let (actual, mut live) = current(
+        &tx,
+        project,
+        &request.work_id,
+        request.document_id.as_deref(),
+    )?;
     let entries = std::mem::take(&mut live.history);
     let latest = entries.first().ok_or(HISTORY)?;
     live.selected_id = latest.node_id.clone();
@@ -394,7 +452,12 @@ pub(crate) fn test_dispatch(
         return edit(db, project, actor, &request, || Ok(())).map(|out| json!(out));
     }
     let tx = db.unchecked_transaction().map_err(sql)?;
-    let (_, view) = current(&tx, project, args["workId"].as_str().ok_or(INVALID)?)?;
+    let (_, view) = current(
+        &tx,
+        project,
+        args["workId"].as_str().ok_or(INVALID)?,
+        args["documentId"].as_str(),
+    )?;
     let result = match cmd {
         "structure_read" => view,
         "structure_history" => {

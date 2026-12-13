@@ -36,7 +36,7 @@ fn apply(p: &mut Project, view: &mut StructureView, action: Value) -> Option<Str
 }
 
 fn template(p: &mut Project, work: &Work) -> StructureView {
-    let mut view = p.structure_read(&work.id).unwrap();
+    let mut view = p.structure_read(&work.id, None).unwrap();
     apply(
         p,
         &mut view,
@@ -73,10 +73,10 @@ fn node<'a>(view: &'a StructureView, id: &str) -> &'a Node {
 }
 
 fn rejected(p: &mut Project, view: &StructureView, action: Value) {
-    let before = p.structure_read(&view.work_id).unwrap();
+    let before = p.structure_read(&view.work_id, None).unwrap();
     let count = p.db.total_changes();
     assert!(p.structure_edit(&request(view, action)).is_err());
-    assert_eq!(p.structure_read(&view.work_id).unwrap(), before);
+    assert_eq!(p.structure_read(&view.work_id, None).unwrap(), before);
     assert_eq!(p.db.total_changes(), count);
 }
 
@@ -86,7 +86,7 @@ fn templates_are_versioned_scoped_and_never_required_for_writing() {
     let note = "只写正文，不建骨架。\n";
     p.save_text(&work.document_id, work.revision, note, &id())
         .unwrap();
-    let empty = p.structure_read(&work.id).unwrap();
+    let empty = p.structure_read(&work.id, None).unwrap();
     assert!(empty.template_id.is_none() && empty.nodes.is_empty() && empty.links.is_empty());
     rejected(
         &mut p,
@@ -98,7 +98,7 @@ fn templates_are_versioned_scoped_and_never_required_for_writing() {
     assert_eq!(first.levels[0].index, 1);
     assert_eq!(first.levels[2].kind, "terminal");
     let other = p.create_work("其他作品", &id()).unwrap();
-    let mut b = p.structure_read(&other.id).unwrap();
+    let mut b = p.structure_read(&other.id, None).unwrap();
     apply(
         &mut p,
         &mut b,
@@ -283,7 +283,7 @@ fn explicit_references_follow_placements_not_content_blocks_or_titles() {
         .edit_chapters(doc, two.revision, right, &ChapterAction::Merge, &id())
         .unwrap()
         .work;
-    view = p.structure_read(&work.id).unwrap();
+    view = p.structure_read(&work.id, None).unwrap();
     let archived = view.links.iter().find(|l| &l.chapter_id == right).unwrap();
     assert!(archived.chapter_archived);
     let target = archived.id.clone();
@@ -291,7 +291,7 @@ fn explicit_references_follow_placements_not_content_blocks_or_titles() {
         .edit_chapters(doc, merged.revision, right, &ChapterAction::Restore, &id())
         .unwrap()
         .work;
-    view = p.structure_read(&work.id).unwrap();
+    view = p.structure_read(&work.id, None).unwrap();
     assert!(
         !view
             .links
@@ -311,7 +311,10 @@ fn explicit_references_follow_placements_not_content_blocks_or_titles() {
     );
     assert_eq!(p.current_work(doc).unwrap().chapters, restored.chapters);
     assert_eq!(
-        p.structure_history(&work.id, &initial).unwrap().links.len(),
+        p.structure_history(&work.id, None, &initial)
+            .unwrap()
+            .links
+            .len(),
         1
     );
     assert!(p.history_list(doc, right).is_ok());
@@ -351,31 +354,31 @@ fn reopening_preserves_checked_history_without_replaying_old_edits_or_work_metad
         "IDEMPOTENCY_KEY_REUSED"
     );
     assert_eq!(p.db.total_changes(), count);
-    let old = p.structure_history(&work.id, &saved).unwrap();
+    let old = p.structure_history(&work.id, None, &saved).unwrap();
     assert_eq!(node(&old, &root).data.title, "初稿");
     assert!(old.history.is_empty());
     rejected(&mut p, &old, json!({"kind":"archive","nodeId":root}));
     let other = p.create_work("其他作品", &id()).unwrap();
-    assert!(p.structure_history(&other.id, &saved).is_err());
+    assert!(p.structure_history(&other.id, None, &saved).is_err());
     // The Work catalog shares a revision counter but owns its metadata.
     p.db.execute(
         "UPDATE works SET name='改名',revision=revision+1 WHERE id=?1",
         [&work.id],
     )
     .unwrap();
-    view = p.structure_read(&work.id).unwrap();
+    view = p.structure_read(&work.id, None).unwrap();
     assert_eq!(view.revision, changed.revision + 1);
     assert_eq!(view.history, changed.history);
     assert_eq!(p.structure_edit(&req).unwrap_err(), CONFLICT);
     apply(&mut p, &mut view, json!({"kind":"archive","nodeId":root}));
     assert_eq!(p.current_work(&work.document_id).unwrap().title, "改名");
-    assert_eq!(p.structure_history(&work.id, &saved).unwrap(), old);
+    assert_eq!(p.structure_history(&work.id, None, &saved).unwrap(), old);
     p.db.execute(
         "UPDATE edit_operations SET inverse_data_json='{}' WHERE command_id=?1",
         [&req.command_id],
     )
     .unwrap();
-    assert_eq!(p.structure_read(&work.id).unwrap_err(), HISTORY);
+    assert_eq!(p.structure_read(&work.id, None).unwrap_err(), HISTORY);
 }
 
 #[test]
@@ -385,7 +388,7 @@ fn failure_after_receipt_rolls_back_node_order_variant_and_work_snapshot() {
     let root = create(&mut p, &mut view, 0, None, "甲");
     let second = create(&mut p, &mut view, 0, None, "乙");
     create(&mut p, &mut view, 1, Some(&root), "甲-1");
-    let before = p.structure_read(&work.id).unwrap();
+    let before = p.structure_read(&work.id, None).unwrap();
     let counts = |p: &Project| -> Vec<i64> {
         [
             "revisions",
@@ -427,7 +430,7 @@ fn failure_after_receipt_rolls_back_node_order_variant_and_work_snapshot() {
     ] {
         assert_eq!(p.structure_edit(req).unwrap_err(), "MIGRATION_SQL_FAILED");
         assert!(p.db.is_autocommit());
-        assert_eq!(p.structure_read(&work.id).unwrap(), before);
+        assert_eq!(p.structure_read(&work.id, None).unwrap(), before);
         assert_eq!(counts(&p), baseline);
     }
     p.db.execute_batch("DROP TRIGGER temp.abort_structure")
@@ -441,7 +444,7 @@ fn failure_after_receipt_rolls_back_node_order_variant_and_work_snapshot() {
     .unwrap();
     assert_eq!(p.structure_edit(&link).unwrap_err(), HISTORY);
     assert!(p.db.is_autocommit());
-    assert_eq!(p.structure_read(&work.id).unwrap(), before);
+    assert_eq!(p.structure_read(&work.id, None).unwrap(), before);
     assert_eq!(counts(&p), baseline);
     p.db.execute_batch("DROP TRIGGER temp.alter_structure")
         .unwrap();

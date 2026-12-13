@@ -1,5 +1,5 @@
 use super::*;
-use crate::{history, manuscripts};
+use crate::{checkpoints, creative_recovery, history, manuscripts, screenplay};
 
 pub(super) const PROJECT: &str = "11111111-2222-4333-8444-000000003001";
 pub(super) const ACTOR: &str = "11111111-2222-4333-8444-000000003002";
@@ -270,6 +270,7 @@ fn permission_lease_snapshot_and_d10_receipt_control_mutation_and_recovery() {
 #[test]
 fn renaming_keeps_saved_manuscript_and_its_history_readable() {
     let (mut db, work) = fixture();
+    let script = screenplay::create(&mut db, PROJECT, ACTOR, &work.id, "并存剧本", &id()).unwrap();
     let chapter = &work.chapters[0].id;
     save::save(
         &mut db,
@@ -302,4 +303,112 @@ fn renaming_keeps_saved_manuscript_and_its_history_readable() {
     let history = history::list(&db, PROJECT, &work.document_id, chapter).unwrap();
     assert!(history.iter().any(|row| row.entry.kind == "automatic"
         || row.edits.iter().any(|entry| entry.kind == "automatic")));
+    let sibling = screenplay::get(&db, PROJECT, &script.document_id).unwrap();
+    assert_eq!(
+        (sibling.title, sibling.revision),
+        (script.title, script.revision)
+    );
+}
+
+#[test]
+fn approved_document_rename_cannot_displace_drafts_or_recover_from_an_archived_target() {
+    let (mut db, work) = fixture();
+    let novel = request(&work.document_id, work.revision, "获批准的文稿名称");
+    let lease = "lease-01";
+    let approved = grant(&db, &novel, Purpose::Execute);
+    checkpoints::stage(
+        &mut db,
+        PROJECT,
+        ACTOR,
+        save::Edit {
+            document: &work.document_id,
+            chapter: Some(&work.chapters[0].id),
+            expected: work.revision,
+            text: "等待恢复的小说草稿",
+            command: &id(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        operate(
+            &mut db,
+            PROJECT,
+            lease,
+            ACTOR,
+            Purpose::Execute,
+            &novel,
+            approved
+        )
+        .err()
+        .as_deref(),
+        Some(CONFLICT)
+    );
+    assert_eq!(
+        checkpoints::pending(&db, PROJECT, ACTOR, &work).unwrap()[0].text,
+        "等待恢复的小说草稿"
+    );
+
+    let script = screenplay::create(&mut db, PROJECT, ACTOR, &work.id, "原剧本", &id()).unwrap();
+    let screenplay_rename = request(&script.document_id, script.revision, "新剧本名称");
+    let approved = grant(&db, &screenplay_rename, Purpose::Execute);
+    let mut lines = script.lines.clone();
+    lines[0].text = "等待恢复的剧本草稿".into();
+    creative_recovery::stage(
+        &mut db,
+        PROJECT,
+        ACTOR,
+        &creative_recovery::Stage {
+            project_id: PROJECT.into(),
+            command_id: id(),
+            body: creative_recovery::Body::Screenplay {
+                work_id: work.id.clone(),
+                document_id: script.document_id.clone(),
+                expected_revision: script.revision,
+                lines,
+            },
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        operate(
+            &mut db,
+            PROJECT,
+            lease,
+            ACTOR,
+            Purpose::Execute,
+            &screenplay_rename,
+            approved
+        )
+        .err()
+        .as_deref(),
+        Some(CONFLICT)
+    );
+    let lookup = grant(&db, &screenplay_rename, Purpose::Recover);
+    db.execute(
+        "UPDATE documents SET status='archived' WHERE id=?1",
+        [&script.document_id],
+    )
+    .unwrap();
+    assert!(read_document(&db, PROJECT, &script.document_id).is_err());
+    assert!(
+        documents(&db, PROJECT)
+            .unwrap()
+            .iter()
+            .all(|doc| doc.id != script.document_id)
+    );
+    assert_eq!(
+        operate(
+            &mut db,
+            PROJECT,
+            lease,
+            ACTOR,
+            Purpose::Recover,
+            &screenplay_rename,
+            lookup
+        )
+        .err()
+        .as_deref(),
+        Some(MISSING)
+    );
+    assert_eq!(count(&db), 0);
 }

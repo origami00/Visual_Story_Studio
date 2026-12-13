@@ -102,17 +102,24 @@ export function LinkForm({ node, work, currentId, view, commit, close }: FormAct
   const chapters = work.chapters.filter(ch => !ch.archived && !linked.has(ch.id))
   const [chapter, setChapter] = useState(chapters.find(ch => ch.id === currentId)?.id ?? chapters[0]?.id ?? '')
   const [create, setCreate] = useState(false)
+  const choices = view.linkVariants?.filter(item=>item.nodeId===node.id) ?? []
+  const [selectedVariant, setVariant] = useState(choices.find(item=>item.primary)?.id ?? '')
   return <StructureForm title="关联正文" submit="保存关联" onDismiss={close} onSubmit={() => {
     if (!chapter) throw new Error('本作品没有可新增关联的活动章节。')
-    if (!node.primaryVariantId && !create) throw new Error('请确认是否创建主正文版本。')
+    if (!selectedVariant && !(create && !node.primaryVariantId)) throw new Error('请选择已有正文版本，或确认创建主正文版本。')
     return commit({kind:'link',nodeId:node.id,documentId:work.documentId,chapterId:chapter,
-      expectedDocumentRevision:view.documentRevision,variantId:node.primaryVariantId,createVariant:!node.primaryVariantId && create})
+      expectedDocumentRevision:view.documentRevision,variantId:selectedVariant || null,createVariant:!selectedVariant && create})
   }}>
     <label>作品内章节<select value={chapter} required onChange={e => setChapter(e.target.value)}>
       {!chapters.length && <option value="">没有可关联章节</option>}
       {chapters.map(ch => <option key={ch.id} value={ch.id}>{work.chapters.indexOf(ch)+1} · {ch.title}</option>)}
     </select></label>
-    {!node.primaryVariantId && <label className="structure-check"><input type="checkbox" checked={create} required
+    {choices.length>0 && <label>正文版本<select value={selectedVariant} onChange={e=>setVariant(e.target.value)}>
+      <option value="">请选择正文版本</option>{choices.map(item=><option key={item.id} value={item.id}>
+        {item.name}{item.primary?'（主版本）':''}</option>)}
+    </select></label>}
+    {choices.length===0 && node.primaryVariantId && <p>请先在正文变体中准备可关联的小说版本。</p>}
+    {!node.primaryVariantId && !selectedVariant && <label className="structure-check"><input type="checkbox" checked={create} required
       onChange={e => setCreate(e.target.checked)}/>为此节点创建主正文版本</label>}
   </StructureForm>
 }

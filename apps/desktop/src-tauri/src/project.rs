@@ -80,6 +80,8 @@ pub struct ProjectView {
     pub summary: Summary,
     pub works: Vec<Work>,
     pub scripts: Vec<crate::documents::Entry>,
+    #[serde(rename = "manuscriptDocuments")]
+    pub manuscript_documents: Vec<crate::documents::Entry>,
     pub drafts: Vec<crate::checkpoints::Draft>,
     #[serde(rename = "creativeDrafts")]
     pub creative_drafts: Vec<crate::creative_recovery::Draft>,
@@ -95,10 +97,10 @@ pub(crate) fn project_view(
     let project = &summary.id;
     let tx = db.unchecked_transaction().map_err(save::sql_error)?;
     let (works, catalog) = manuscripts::list(&tx, project)?;
-    let scripts: Vec<_> = catalog
+    let (scripts, manuscript_documents): (Vec<_>, Vec<_>) = catalog
         .into_iter()
-        .filter(|d| d.kind == "screenplay")
-        .collect();
+        .filter(|d| !d.archived)
+        .partition(|d| d.kind == "screenplay");
     for entry in &scripts {
         crate::screenplay::read_catalog_entry(&tx, project, entry)?;
     }
@@ -112,6 +114,7 @@ pub(crate) fn project_view(
         summary,
         works,
         scripts,
+        manuscript_documents,
         drafts,
         creative_drafts,
     })

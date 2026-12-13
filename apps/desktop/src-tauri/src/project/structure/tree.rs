@@ -148,13 +148,13 @@ pub(super) fn validate(view: &StructureView) -> Result<(), String> {
     let mut pairs = HashSet::new();
     let mut links = HashSet::new();
     for link in &view.links {
-        let node = nodes.get(&link.node_id).ok_or(INVALID)?;
         if !ids::valid_id(&link.id)
             || !links.insert(&link.id)
+            || !nodes.contains_key(&link.node_id)
             || !ids::valid_id(&link.chapter_id)
-            || link.document_id != view.document_id
-            || !pairs.insert((&link.node_id, &link.chapter_id))
-            || node.primary_variant_id.as_ref() != Some(&link.variant_id)
+            || !ids::valid_id(&link.document_id)
+            || !ids::valid_id(&link.variant_id)
+            || !pairs.insert((&link.node_id, &link.document_id, &link.chapter_id))
         {
             return Err(INVALID.into());
         }

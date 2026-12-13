@@ -2,6 +2,7 @@ use super::*;
 use crate::{
     business_api::tests::{ACTOR, PROJECT, fixture},
     chapters::{self, ChapterAction},
+    checkpoints, creative_recovery, screenplay,
 };
 
 fn id() -> String {
@@ -334,9 +335,52 @@ fn draft_checkpoint_stale_scope_and_ambiguous_matches_fail_closed() {
     foreign.items[0].document_id = other_work.document_id;
     foreign.items[0].chapter_id = other_work.chapters[0].id.clone();
     assert!(preview(&db, PROJECT, foreign).is_err());
-    db.execute("INSERT INTO documents(id,work_id,title,editor_type,created_at,updated_at) VALUES(?1,?2,'派生稿','script',1,1)",
-        rusqlite::params![id(),work.id]).unwrap();
+    let script =
+        screenplay::create(&mut db, PROJECT, ACTOR, &work.id, "同作品剧本", &id()).unwrap();
+    let mut lines = script.lines.clone();
+    lines[0].text = "并存剧本的未提交草稿".into();
+    creative_recovery::stage(
+        &mut db,
+        PROJECT,
+        ACTOR,
+        &creative_recovery::Stage {
+            project_id: PROJECT.into(),
+            command_id: id(),
+            body: creative_recovery::Body::Screenplay {
+                work_id: work.id.clone(),
+                document_id: script.document_id.clone(),
+                expected_revision: script.revision,
+                lines,
+            },
+        },
+    )
+    .unwrap();
+    let mut wrong = draft.clone();
+    wrong.items[0].document_id = script.document_id.clone();
+    wrong.items[0].expected_revision = script.revision;
+    assert!(preview(&db, PROJECT, wrong).is_err());
+    draft.items[0].expected_revision = work.revision + 1;
+    let approved = preview(&db, PROJECT, draft.clone()).unwrap();
+    let selection = Selection {
+        plan: approved,
+        selected_command_ids: vec![draft.items[0].command_id.clone()],
+    };
+    assert_eq!(
+        invoke(&mut db, Purpose::Execute, selection.clone()).unwrap()["outcome"],
+        "committed"
+    );
+    assert_eq!(
+        creative_recovery::pending(&db, PROJECT, ACTOR).unwrap()[0].target_id,
+        script.document_id
+    );
+    db.execute(
+        "UPDATE documents SET status='archived' WHERE id=?1",
+        [&work.document_id],
+    )
+    .unwrap();
     assert!(preview(&db, PROJECT, draft.clone()).is_err());
+    assert!(chapter_targets(&db, PROJECT, &work.document_id).is_err());
+    assert!(invoke(&mut db, Purpose::Recover, selection).is_err());
 
     let mut chapter = work.chapters[0].clone();
     chapter.text = "𠮷𠮷𠮷".into();

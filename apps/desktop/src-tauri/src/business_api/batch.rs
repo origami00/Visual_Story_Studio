@@ -1,6 +1,6 @@
 use super::{CONFLICT, DENIED, INVALID, MAX_REVISION, Purpose, display_control};
 use crate::{
-    checkpoints, history, ids, manuscripts,
+    history, ids, manuscripts,
     save::{self, Command, Effect},
 };
 use rusqlite::{Connection, Transaction, TransactionBehavior};
@@ -205,7 +205,7 @@ pub(crate) fn preview(db: &Connection, project: &str, draft: Draft) -> Result<Pl
     let tx = db.unchecked_transaction().map_err(save::sql_error)?;
     let mut snapshots = Vec::with_capacity(draft.items.len());
     for edit in &draft.items {
-        let work = manuscripts::get(&tx, project, &edit.document_id)?;
+        let work = target_work(&tx, project, &edit.document_id)?;
         if work.revision != edit.expected_revision {
             return Err(CONFLICT.into());
         }
@@ -220,14 +220,22 @@ pub(crate) fn preview(db: &Connection, project: &str, draft: Draft) -> Result<Pl
     })
 }
 
+fn target_work(
+    db: &Connection,
+    project: &str,
+    document: &str,
+) -> Result<manuscripts::Work, String> {
+    super::read_document(db, project, document)?;
+    manuscripts::get(db, project, document)
+}
+
 pub(crate) fn chapter_targets(
     db: &Connection,
     project: &str,
     document: &str,
 ) -> Result<Value, String> {
     let tx = db.unchecked_transaction().map_err(save::sql_error)?;
-    super::read_document(&tx, project, document)?;
-    let work = manuscripts::get(&tx, project, document)?;
+    let work = target_work(&tx, project, document)?;
     let chapters = work
         .chapters
         .iter()
@@ -275,12 +283,7 @@ struct Pending<'a> {
     command: Command<'a>,
 }
 
-fn preflight(
-    tx: &Transaction<'_>,
-    project: &str,
-    actor: &str,
-    entries: &[Pending<'_>],
-) -> Result<(), String> {
+fn preflight(tx: &Transaction<'_>, project: &str, entries: &[Pending<'_>]) -> Result<(), String> {
     let mut checked = BTreeSet::new();
     for entry in entries {
         let work = manuscripts::get(tx, project, &entry.edit.document_id)?;
@@ -292,7 +295,7 @@ fn preflight(
         // Document revision is shared across its chapters. Changing any of
         // them would make pending unsaved input on another chapter stale.
         if checked.insert(&entry.edit.document_id)
-            && !checkpoints::pending(tx, project, actor, &work)?.is_empty()
+            && super::has_document_draft(tx, project, &work.document_id)?
         {
             return Err(DRAFT_PENDING.into());
         }
@@ -307,7 +310,7 @@ fn apply_one(
     trace: &Value,
     transaction: &str,
 ) -> Result<Value, String> {
-    let work = manuscripts::get(tx, project, &entry.edit.document_id)?;
+    let work = target_work(tx, project, &entry.edit.document_id)?;
     let chapter = save::selected(&work, Some(&entry.edit.chapter_id))?;
     if work.revision + 1 != entry.revision || snapshot(&work, entry.edit)? != *entry.snapshot {
         return Err(CONFLICT.into());
@@ -321,7 +324,7 @@ fn apply_one(
     history::on_save(tx, project, &work, chapter, transaction, now, &forward)?;
     let result = sealed_result(entry.edit, entry.snapshot, revision, trace);
     entry.command.start(tx, &work, now)?;
-    entry.command.record(
+    entry.command.record_mapped(
         tx,
         &work,
         now,
@@ -331,6 +334,7 @@ fn apply_one(
             inverse,
             group: ids::new_id()?,
         },
+        Some((&entry.edit.find, &entry.edit.replace)),
     )?;
     Ok(result)
 }
@@ -412,7 +416,7 @@ pub(crate) fn operate(
     let mut committed_transactions = BTreeSet::new();
     let mut committed_groups = BTreeSet::new();
     for entry in &entries {
-        let work = manuscripts::get(&tx, project, &entry.edit.document_id)?;
+        let work = target_work(&tx, project, &entry.edit.document_id)?;
         save::selected(&work, Some(&entry.edit.chapter_id))?;
         if let Some(receipt) = entry
             .command
@@ -438,7 +442,7 @@ pub(crate) fn operate(
     } else if purpose == Purpose::Recover {
         "notCommitted"
     } else {
-        preflight(&tx, project, actor, &entries)?;
+        preflight(&tx, project, &entries)?;
         for entry in entries {
             let result = apply_one(&tx, project, entry, &trace, &transaction)?;
             receipts.push(result.to_string());
