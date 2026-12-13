@@ -1,5 +1,6 @@
 //! Read-only backup of an already activated Development project. This is a
 //! preservation bundle, never a portable registration or an adopted project.
+mod media;
 mod restore;
 mod sqlite_snapshot;
 use super::*;
@@ -447,6 +448,30 @@ pub(crate) fn verify_preservation(
     expected_manifest: Option<&str>,
     flag: &AtomicBool,
 ) -> Result<VerifiedBundle, String> {
+    verify_preservation_inner(bundle, project, expected_manifest, flag).map_err(|error| {
+        if matches!(error.as_str(), media::MISSING | media::MISMATCH) {
+            INVALID.into()
+        } else {
+            error
+        }
+    })
+}
+
+pub(crate) fn verify_preservation_for_inspection(
+    bundle: &FolderGuard,
+    project: &str,
+    expected_manifest: &str,
+    flag: &AtomicBool,
+) -> Result<VerifiedBundle, String> {
+    verify_preservation_inner(bundle, project, Some(expected_manifest), flag)
+}
+
+fn verify_preservation_inner(
+    bundle: &FolderGuard,
+    project: &str,
+    expected_manifest: Option<&str>,
+    flag: &AtomicBool,
+) -> Result<VerifiedBundle, String> {
     cancelled(flag)?;
     bundle.verify()?;
     let mut bytes = Vec::new();
@@ -494,12 +519,28 @@ pub(crate) fn verify_preservation(
             .map(|e| &e.0)
             .ne(index.files.iter().map(|e| &e.path))
     {
+        if index
+            .files
+            .iter()
+            .filter(|entry| entry.path.starts_with("assets/"))
+            .any(|entry| {
+                actual
+                    .files
+                    .binary_search_by(|(path, _)| path.cmp(&entry.path))
+                    .is_err()
+            })
+        {
+            return Err(media::MISSING.into());
+        }
         return Err(invalid().into());
     }
     let mut total = 0u64;
     for ((_, input), expected) in actual.files.iter().zip(&index.files) {
         let (bytes, hash) = digest(input, None, flag)?;
         if bytes != expected.bytes || hash != expected.sha256 {
+            if expected.path.starts_with("assets/") {
+                return Err(media::MISMATCH.into());
+            }
             return Err(invalid().into());
         }
         total = total.checked_add(bytes).ok_or(INVALID)?;
