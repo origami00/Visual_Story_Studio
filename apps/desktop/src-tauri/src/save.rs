@@ -134,6 +134,19 @@ impl<'a> Command<'a> {
                           AND o.project_id=r.project_id AND o.environment_id=r.environment_id
                           AND o.transaction_id=r.transaction_id AND o.operation_group_id=r.operation_group_id
                           AND s.status='closed' AND s.environment_id=r.environment_id AND s.project_id=r.project_id
+                          AND ((s.document_id IS NOT NULL AND s.variant_id IS NULL AND EXISTS(
+                            SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id
+                            WHERE d.id=s.document_id AND w.project_id=r.project_id AND w.deleted_at IS NULL
+                              AND d.editor_type=s.editor_type AND d.deleted_at IS NULL AND d.status<>'archived'
+                              AND (r.command_type NOT LIKE 'screenplay.%' OR d.editor_type='screenplay')
+                              AND ((r.command_type NOT LIKE 'chapter.%' AND r.command_type NOT LIKE 'history.%'
+                                    AND r.command_type<>'document.save') OR d.editor_type='novel')))
+                            OR (s.variant_id IS NOT NULL AND s.document_id IS NULL AND EXISTS(
+                              SELECT 1 FROM content_variants v JOIN story_nodes n ON n.id=v.node_id
+                              JOIN works w ON w.id=n.work_id WHERE v.id=s.variant_id
+                                AND v.editor_type=s.editor_type AND w.project_id=r.project_id
+                                AND v.deleted_at IS NULL AND v.status IN('active','draft') AND n.deleted_at IS NULL
+                                AND w.deleted_at IS NULL AND w.archived_at IS NULL)))
                           AND o.sequence_no=1
                           AND ((?6 IS NOT NULL AND s.document_id=?6 AND s.variant_id IS NULL
                             AND o.target_type=?7
@@ -143,6 +156,9 @@ impl<'a> Command<'a> {
                                 AND w.deleted_at IS NULL AND w.archived_at IS NULL))
                           OR (?6 IS NULL AND (?4 IS NULL OR (o.target_type=?4 AND o.target_id=?5))
                             AND ((o.target_type='document' AND s.document_id=o.target_id AND s.variant_id IS NULL
+                              AND EXISTS(SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id WHERE d.id=o.target_id
+                                AND d.editor_type=s.editor_type AND d.deleted_at IS NULL AND d.status<>'archived'
+                                AND w.project_id=r.project_id AND w.deleted_at IS NULL AND w.archived_at IS NULL)
                               AND (r.command_type<>'screenplay.create' OR o.target_id=json_extract(r.result_json,'$.documentId')))
                             OR (o.target_type='content_variant' AND s.variant_id=o.target_id AND s.document_id IS NULL
                               AND (r.command_type<>'variant.create' OR o.target_id=json_extract(r.result_json,'$.variant_id')))
@@ -212,7 +228,8 @@ impl<'a> Command<'a> {
             "INSERT INTO edit_sessions
                 (id, environment_id, project_id, editor_type, document_id, started_at, last_activity_at)
              SELECT ?1, ?2, ?3, editor_type, id, ?4, ?4 FROM documents
-             WHERE id=?5 AND work_id=?6 AND deleted_at IS NULL",
+             WHERE id=?5 AND work_id=?6 AND deleted_at IS NULL AND status<>'archived'
+               AND EXISTS(SELECT 1 FROM works w WHERE w.id=?6 AND w.project_id=?3 AND w.deleted_at IS NULL)",
             params![self.session, ENVIRONMENT, self.project, now, work.document_id, work.id],
         ))
     }
@@ -632,12 +649,109 @@ pub(crate) fn linked_history_transaction(
     target: &str,
     transaction: &str,
 ) -> Result<bool, String> {
-    db.query_row("SELECT EXISTS(SELECT 1 FROM edit_operations o JOIN command_receipts r ON r.operation_id=o.id AND r.command_id=o.command_id AND r.session_id=o.session_id AND r.transaction_id=o.transaction_id AND r.operation_group_id=o.operation_group_id AND r.command_type=o.operation_type AND r.project_id=o.project_id AND r.environment_id=o.environment_id JOIN edit_sessions s ON s.id=o.session_id AND s.project_id=o.project_id AND s.environment_id=o.environment_id WHERE o.project_id=?1 AND o.environment_id='development' AND o.target_type=?2 AND o.target_id=?3 AND o.transaction_id=?4 AND s.status='closed' AND ((?2='document' AND s.document_id=?3) OR(?2='content_variant' AND s.variant_id=?3)))",params![project,kind,target,transaction],|r|r.get(0)).map_err(sql_error)
+    db.query_row("SELECT EXISTS(SELECT 1 FROM edit_operations o JOIN command_receipts r ON r.operation_id=o.id AND r.command_id=o.command_id AND r.session_id=o.session_id AND r.transaction_id=o.transaction_id AND r.operation_group_id=o.operation_group_id AND r.command_type=o.operation_type AND r.project_id=o.project_id AND r.environment_id=o.environment_id JOIN edit_sessions s ON s.id=o.session_id AND s.project_id=o.project_id AND s.environment_id=o.environment_id WHERE o.project_id=?1 AND o.environment_id='development' AND o.target_type=?2 AND o.target_id=?3 AND o.transaction_id=?4 AND s.status='closed' AND ((?2='document' AND s.document_id=?3 AND s.variant_id IS NULL AND EXISTS(SELECT 1 FROM documents d WHERE d.id=?3 AND d.editor_type=s.editor_type)) OR(?2='content_variant' AND s.variant_id=?3 AND s.document_id IS NULL AND EXISTS(SELECT 1 FROM content_variants v WHERE v.id=?3 AND v.editor_type=s.editor_type))))",params![project,kind,target,transaction],|r|r.get(0)).map_err(sql_error)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn receipt_replay_checks_the_real_active_document_type_without_rewriting_history() {
+        let (mut db, project) = crate::studio_tests::migrated_memory();
+        let actor = ids::new_id().unwrap();
+        let work = create_work(
+            &mut db,
+            &project,
+            &actor,
+            "合成重放类型",
+            &ids::new_id().unwrap(),
+        )
+        .unwrap();
+        let command = ids::new_id().unwrap();
+        let edit = Edit {
+            document: &work.document_id,
+            chapter: Some(&work.chapters[0].id),
+            expected: work.revision,
+            text: "保留原稿",
+            command: &command,
+        };
+        save(&mut db, &project, &actor, edit).unwrap();
+        let repeated = || Edit {
+            document: &work.document_id,
+            chapter: Some(&work.chapters[0].id),
+            expected: work.revision,
+            text: "保留原稿",
+            command: &command,
+        };
+        save(&mut db, &project, &actor, repeated()).unwrap();
+        let count: i64 = db
+            .query_row("SELECT count(*) FROM command_receipts", [], |r| r.get(0))
+            .unwrap();
+        db.execute("UPDATE edit_sessions SET editor_type='screenplay' WHERE id=(SELECT session_id FROM command_receipts WHERE command_id=?1)",[&command]).unwrap();
+        assert!(save(&mut db, &project, &actor, repeated()).is_err());
+        assert_eq!(
+            manuscripts::get(&db, &project, &work.document_id)
+                .unwrap()
+                .chapters[0]
+                .text,
+            "保留原稿"
+        );
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM command_receipts", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            count
+        );
+        db.execute("UPDATE edit_sessions SET editor_type='novel' WHERE id=(SELECT session_id FROM command_receipts WHERE command_id=?1)",[&command]).unwrap();
+        db.execute(
+            "UPDATE documents SET status='archived' WHERE id=?1",
+            [&work.document_id],
+        )
+        .unwrap();
+        assert!(save(&mut db, &project, &actor, repeated()).is_err());
+    }
+
+    #[test]
+    fn script_receipts_and_history_reject_a_mismatched_session_editor_type() {
+        let (mut db, project) = crate::studio_tests::migrated_memory();
+        let actor = ids::new_id().unwrap();
+        let work = create_work(
+            &mut db,
+            &project,
+            &actor,
+            "合成剧本上下文",
+            &ids::new_id().unwrap(),
+        )
+        .unwrap();
+        let command = ids::new_id().unwrap();
+        let script =
+            crate::screenplay::create(&mut db, &project, &actor, &work.id, "剧本", &command)
+                .unwrap();
+        assert!(
+            !crate::screenplay_history::list(&db, &project, &work.id, &script.document_id)
+                .unwrap()
+                .is_empty()
+        );
+        db.execute(
+            "UPDATE edit_sessions SET editor_type='novel' WHERE document_id=?1",
+            [&script.document_id],
+        )
+        .unwrap();
+        assert!(
+            crate::screenplay::create(&mut db, &project, &actor, &work.id, "剧本", &command)
+                .is_err()
+        );
+        assert!(
+            crate::screenplay_history::list(&db, &project, &work.id, &script.document_id).is_err()
+        );
+        assert_eq!(
+            crate::screenplay::get(&db, &project, &script.document_id)
+                .unwrap()
+                .revision,
+            1
+        );
+    }
 
     #[test]
     fn splice_round_trips_utf8_and_omits_unchanged_text() {

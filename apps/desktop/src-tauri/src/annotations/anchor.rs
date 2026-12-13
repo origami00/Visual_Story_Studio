@@ -273,7 +273,7 @@ pub(crate) fn on_record(
     let (forward, inverse) = (&effect.forward, &effect.inverse);
     let text = matches!(
         kind,
-        "chapter.save" | "document.save" | "history.restore" | "draft.recover"
+        "chapter.save" | "document.save" | "history.restore" | "draft.recover" | "history.merge"
     );
     let structure = kind.starts_with("chapter.") && !text;
     if (!text && !structure) || !ready(tx)? {

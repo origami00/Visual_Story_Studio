@@ -23,6 +23,7 @@ import type { StructuralChange } from './historyApi'
 import type { ScriptSnapshot } from './screenplay'
 import { openScreenplay, createScreenplay } from './screenplay/native'
 import { variantNative, type Catalog as VariantCatalog } from './variants/native'
+import type { MergeTarget } from './advancedHistory/native'
 import './studio.css'
 
 const StructureWorkspace = deferredDialog('故事骨架', () => import('./structure/StructureWorkspace').then(m => m.StructureWorkspace))
@@ -55,14 +56,16 @@ function Studio() {
   const annotations = useAnnotations(writer, enterChapter, writer.markHistoryDialog)
   const writingStats = useWritingStats(writer, writer.markHistoryDialog, readWritingActivity)
   const [script, setScript] = useState<{snapshot:ScriptSnapshot; Editor:typeof import('./screenplay/NativeScreenplay').NativeScreenplay}>()
-  const [variantPanel,setVariantPanel] = useState<{workId:string;title:string;catalog:VariantCatalog;Editor:typeof import('./variants/VariantStudio').VariantStudio}>()
+  const [variantPanel,setVariantPanel] = useState<{workId:string;title:string;catalog:VariantCatalog;preferredVariantId?:string;Editor:typeof import('./variants/VariantStudio').VariantStudio}>()
+  const [advanced,setAdvanced]=useState<{target:MergeTarget;title:string;Editor:typeof import('./advancedHistory/AdvancedMergeStudio').AdvancedMergeStudio}>()
+  const [inspection,setInspection]=useState<{projectId:string;Editor:typeof import('./recoveryCopy/PreservationInspector').PreservationInspector}>()
   const [closeScriptRequest, requestScriptClose] = useState(0)
   const quitFromScript = useRef(false)
   const scriptCreate = useRef<{projectId:string;workId:string;title:string;key:string} | undefined>(undefined)
   const [createdScripts, setCreatedScripts] = useState<NonNullable<typeof project>['scripts']>([])
   const scripts = [...(project?.scripts ?? []),...(createdScripts ?? []).filter(d=>project?.works.some(w=>w.id===d.workId) && !project?.scripts?.some(s=>s.documentId===d.documentId))]
   const workScripts = scripts.filter(item=>item.workId===work?.id)
-  writer.externalClose.current = (script || variantPanel) ? () => { quitFromScript.current = true; requestScriptClose(n=>n+1) } : null
+  writer.externalClose.current = (script || variantPanel || advanced || inspection) ? () => { quitFromScript.current = true; requestScriptClose(n=>n+1) } : null
   function editScript(documentId?:string) {
     if (!project || busy || writer.composing.current) return
     if (!work || (documentId && !workScripts.some(item=>item.documentId===documentId))) return
@@ -95,6 +98,10 @@ function Studio() {
       setVariantPanel({workId:work.id,title:work.title,catalog,Editor:VariantStudio})
     })
   }
+  function editAdvanced(){
+    if(!project||!work||!chapter||busy||writer.composing.current)return
+    void writer.openDocument(async()=>{const {AdvancedMergeStudio}=await import('./advancedHistory/AdvancedMergeStudio');const current=writer.currentDocument();if(!current)return;quitFromScript.current=false;setAdvanced({Editor:AdvancedMergeStudio,title:current.work.title,target:{kind:'novel',workId:current.work.id,documentId:current.work.documentId,chapterId:current.chapterId,expectedRevision:current.work.revision}})})
+  }
   const draft = project?.drafts?.[0]
   const creativeDraft = !draft ? project?.creativeDrafts?.[0] : undefined
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
@@ -108,6 +115,13 @@ function Studio() {
     if (!ready || busy || project) return
     writer.clearError()
     showProjectCenter(true)
+  }
+  function inspectPreservation(projectId:string){
+    if(project||busy||writer.composing.current)return
+    void writer.run('正在打开只读保全检查',async()=>{
+      const {PreservationInspector}=await import('./recoveryCopy/PreservationInspector')
+      quitFromScript.current=false;showProjectCenter(false);setInspection({projectId,Editor:PreservationInspector});return true
+    })
   }
   function closeProjectCenter() {
     writer.clearError()
@@ -253,6 +267,7 @@ function Studio() {
   useEffect(()=>{ if(!blockedExit) askDiscard(false) },[blockedExit])
 
   const documents: Action[] = [
+    {label:'高级版本',icon:'history',execute:editAdvanced,disabled:!chapter},
     {label:'正文变体',icon:'layers',execute:editVariants},
     {label:'新建剧本',icon:'filePlus',execute:()=>editScript()},
     ...workScripts.map((item,index)=>({
@@ -334,7 +349,7 @@ function Studio() {
     function onKey(e:KeyboardEvent) {
       const code=e.code
       const composing = writer.composing.current || e.isComposing || e.keyCode === 229
-      if (script || variantPanel) return
+      if (script || variantPanel || advanced || inspection) return
       if (e.ctrlKey && ['KeyR','KeyP','KeyW'].includes(code) || code==='F5') {
         e.preventDefault()
         if (e.ctrlKey && code==='KeyW' && project && !busy && !modal && !composing && !e.repeat && !document.querySelector('dialog[open]'))
@@ -376,8 +391,24 @@ function Studio() {
     }
   })
 
+  if(inspection&&!project)return <div className="studio" data-theme={prefs.light?'light':'dark'}>
+    <inspection.Editor projectId={inspection.projectId} closeRequest={closeScriptRequest} onClose={()=>{
+      setInspection(undefined)
+      if(quitFromScript.current){quitFromScript.current=false;void writer.leave('quit')}
+      else showProjectCenter(true)
+    }}/>
+  </div>
+  if (advanced && project) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
+    <advanced.Editor projectId={project.id} target={advanced.target} title={advanced.title} closeRequest={closeScriptRequest} onFinished={async outcome=>{
+      if(outcome.kind==='novel')writer.acceptMergeWork(outcome.work,outcome.chapterId)
+      else {const {VariantStudio}=await import('./variants/VariantStudio');const catalog=await variantNative.list(project.id,outcome.variant.workId);setVariantPanel({workId:outcome.variant.workId,title:advanced.title,catalog,preferredVariantId:outcome.variant.id,Editor:VariantStudio})}
+      setAdvanced(undefined)
+      if(quitFromScript.current){quitFromScript.current=false;setVariantPanel(undefined);void writer.leave('quit')}
+    }}/>
+  </div>
   if (variantPanel && project) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
-    <variantPanel.Editor projectId={project.id} workId={variantPanel.workId} title={variantPanel.title} initial={variantPanel.catalog}
+    <variantPanel.Editor projectId={project.id} workId={variantPanel.workId} title={variantPanel.title} initial={variantPanel.catalog} preferredVariantId={variantPanel.preferredVariantId}
+      onAdvanced={async target=>{if(target.workId!==variantPanel.workId)throw Error('MERGE_TARGET_MISMATCH');const {AdvancedMergeStudio}=await import('./advancedHistory/AdvancedMergeStudio');setAdvanced({target,title:variantPanel.title,Editor:AdvancedMergeStudio})}}
       closeRequest={closeScriptRequest} onClose={()=>{
         setVariantPanel(undefined)
         if (quitFromScript.current) {quitFromScript.current=false;void writer.leave('quit')}
@@ -478,7 +509,7 @@ function Studio() {
       <span className="scope">vss　·　创作工作区开发版</span>
     </footer>
 
-    {!project && projectCenter && !writer.upgrade && <ProjectCenter onClose={closeProjectCenter}
+    {!project && projectCenter && !writer.upgrade && <ProjectCenter onInspect={inspectPreservation} onClose={closeProjectCenter}
       onOpen={id=>void writer.open(()=>native.recent(id))} opening={!!busy} openError={error}/>}
     {writer.upgrade && <UpgradeDialog writer={writer} info={writer.upgrade}/>}
     {project && work && writer.storyTool && <StoryWorkspace tool={writer.storyTool} project={project} work={work}

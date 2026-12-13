@@ -8,6 +8,7 @@ compile_error!(
     "The VSS desktop executable requires Windows. Use cargo test for portable service checks."
 );
 
+mod advanced_history;
 mod annotations;
 mod asset_library;
 mod atlas;
@@ -35,12 +36,14 @@ mod host;
 mod ids;
 mod manuscripts;
 mod maps;
+mod merge_engine;
 #[cfg(windows)]
 mod picker;
 mod presentations;
 mod project;
 #[cfg(test)]
 mod project_tests;
+mod recovery_read;
 mod save;
 mod screenplay;
 mod screenplay_history;
@@ -140,6 +143,11 @@ fn run() -> tauri::Result<()> {
             host::backup::backup_verify,
             host::backup::backup_restore,
             host::backup::backup_cancel,
+            host::backup::inspection::recovery_copy_sources,
+            host::backup::inspection::recovery_copy_choose,
+            host::backup::inspection::recovery_copy_inspect,
+            host::backup::inspection::recovery_copy_read,
+            host::backup::inspection::recovery_copy_export,
             host::character_arcs::read_character_arcs,
             host::character_arcs::mutate_character_arcs,
             host::characters::character_directory,
@@ -150,6 +158,11 @@ fn run() -> tauri::Result<()> {
             host::timelines::mutate_timeline_graph,
             host::events::read_event_graph,
             host::events::mutate_event_graph,
+            host::merge_sources,
+            host::merge_preview,
+            host::merge_review,
+            host::merge_current,
+            host::merge_commit,
             host::list_creative_drafts,
             host::stage_creative_draft,
             host::resolve_creative_draft,

@@ -14,8 +14,12 @@ export function chromiumExecutable() {
   return process.env.CHROMIUM_PATH || process.env.VSS_EDGE_PATH || (existsSync(edge) ? edge : undefined)
 }
 export function startService(testName='studio_tests::chromium_transport') {
-  const child=spawn('cargo',['test','--locked','--manifest-path','src-tauri/Cargo.toml',
-    testName,'--','--ignored','--nocapture','--exact'],{cwd:root,stdio:['pipe','pipe','inherit']})
+  // Optional external portable test runner; Windows/CI keeps the native Cargo
+  // path. Both execute the same registered service modules and SQLite fixture.
+  const runner=process.env.VSS_SERVICE_RUNNER
+  const args=runner?[testName,'--','--ignored','--nocapture','--exact']:
+    ['test','--locked','--manifest-path','src-tauri/Cargo.toml',testName,'--','--ignored','--nocapture','--exact']
+  const child=spawn(runner||'cargo',args,{cwd:root,stdio:['pipe','pipe','inherit']})
   const requests=new Map()
   let next=1
   let ready
