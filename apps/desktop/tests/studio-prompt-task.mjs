@@ -27,6 +27,12 @@ await runStudio(async({page,open,commands,schema})=>{
  assert.ok(commands.indexOf('save_document')<commands.indexOf('prompt_task_directory'))
  await page.getByLabel('任务类型',{exact:true}).fill('视角检查')
  await page.getByLabel('完整提示词',{exact:true}).fill(complete)
+ await page.getByLabel('完整提示词',{exact:true}).dispatchEvent('compositionstart',{data:'词'})
+ await button('保存并冻结').click()
+ assert.equal(commands.filter(command=>command==='create_prompt_task').length,0,'IME cannot freeze an unfinished authored prompt')
+ await page.getByLabel('完整提示词',{exact:true}).press('Escape')
+ assert.equal(await page.getByRole('alertdialog',{name:'草稿尚未保存'}).count(),0)
+ await page.getByLabel('完整提示词',{exact:true}).dispatchEvent('compositionend',{data:'词'})
  // A native close cannot retire the unsaved authored task.
  await page.evaluate(()=>window.synthetic.close())
  await dialog().getByText('请先完成当前操作或关闭对话框，再退出。',{exact:true}).waitFor()
@@ -39,8 +45,9 @@ await runStudio(async({page,open,commands,schema})=>{
  // still reaches Rust/SQLite; one saved reply is deliberately lost afterwards.
  await page.evaluate(()=>{
   const original=window.__TAURI_INTERNALS__.invoke
-  window.promptProof={mode:'reject',requests:[],replies:[]}
+  window.promptProof={mode:'reject',requests:[],replies:[],holdDirectory:true}
   window.__TAURI_INTERNALS__.invoke=async(command,args)=>{
+   if(command==='prompt_task_directory'&&window.promptProof.holdDirectory){window.promptProof.holdDirectory=false;const snapshot=await original(command,args);return new Promise(resolve=>{window.releasePromptDirectory=()=>resolve(snapshot);window.promptProof.directoryWaiting=true})}
    if(command!=='create_prompt_task')return original(command,args)
    window.promptProof.requests.push(JSON.parse(JSON.stringify(args.request)))
    if(window.promptProof.mode==='reject'){window.promptProof.mode='drop';throw 'PROMPT_TASK_INVALID'}
@@ -49,6 +56,8 @@ await runStudio(async({page,open,commands,schema})=>{
    return result
   }
  })
+ await button('刷新记录').click()
+ await page.waitForFunction(()=>window.promptProof.directoryWaiting)
  await button('保存并冻结').click()
  await dialog().getByRole('alert').filter({hasText:'任务类型或提示词'}).waitFor()
  assert.equal(await page.getByLabel('完整提示词',{exact:true}).inputValue(),complete)
@@ -59,6 +68,10 @@ await runStudio(async({page,open,commands,schema})=>{
  await button('核对并重试保存').click()
  await page.getByLabel('已冻结的完整提示词',{exact:true}).waitFor()
  assert.equal(await page.getByLabel('已冻结的完整提示词',{exact:true}).inputValue(),complete)
+ await page.evaluate(()=>window.releasePromptDirectory())
+ await page.waitForTimeout(100)
+ assert.equal(await dialog().locator('aside li').count(),1,'a late pre-save directory cannot replace the committed row')
+ assert.equal(await dialog().getByText('正在读取提示任务…',{exact:true}).count(),0)
  const proof=await page.evaluate(()=>window.promptProof)
  assert.equal(proof.requests.length,3);assert.deepEqual(proof.requests[0],proof.requests[1]);assert.deepEqual(proof.requests[1],proof.requests[2])
  assert.equal(proof.replies.length,2);assert.equal(proof.replies[1].replayed,true)
@@ -93,6 +106,13 @@ await runStudio(async({page,open,commands,schema})=>{
  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),complete)
  await page.screenshot({path:'/tmp/vss-prompt-task-studio.png'})
  await close()
+ // Review remains available even when the current selection cannot become a task.
+ for(const selection of ['灯'.repeat(20_001),' \t\n']){
+  await prose().fill(selection);await prose().press('ControlOrMeta+A')
+  await show();await dialog().getByRole('button').filter({hasText:'视角检查'}).click()
+  assert.equal(await page.getByLabel('已冻结的完整提示词',{exact:true}).inputValue(),complete)
+  assert.equal(await button('从本次选区新建').isDisabled(),true);await close()
+ }
  const storage=await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))
  assert.ok(!storage.includes(complete)&&!storage.includes(quote),'no authored prompt/body in browser persistence')
  await page.evaluate(()=>window.synthetic.close());await page.waitForFunction(()=>window.synthetic.closed)

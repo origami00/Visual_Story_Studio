@@ -3,7 +3,7 @@ import type {Writer} from '../useWriter'
 import {native} from '../native'
 import {editorText} from '../lineEndings'
 import {PromptTasksDialog} from './PromptTasksDialog'
-import {PromptDraft,checkedDirectory,selectionSnapshot} from './model'
+import {PromptDraft,checkedDirectory,openingSnapshot} from './model'
 import {promptApi,promptError} from './native'
 import {promptDestination,revealPrompt,type PromptDestination} from './navigation'
 import {sameScope,type PromptApi,type PromptSelection} from './types'
@@ -20,14 +20,14 @@ export function usePromptTasks(writer:Writer,enterChapter:()=>void,api:PromptApi
   if(writer.composing.current){writer.fail('请先完成输入法组词，再打开提示任务。');return}
   if(!input.clientWidth||input.dataset.document!==chapter.id||input.dataset.view!==String(writer.view)){writer.fail('请先回到当前小说章节，再打开提示任务。');return}
   const value=input.value,start=input.selectionStart,end=input.selectionEnd
-  try{const source=selectionSnapshot({projectId:project.id,workId:work.id,documentId:work.documentId,chapterId:chapter.id,chapterTitle:chapter.title,expectedRevision:work.revision},value,start,end);if(mode==='create'&&!source.selectedText)throw new Error('请先在当前章节选择文字，再生成提示任务。')}
+  try{const source=openingSnapshot({projectId:project.id,workId:work.id,documentId:work.documentId,chapterId:chapter.id,chapterTitle:chapter.title,expectedRevision:work.revision},value,start,end,mode);if(mode==='create'&&!source.selectedText)throw new Error('请先在当前章节选择文字，再生成提示任务。')}
   catch(error){writer.fail(promptError(error));return}
   void writer.openDocument(async()=>{
    const current=writer.currentDocument()
    if(!current||current.projectId!==project.id||current.work.id!==work.id||current.work.documentId!==work.documentId||current.chapterId!==chapter.id||writer.composing.current||input!==field.current||input.value!==value)throw new Error('正文或文稿已变化，请重新选择后打开提示任务。')
    const selected=current.work.chapters.find(ch=>ch.id===current.chapterId&&!ch.archived)
    if(!selected||editorText(selected.text)!==value)throw new Error('正文选区已变化，请重新打开提示任务。')
-   const source=selectionSnapshot({projectId:current.projectId,workId:current.work.id,documentId:current.work.documentId,chapterId:current.chapterId,chapterTitle:selected.title,expectedRevision:current.work.revision},value,start,end)
+   const source=openingSnapshot({projectId:current.projectId,workId:current.work.id,documentId:current.work.documentId,chapterId:current.chapterId,chapterTitle:selected.title,expectedRevision:current.work.revision},value,start,end,mode)
    const document=project.manuscriptDocuments?.find(d=>d.documentId===source.documentId)?.title
    writer.markHistoryDialog(true)
    setPanel({source,label:work.title+(document?' · '+document:'')+' · '+selected.title,draft:mode==='create'?new PromptDraft(source):undefined})

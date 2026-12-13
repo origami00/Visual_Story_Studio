@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {PromptDraft,checkedDirectory,selectionSnapshot,validateFields,scalars} from './model'
+import {PromptDraft,checkedDirectory,selectionSnapshot,openingSnapshot,validateFields,scalars} from './model'
 import type {PromptSelection,PromptApi,CreatePromptRequest,PromptTask} from './types'
 const scope={projectId:'project-a',workId:'work-a',documentId:'document-a'}
 const source:PromptSelection={...scope,chapterId:'item-a',chapterTitle:'第一章',expectedRevision:3,start:3,end:5,selectedText:'灯塔'}
@@ -71,4 +71,17 @@ it('rejects isolated UTF-16 surrogate code units',()=>{
  const {start:_,end:__,selectedText:___,...binding}=source
  expect(()=>selectionSnapshot(binding,'\uD800',0,1)).toThrow('PROMPT_SELECTION_INVALID')
  expect(validateFields('任务','\uD800')).not.toBe('')
+})
+
+it('opens history independently of an oversized or whitespace editor selection',()=>{
+ const {start:_,end:__,selectedText:___,...binding}=source
+ const long='灯'.repeat(20_001)
+ expect(openingSnapshot(binding,long,0,long.length,'review').selectedText).toBe('')
+ expect(()=>openingSnapshot(binding,long,0,long.length,'create')).toThrow()
+ expect(openingSnapshot(binding,' \t\n',0,3,'review').selectedText).toBe('')
+ expect(()=>openingSnapshot(binding,' \t\n',0,3,'create')).toThrow()
+})
+it('accepts only line feed, carriage return and tab among prompt control characters',()=>{
+ expect(validateFields('任务','提示\n\r\t')).toBe('')
+ for(const control of ['\0','\b','\v','\f','\u001b','\u007f','\u0085'])expect(validateFields('任务','提示'+control)).not.toBe('')
 })
