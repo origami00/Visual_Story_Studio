@@ -10,6 +10,7 @@ import { Empty, Library, NewProject, NewWork } from './Library'
 import { Writing, saveLabels } from './Writing'
 import { EditorActivation } from './Desk'
 import { RecoveryDialog } from './RecoveryDialog'
+import { StructureWorkspace } from './structure/StructureWorkspace'
 import type { StructuralChange } from './historyApi'
 import './studio.css'
 
@@ -29,12 +30,27 @@ function Studio() {
   const [confirmLoss, askDiscard] = useState(false)
   const [chapterForm, setForm] = useState<{kind:ChapterDialogKind;id:string;offset:number}>()
   const [structure, setStructure] = useState<StructuralChange>()
+  const [story, showStory] = useState(false)
   const [historyVisible, showHistory] = useState(false)
   const [historyIntent, requestHistory] = useState<'toggle'|'show'|'name'>()
   const draft = project?.drafts?.[0]
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft
+  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || story
+  function openStory() {
+    if (!work || busy || writer.composing.current || (popup !== 'commands' && modal)) return
+    void writer.openPlanning(() => {
+      show(undefined)
+      search(false)
+      writer.markPlanningDialog(true)
+      showStory(true)
+    })
+  }
+  function closeStory() {
+    showStory(false)
+    writer.markPlanningDialog(false)
+    activateEditor()
+  }
   function historyAction(intent:'toggle'|'name') {
     if (!work || busy || writer.composing.current ||
         (popup !== 'commands' && (modal || document.querySelector('dialog[open]')))) return
@@ -127,6 +143,7 @@ function Studio() {
     if (!project) {
       browse(false); search(false); solo(false); askDiscard(false); setForm(undefined)
       showHistory(false); requestHistory(undefined); setStructure(undefined)
+      showStory(false); writer.markPlanningDialog(false)
     }
     document.title = (chapter ? chapter.title + ' · ' : '') + (work?.title ? work.title + ' · ' : '') + (project ? project.title + ' · ' : '') + 'vss'
   },[project?.id, work?.id, chapter?.title])
@@ -157,6 +174,7 @@ function Studio() {
       key:'Ctrl Alt Z',execute:confirmStructure,disabled:!writer.undo,separate:true},
   ]
   const view:Action[]=[
+    {label:'故事骨架',icon:'layers',execute:openStory,disabled:!work},
     {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work},
     {label:'在正文中查找',icon:'search',key:'Ctrl F',execute:()=>findInText(true),disabled:!work},
     {label:'增大字号',icon:'plus',key:'Ctrl +',execute:()=>set({font:limit(prefs.font+1,14,30)}),disabled:!work||prefs.font>=30,separate:true},
@@ -243,6 +261,7 @@ function Studio() {
         <button aria-pressed={!!work && !overview} onClick={()=>work?activateEditor():create()}><Icon name="pen" size={14}/>写作</button>
       </nav>}
       {work && <div className="version-actions">
+        <button data-testid="open-story" onClick={openStory} disabled={!!busy}><Icon name="layers" size={15}/>故事骨架</button>
         <button data-testid="open-history" title="版本历史　Ctrl+H" aria-pressed={historyVisible && !overview}
           onClick={()=>historyAction('toggle')} disabled={!!busy}><Icon name="history" size={15}/>版本历史</button>
         <button className="tool" aria-label="创建命名版本" title="创建命名版本　Ctrl+Alt+S"
@@ -267,6 +286,11 @@ function Studio() {
             reset={reset} find={find} search={findInText} onFocus={focusWriting} choose={visit} overview={overview}/>
         </EditorActivation.Provider>}
     </div>
+    {story && project && work && chapter && <StructureWorkspace project={project} work={work} currentId={chapter.id}
+      onClose={closeStory} onOpenChapter={(workId,id) => {
+        if (workId !== work.id) return
+        void writer.selectChapter(id,closeStory)
+      }}/>}
     {error && !modal && <div role="alert" className="notice error">
       <Icon name="warning"/><span>{error}</span><button aria-label="关闭错误提示" onClick={writer.clearError}><Icon name="close"/></button>
     </div>}

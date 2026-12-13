@@ -48,6 +48,7 @@ export function useWriter() {
   const transition = useRef(false)
   const queuedExit = useRef(false)
   const pendingChapterName = useRef(false)
+  const pendingPlanning = useRef(false)
   const quitConfirmed = useRef(false)
   const close = useRef<() => void>(() => {})
 
@@ -234,6 +235,12 @@ export function useWriter() {
       const next = current.project.works.find(w => w.id === workId)
       if (!next) throw new Error('作品已不可用。')
       if (current.work?.id !== next.id) choose(current.project, next)
+      return true
+    }, after)
+  }
+  function openPlanning(after:()=>void) {
+    return run('正在保存正文并打开故事规划', async () => {
+      if (!session.current?.work || !await flush(true)) return false
       return true
     }, after)
   }
@@ -424,6 +431,10 @@ export function useWriter() {
   close.current = () => {
     if (quitConfirmed.current) return
     if (transition.current) { queuedExit.current = true; return }
+    if (pendingPlanning.current) {
+      setMessage('请先完成或取消故事规划中的编辑，再关闭故事规划窗口。')
+      return
+    }
     if (pendingHistory.current) {
       setMessage('请先完成版本操作或关闭对话框，再退出。')
       return
@@ -442,7 +453,8 @@ export function useWriter() {
     checkpoint, historyRefresh, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
     undo: saving.status === 'clean' && reversible?.view===view && reversible.revision===work?.revision ? reversible.action : undefined,
     markHistoryDialog: (open:boolean) => { pendingHistory.current = open },
-    open, run, select, selectChapter, editChapter, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary,
+    open, run, select, selectChapter, editChapter, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary, openPlanning,
+    markPlanningDialog: (open:boolean) => { pendingPlanning.current = open },
     markChapterName: (pending:boolean) => { pendingChapterName.current = pending },
     clearError: () => setError(''), fail: setError, notice: setMessage,
     cancelExit: () => { setBlockedExit(null); setError('') },

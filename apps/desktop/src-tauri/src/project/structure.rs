@@ -1,5 +1,7 @@
 //! D02 remains optional. A node belongs to a Work and a versioned template;
 //! a document item can be a navigation target, never the identity of the node.
+#[cfg(test)]
+mod core_tests;
 mod history;
 mod links;
 mod store;
@@ -261,81 +263,93 @@ impl Project {
         &mut self,
         request: &StructureRequest,
     ) -> Result<StructureView, String> {
-        if !(1..MAX).contains(&request.expected_revision) {
-            return Err(CONFLICT.into());
-        }
-        let project = self.id();
-        let command = Command::new(
-            project,
-            &self.binding.actor,
-            &request.command_id,
-            "structure.edit",
-            json!({"work_id": request.work_id, "expected_revision": request.expected_revision,
-                   "action": request.action}),
-        )?;
-        let tx =
-            Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate).map_err(sql)?;
-        self.verify()?;
-        let replay = command.replay(&tx)?;
-        let (work, mut before) = current(&tx, project, &request.work_id)?;
-        if let Some(receipt) = replay {
-            let latest = before.history.first().ok_or(HISTORY)?;
-            if before.revision != request.expected_revision + 1
-                || receipt["snapshot_id"] != latest.id
-                || receipt["work_id"] != before.work_id
-                || receipt["structure_revision"] != before.revision
-            {
-                return Err(CONFLICT.into());
-            }
-            history::preview(&tx, project, &before, latest)?;
-            before.selected_id = latest.node_id.clone();
-            tx.commit().map_err(sql)?;
-            return Ok(before);
-        }
-        if before.revision != request.expected_revision {
-            return Err(CONFLICT.into());
-        }
-        let updated: i64 = tx
-            .query_row(
-                "SELECT updated_at FROM works WHERE id=?1 AND project_id=?2",
-                params![work.id, project],
-                |r| r.get(0),
-            )
-            .map_err(sql)?;
-        let now = ids::now_ms()
-            .max(work.updated_at)
-            .max(updated.checked_add(1).ok_or(CONFLICT)?)
-            .max(before.history.first().map_or(0, |e| e.created_at));
-        let after = store::apply(&tx, project, &work, &before, &request.action, now)?;
-        let effect = history::append(
-            &tx,
-            project,
-            &before,
-            &after,
-            &command,
-            request.action.name(),
-            now,
-        )?;
-        command.start(&tx, &work, now)?;
-        command.record(&tx, &work, now, effect)?;
-        // Before committing, exercise the same path as reopening the work.
-        // Late faults in a session, operation or locator must also roll back.
-        let (actual, mut live) = current(&tx, project, &request.work_id)?;
-        let entries = std::mem::take(&mut live.history);
-        let latest = entries.first().ok_or(HISTORY)?;
-        live.selected_id = latest.node_id.clone();
-        if live != after
-            || &entries[1..] != before.history.as_slice()
-            || actual.title != work.title
-            || actual.updated_at != work.updated_at
-            || actual.chapters != work.chapters
-        {
-            return Err(HISTORY.into());
-        }
-        history::preview(&tx, project, &live, latest)?;
-        live.history = entries;
-        self.verify()?;
-        tx.commit().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
-        Ok(live)
+        edit(&self.db, self.id(), &self.binding.actor, request, || {
+            self.verify()
+        })
     }
+}
+
+// The same domain transaction runs with a native identity guard in the desktop,
+// or with a real isolated SQLite fixture in cross-platform core tests.
+fn edit(
+    db: &Connection,
+    project: &str,
+    actor: &str,
+    request: &StructureRequest,
+    verify: impl Fn() -> Result<(), String>,
+) -> Result<StructureView, String> {
+    if !(1..MAX).contains(&request.expected_revision) {
+        return Err(CONFLICT.into());
+    }
+    let command = Command::new(
+        project,
+        actor,
+        &request.command_id,
+        "structure.edit",
+        json!({"work_id": request.work_id, "expected_revision": request.expected_revision,
+                   "action": request.action}),
+    )?;
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate).map_err(sql)?;
+    verify()?;
+    let replay = command.replay(&tx)?;
+    let (work, mut before) = current(&tx, project, &request.work_id)?;
+    if let Some(receipt) = replay {
+        let latest = before.history.first().ok_or(HISTORY)?;
+        if before.revision != request.expected_revision + 1
+            || receipt["snapshot_id"] != latest.id
+            || receipt["work_id"] != before.work_id
+            || receipt["structure_revision"] != before.revision
+        {
+            return Err(CONFLICT.into());
+        }
+        history::preview(&tx, project, &before, latest)?;
+        before.selected_id = latest.node_id.clone();
+        tx.commit().map_err(sql)?;
+        return Ok(before);
+    }
+    if before.revision != request.expected_revision {
+        return Err(CONFLICT.into());
+    }
+    let updated: i64 = tx
+        .query_row(
+            "SELECT updated_at FROM works WHERE id=?1 AND project_id=?2",
+            params![work.id, project],
+            |r| r.get(0),
+        )
+        .map_err(sql)?;
+    let now = ids::now_ms()
+        .max(work.updated_at)
+        .max(updated.checked_add(1).ok_or(CONFLICT)?)
+        .max(before.history.first().map_or(0, |e| e.created_at));
+    let after = store::apply(&tx, project, &work, &before, &request.action, now)?;
+    let effect = history::append(
+        &tx,
+        project,
+        &before,
+        &after,
+        &command,
+        request.action.name(),
+        now,
+    )?;
+    command.start(&tx, &work, now)?;
+    command.record(&tx, &work, now, effect)?;
+    // Before committing, exercise the same path as reopening the work.
+    // Late faults in a session, operation or locator must also roll back.
+    let (actual, mut live) = current(&tx, project, &request.work_id)?;
+    let entries = std::mem::take(&mut live.history);
+    let latest = entries.first().ok_or(HISTORY)?;
+    live.selected_id = latest.node_id.clone();
+    if live != after
+        || &entries[1..] != before.history.as_slice()
+        || actual.title != work.title
+        || actual.updated_at != work.updated_at
+        || actual.chapters != work.chapters
+    {
+        return Err(HISTORY.into());
+    }
+    history::preview(&tx, project, &live, latest)?;
+    live.history = entries;
+    verify()?;
+    tx.commit().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+    Ok(live)
 }

@@ -1,0 +1,79 @@
+.structure-workspace, .structure-form {
+  margin: auto; padding: 0; border: 1px solid var(--rule); border-radius: 7px; color: var(--ink);
+  background: var(--panel); box-shadow: 0 14px 55px var(--shadow);
+}
+.structure-workspace::backdrop, .structure-form::backdrop { background: rgb(10 10 12 / .56) }
+.structure-workspace { width: min(1180px, calc(100vw - 20px)); height: min(820px, calc(100dvh - 20px)); max-width: none; max-height: none }
+.structure-workspace[open] { display: flex; flex-direction: column; overflow: hidden }
+.structure-bar, .structure-toolbar, .structure-viewbar, .structure-actions, .structure-discard {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+}
+.structure-bar { padding: 12px 17px; background: var(--top); border-bottom: 1px solid var(--line) }
+.structure-bar > div { flex: 1; min-width: 0 }
+.structure-bar h2 { font-size: 17px; color: var(--strong) }
+.structure-bar p { color: var(--soft); overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.structure-workspace button, .structure-workspace select, .structure-form button, .structure-form select {
+  padding: 4px 9px; min-height: 28px; border: 1px solid var(--rule); border-radius: 3px; background: var(--panel); font-size: 12px;
+}
+.structure-workspace button.primary, .structure-form button.primary, .structure-workspace button[aria-pressed=true] {
+  background: var(--select); color: var(--on-blue);
+}
+.structure-workspace h3, .structure-form h3 { font-size: 15px; margin: 0; color: var(--strong) }
+.structure-workspace h4 { font-size: 13px; font-weight: 600; color: var(--strong); margin: 15px 0 6px }
+.structure-toolbar { padding: 8px 14px; border-bottom: 1px solid var(--line) }
+.structure-toolbar input, .structure-form :is(input:not([type=checkbox]), textarea) {
+  border: 1px solid var(--rule); border-radius: 3px; background: var(--input); padding: 4px 7px; min-height: 28px;
+}
+.structure-toolbar input[type=search] { flex: 1 1 11em }
+.structure-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(240px, .85fr); flex: 1; min-height: 0 }
+.structure-browser { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--canvas) }
+.structure-viewbar { padding: 8px 12px; border-bottom: 1px solid var(--line) }
+.structure-viewbar > span { color: var(--soft); margin-right: auto }
+.structure-rows { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 8px 10px }
+.structure-row { display: flex; gap: 4px; align-items: stretch; border-radius: 4px; border: 1px solid transparent; margin: 1px 0 }
+.structure-row[data-selected=true] { background: color-mix(in srgb, var(--select) 32%, var(--canvas)); border-color: var(--select) }
+.structure-row[data-drop=before] { box-shadow: inset 0 2px var(--orange) }
+.structure-row[data-drop=after] { box-shadow: inset 0 -2px var(--orange) }
+.structure-row .structure-grip { touch-action: none; cursor: grab; padding-inline: 3px; color: var(--soft) }
+.structure-row .structure-grip:active { cursor: grabbing }
+.structure-row > button { background: transparent; border-color: transparent; text-align: left }
+.structure-row > button.fold { width: 23px; min-width: 23px; padding: 0; color: var(--soft) }
+.structure-row .node-choice { min-width: 0; flex: 1; justify-content: flex-start; gap: 8px }
+.structure-row .node-choice span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.structure-row small { color: var(--soft); font-size: 11px }
+.structure-rows.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr)); align-content: start; gap: 8px }
+.cards .structure-row { margin: 0; padding: 7px; min-height: 85px; border: 1px solid var(--rule); background: var(--panel) }
+.cards .structure-row[data-selected=true] { border-color: var(--ring) }
+.cards .node-choice { flex-direction: column; align-items: flex-start; gap: 2px; white-space: normal }
+.cards .node-choice span { white-space: normal; overflow-wrap: anywhere }
+.cards .node-choice p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--soft); font-size: 12px }
+.structure-detail { min-width: 0; overflow: auto; border-left: 1px solid var(--rule); padding: 14px 16px }
+.structure-detail h3, .structure-detail dd, .structure-detail p { overflow-wrap: anywhere; white-space: pre-wrap; user-select: text }
+.structure-detail dl { display: grid; grid-template-columns: minmax(50px, .4fr) 1fr; gap: 5px }
+.structure-detail dt { color: var(--soft); overflow-wrap: anywhere }
+.structure-attr { display: contents }
+.structure-history-node { padding: 5px; border-bottom: 1px solid var(--line) }
+.structure-history-node dd { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text }
+.structure-form label.structure-check { display: flex; align-items: center; gap: 6px }
+.structure-form .structure-check input { width: auto }
+.structure-detail ul { margin: 6px 0; padding-left: 18px }
+.structure-empty { padding: 20px; color: var(--soft); text-align: center }
+.structure-info, .structure-error { padding: 6px 12px; overflow-wrap: anywhere }
+.structure-info { color: var(--soft) }
+.structure-error, .structure-form button.danger { color: var(--negative) }
+.structure-form { width: min(480px, calc(100vw - 22px)); max-height: calc(100dvh - 28px); overflow: auto; padding: 16px }
+.structure-fields { border: 0; padding: 0; margin: 13px 0; min-width: 0 }
+.structure-fields label { display: grid; gap: 3px; margin-bottom: 9px; color: var(--soft) }
+.structure-fields :is(input,textarea,select) { color: var(--ink); width: 100% }
+.structure-fields textarea { resize: vertical; min-height: 65px }
+.structure-fields p { margin: 6px 0; overflow-wrap: anywhere }
+.structure-actions, .structure-discard { margin-top: 9px }
+.structure-form .structure-actions, .structure-discard { justify-content: flex-end }
+.structure-kv { display: grid; grid-template-columns: minmax(65px,.6fr) minmax(75px,1fr) auto; gap: 5px; margin: 4px 0 }
+@media (max-width: 700px) {
+  .structure-workspace { width: calc(100vw - 8px); height: calc(100dvh - 8px) }
+  .structure-layout { display: flex; flex-direction: column; overflow: auto }
+  .structure-browser { min-height: clamp(210px, 43dvh, 400px); flex: 1 0 auto }
+  .structure-rows { max-height: 44dvh }
+  .structure-detail { border-left: none; border-top: 1px solid var(--rule); overflow: visible }
+}

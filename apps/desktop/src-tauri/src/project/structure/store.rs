@@ -2,6 +2,13 @@ use super::*;
 
 const NODE_SCHEMA: &str = "vss.story_node.v1";
 
+fn rank(value: usize) -> Result<i64, String> {
+    i64::try_from(value)
+        .ok()
+        .filter(|n| *n <= MAX)
+        .ok_or_else(|| INVALID.into())
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Metadata {
@@ -80,7 +87,7 @@ fn nodes(db: &Connection, work: &Work, template: &Option<String>) -> Result<Vec<
             id: row.get(0).map_err(sql)?,
             level_id: row.get(1).map_err(sql)?,
             parent_id: row.get(2).map_err(sql)?,
-            order: row.get(6).map_err(sql)?,
+            order: usize::try_from(row.get::<_, i64>(6).map_err(sql)?).map_err(|_| INVALID)?,
             archived: row.get(7).map_err(sql)?,
             revision: row.get(8).map_err(sql)?,
             archive_root_id: meta.archive_root_id,
@@ -159,7 +166,7 @@ fn create_template(
         one(tx.execute(
             "INSERT INTO structure_levels(id,template_id,level_index,level_name,node_type,
                 allow_children,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?7)",
-            params![ids::new_id()?, id, i + 1, level, kind, !last, now],
+            params![ids::new_id()?, id, rank(i + 1)?, level, kind, !last, now],
         ))?;
     }
     Ok(id)
@@ -192,12 +199,12 @@ fn persist_nodes(
                 "UPDATE story_nodes SET sort_order=?1 WHERE id=?2 AND work_id=?3
                  AND template_id=?4 AND revision=?5 AND deleted_at IS NULL AND sort_order=?6",
                 params![
-                    nodes.len() + i,
+                    rank(nodes.len().checked_add(i).ok_or(INVALID)?)?,
                     node.id,
                     view.work_id,
                     template.id,
                     previous.revision,
-                    previous.order
+                    rank(previous.order)?
                 ],
             ))?;
         }
@@ -219,7 +226,7 @@ fn persist_nodes(
                     node.data.title,
                     node.data.summary,
                     node.data.notes,
-                    node.order,
+                    rank(node.order)?,
                     node.parent_id,
                     metadata,
                     now,
@@ -246,7 +253,7 @@ fn persist_nodes(
                     node.data.title,
                     node.data.summary,
                     node.data.notes,
-                    node.order,
+                    rank(node.order)?,
                     metadata,
                     now
                 ],
