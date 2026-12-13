@@ -9,7 +9,8 @@ import { createServer } from 'vite'
 const evidence = process.env.VSS_CENTER_EVIDENCE_DIR
 const edge = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 const projectId = n => '11111111-2222-4333-8444-' + String(n).padStart(12, '0')
-const projects = Array.from({ length: 28 }, (_, i) => ({
+const projectCount = process.env.VSS_LARGE_PROJECT_SCALE === 'extended' ? 2048 : 28
+const projects = Array.from({ length: projectCount }, (_, i) => ({
   id: projectId(i),
   title: i < 2 ? '渡口手记' : i === 26 ? 'ＡＢＣ · 远山' : '北方档案 ' + i,
   path: 'F:\\Synthetic\\分区' + i + '\\草稿\\' + '北方工作室'.repeat(i === 26 ? 20 : 1),
@@ -81,6 +82,7 @@ try {
   const visible = n => pick(n).waitFor()
   const open = async () => { await btn('本机项目中心').click(); await center.waitFor() }
   const scans = () => page.evaluate(() => window.calls.filter(([cmd]) => cmd === 'diagnose_project'))
+  const registryReads = () => page.evaluate(() => window.calls.filter(([cmd]) => cmd === 'list_registered_projects').length)
   const respond = report => page.evaluate(report => window.respond(report), report)
   const good = { status: 'ok', schemaVersion: 6, fileCount: 18, databaseBytes: 1048576, totalBytes: 4194304,
     skippedCount: 0, truncated: false, message: '开发项目校验通过。' }
@@ -153,11 +155,21 @@ try {
   await pick(1).click()
   await center.getByText(good.message).waitFor()
   await snap('01-verified')
-  await page.keyboard.press('Escape')
-  await center.waitFor({ state: 'hidden' })
-  await open()
-  await visible(26)
+  const beforeReopen = await registryReads()
+  const reopenMs = []
+  for (let index = 0; index < 5; index++) {
+    await page.keyboard.press('Escape')
+    await center.waitFor({ state: 'hidden' })
+    const start = performance.now()
+    await open()
+    await visible(26)
+    reopenMs.push(Number((performance.now() - start).toFixed(2)))
+    assert.equal(await registryReads(), beforeReopen + index + 1)
+    assert.equal(await center.locator('[data-project-id]').count(), Math.min(projectCount, 50))
+  }
+  assert.deepEqual(await scans(), [['diagnose_project', { projectId: projectId(1) }]])
   assert.deepEqual(errors, [])
+  console.log('PROJECT_CENTER_RENDERER', JSON.stringify({ projectCount, reopenMs, registryReadsPerReopen: 1 }))
   console.log('Project center · real application entry, synthetic IPC, upgrade cancellation, successful open, work restoration, storage and late diagnostics passed', browser.version())
 } finally {
   await browser?.close()

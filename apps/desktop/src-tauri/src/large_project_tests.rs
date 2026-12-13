@@ -209,15 +209,19 @@ impl Fixture {
     fn project_view(&self) -> Result<project::ProjectView, String> {
         project::project_view(&self.db, self.summary(), &self.actor)
     }
-    fn reopen(&mut self) {
+    fn reopen(&mut self) -> (f64, f64) {
         // Release the file connection before verifying lineage and opening a new one.
         drop(std::mem::replace(
             &mut self.db,
             Connection::open_in_memory().unwrap(),
         ));
+        let start = Instant::now();
         let ctx = bootstrap::context(self._dir.path(), &self.path, &self.project).unwrap();
         vss_migration_runner::desktop_development::verify(&ctx, || Ok(())).unwrap();
+        let verified = ms(start);
+        let start = Instant::now();
         self.db = studio_tests::connect(&self.path);
+        (verified, ms(start))
     }
     fn trace_catalog(&mut self) -> Arc<AtomicUsize> {
         let count = Arc::new(AtomicUsize::new(0));
@@ -304,11 +308,15 @@ fn native_profile() {
     let (works, chapters, scripts) = load_shape();
     let mut f = Fixture::new(works, chapters, scripts, true);
     let setup_ms = ms(setup);
+    let mut verify_samples = vec![];
+    let mut connection_samples = vec![];
     let mut view_samples = vec![];
     let mut catalog = vec![];
-    let mut sizes = vec![];
+    let mut reference = None;
     for _ in 0..5 {
-        f.reopen();
+        let (verified, connected) = f.reopen();
+        verify_samples.push(verified);
+        connection_samples.push(connected);
         let counter = f.trace_catalog();
         let t = Instant::now();
         let v = f.project_view().unwrap();
@@ -316,7 +324,15 @@ fn native_profile() {
         assert_eq!(v.works.len(), works);
         assert_eq!(v.scripts.len(), works * scripts);
         catalog.push(counter.load(Ordering::Relaxed));
-        sizes.push(serde_json::to_vec(&v).unwrap().len());
+        let bytes = serde_json::to_vec(&v).unwrap();
+        if let Some(baseline) = &reference {
+            assert!(
+                bytes == *baseline,
+                "every reopen returns the same project snapshot"
+            );
+        } else {
+            reference = Some(bytes);
+        }
     }
     let t = Instant::now();
     let _ = crate::history::list(&f.db, &f.project, &f.document, &f.first).unwrap();
@@ -324,7 +340,8 @@ fn native_profile() {
         "LARGE_PROJECT {}",
         json!({"works":works,"chapters":works*chapters,"screenplays":works*scripts,"linesPerScript":LINES,
         "proseBytes":f.body_bytes,"dbBytes":f.path.metadata().unwrap().len(),"setupMs":setup_ms,"nativeViewMs":view_samples,
-        "catalogClassificationsPerOpen":catalog,"responseBytes":sizes[0],"historyMs":ms(t),"processPeakKiB":peak_kib()})
+        "lineageAndIntegrityMs":verify_samples,"connectionMs":connection_samples,
+        "catalogClassificationsPerOpen":catalog,"responseBytes":reference.unwrap().len(),"historyMs":ms(t),"processPeakKiB":peak_kib()})
     );
     assert!(
         !f.db
@@ -355,7 +372,7 @@ fn chromium_transport() {
         let start = Instant::now();
         if cmd == "open_recent" {
             picker.release();
-            f.reopen()
+            f.reopen();
         }
         let result = studio_tests::invoke(
             f._dir.path(),
