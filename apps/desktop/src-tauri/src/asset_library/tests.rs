@@ -409,15 +409,26 @@ fn an_explicit_recovery_records_the_selected_deposit_even_with_a_matching_legacy
     given.recovered = true;
     let selected = format!("assets/{}", given.deposit_name());
     stored.borrow_mut().insert(selected.clone(), bytes.to_vec());
-    let saved = import(
-        &mut db,
-        ACTOR,
-        &importing(0, Some(old.clone())),
-        &given,
-        |p, c| files(&stored, p, c, bytes),
-    )
+    let request = importing(0, Some(old.clone()));
+    let saved = import(&mut db, ACTOR, &request, &given, |p, c| {
+        files(&stored, p, c, bytes)
+    })
     .unwrap();
     assert_eq!(saved.versions.len(), 2);
+    let repl = import(&mut db, ACTOR, &request, &given, |p, c| {
+        files(&stored, p, c, bytes)
+    })
+    .unwrap();
+    assert_eq!(repl.revision, 1);
+    given.recovered = false;
+    assert_eq!(
+        import(&mut db, ACTOR, &request, &given, |p, c| files(
+            &stored, p, c, bytes
+        ))
+        .err()
+        .as_deref(),
+        Some("IDEMPOTENCY_KEY_REUSED")
+    );
     assert_eq!(
         storage::resolve(&db, PROJECT, &old, None)
             .unwrap()
