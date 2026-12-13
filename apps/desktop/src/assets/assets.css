@@ -1,0 +1,62 @@
+.asset-shell .ev-app-icon { color: var(--orange) }
+.asset-body {
+  flex: 1; min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0,1.4fr) minmax(260px,.85fr);
+}
+.asset-album,.asset-inspector { min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain }
+.asset-album { padding: 17px clamp(11px,2cqw,28px) }
+.asset-inspector { padding: 15px; background: var(--panel); border-left: 1px solid var(--line) }
+.asset-filterbar { margin: 12px 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap }
+.asset-filterbar .ev-search { flex: 1 1 155px }
+.asset-filterbar select,.asset-version-select select,.asset-mobile-pick { min-width: 0; color: var(--ink); background: var(--input); border: 1px solid var(--rule); border-radius: 4px; padding: 6px 8px }
+.asset-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(145px,100%),1fr)); gap: 10px }
+.asset-shell .asset-card {
+  display: block; width: 100%; border: 1px solid var(--rule); background: var(--panel); text-align: left; border-radius: 5px; padding: 0;
+  white-space: normal; overflow: hidden;
+}
+.asset-shell .asset-card[aria-pressed=true] { border-color: var(--ring); box-shadow: inset 0 0 0 1px var(--ring) }
+.asset-card-media,.asset-large-preview { display: flex; align-items: center; justify-content: center }
+.asset-card-media,.asset-large-preview { background: var(--input); overflow: hidden }
+.asset-card-media { width: 100%; aspect-ratio: 1.65 }
+.asset-card-media > .icon { color: var(--muted) }
+.asset-card-media .asset-image img { object-fit: cover }
+.asset-card-info { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px }
+.asset-card-info strong,.asset-card-info small { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; max-width: 100% }
+.asset-card-info small { font-size: 11px }
+.asset-status[data-warning=true] { color: var(--negative) }
+.asset-meta-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 5px }
+.asset-meta-heading small { color: var(--orange); font-weight: 600 }
+.asset-meta-heading h2 { font-size: 19px; line-height: 1.4; overflow-wrap: anywhere; user-select: text }
+.asset-inspector .asset-description { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; margin: 5px 0 9px }
+.asset-large-preview { border-radius: 5px; height: clamp(115px,22vh,230px); border: 1px solid var(--rule); margin: 9px 0 }
+.asset-large-preview .asset-placeholder { font-size: 12px; color: var(--soft); display: flex; flex-direction: column; align-items: center; gap: 5px }
+.asset-version-select { display: grid; gap: 4px; margin: 9px 0; color: var(--soft); font-size: 12px }
+.asset-meta { border-top: 1px solid var(--rule); padding-top: 7px }
+.asset-meta > div { display: grid; grid-template-columns: minmax(55px,.32fr) minmax(0,1fr); gap: 6px; margin: 4px 0 }
+.asset-meta dt { color: var(--soft); font-size: 12px }
+.asset-meta dd { margin: 0; overflow-wrap: anywhere; user-select: text; white-space: pre-wrap; font-size: 12px }
+.asset-meta code { font: 11px/1.5 var(--mono) }
+.asset-actions,.asset-ref-row,.asset-pick-info,.asset-ref-title,.asset-panel-tabs { display:flex; align-items:center; gap:6px }
+.asset-actions { justify-content: flex-end; flex-wrap: wrap; margin-top: 6px }
+.asset-panel-tabs { margin-top: 13px; gap: 2px; border-bottom: 1px solid var(--rule) }
+.asset-panel-tabs button[aria-pressed=true] { box-shadow: inset 0 -2px var(--orange); background: var(--input) }
+.asset-inspector .asset-section { margin-top: 12px }
+.asset-ref-row { border-bottom: 1px solid var(--rule); justify-content: space-between; padding: 6px 0; min-width: 0; overflow-wrap: anywhere }
+.asset-ref-row small { display: block }
+.asset-pick-info { background: var(--input); padding: 10px; border-radius: 4px; overflow-wrap: anywhere }
+.asset-pick-info strong,.asset-pick-info small { display: block }
+.asset-dialog fieldset .asset-hint,.asset-sheet-status { color: var(--soft); font-size: 12px }
+.asset-dialog .asset-warning { color: var(--orange); font-size: 12px }
+.asset-mobile-pick { display: none }
+.asset-shell .asset-empty { padding: 26px 12px; color: var(--soft); text-align: center }
+.asset-empty > .icon { margin: 0 auto 6px; color: var(--orange) }
+@container (max-width:680px) {
+  .asset-body { display:flex; flex-direction:column }
+  .asset-album { flex:none; padding: 9px 11px; border-bottom: 1px solid var(--line) }
+  .asset-album .asset-grid { display:none }
+  .asset-mobile-pick { display:block; width:100% }
+  .asset-filterbar { margin: 5px 0 }
+  .asset-filterbar .ev-search { flex-basis: 95px }
+  .asset-inspector { flex:1; border-left:0; padding:10px 12px }
+  .asset-shell .asset-empty { padding:12px }
+  .asset-large-preview { height: 140px }
+}
