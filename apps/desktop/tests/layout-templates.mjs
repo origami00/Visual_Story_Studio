@@ -20,9 +20,35 @@ const fixture = `
   import './studio.css'
   const noop = () => {}
   const history = { handled: noop, reportVisible: noop }
+  const projectId = '00000001-0000-4000-8000-000000000000'
+  const otherProject = '00000005-0000-4000-8000-000000000000'
+  const slot = {
+    role: 'reference',
+    target: {
+      workId: '00000002-0000-4000-8000-000000000000',
+      documentId: '00000003-0000-4000-8000-000000000000',
+      chapterId: '00000004-0000-4000-8000-000000000000',
+    },
+  }
+  window.testSlots = [slot]
+  window.testRestores = []
   function Workspace() {
     const [value, setValue] = useState('')
+    const [busy, setBusy] = useState(false)
     const field = useRef(null)
+    const taskWindows = {
+      projectId: new URLSearchParams(location.search).has('other') ? otherProject : projectId,
+      capture: async () => structuredClone(window.testSlots),
+      restore: async next => {
+        setBusy(true)
+        try {
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          window.testRestores.push(next)
+          if (window.archivedTask) throw new Error('布局引用的章节已归档。')
+          window.testSlots = next
+        } finally { setBusy(false) }
+      },
+    }
     function render(kind, id, toolbar) {
       if (toolbar) return null
       if (kind !== 'script') return null
@@ -30,7 +56,7 @@ const fixture = `
         onChange={setValue} onComposition={noop} onCursor={noop} />
     }
     return <div className="studio">
-      <Desk focus={false} blocked={false} resetKey={0} history={history} render={render}/>
+      <Desk focus={false} blocked={busy} resetKey={0} history={history} render={render} taskWindows={taskWindows}/>
     </div>
   }
   createRoot(document.getElementById('root')).render(<Workspace/>)
@@ -105,7 +131,8 @@ try {
     }
   }
 
-  await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+  const url = 'http://127.0.0.1:' + server.httpServer.address().port
+  await page.goto(url, { waitUntil: 'domcontentloaded' })
   await panes(standard)
   const initialWidth = await width()
   await divider.press('Shift+ArrowRight')
@@ -247,8 +274,98 @@ try {
   await dialog.waitFor({ state: 'hidden' })
   await page.setViewportSize(wide)
   await panes(['preview', 'script'])
+  verifyDraft = await markDraft()
+
+  // An actual pointer drag moves the reference next to another edge without remounting.
+  const reference = page.locator('[data-kind=preview]')
+  const grip = await button('拖动对照阅读区域').boundingBox()
+  const body = await page.locator('[data-kind=script]').boundingBox()
+  assert.ok(grip && body)
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(body.x + body.width / 2, body.y + body.height - 32, { steps: 12 })
+  await page.getByText('移动到「正文」下方', { exact: true }).waitFor()
+  await page.mouse.up()
+  let position = await reference.boundingBox()
+  assert.ok(position && position.y > body.y + 120)
+  await verifyDraft()
+
+  // A keyboard user can choose a target edge and select the type of a new pane.
+  await button('拖动对照阅读区域').press('Enter')
+  await role('menuitem', '正文').press('Enter')
+  await role('menuitem', '右侧').press('Enter')
+  position = await reference.boundingBox()
+  assert.ok(position && position.x > body.x + 120)
+  await button('对照阅读区域操作').press('Enter')
+  await role('menuitem', '拆分并选择面板').press('Enter')
+  await role('menuitem', '版本历史').press('Enter')
+  await role('menuitem', '在下方打开').press('Enter')
+  await panes(['history', 'preview', 'script'])
+  await page.setViewportSize({ width: 540, height: 640 })
+  await panes(['script'])
+  await button('收纳区域').press('Enter')
+  await role('menuitem', '版本历史').press('Enter')
+  await panes(['history'])
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '版本历史区域操作')
+  await button('还原区域').press('Enter')
+  await panes(['script'])
+  await page.setViewportSize(wide)
+  await panes(['history', 'preview', 'script'])
+  await verifyDraft()
+
+  // Task layouts support opt-in native capture, empty sets, and failures after preflight.
+  const task = '资料核对'
+  const single = '仅主窗口'
+  await open()
+  await dialog.getByLabel('模板名称', { exact: true }).fill(task)
+  await dialog.getByLabel('连同本项目辅助窗口').check()
+  await button('保存当前布局').click()
+  await button(task).waitFor()
+  await page.evaluate(() => { window.testSlots = [] })
+  await dialog.getByLabel('模板名称', { exact: true }).fill(single)
+  await dialog.getByLabel('连同本项目辅助窗口').check()
+  await button('保存当前布局').click()
+  await button(single).waitFor()
+  await button('对照写作').click()
+  await button('应用布局').click()
+  await button('确认切换').click()
+  await panes(['preview', 'script'])
+  await open()
+  const previousLayout = await page.evaluate(() => localStorage.getItem('vss.writer.areas.v2'))
+  await page.evaluate(() => { window.archivedTask = true })
+  await button(task).click()
+  await button('应用布局').click()
+  await button('确认切换').click()
+  await dialog.getByRole('alert').getByText('布局引用的章节已归档。').waitFor()
+  await panes(['preview', 'script'])
+  await verifyDraft()
+  assert.equal(await page.evaluate(() => localStorage.getItem('vss.writer.areas.v2')), previousLayout)
+  await page.evaluate(() => { window.archivedTask = false })
+  await button('确认切换').click()
+  await panes(['history', 'preview', 'script'])
+  assert.equal(await page.evaluate(() => window.testSlots.length), 1)
+  await open()
+  await switchTo(single)
+  assert.equal(await page.evaluate(() => window.testSlots.length), 0)
+  assert.equal(await page.evaluate(() => window.testRestores.length), 3)
+  await verifyDraft()
+  await page.goto(url + '/?other', { waitUntil: 'domcontentloaded' })
+  await panes(['history', 'preview', 'script'])
+  await open()
+  assert.equal(await button(task).count(), 0)
+  assert.equal(await button(single).count(), 0)
+  await page.evaluate(() => { localStorage.setItem('vss.writer.areas.v2', '{broken') })
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await panes(standard)
+  await open()
+  await dialog.getByRole('alert').waitFor()
+  await button('版本回看').click()
+  await button('在此窗口应用').click()
+  await button('确认切换').click()
+  await panes(['history', 'script'])
+  assert.equal(await page.evaluate(() => localStorage.getItem('vss.writer.areas.v2')), '{broken')
   assert.deepEqual(errors, [])
-  console.log('P1-08-LAYOUT · UI-AT-07/09 passed · synthetic Desk + Manuscript ·', browser.version())
+  console.log('P1-08-LAYOUT · UI-AT-07/09, pointer docking, pane selection, projected shelf, scoped task layouts and corrupt fallback passed ·', browser.version())
 } finally {
   await browser?.close()
   await server.close()

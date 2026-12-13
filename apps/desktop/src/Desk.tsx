@@ -3,12 +3,12 @@ import {
   type PointerEvent as ReactPointerEvent, type ReactNode,
 } from 'react'
 import {
-  GAP, adjacent, arrange, clamp, fits, joinViews, leaves, maxViews, projected, removeView,
+  GAP, adjacent, arrange, clamp, dockView, fits, joinViews, leaves, maxViews, projected, removeView,
   replace, resize, splitView, uid,
   type Axis, type Gutter, type Node, type Rect, type Region, type View,
 } from './layout'
 import { Icon, type IconName } from './Icons'
-import { initial, LayoutStore, names, type Layouts } from './layoutTemplates'
+import { initial, LayoutStore, names, type ApplyLayout, type Layouts, type TaskWindows } from './layoutTemplates'
 import { LayoutTemplateDialog } from './LayoutTemplateDialog'
 import './desk.css'
 
@@ -26,6 +26,7 @@ type Props = {
   history: HistoryControl
   resetKey: number
   onDialog?: (open:boolean) => void
+  taskWindows?: TaskWindows
 }
 const icons: Record<Pane, IconName> = { tree: 'outline', script: 'pen', properties: 'settings', preview: 'book', history: 'history' }
 
@@ -34,6 +35,11 @@ const box = (r: Rect) => ({ left: r.x, top: r.y, width: r.width, height: r.heigh
 const contains = (r: Rect, x: number, y: number) =>
   x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
 const copyKind = (view: View) => view.kind === 'script' ? 'preview' : kindOf(view)
+const edges = [
+  {axis:'x',before:true,label:'左侧'}, {axis:'x',before:false,label:'右侧'},
+  {axis:'y',before:true,label:'上方'}, {axis:'y',before:false,label:'下方'},
+] as const
+type Edge = typeof edges[number]
 
 type Action = {
   label: string
@@ -97,7 +103,7 @@ function DeskPopup({ popup, close }: { popup: Popup; close: () => void }) {
 type Cue = { rect: Rect; label: string; join?: boolean; accept?: () => void }
 type Drag = { handle: HTMLElement; id: number; update: (e: ReactPointerEvent, finish: boolean) => void }
 
-export function Desk({ focus, blocked, render, resetKey, history, onDialog }: Props) {
+export function Desk({ focus, blocked, render, resetKey, history, onDialog, taskWindows }: Props) {
   const activation = useContext(EditorActivation)
   const desk = useRef<HTMLElement>(null)
   const previousReset = useRef(resetKey)
@@ -109,6 +115,7 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog }: Pr
   const [warning, warn] = useState(store.warning)
   const [templates, showTemplates] = useState(false)
   const focusAfterSwitch = useRef(false)
+  const applyingTask = useRef(false)
   const dialogGuard = useRef(onDialog)
   useLayoutEffect(() => { dialogGuard.current = onDialog }, [onDialog])
   useLayoutEffect(() => {
@@ -122,6 +129,7 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog }: Pr
   const [popup, show] = useState<Popup>()
   const [live, resizePreview] = useState<Node>()
   const [cue, mark] = useState<Cue>()
+  const revealAfterFrame = useRef<string | undefined>(undefined)
   const views = leaves(root)
   const layout = live ?? root
   const { width, height } = bounds
@@ -129,6 +137,7 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog }: Pr
     : projected(layout, width, height, 'script', focus ? 'script' : solo)
   const { areas, gutters } = arrange(visible, width, height)
   const historyArea = areas.find(a => a.view.kind === 'history')?.view
+  const hidden = views.filter(view=>!areas.some(area=>area.view.id===view.id))
 
   // A failed preference write must never prevent ordinary desk operations.
   function change(active: Node) {
@@ -136,11 +145,16 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog }: Pr
     setLayouts(next)
     void store.write(next).then(() => warn(undefined), () => warn(store.warning ?? '本次布局调整仅在当前窗口生效。'))
   }
-  async function saveLayouts(next: Layouts) {
-    // Explicit template operations only take effect after the full preference is saved.
-    await store.write(next)
+  async function saveLayouts(next: Layouts, options: ApplyLayout = {}) {
+    const { task, temporary } = options
+    if (task && (temporary || task.projectId !== taskWindows?.projectId))
+      throw new Error('该布局的辅助窗口属于其他项目。')
+    applyingTask.current = !!task
+    try {
+      if (!temporary) await store.write(next, task && taskWindows ? () => taskWindows.restore(task.slots) : undefined)
+    } finally { applyingTask.current = false }
     setLayouts(next)
-    warn(undefined)
+    if (!temporary) warn(undefined)
     if (next.active !== root) {
       focusAfterSwitch.current = true
       showTemplates(false)
@@ -151,11 +165,17 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog }: Pr
   }
   // Wait for React to remove the modal and reveal the manuscript, even on a slow frame.
   useLayoutEffect(() => {
-    if (!focusAfterSwitch.current || templates) return
+    if (!focusAfterSwitch.current || templates || blocked) return
     focusAfterSwitch.current = false
     if (!blocked && !document.querySelector('dialog[open]'))
       desk.current?.querySelector<HTMLTextAreaElement>('[data-kind=script] textarea')?.focus({ preventScroll: true })
   }, [templates, blocked])
+  useLayoutEffect(()=>{
+    const id=revealAfterFrame.current
+    if (!id || id!==solo) return
+    revealAfterFrame.current=undefined
+    desk.current?.querySelector<HTMLButtonElement>(`[data-pane="${CSS.escape(id)}"] .desk-label`)?.focus()
+  },[solo])
 
   function stopDrag() {
     const drag = gesture.current
@@ -180,7 +200,7 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog }: Pr
   useLayoutEffect(() => {
     stopDrag()
     show(undefined)
-    if (focus || blocked || previousReset.current !== resetKey) showTemplates(false)
+    if (focus || (blocked && !applyingTask.current) || previousReset.current !== resetKey) showTemplates(false)
     if (focus) maximize(undefined)
     if (previousReset.current !== resetKey) {
       previousReset.current = resetKey
@@ -251,9 +271,9 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog }: Pr
       })),
     })
   }
-  function split(area: Region, axis: Axis, ratio: number, before: boolean, id: string): Cue {
+  function split(area: Region, axis: Axis, ratio: number, before: boolean, id: string, kind=copyKind(area.view)): Cue {
     const { view, rect } = area
-    const copy = { id, kind: copyKind(view) }
+    const copy = { id, kind }
     const next = splitView(root, view, axis, ratio, before, copy, 'cut-' + id)
     if (solo || views.length >= maxViews || !fits(next, bounds)) {
       return { rect, label: solo ? '请先还原区域' : views.length >= maxViews ? '区域数已达上限' : '空间不足，请先扩大窗口' }
@@ -261,6 +281,45 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog }: Pr
     const target = arrange(next, width, height).areas.find(a => a.view.id === id)!
     return { rect: target.rect, label: (axis === 'x' ? '左右拆分 · ' : '上下拆分 · ') + names[copy.kind],
       accept: () => { change(next); active.current = copy.id } }
+  }
+  function dock(source:Region,target:Region,edge:Edge,id:string):Cue {
+    const next=dockView(root,source.view.id,target.view.id,edge.axis,edge.before,id)
+    if (solo || next===root || !fits(next,bounds)) return {rect:target.rect,label:'空间不足，请先扩大窗口'}
+    const placed=arrange(next,width,height).areas.find(area=>area.view.id===source.view.id)!
+    return {rect:placed.rect,label:'移动到「'+names[target.view.kind]+'」'+edge.label,
+      accept:()=>{change(next);active.current=source.view.id}}
+  }
+  function splitPicker(area:Region,x:number,y:number) {
+    const kinds=(Object.keys(names) as Pane[]).filter(kind=>kind!=='script')
+    show({title:'选择新面板',x,y,items:kinds.map(kind=>({label:names[kind],icon:icons[kind],run:()=>{
+      show({title:'选择拆分位置',x,y,items:edges.map(edge=>{
+        const candidate=split(area,edge.axis,.5,edge.before,uid(),kind)
+        return {label:'在'+edge.label+'打开',icon:edge.axis==='x'?'splitX':'splitY',disabled:!candidate.accept,
+          hint:candidate.accept?undefined:candidate.label,run:()=>candidate.accept?.()}
+      })})
+    }}))})
+  }
+  function paneLabel(view:View,pool:View[]) {
+    const same=pool.filter(item=>item.kind===view.kind)
+    return names[view.kind]+(same.length>1?' '+(same.indexOf(view)+1):'')
+  }
+  function movePicker(source:Region,x:number,y:number) {
+    const choices=areas.filter(area=>area.view.id!==source.view.id)
+    show({title:'选择停靠目标',x,y,items:choices.map(target=>({label:paneLabel(target.view,views),icon:icons[target.view.kind],run:()=>{
+      show({title:'选择停靠位置',x,y,items:edges.map(edge=>{
+        const candidate=dock(source,target,edge,uid())
+        return {label:edge.label,icon:edge.axis==='x'?'splitX':'splitY',disabled:!candidate.accept,
+          hint:candidate.accept?undefined:candidate.label,run:()=>candidate.accept?.()}
+      })})
+    }}))})
+  }
+  function shelf(x:number,y:number) {
+    show({title:'收纳区域',x,y,items:hidden.map(view=>({label:paneLabel(view,views),icon:icons[view.kind],run:()=>{
+      revealAfterFrame.current=view.id
+      hovered.current=''
+      active.current=view.id
+      maximize(view.id)
+    }}))})
   }
   function join(a: Region, b: Region): Cue {
     const [keep, discard] = b.view.kind === 'script' ? [b, a] : [a, b]
@@ -286,6 +345,8 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog }: Pr
         hint: cue.accept ? names[copyKind(view)] : cue.label, icon: axis === 'x' ? 'splitX' : 'splitY',
         disabled: !cue.accept, run: () => cue.accept?.() })
     }
+    items.push({label:'拆分并选择面板',icon:'panels',disabled:!!solo || views.length>=maxViews,run:()=>splitPicker(area,x,y)})
+    items.push({label:'移动区域',icon:'grip',disabled:!!solo || areas.length<2,run:()=>movePicker(area,x,y)})
     const neighbors = areas.filter(a => adjacent(rect, a.rect))
     neighbors.forEach((other, index) => {
       const r = other.rect
@@ -355,6 +416,24 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog }: Pr
       const nextCue = preview(next)
       if (finish) nextCue?.accept?.()
       else mark(nextCue)
+    })
+  }
+  function dragPane(event:ReactPointerEvent<HTMLElement>,source:Region) {
+    const frame=desk.current!.getBoundingClientRect()
+    const id=uid()
+    const x0=event.clientX,y0=event.clientY
+    drag(event,(next,finish)=>{
+      const x=next.clientX-frame.left,y=next.clientY-frame.top
+      const target=Math.max(Math.abs(next.clientX-x0),Math.abs(next.clientY-y0))>=12
+        ? areas.find(area=>area.view.id!==source.view.id && contains(area.rect,x,y)) : undefined
+      let proposal:Cue|undefined
+      if (target) {
+        const dx=(x-target.rect.x)/target.rect.width,dy=(y-target.rect.y)/target.rect.height
+        const distances=[dx,1-dx,dy,1-dy]
+        proposal=dock(source,target,edges[distances.indexOf(Math.min(...distances))],id)
+      }
+      if (finish) proposal?.accept?.()
+      else mark(proposal)
     })
   }
 
@@ -458,6 +537,15 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog }: Pr
             disabled={blocked} onClick={() => showTemplates(true)}>
             <Icon name={warning ? 'warning' : 'panels'} size={15}/>
           </button>}
+          {kind==='script' && !focus && !solo && hidden.length>0 && <button type="button" className="tool desk-shelf"
+            aria-label="收纳区域" title="查看窗口缩小时收纳的区域" aria-haspopup="menu" disabled={blocked} onClick={event=>{
+              const rect=event.currentTarget.getBoundingClientRect();shelf(rect.left,rect.bottom+3)
+            }}><Icon name="layers" size={15}/></button>}
+          {area && !focus && !solo && areas.length>1 && <button type="button" className="tool desk-grip"
+            aria-label={'拖动'+paneLabel(view,views)+'区域'} title="拖放到目标边缘 · 键盘激活以选择位置"
+            disabled={blocked} onPointerDown={event=>dragPane(event,area)} onClick={event=>{
+              if (event.detail===0) {const rect=event.currentTarget.getBoundingClientRect(); movePicker(area,rect.left,rect.bottom+3)}
+            }}><Icon name="grip" size={14}/></button>}
           <div className="desk-tools">{render(kind, id, true)}</div>
           {solo && !focus && <button type="button" disabled={blocked} className="desk-restore"
             title="还原区域 · Ctrl+Space" aria-label="还原区域" onClick={() => toggle(id)}><Icon name="unfocus"/></button>}
@@ -472,6 +560,7 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog }: Pr
     {cue && <div className="desk-cue" data-join={cue.join} style={box(cue.rect)}><span>{cue.label}</span></div>}
     {popup && <DeskPopup popup={popup} close={() => show(undefined)}/>}
     {templates && <LayoutTemplateDialog layouts={layouts} bounds={bounds} warning={warning}
+      readError={!!store.warning} taskWindows={taskWindows}
       save={saveLayouts} close={() => showTemplates(false)}/>}
   </main>
 }
