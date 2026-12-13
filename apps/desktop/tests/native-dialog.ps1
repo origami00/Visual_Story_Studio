@@ -6,6 +6,9 @@ param(
     [switch]$AwaitInput,
     [string]$Folder,
     [string]$Title,
+    [ValidateRange(1,65535)][int]$DebugPort,
+    [long]$ExpectedWindow,
+    [long]$ExpectedStartTicks,
     [ValidateRange(1,300)][int]$TimeoutSeconds = 40
 )
 
@@ -31,7 +34,55 @@ function Get-TestFolder([string]$Path) {
     return $dir.FullName.TrimEnd('\')
 }
 
+function Get-ExerciseProfile {
+    $local = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+    $profile = Join-Path $local ('com.visualstorystudio.desktop.development\writer-v1\exercises\' + $Exercise.ToString('D'))
+    $bindings = Get-TestFolder (Join-Path $profile 'bindings')
+    $webview = Get-TestFolder (Join-Path $profile 'webview')
+    if ([IO.Directory]::GetFileSystemEntries($bindings).Count -ne 0) {
+        Stop-DialogTest 'exercise bindings are not empty'
+    }
+    return $webview
+}
+
+function Get-WebviewProof([string]$Root, [string]$NativeWebview) {
+    $listener = @(Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort $DebugPort -State Listen)
+    if ($listener.Count -ne 1 -or $listener[0].OwningProcess -le 0) {
+        Stop-DialogTest 'expected unique loopback listener'
+    }
+    $webPid = $listener[0].OwningProcess
+    $web = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$webPid"
+    if (!$web -or $web.Name -ne 'msedgewebview2.exe' -or
+        $web.CommandLine -notmatch '(?:^|\s)"?--webview-exe-name=vss-desktop-dev\.exe"?(?:\s|$)') {
+        Stop-DialogTest 'loopback listener is not the embedded WebView2 browser'
+    }
+    $pattern = '(?:^|\s)(?:"--user-data-dir=([^"]+)"|--user-data-dir="([^"]+)"|--user-data-dir=([^\s"]+))(?=\s|$)'
+    $dir = [regex]::Match($web.CommandLine, $pattern, [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if (!$dir.Success) { Stop-DialogTest 'missing WebView2 user-data directory' }
+    $path = [VssDialog]::LongPath((Get-TestFolder (($dir.Groups[1..3] | Where-Object Success | Select-Object -First 1).Value)))
+    $source = $null
+    foreach ($known in @(
+        @{ Path = (Join-Path $Root 'isolated-webview'); Kind = 'test-root' },
+        @{ Path = $NativeWebview; Kind = 'exercise-profile' }
+    )) {
+        if (![IO.Directory]::Exists($known.Path)) { continue }
+        $prefix = [VssDialog]::LongPath($known.Path)
+        if ([string]::Equals($path, $prefix, [StringComparison]::OrdinalIgnoreCase) -or
+            $path.StartsWith("$prefix\", [StringComparison]::OrdinalIgnoreCase)) {
+            $source = $known.Kind
+            break
+        }
+    }
+    if (!$source) { Stop-DialogTest 'WebView2 user data are outside exercise directories' }
+    return ("WEBVIEW {0} {1} {2}" -f $webPid, $DebugPort, $source)
+}
+
 try {
+    $expectedClose = $PSBoundParameters.ContainsKey('ExpectedWindow') -or $PSBoundParameters.ContainsKey('ExpectedStartTicks')
+    if (($expectedClose -and ($Action -ne 'close' -or $ExpectedWindow -le 0 -or $ExpectedStartTicks -le 0)) -or
+        ($DebugPort -and $Action -ne 'identify')) {
+        Stop-DialogTest 'unexpected native identity arguments'
+    }
     if ($Action -eq 'folder') {
         $stage = 'synthetic folder validation'
         $root = Get-TestFolder $env:VSS_NATIVE_TEST_ROOT
@@ -50,7 +101,7 @@ try {
     if (!$target -or $target.CommandLine -notmatch ('(?:^|\s)"?--exercise=' + $Exercise.ToString('D') + '"?(?:\s|$)')) {
         Stop-DialogTest 'not the isolated exercise process'
     }
-    if ($Action -eq 'identify') {
+    if ($Action -eq 'identify' -or $expectedClose) {
         $root = Get-TestFolder $env:VSS_NATIVE_TEST_ROOT
         if ([IO.Path]::GetFileName($root) -ne ('vss-writing-' + $Exercise.ToString('D')) -or
             $app.Path -ne $env:VSS_TEST_EXE -or $target.ExecutablePath -ne $app.Path -or
@@ -65,6 +116,8 @@ using System.Text;
 using System.Runtime.InteropServices;
 public static class VssDialog {
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern uint GetLongPathName(string path, StringBuilder output, uint size);
     delegate bool Visit(IntPtr h, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumThreadWindows(uint tid, Visit visit, IntPtr data);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -86,6 +139,27 @@ public static class VssDialog {
     }
     public static bool Close(IntPtr h, uint pid) {
         return Owned(h, pid) && PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); // WM_CLOSE
+    }
+    public static string LongPath(string path) {
+        var output = new StringBuilder(32768);
+        var length = GetLongPathName(path, output, (uint)output.Capacity);
+        if (length == 0 || length >= output.Capacity) throw new InvalidOperationException();
+        return output.ToString().TrimEnd('\\');
+    }
+    public static bool MainTitle(IntPtr window, uint pid, string title) {
+        if (!Owned(window, pid) || GetWindow(window, 4) != IntPtr.Zero) return false;
+        var text = new StringBuilder(512);
+        GetWindowText(window, text, text.Capacity);
+        return text.ToString() == title;
+    }
+    public static IntPtr MainFromThread(uint tid, uint pid, string title) {
+        var result = IntPtr.Zero;
+        EnumThreadWindows(tid, delegate(IntPtr window, IntPtr ignored) {
+            if (!MainTitle(window, pid, title)) return true;
+            result = window;
+            return false;
+        }, IntPtr.Zero);
+        return result;
     }
     // Some Windows hosts expose all three standard controls as UIA Panes,
     // without Value or Invoke patterns. Only accept the direct shell controls.
@@ -131,10 +205,20 @@ public static class VssDialog {
 }
 '@
     $stage = 'main window'
+    $webviewSmoke = $DebugPort -or $expectedClose
+    $mainTitle = 'vss  ·  写作工作台  ·  创作工作区开发版'
     do {
         $app.Refresh()
         if ($app.HasExited) { Stop-DialogTest 'process exited' }
         $main = $app.MainWindowHandle
+        if ($webviewSmoke) {
+            if ([VssDialog]::MainTitle($main, $AppPid, $mainTitle)) { break }
+            $main = [IntPtr]::Zero
+            foreach ($thread in $app.Threads) {
+                $main = [VssDialog]::MainFromThread($thread.Id, $AppPid, $mainTitle)
+                if ($main -ne [IntPtr]::Zero) { break }
+            }
+        }
         if ([VssDialog]::Owned($main, $AppPid)) { break }
         Start-Sleep -Milliseconds 100
     } while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds)
@@ -142,11 +226,22 @@ public static class VssDialog {
 
     if ($Action -eq 'identify') {
         if ($app.HasExited) { Stop-DialogTest 'unexpected exit' }
+        if ($DebugPort) {
+            $stage = 'isolated WebView2'
+            $profile = Get-ExerciseProfile
+            Write-Output (Get-WebviewProof $root $profile)
+        }
         Write-Output ("FIXTURE {0} {1} {2} {3}" -f $AppPid, $main.ToInt64(), [VssDialog]::GetDpiForWindow($main), $app.StartTime.ToUniversalTime().Ticks)
         exit 0
     }
     if ($Action -eq 'close') {
         $stage = 'WM_CLOSE'
+        if ($expectedClose) {
+            if ($main.ToInt64() -ne $ExpectedWindow -or $app.StartTime.ToUniversalTime().Ticks -ne $ExpectedStartTicks) {
+                Stop-DialogTest 'window or process start identity changed'
+            }
+            Get-ExerciseProfile | Out-Null
+        }
         if ($AwaitInput) {
             [Console]::Out.WriteLine('ARMED')
             [Console]::Out.Flush()
