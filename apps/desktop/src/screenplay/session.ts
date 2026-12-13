@@ -299,7 +299,13 @@ export class ScriptSession {
       validate(lines)
       const submitted = structuredClone(lines)
       let draft = this.normalize(submitted)
-      this.verify(draft)
+      try { this.verify(draft) }
+      catch (error) {
+        if (!this.unresolved || !(error instanceof ScriptSessionError) || error.code !== 'INVALID_CHARACTER') throw error
+        await this.resolve(this.unresolved, 'check')
+        draft = this.normalize(submitted)
+        this.verify(draft)
+      }
       if (this.unresolved) {
         // Never replay an abandoned draft after the author edits or undoes it.
         const retry = same(this.unresolved.lines, draft)
@@ -311,7 +317,12 @@ export class ScriptSession {
       if (same(this.saved, draft)) return
       if(this.host.stageDraft){
         this.preparingKeys=new Set(draft.map(line=>line.key))
-        try {await this.queueDraft(draft)} catch {this.abandonLines(draft);fail('CHECKPOINT_FAILED')}
+        try { await this.queueDraft(draft) }
+        catch (error) {
+          this.abandonLines(draft)
+          const reason = error instanceof Error ? error.message : error
+          fail(reason === 'INVALID_CHARACTER' ? 'INVALID_CHARACTER' : 'CHECKPOINT_FAILED')
+        }
       }
       if (this.version >= Number.MAX_SAFE_INTEGER) fail('REVISION_CONFLICT')
       const commandId = this.newKey()
@@ -347,7 +358,8 @@ export class ScriptSession {
       const reason = error instanceof Error ? error.message : error
       const conflict = reason === 'REVISION_CONFLICT' || reason === 'IDEMPOTENCY_KEY_REUSED'
       const denied = reason === 'COMMAND_PERMISSION_DENIED'
-      const refused = denied || reason === 'PROJECT_BUSY' || reason === 'MIGRATION_SQL_FAILED' ||
+      const invalidCast = reason === 'INVALID_CHARACTER'
+      const refused = denied || invalidCast || reason === 'PROJECT_BUSY' || reason === 'MIGRATION_SQL_FAILED' ||
         reason === 'COMMAND_INVALID' || reason === 'TARGET_NOT_FOUND'
       // A rejection on retry cannot establish that the first write failed.
       if (mode === 'write' && refused) this.notCommitted(request)
@@ -357,6 +369,7 @@ export class ScriptSession {
         fail(reason)
       }
       if (denied) fail('COMMAND_PERMISSION_DENIED')
+      if (invalidCast && mode === 'write') fail('INVALID_CHARACTER')
       if (mode === 'check') fail('RECEIPT_UNAVAILABLE')
       fail(this.pending ? 'COMMIT_UNKNOWN' : 'SAVE_FAILED')
     }
