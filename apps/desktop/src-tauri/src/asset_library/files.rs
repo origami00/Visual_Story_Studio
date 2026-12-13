@@ -20,6 +20,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 
 pub(crate) struct Selected {
+    pub(super) recovered: bool,
     parent: FolderGuard,
     path: PathBuf,
     file: File,
@@ -75,6 +76,7 @@ impl Selected {
             return Err(UNAVAILABLE.into());
         }
         Ok(Self {
+            recovered: false,
             parent,
             path,
             file,
@@ -99,6 +101,7 @@ impl Selected {
         }
         let media = media::identify(&prefix);
         Ok(Input {
+            recovered: self.recovered,
             name: self.name.clone(),
             size,
             sha256,
@@ -135,15 +138,37 @@ impl Selected {
             .access_mode(0x4001_0000)
             .open(stage)
             .map_err(|_| UNAVAILABLE)?;
-        let (size, hash, _) = stream(self.reader()?, Some(&mut file), 0)?;
-        require_match(physical, size, &hash)?;
-        file.sync_all().map_err(|_| UNAVAILABLE)?;
-        assets.verify()?;
-        data.verify()?;
-        self.parent.verify()?;
-        rename_owned(&file, &path)?;
+        let staged = (|| {
+            let (size, hash, _) = stream(self.reader()?, Some(&mut file), 0)?;
+            require_match(physical, size, &hash)?;
+            file.sync_all().map_err(|_| UNAVAILABLE)?;
+            assets.verify()?;
+            data.verify()?;
+            self.parent.verify()?;
+            Ok::<_, String>(())
+        })();
+        let published = staged.and_then(|()| rename_owned(&file, &path));
+        if let Err(reason) = published {
+            // Cleanup targets the owned stage handle. A concurrently created
+            // destination may satisfy this import only if all its bytes match.
+            let delete: u8 = 1;
+            // SAFETY: the live stage handle has DELETE access and remains exclusive.
+            unsafe {
+                SetFileInformationByHandle(
+                    file.as_raw_handle(),
+                    4,
+                    (&delete as *const u8).cast(),
+                    1,
+                );
+            }
+            drop(file);
+            if path.try_exists().unwrap_or(false) {
+                return verify(root, physical);
+            }
+            return Err(reason);
+        }
         drop(file);
-        verify(root, physical)
+        Ok(())
     }
 }
 
@@ -212,12 +237,20 @@ fn recorded(root: &FolderGuard, physical: &Physical) -> Result<(File, FolderGuar
     Ok((file, parent))
 }
 
-pub(super) fn verify(root: &FolderGuard, physical: &Physical) -> Result<(), String> {
+pub(super) fn verify_pinned(
+    root: &FolderGuard,
+    physical: &Physical,
+) -> Result<(File, FolderGuard), String> {
     let (file, parent) = recorded(root, physical)?;
-    let (size, hash, _) = stream(file, None, 0)?;
+    let (size, hash, _) = stream(file.try_clone().map_err(|_| UNAVAILABLE)?, None, 0)?;
     require_match(physical, size, &hash)?;
     parent.verify()?;
-    root.verify()
+    root.verify()?;
+    Ok((file, parent))
+}
+
+pub(super) fn verify(root: &FolderGuard, physical: &Physical) -> Result<(), String> {
+    verify_pinned(root, physical).map(drop)
 }
 
 pub(super) fn image(
