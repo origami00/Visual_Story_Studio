@@ -91,6 +91,8 @@ export async function runStudio(test) {
     browser=await chromium.launch({headless:true,executablePath:chromiumExecutable()})
     const page=await browser.newPage({viewport:{width:1216,height:764}})
     page.setDefaultTimeout(8000)
+    // Vite compiles lazy imports on the first navigation of a cold CI worker.
+    page.setDefaultNavigationTimeout(45000)
     page.on('pageerror',err=>errors.push(err.message))
     await page.route('**/*',route=>route.request().url().startsWith(url)?route.continue():route.abort())
     await page.exposeFunction('testCommand',async(command,args)=>{
