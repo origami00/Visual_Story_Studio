@@ -150,7 +150,7 @@ pub(super) fn cue_parts(raw: &str) -> (&str, Option<&str>, &'static str) {
         };
         name = name[..index].trim_end();
         delivery = if kind == "dialogue" {
-            nonempty(suffix).map(|_| suffix)
+            Some(suffix)
         } else {
             find_suffix(name).and_then(|inner| {
                 let result = strip_parenthetical(&name[inner..]);

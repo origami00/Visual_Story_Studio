@@ -12,4 +12,11 @@
     <Paragraph Type="General"><Text>桥上的灯</Text></Paragraph>
     <Paragraph Type="General"><Text>合成作者</Text></Paragraph>
   </Content></TitlePage>
+  <HeaderAndFooter FooterFirstPage="No" FooterVisible="No" HeaderFirstPage="No" HeaderVisible="Yes" StartingPage="1">
+    <Header><Paragraph Alignment="Right"><DynamicLabel Type="Page #"/></Paragraph></Header><Footer/>
+  </HeaderAndFooter>
+  <PageLayout BackgroundColor="#FFFFFFFFFFFF" LeftMargin="108.0" RightMargin="72.0" DocumentLeading="Normal"/>
+  <ElementSettings Type="Action">
+    <FontSpec Font="Courier" Size="12" AdornmentStyle="0"/><ParagraphSpec Alignment="Left" SpaceBefore="12"/>
+  </ElementSettings>
 </FinalDraft>

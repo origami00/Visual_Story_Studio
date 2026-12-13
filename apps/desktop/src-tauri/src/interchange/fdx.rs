@@ -89,19 +89,13 @@ fn xml(source: &str, warnings: &mut BTreeSet<&'static str>) -> Result<Node, Stri
                 }
             }
             Event::CData(content) => {
-                let active = stack
-                    .last_mut()
-                    .filter(|entry| entry.name == "Text")
-                    .ok_or(UNSUPPORTED)?;
+                let active = stack.last_mut().ok_or(UNSUPPORTED)?;
                 active
                     .text
                     .push_str(&content.xml_content(XmlVersion::Implicit1_0));
             }
             Event::GeneralRef(reference) => {
-                let active = stack
-                    .last_mut()
-                    .filter(|entry| entry.name == "Text")
-                    .ok_or(UNSUPPORTED)?;
+                let active = stack.last_mut().ok_or(UNSUPPORTED)?;
                 let ch = if let Some(numeric) = reference.resolve_char_ref().map_err(|_| INVALID)? {
                     numeric
                 } else {
@@ -167,6 +161,7 @@ fn body_paragraph(
             "SpaceBefore",
             "SpaceAfter",
             "Spacing",
+            "FirstIndent",
             "KeepWithNext",
             "Color",
             "Background",
@@ -177,17 +172,8 @@ fn body_paragraph(
     )?;
     let mut text = String::new();
     for child in &paragraph.children {
-        if child.name == "SceneProperties"
-            && child.text.trim().is_empty()
-            && child.children.is_empty()
-        {
-            attributes(
-                child,
-                &[],
-                &["Title", "Summary", "Color", "Length", "Page"],
-                warnings,
-            )?;
-            warnings.insert(LAYOUT);
+        if matches!(child.name.as_str(), "SceneProperties" | "ScriptNote") {
+            metadata(child, warnings)?;
             continue;
         }
         if child.name != "Text" || !child.children.is_empty() {
@@ -206,6 +192,10 @@ fn body_paragraph(
                 "AdornmentStyle",
                 "Highlight",
                 "Behavior",
+                "AllCaps",
+                "CharacterStyle",
+                "TagNumber",
+                "TagNumbers",
             ],
             warnings,
         )?;
@@ -277,6 +267,17 @@ fn metadata(entry: &Node, warnings: &mut BTreeSet<&'static str>) -> Result<(), S
         "Paragraph",
         "Content",
         "SceneProperties",
+        "SceneArcBeats",
+        "SceneArcBeat",
+        "CharacterArcBeats",
+        "CharacterArcBeat",
+        "ScriptNotes",
+        "ScriptNote",
+        "DynamicLabel",
+        "ParagraphSpacing",
+        "ScriptSettings",
+        "Cast",
+        "CastMember",
     ];
     const ATTRS: &[&str] = &[
         "Type",
@@ -316,6 +317,41 @@ fn metadata(entry: &Node, warnings: &mut BTreeSet<&'static str>) -> Result<(), S
         "Version",
         "FirstPage",
         "Page",
+        "Title",
+        "Summary",
+        "Synopsis",
+        "Length",
+        "AdornmentStyle",
+        "BackgroundColor",
+        "BottomMargin",
+        "LeftMargin",
+        "RightMargin",
+        "TopMargin",
+        "HeaderMargin",
+        "FooterMargin",
+        "BreakDialogueAndActionAtSentences",
+        "DocumentLeading",
+        "StartingPage",
+        "StartPage",
+        "FooterFirstPage",
+        "FooterVisible",
+        "HeaderFirstPage",
+        "HeaderVisible",
+        "FirstIndent",
+        "LeftIndent",
+        "RightIndent",
+        "BottomOfPageContinue",
+        "TopOfPageContinue",
+        "SceneContinued",
+        "DialogueContinued",
+        "SceneContinuedTop",
+        "SceneContinuedBottom",
+        "ShowSceneContinued",
+        "ShowDialogueContinued",
+        "ShowMores",
+        "AllCaps",
+        "CharacterStyle",
+        "RevisionID",
     ];
     if !KNOWN.contains(&entry.name.as_str())
         || entry.attrs.keys().any(|key| !ATTRS.contains(&key.as_str()))
@@ -325,7 +361,13 @@ fn metadata(entry: &Node, warnings: &mut BTreeSet<&'static str>) -> Result<(), S
     for child in &entry.children {
         metadata(child, warnings)?;
     }
-    warnings.insert(LAYOUT);
+    warnings.insert(
+        if matches!(entry.name.as_str(), "ScriptNote" | "ScriptNotes") {
+            NOTE
+        } else {
+            LAYOUT
+        },
+    );
     Ok(())
 }
 
@@ -363,9 +405,8 @@ pub(super) fn parse(source: &str, warnings: &mut BTreeSet<&'static str>) -> Pars
                 title = title_page(&child, warnings)?;
             }
             "PageLayout" | "HeaderAndFooter" | "ElementSettings" | "SmartType"
-            | "MoresAndContinueds" | "SpellCheck" | "Revisions" | "TagData" => {
-                metadata(&child, warnings)?
-            }
+            | "MoresAndContinueds" | "SpellCheck" | "Revisions" | "TagData" | "ScriptNotes"
+            | "ScriptSettings" | "Cast" => metadata(&child, warnings)?,
             _ => return Err(UNSUPPORTED.into()),
         }
     }
