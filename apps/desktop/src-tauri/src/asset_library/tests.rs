@@ -558,3 +558,71 @@ fn verified_image_handle_remains_pinned_until_its_consumer_finishes() {
     drop(hold);
     assert!(std::fs::OpenOptions::new().write(true).open(path).is_ok());
 }
+
+#[test]
+fn audio_preview_checks_sealed_version_revision_and_recorded_bytes() {
+    let (mut db, project) = crate::studio_tests::migrated_memory();
+    let actor = ids::new_id().unwrap();
+    let work = save::create_work(
+        &mut db,
+        &project,
+        &actor,
+        "合成配乐",
+        &ids::new_id().unwrap(),
+    )
+    .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("data")).unwrap();
+    let mut picker = fixture::Picker::playback();
+    let mut import = |asset_id: Option<String>, expected_revision: i64| {
+        let selection = picker.choose().unwrap();
+        let request = ImportRequest {
+            project_id: project.clone(),
+            document_id: work.document_id.clone(),
+            expected_revision,
+            command_id: ids::new_id().unwrap(),
+            token: selection["token"].as_str().unwrap().into(),
+            asset_id,
+        };
+        picker
+            .import(&mut db, root.path(), &actor, &request)
+            .unwrap()
+    };
+    let first = import(None, 0);
+    let asset = first.selected_asset_id.unwrap();
+    let version_id = first.selected_version_id.unwrap();
+    let second = import(Some(asset.clone()), 1);
+    assert_ne!(
+        second.selected_version_id.as_deref(),
+        Some(version_id.as_str())
+    );
+    let request: PlaybackRequest = serde_json::from_value(json!({
+        "projectId":project,"assetId":asset,"versionId":version_id,"libraryRevision":2,
+    }))
+    .unwrap();
+    let selected = fixture::playback(&db, root.path(), &project, &request).unwrap();
+    let evidence = serde_json::to_value(selected).unwrap();
+    assert_eq!(evidence["versionId"], version_id);
+    assert_eq!(evidence["durationMs"], 2000);
+    let stale: PlaybackRequest = serde_json::from_value(json!({
+        "projectId":project,"assetId":asset,"versionId":version_id,"libraryRevision":1,
+    }))
+    .unwrap();
+    assert_eq!(
+        fixture::playback(&db, root.path(), &project, &stale)
+            .err()
+            .as_deref(),
+        Some("REVISION_CONFLICT")
+    );
+    let (_, source) = storage::resolve(&db, &project, &asset, Some(&version_id)).unwrap();
+    let file = root.path().join(source.relative);
+    let mut changed = std::fs::read(&file).unwrap();
+    *changed.last_mut().unwrap() ^= 1;
+    std::fs::write(file, changed).unwrap();
+    assert_eq!(
+        fixture::playback(&db, root.path(), &project, &request)
+            .err()
+            .as_deref(),
+        Some(CHANGED)
+    );
+}
