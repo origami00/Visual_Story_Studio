@@ -79,9 +79,18 @@ pub(super) fn graph(db: &Connection, project: &str, work: &str) -> Result<Graph,
             WHERE project_id=?1 AND deleted_at IS NULL ORDER BY name,id",[project])?,
         timelines:rows(db,"SELECT json_object('id',id,'worldId',world_id,'name',name) FROM timelines
             WHERE project_id=?1 AND deleted_at IS NULL ORDER BY name,id",[project])?,
-        event_times:rows(db,"SELECT json_object('id',id,'eventId',event_id,'timelineId',timeline_id,
-            'localTimeLabel',local_time_label) FROM event_times WHERE project_id=?1 AND deleted_at IS NULL
-            ORDER BY created_at,id",[project])?,
+        event_times:rows(db,"SELECT json_object('id',p.id,'eventId',p.event_id,'timelineId',p.timeline_id,
+            'localTimeLabel',p.local_time_label,'precision',p.time_precision,'calendarName',c.name,
+            'start',CASE WHEN json_extract(p.start_value_json,'$.schemaVersion')=1
+                AND json_type(p.start_value_json,'$.tick')='integer'
+                AND json_extract(p.start_value_json,'$.tick') BETWEEN -9007199254740991 AND 9007199254740991
+                THEN json_extract(p.start_value_json,'$.tick') END,
+            'end',CASE WHEN json_extract(p.end_value_json,'$.schemaVersion')=1
+                AND json_type(p.end_value_json,'$.tick')='integer'
+                AND json_extract(p.end_value_json,'$.tick') BETWEEN -9007199254740991 AND 9007199254740991
+                THEN json_extract(p.end_value_json,'$.tick') END)
+            FROM event_times p LEFT JOIN calendars c ON c.id=p.calendar_id AND c.project_id=p.project_id
+            WHERE p.project_id=?1 AND p.deleted_at IS NULL ORDER BY p.created_at,p.id",[project])?,
         transfers:rows(db,"SELECT json_object('id',id,'triggerEventId',trigger_event_id,
             'sourceTimelineId',source_timeline_id,'targetTimelineId',target_timeline_id,
             'sourceEventTimeId',source_event_time_id,'targetEventTimeId',target_event_time_id,
