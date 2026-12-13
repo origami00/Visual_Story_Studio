@@ -11,7 +11,11 @@ export interface SearchNavigationTarget {
   revision:number; sha256:string; uri:string
   selection:{field:string;start:number;end:number;text:string}|null
 }
-export interface SearchReference {id:string;relation:string;title:string;context:string;target:SearchNavigationTarget}
+export interface WorkRelationEvidence {id:string;revision:number;sourceWorkId:string;targetWorkId:string}
+export interface SearchReference {
+  id:string;relation:string;title:string;context:string;target:SearchNavigationTarget
+  workRelation?:WorkRelationEvidence
+}
 /**
  * The host applies its normal save/IME barrier, then checks the target's identity
  * and expected revision before showing it. UTF-16 spans refer to the LF view of
