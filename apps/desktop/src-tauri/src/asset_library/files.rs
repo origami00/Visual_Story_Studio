@@ -274,3 +274,54 @@ fn rename_owned(file: &File, destination: &Path) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picked_source_is_pinned_and_duplicate_deposit_never_overwrites() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("合成项目");
+        fs::create_dir_all(root.join("data")).unwrap();
+        let source = temp.path().join("合成原件.bin");
+        fs::write(&source, b"original bytes").unwrap();
+        let selected = Selected::open(source.clone()).unwrap();
+        assert!(fs::write(&source, b"replace").is_err());
+        let input = selected.inspect().unwrap();
+        let id = ids::new_id().unwrap();
+        let physical = Physical {
+            relative: format!("assets/{id}.bin"),
+            id,
+            kind: input.media.kind.into(),
+            mime: input.media.mime.into(),
+            size: input.size as i64,
+            sha256: input.sha256,
+        };
+        let root = FolderGuard::open(&root).unwrap();
+        selected.copy_to(&root, &physical).unwrap();
+        selected.copy_to(&root, &physical).unwrap();
+        assert_eq!(
+            fs::read(root.path().join(&physical.relative)).unwrap(),
+            b"original bytes"
+        );
+        fs::write(root.path().join(&physical.relative), b"changed bytes!").unwrap();
+        assert_eq!(selected.copy_to(&root, &physical).unwrap_err(), CHANGED);
+        assert_eq!(
+            fs::read(root.path().join(&physical.relative)).unwrap(),
+            b"changed bytes!"
+        );
+        assert_eq!(fs::read(source).unwrap(), b"original bytes");
+    }
+
+    #[test]
+    fn native_selection_refuses_hard_links() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("plain.bin");
+        let alias = temp.path().join("aliased.bin");
+        fs::write(&file, b"isolated").unwrap();
+        fs::hard_link(&file, &alias).unwrap();
+        assert!(Selected::open(alias).is_err());
+        assert_eq!(fs::read(file).unwrap(), b"isolated");
+    }
+}

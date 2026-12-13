@@ -212,8 +212,9 @@ fn verify_asset_entries(
     if schema < 5 {
         return Ok(());
     }
-    let files: std::collections::BTreeMap<_, _> = entries
+    let mut files: std::collections::BTreeMap<_, _> = entries
         .iter()
+        .filter(|entry| entry.path.starts_with("assets/"))
         .map(|entry| (entry.path.as_str(), entry))
         .collect();
     let mut statement = db
@@ -226,11 +227,14 @@ fn verify_asset_entries(
         let hash: String = asset.get(2).map_err(|_| INVALID)?;
         vss_migration_runner::windows_host::asset_path_components(&path).map_err(|_| INVALID)?;
         if !files
-            .get(path.as_str())
+            .remove(path.as_str())
             .is_some_and(|file| Some(file.bytes) == u64::try_from(size).ok() && file.sha256 == hash)
         {
             return Err("素材文件缺失或与数据库记录的大小、指纹不符，无法完成完整备份。".into());
         }
+    }
+    if !files.is_empty() {
+        return Err("素材目录含未登记文件，无法完成完整备份。请保留原文件并核对素材登记。".into());
     }
     Ok(())
 }
