@@ -1,4 +1,4 @@
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use rusqlite::Connection;
 
@@ -87,7 +87,54 @@ pub(crate) fn verify(db: &Connection, version: i64) -> Result<()> {
     Ok(())
 }
 
+// No user database, connection, identity or verification result is cached.
+// Build only the missing immutable catalogs. A concurrent upgrade may reuse
+// those catalog definitions but never the outcome of a project check.
+pub(crate) fn prepare_references(from: i64, through: i64) -> Result<()> {
+    static BUILD: Mutex<()> = Mutex::new(());
+    if from < 1 || from >= through || through > REFERENCE_COUNT as i64 {
+        return Err(MigrationError::new(
+            ErrorCode::MigrationGap,
+            "unexpected reference range",
+        ));
+    }
+    let entries = &REFERENCES[from as usize..through as usize];
+    if entries.iter().all(|entry| entry.get().is_some()) {
+        return Ok(());
+    }
+    let _single_builder = BUILD.lock().map_err(|_| {
+        MigrationError::new(
+            ErrorCode::MigrationSchemaMismatch,
+            "reference catalog builder was interrupted",
+        )
+    })?;
+    let Some(last) = entries.iter().rposition(|entry| entry.get().is_none()) else {
+        return Ok(());
+    };
+    replay_reference(from + last as i64 + 1, |db, version| {
+        if version > from {
+            let entry = &REFERENCES[version as usize - 1];
+            if entry.get().is_none() {
+                let value = schema(db)?;
+                // Another independent read may have initialized this entry.
+                let _ = entry.set(Ok(value));
+            }
+        }
+        Ok(())
+    })
+    .code(ErrorCode::MigrationSchemaMismatch)?;
+    Ok(())
+}
+
 fn reference_schema(version: i64) -> rusqlite::Result<Schema> {
+    let db = replay_reference(version, |_, _| Ok(()))?;
+    schema(&db)
+}
+
+fn replay_reference(
+    version: i64,
+    mut after_commit: impl FnMut(&Connection, i64) -> rusqlite::Result<()>,
+) -> rusqlite::Result<Connection> {
     let db = Connection::open_in_memory()?;
     db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;")?;
     for migration in lineage::scripts().take(version as usize) {
@@ -101,8 +148,9 @@ fn reference_schema(version: i64) -> rusqlite::Result<Schema> {
         }
         tx.execute_batch(migration.sql)?;
         tx.commit()?;
+        after_commit(&db, migration.version)?;
     }
-    schema(&db)
+    Ok(db)
 }
 
 fn schema(db: &Connection) -> rusqlite::Result<Schema> {
@@ -122,4 +170,78 @@ fn schema(db: &Connection) -> rusqlite::Result<Schema> {
             })
         })?
         .collect()
+}
+
+#[cfg(all(test, feature = "desktop-development-story"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn references_never_cache_a_project_verdict_or_accept_an_extra_or_changed_index() {
+        let last = REFERENCE_COUNT as i64;
+        prepare_references(4, last).unwrap();
+        let db = replay_reference(last, |_, _| Ok(())).unwrap();
+        verify(&db, last).unwrap();
+        db.execute_batch("CREATE INDEX vss_extra ON documents(work_id);")
+            .unwrap();
+        assert!(verify(&db, last).is_err());
+        db.execute_batch("DROP INDEX vss_extra;").unwrap();
+        verify(&db, last).unwrap();
+        db.execute_batch(
+            "DROP INDEX idx_board_items_story_node;
+             CREATE INDEX idx_board_items_story_node ON board_items(id);",
+        )
+        .unwrap();
+        assert!(verify(&db, last).is_err());
+        assert!(prepare_references(0, last).is_err());
+        assert!(prepare_references(4, last + 1).is_err());
+    }
+
+    #[test]
+    fn pending_references_match_separate_replays_at_each_version() {
+        let last = REFERENCE_COUNT as i64;
+        std::thread::scope(|scope| {
+            let other = scope.spawn(|| prepare_references(5, last - 1));
+            prepare_references(4, last).unwrap();
+            other.join().unwrap().unwrap();
+        });
+        for version in 5..=last {
+            let reference = REFERENCES[version as usize - 1]
+                .get()
+                .unwrap()
+                .as_ref()
+                .unwrap();
+            assert_eq!(
+                reference,
+                &reference_schema(version).unwrap(),
+                "schema {version}"
+            );
+        }
+    }
+
+    // Run alone in a clean process to compare exactly the same 005..MAX
+    // reference catalogs. Do not turn shared-runner wall time into an invariant.
+    #[test]
+    #[ignore = "isolated reference replay measurement"]
+    fn measure_cold_pending_references() {
+        let last = REFERENCE_COUNT as i64;
+        let start = std::time::Instant::now();
+        let original: Vec<_> = (5..=last).map(|v| reference_schema(v).unwrap()).collect();
+        let elapsed = start.elapsed();
+        assert!(REFERENCES.iter().all(|entry| entry.get().is_none()));
+        let start = std::time::Instant::now();
+        prepare_references(4, last).unwrap();
+        let together = start.elapsed();
+        for (index, expected) in original.iter().enumerate() {
+            assert_eq!(
+                expected,
+                REFERENCES[index + 4].get().unwrap().as_ref().unwrap()
+            );
+        }
+        eprintln!(
+            "matched {} reference catalogs; SQL scripts {} -> {last}; cold elapsed {elapsed:?} -> {together:?}",
+            original.len(),
+            (5..=last).sum::<i64>()
+        );
+    }
 }

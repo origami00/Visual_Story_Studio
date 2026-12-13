@@ -131,7 +131,7 @@ def source_metadata(root, expected_commit):
     current = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     require(is_hex(current, 40) and current == expected_commit, "The requested source SHA must match the checkout.")
     config = strict_json(read_regular(root / "apps/desktop/src-tauri/tauri.conf.json", MAX_JSON))
-    require(config.get("identifier") == APP_ID and config.get("productName") == "vss Development"
+    require(config.get("identifier") == APP_ID and config.get("productName") == "Visual Story Studio"
             and config.get("bundle", {}).get("active") is False, "Unexpected Tauri packaging identity.")
     version = config.get("version")
     version_tuple(version)
@@ -267,7 +267,13 @@ def build_candidate(output, commit, offline):
     run(pnpm + ["install", "--frozen-lockfile"] + (["--offline"] if offline else []))
     run(pnpm + ["run", "build"])
     with tempfile.TemporaryDirectory(prefix="vss-build-dev-") as work:
+        # Cargo can be configured to keep intermediate fingerprints and
+        # compiled packages elsewhere. Isolate both roots for this source.
+        for key in tuple(env):
+            if key.upper() in {"CARGO_BUILD_TARGET_DIR", "CARGO_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"}:
+                del env[key]
         env["CARGO_TARGET_DIR"] = work
+        env["CARGO_BUILD_BUILD_DIR"] = work
         run(["cargo", "build", "--manifest-path", "src-tauri/Cargo.toml", "--locked", "--release", "--target", TARGET]
             + (["--offline"] if offline else []))
         exe = Path(work) / TARGET / "release" / EXE

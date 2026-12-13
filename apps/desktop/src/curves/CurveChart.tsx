@@ -5,16 +5,18 @@ import { curveGeometry,curveNumber,sampleX } from './geometry'
 export interface ChartProps {definition:CurveDefinition;series:CurveSeries;analysis:CurveAnalysis;compare?:CurveSeries;comparison?:CurveAnalysis}
 interface Marker {nodeId:string;title:string;selected:boolean;lanes:boolean[]}
 const lanes=['呈现','出场','状态','弧光']
-export function CurveChart({definition,series,analysis,compare,comparison,markers,onMarker}:ChartProps & {markers?:Marker[];onMarker?:(nodeId:string)=>void}) {
+export function CurveChart({definition,series,analysis,compare,comparison,markers,onMarker,highlightNodeId}:ChartProps & {markers?:Marker[];onMarker?:(nodeId:string)=>void;highlightNodeId?:string}) {
   const title=useId(),description=useId()
   const lines=[{series,analysis,className:'primary'},...(compare&&comparison?[{series:compare,analysis:comparison,className:'comparison'}]:[])]
   return <figure className="curve-chart">
     <figcaption>{lines.map(line=><span key={line.series.id} className={line.className}>{line.series.name}</span>)}<small>{definition.name} · {curveNumber(definition.scaleMin)}—{curveNumber(definition.scaleMax)}</small></figcaption>
     <svg viewBox={markers?"0 0 700 360":"0 0 700 280"} role="img" aria-labelledby={`${title} ${description}`}>
       <title id={title}>{definition.name}走势：{lines.map(line=>line.series.name).join('与')}</title>
-      <desc id={description}>横轴为父节点直接子节点的叙事顺序。缺失评分和过期派生值留空，不补零、不跨缺口连线。人工锁定值以方框标出，关键转折点以菱形标出。{markers&&'下方四行按相同横轴标记呈现、出场、状态事实和作品弧光参照。可通过证据采样节点选择记录。'}</desc>
+      <desc id={description}>横轴为父节点直接子节点的叙事顺序。缺失评分和过期派生值留空，不补零、不跨缺口连线。人工锁定值以方框标出，关键转折点以菱形标出。{highlightNodeId&&'竖线按真实节点标记共同对读位置。'}{markers&&'下方四行按相同横轴标记呈现、出场、状态事实和作品弧光参照。可通过证据采样节点选择记录。'}</desc>
       {[0,.25,.5,.75,1].map(ratio=><g key={ratio}><line x1={55} y1={235-ratio*205} x2={645} y2={235-ratio*205} className="curve-grid"/>
         <text x={47} y={239-ratio*205} textAnchor="end">{curveNumber(definition.scaleMin*(1-ratio)+definition.scaleMax*ratio)}</text></g>)}
+      {highlightNodeId&&analysis.samples.some(s=>s.nodeId===highlightNodeId)&&<line data-curve-cursor={highlightNodeId} className="curve-evidence-guide"
+        x1={sampleX(analysis.samples.findIndex(s=>s.nodeId===highlightNodeId),analysis.samples.length)} x2={sampleX(analysis.samples.findIndex(s=>s.nodeId===highlightNodeId),analysis.samples.length)} y1={26} y2={245}/>}
       {markers?.map((m,i)=>m.selected&&<line className="curve-evidence-guide" key={m.nodeId}
         x1={sampleX(i,markers.length)} x2={sampleX(i,markers.length)} y1={26} y2={345}/>)}
       {lines.map(line=>{const geometry=curveGeometry(line.analysis,definition.scaleMin,definition.scaleMax);return <g key={line.series.id} className={line.className}>
@@ -35,6 +37,6 @@ export function CurveChart({definition,series,analysis,compare,comparison,marker
         </g>)}
       </g>}
     </svg>
-    <p>缺失值和过期派生值留空；比较限定同一父节点、同一指标。</p>
+    <p>缺失值和过期派生值留空；本图叠线限定同一父节点、同一指标，跨图保留各自量表。</p>
   </figure>
 }

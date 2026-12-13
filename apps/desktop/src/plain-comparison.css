@@ -1,0 +1,20 @@
+.hc-loading, .hc-originals {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  gap: .5rem;
+  overflow: auto;
+}
+.hc-loading { container: history-compare / inline-size }
+.hc-originals > [role=alert] { padding: .5rem .7rem; color: var(--ink); overflow-wrap: anywhere }
+.hc-originals > div + div { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; min-height: 10rem }
+.hc-original { min-height: 0; display: flex; flex-direction: column; padding: .5rem; border: 1px solid var(--rule); border-radius: .3rem }
+.hc-original header { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .3rem; overflow-wrap: anywhere }
+.hc-original header div { display: flex; align-items: center; font-size: .86rem; gap: .4rem }
+.hc-originals button { border: 1px solid var(--rule); padding: .2rem .5rem }
+.hc-original pre { flex: 1; margin: .5rem 0 0; overflow: auto; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text }
+@container history-compare (max-width: 520px) {
+  .hc-originals > div + div { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(9rem, 1fr)) }
+}

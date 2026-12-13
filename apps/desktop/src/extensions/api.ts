@@ -2,11 +2,11 @@ import {invoke} from '@tauri-apps/api/core'
 
 type Capability = 'readSavedChapter'
 export type Severity = 'advice' | 'warning'
-type Rule = {
+export type Rule = {
   id: string
   label: string
   severity: Severity
-} & ({kind: 'literal'; needle: string} | {kind: 'maxLineLength'; characters: number})
+} & ({kind: 'literal'; needle: string} | {kind: 'maxLineLength'; characters: number} | {kind:'terminology';preferred:string;variants:string[];matchMode:'literal'|'word'} | {kind:'pairedPunctuation';pairs:{open:string;close:string}[];acrossLines:boolean})
 
 export type Manifest = {
   contractVersion: number
@@ -48,6 +48,12 @@ export type ChapterContext = {
   documentRevision: number
 }
 export type Finding = {
+  id:string
+  start:number
+  end:number
+  text:string
+  message?:string
+  suggestion?:string
   ruleId: string
   label: string
   severity: Severity
@@ -58,9 +64,11 @@ export type Finding = {
 }
 export type Preview = Identity & ChapterContext & {
   chapterTitle: string
+  textSha256:string
   output: {kind: 'review'; findings: Finding[]; truncated: boolean} | {kind: 'formatted'; text: string}
 }
 
+export type ReviewLocation=ChapterContext&Identity&{textSha256:string;findingId:string;start:number;end:number;text:string}
 export const extensions = {
   list: () => invoke<Catalog>('extension_list'),
   inspect: () => invoke<Selection | null>('extension_inspect'),
@@ -80,7 +88,7 @@ export const extensions = {
 }
 
 const messages: Record<string, string> = {
-  EXTENSION_INVALID: '声明文件无效。请选择版本 1 的 .vss-extension.json 文件。',
+  EXTENSION_INVALID: '声明文件无效。请选择受支持版本 1 或 2 的 .vss-extension.json 文件。',
   EXTENSION_INCOMPATIBLE: '此扩展与当前 VSS 版本不兼容。',
   EXTENSION_SELECTION_EXPIRED: '文件选择已过期。请取消后重新选取。',
   EXTENSION_CONFLICT: '扩展列表已变化。请刷新后重新确认。',

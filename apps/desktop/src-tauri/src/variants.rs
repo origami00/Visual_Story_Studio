@@ -8,6 +8,9 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+mod primary_history;
+pub(crate) use primary_history::record_demotion;
+
 const INVALID: &str = "VARIANT_UNSUPPORTED";
 const CONFLICT: &str = "REVISION_CONFLICT";
 const BLOCK: &str = "vss.plain_text.v1";
@@ -337,14 +340,16 @@ fn history_rows(
     let mut result = vec![];
     while let Some(row) = rows.next().map_err(sql_error)? {
         let raw: String = row.get(3).map_err(sql_error)?;
+        let transaction: String = row.get(5).map_err(sql_error)?;
         if !crate::save::linked_history_transaction(
             db,
             project,
             "content_variant",
             id,
-            &row.get::<_, String>(5).map_err(sql_error)?,
+            &transaction,
         )? {
-            return Err("HISTORY_INVALID".into());
+            let version: String = row.get(0).map_err(sql_error)?;
+            primary_history::verify(db, project, work, id, &transaction, Some(&version))?;
         }
         let hash: String = row.get(4).map_err(sql_error)?;
         let value: Value = serde_json::from_str(&raw).map_err(|_| "HISTORY_INVALID")?;
@@ -669,6 +674,12 @@ pub(crate) fn primary(
         {
             return Err(CONFLICT.into());
         }
+        if let Some(previous) = &request.previous_primary_id {
+            let transaction:String=tx.query_row(
+                "SELECT transaction_id FROM command_receipts WHERE project_id=?1 AND environment_id='development' AND command_id=?2",
+                params![project,request.command_id],|r|r.get(0)).map_err(sql_error)?;
+            primary_history::verify(&tx, project, &request.work_id, previous, &transaction, None)?;
+        }
         tx.commit().map_err(sql_error)?;
         return Ok(before);
     }
@@ -704,12 +715,16 @@ pub(crate) fn primary(
     require_one(tx.execute("UPDATE story_nodes SET revision=revision+1,updated_at=max(updated_at,?1) WHERE id=?2 AND revision=?3",params![now,before.node_id,before.node_revision]))?;
     let after = get(&tx, project, &request.work_id, &before.id)?;
     capture(&tx, &after, command.transaction(), "manual", now)?;
+    let mut result = json!({"variant_id":after.id,"revision":after.revision});
+    if let Some(replaced) = &previous {
+        result["demotion"] = primary_history::receipt(&tx, command.transaction(), replaced)?;
+    }
     command.commit_variant(
         tx,
         &after.id,
         now,
         Effect {
-            result: json!({"variant_id":after.id,"revision":after.revision}),
+            result,
             forward: json!({"primary":after}),
             inverse: json!({"primary":previous}),
             group: ids::new_id()?,
@@ -769,3 +784,7 @@ pub(crate) fn check(
     tx.commit().map_err(sql_error)?;
     Ok(result)
 }
+
+#[cfg(test)]
+#[path = "variants_lineage_tests.rs"]
+mod lineage_tests;

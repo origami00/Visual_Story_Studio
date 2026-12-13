@@ -113,3 +113,9 @@
 .tl-order-audit ol { padding-left: 25px }
 .tl-order-audit ol li { margin-bottom: 10px }
 .tl-order-audit code { display: block; font-size: 11px; color: var(--soft) }
+.tl-scale-fields{display:grid;gap:.65rem;padding:.8rem;border:1px solid var(--rule);border-radius:6px;overflow-wrap:anywhere}
+.tl-scale-fields p{margin:0;line-height:1.55}
+.tl-scale-compare .tl-proof-toolbar label{flex:1 1 20rem;grid-template-columns:minmax(0,1fr)}
+.tl-scale-compare dl{display:flex;gap:.8rem 1.5rem;flex-wrap:wrap}
+.tl-scale-compare dt{font-size:.85rem}
+.tl-scale-compare dd{margin:.25rem 0;font-variant-numeric:tabular-nums;font-weight:600}

@@ -1,0 +1,16 @@
+{
+ "contractVersion":2,
+ "extensionId":"org.example.vss-author-review",
+ "version":"1.0.0",
+ "hostRequirement":">=0.1.0, <0.2.0",
+ "name":"作者术语与标点审阅",
+ "publisher":"VSS 合成测试",
+ "description":"仅审阅当前已授权保存章节，建议由作者判断；不会自动改写。",
+ "capabilities":["readSavedChapter"],
+ "action":{"kind":"review","rules":[
+  {"kind":"terminology","id":"ferry-term","label":"核对渡轮术语","preferred":"星际渡轮","variants":["渡轮","渡船"],"matchMode":"literal","severity":"advice"},
+  {"kind":"pairedPunctuation","id":"paired-marks","label":"核对成对标点","pairs":[{"open":"（","close":"）"},{"open":"【","close":"】"},{"open":"“","close":"”"}],"acrossLines":true,"severity":"advice"},
+  {"kind":"literal","id":"placeholder","label":"核对占位字样","needle":"待补","severity":"warning"},
+  {"kind":"maxLineLength","id":"long-line","label":"核对长行","characters":180,"severity":"advice"}
+ ]}
+}

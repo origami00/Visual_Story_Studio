@@ -394,6 +394,11 @@ impl MigrationRunner {
             feature = "desktop-development-006"
         )))]
         let candidate = false;
+        // Generate only trusted, synthetic reference catalogs in one pass.
+        // Every live schema is still read and compared inside its own transaction.
+        if candidate && ctx.is_product() && plan.pending.len() > 1 {
+            shape::prepare_references(state.version, limit)?;
+        }
         report.backup = Some(if candidate {
             #[cfg(all(
                 any(windows, test, feature = "desktop-service-tests"),

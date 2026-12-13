@@ -73,7 +73,7 @@ fn consent(message: &str) -> bool {
         MessageBoxW(
             None,
             &HSTRING::from(message),
-            &HSTRING::from("vss 开发版 · 终端业务请求"),
+            &HSTRING::from("vss · 终端业务请求"),
             MB_OKCANCEL | MB_DEFBUTTON2 | MB_ICONQUESTION | MB_SETFOREGROUND,
         ) == IDOK
     }

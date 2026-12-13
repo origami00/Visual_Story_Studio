@@ -464,6 +464,7 @@ fn put_calendar(
         )?;
     }
     validate_objects(db, &[&row.epoch, &row.units, &row.conversion])?;
+    super::scale::validate(db, &row.conversion)?;
     write(db,"INSERT INTO calendars(id,project_id,world_id,name,status,epoch_definition_json,unit_definition_json,conversion_rules_json,created_at,updated_at)
         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?9)
         ON CONFLICT(id) DO UPDATE SET world_id=excluded.world_id,name=excluded.name,status=excluded.status,

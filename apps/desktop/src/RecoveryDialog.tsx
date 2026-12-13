@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { HistoryCompare } from './HistoryCompare'
+import { DeferredComparison } from './DeferredComparison'
 import { Icon } from './Icons'
 import type { RecoveryDraft } from './historyApi'
 import { explain, type Chapter, type Work } from './native'
@@ -101,7 +101,7 @@ function DraftDialog({ draft, work, chapter, busy, onResolve, onLater }: Recover
         <div><dt>版本</dt><dd>草稿基线 {draft.baseRevision} · 当前磁盘 {work.revision}</dd></div>
       </dl>
       {!canRecover && <p className="recovery-conflict">草稿基线或章节状态与磁盘不匹配，无法直接恢复。你可以先将草稿另存为 TXT，或继续使用磁盘正文。</p>}
-      <HistoryCompare left={chapter.text} right={draft.text} leftLabel="当前磁盘正文" rightLabel="待恢复草稿全文" />
+      <DeferredComparison left={chapter.text} right={draft.text} leftLabel="当前磁盘正文" rightLabel="待恢复草稿全文" />
     </div>
     <div className="recovery-controls">
       {error && <p className="form-error" role="alert">{error}</p>}

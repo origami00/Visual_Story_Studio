@@ -13,7 +13,9 @@ import { proseLocation } from './locate'
 import type { SearchNavigationTarget as Target } from './navigation'
 export type { StoryInitialLocation as StoryLocation } from '../storyLocation'
 import type { StoryInitialLocation as StoryLocation } from '../storyLocation'
-export interface StoryInitialData {cast?:CharacterData;lore?:WorldbookData;events?:EventGraph;timelines?:TimelineGraph}
+export interface StoryInitialData {
+  maps?:import('../maps/api').MapData;assets?:import('../assets/api').AssetLibrary;boards?:import('../boards/model').BoardGraph
+  cast?:CharacterData;lore?:WorldbookData;events?:EventGraph;timelines?:TimelineGraph}
 export interface PreparedLocation {documentId:string;chapterId?:string;kind:'prose'|'work'|'story'|'structure';tool?:StoryTool;location?:StoryLocation;data?:StoryInitialData;rows?:WorkSummary[];structure?:StructureView;target:Target}
 function record(target:Target,row:{id:string;revision?:number;archived?:boolean}|undefined){if(!row||row.archived||row.revision!==undefined&&row.revision!==target.revision)throw new Error('目标已变化、隐藏或归档，请重新搜索。');return row}
 function text(target:Target,fields:Record<string,string>){const span=target.selection;if(span){const value=fields[span.field];if(value===undefined)throw new Error('此字段尚未支持精确定位。请查看上下文或选择已支持的引用。');if(editorText(value).slice(span.start,span.end)!==span.text)throw new Error('命中文字已变化，请重新搜索。')}}
@@ -22,6 +24,10 @@ export async function prepareLocation(project:Project,target:Target,sourceDocume
  if(project.id!==target.projectId)throw new Error('当前项目已变化。')
  if(target.kind==='text'||target.kind==='document'){const location=proseLocation(project,target);return {kind:'prose',documentId:location.work.documentId,chapterId:location.chapter.id,target}}
  const base={documentId:sourceDocument,target}
+ if(target.kind==='mapMarker'||target.kind==='assetVersion'||target.kind==='boardCard'){
+   const {prepareMedia}=await import('./prepareMedia')
+   return prepareMedia(project,target,sourceDocument,text)
+ }
  if(target.kind==='work'){const rows=await worksApi.list(project.id);const row=rows.find(r=>r.id===target.id);record(target,row);text(target,{title:row!.title,description:row!.description});return {...base,kind:'work',rows}}
  if(target.kind==='character'){
   const data=await castNative.load(project.id);const person=data.characters.find(c=>c.id===target.id);record(target,person)

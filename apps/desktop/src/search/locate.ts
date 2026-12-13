@@ -27,9 +27,12 @@ export function selectEntity(target:Target):boolean{
  if(!owner)return false
  const element=span?(owner.dataset.searchField===span.field?owner:Array.from(owner.querySelectorAll<HTMLElement>('[data-search-field]')).find(field=>field.dataset.searchField===span.field)!):owner
  for(let parent:HTMLElement|null=element;parent;parent=parent.parentElement)if(parent instanceof HTMLDetailsElement)parent.open=true
- element.tabIndex=-1;element.focus({preventScroll:true});element.scrollIntoView({block:'center'});element.dataset.searchLocated='true'
- if(span){const raw=element.textContent??'';if(editorText(raw).slice(span.start,span.end)!==span.text)throw new Error('当前显示的字段与命中已不一致，请重新搜索。')
+ const control=element instanceof HTMLInputElement||element instanceof HTMLTextAreaElement?element:undefined
+ if(!control)element.tabIndex=-1
+ element.focus({preventScroll:true});element.scrollIntoView({block:'center'});element.dataset.searchLocated='true'
+ if(span){const raw=control?.value??element.textContent??'';if(editorText(raw).slice(span.start,span.end)!==span.text)throw new Error('当前显示的字段与命中已不一致，请重新搜索。')
   const rawAt=(units:number)=>{let i=0;for(let n=0;n<units&&i<raw.length;n++)i+=raw[i]==='\r'&&raw[i+1]==='\n'?2:1;return i}
+  if(control){control.setSelectionRange(rawAt(span.start),rawAt(span.end));return true}
   const walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);const nodes:Text[]=[];for(let node=walker.nextNode();node;node=walker.nextNode())nodes.push(node as Text)
   const point=(offset:number):[Text,number]=>{for(const node of nodes){if(offset<=node.length)return[node,offset];offset-=node.length}throw new Error('当前字段尚未显示准确文字。')}
   const [start,from]=point(rawAt(span.start)),[end,to]=point(rawAt(span.end));const range=document.createRange();range.setStart(start,from);range.setEnd(end,to);const selection=window.getSelection();selection?.removeAllRanges();selection?.addRange(range)

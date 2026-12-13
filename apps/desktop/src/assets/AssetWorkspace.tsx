@@ -10,20 +10,22 @@ import { imageFormats } from './preview'
 import '../events/events.css'
 import './assets.css'
 
-export function AssetWorkspace(props:AssetWorkspaceProps) {
+type Props=AssetWorkspaceProps & {initialSearch?:{data:AssetLibrary;assetId:string;versionId:string}}
+export function AssetWorkspace(props:Props) {
   return <Workspace key={JSON.stringify([props.projectId,props.documentId,props.workId])} {...props}/>
 }
-function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWorkspaceProps) {
-  const [library,setLibrary] = useState<AssetLibrary|null>(null)
+function Workspace({projectId,documentId,workId,onDirtyChange,onClose,initialSearch}:Props) {
+  const [origin]=useState(initialSearch)
+  const [library,setLibrary] = useState<AssetLibrary|null>(origin?.data??null)
   const [attempt,setAttempt] = useState(0)
-  const [loading,setLoading] = useState(true)
+  const [loading,setLoading] = useState(!origin)
   const [readError,setReadError] = useState(false)
   const [pickerError,setPickerError] = useState('')
   const [recovery,setRecovery] = useState(false)
   const [picking,setPicking] = useState(false)
   const [copying,setCopying] = useState(false)
-  const [selectedId,setAsset] = useState('')
-  const [versionId,setVersion] = useState('')
+  const [selectedId,setAsset] = useState(origin?.assetId??'')
+  const [versionId,setVersion] = useState(origin?.versionId??'')
   const [query,setQuery] = useState('')
   const [type,setType] = useState('')
   const [filter,setFilter] = useState('')
@@ -46,12 +48,13 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
     }
   }, [])
   useEffect(() => {
+    if(origin&&attempt===0)return
     let live=true
     setLoading(true);setReadError(false)
     readAssetLibrary(projectId).then(value=>{if(live)setLibrary(value)})
       .catch(()=>{if(live)setReadError(true)}).finally(()=>{if(live)setLoading(false)})
     return ()=>{live=false}
-  }, [attempt,projectId])
+  }, [attempt,projectId,origin])
   const matches = useMemo(()=>{
     if (!library) return []
     const used = new Set(library.references.map(r=>r.assetId))
@@ -64,9 +67,9 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
       (!filter || (filter==='work' ? inWork.has(asset.id) : filter==='unused' ? !used.has(asset.id) : needsCheck.has(asset.id))))
   },[library,query,type,filter,workId,documentId])
   const currentVersions = useMemo(() => new Map(library?.versions.filter(v=>v.current).map(v=>[v.assetId,v])), [library])
-  const selected = matches.find(a=>a.id===selectedId) ?? matches[0]
+  const selected = matches.find(a=>a.id===selectedId) ?? (origin&&selectedId===origin.assetId?undefined:matches[0])
   const version = library?.versions.find(v=>v.assetId===selected?.id && v.id===versionId) ??
-    library?.versions.find(v=>v.assetId===selected?.id && v.current)
+    (origin&&versionId===origin.versionId?undefined:library?.versions.find(v=>v.assetId===selected?.id && v.current))
   const ready=!!library && !readError && !loading && !picking && !copying
   async function chooseFile(destination:{kind:'import';assetId:string|null;key?:string} |
     {kind:'restoreFile';assetId:string;versionId:string}) {

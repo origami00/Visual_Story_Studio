@@ -14,7 +14,7 @@ export function Library({ writer, create, help, openCenter }:
       <div className="poster">
         <img src={ferryImage} alt="" draggable={false}/>
         <div className="wordmark"><Mark/><strong>vss</strong></div>
-        <span className="dev-badge">Windows　·　创作工作区开发版</span>
+        <span className="dev-badge">Visual Story Studio</span>
       </div>
       <div className="start-content">
         <section className="start-side">
@@ -51,7 +51,7 @@ export function Library({ writer, create, help, openCenter }:
           </div>
         </section>
       </div>
-      <div className="start-foot"><Icon name="saved" size={14}/>正文保存在所选文件夹<span>本机开发项目 · 仅供试用</span></div>
+      <div className="start-foot"><Icon name="saved" size={14}/>正文保存在所选文件夹<span>Windows</span></div>
     </section>
   </main>
 }

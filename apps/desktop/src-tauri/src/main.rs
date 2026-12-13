@@ -88,6 +88,9 @@ mod timelines;
 mod variants;
 mod work_relations;
 mod workspace_geometry;
+#[cfg(all(test, not(windows)))]
+#[path = "host/workspace_windows.rs"]
+mod workspace_windows;
 mod worldbook;
 mod writing_activity;
 
@@ -137,7 +140,90 @@ fn exercise_marker(stage: &str) {
 }
 
 #[cfg(windows)]
-fn run() -> tauri::Result<()> {
+fn start_workspace(
+    app: &mut tauri::App,
+    exercise: Option<&str>,
+    backups: &host::backup::BackupState,
+    ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<(), &'static str> {
+    if app.config().identifier != APP_ID {
+        return Err("应用标识与此程序不匹配。请重新解压完整的发行包。");
+    }
+    if exercise.is_some_and(ids::valid_id) {
+        let runtime = tauri::webview_version().map_err(|_| {
+            exercise_marker("runtime-unavailable");
+            "未能读取 Microsoft Edge WebView2 Runtime。请安装或修复该运行时后重试。"
+        })?;
+        if !runtime.is_empty() && runtime.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
+            eprintln!("VSS_EXERCISE runtime {runtime}");
+        }
+    }
+    exercise_marker("isolated-profile");
+    let local_data = app
+        .path()
+        .local_data_dir()
+        .map_err(|_| "无法取得当前用户的本地应用数据目录。请检查 Windows 用户配置。")?;
+    let (registrations, webview) = profile_dirs(&local_data, exercise)
+        .map_err(|_| "无法打开本地用户配置目录。请确认当前用户可读写自己的本地应用数据目录，且目录位于未重定向的本机 NTFS 磁盘。")?;
+    let desktop = host::Desktop::new(registrations.path())
+        .map_err(|_| "无法打开用户项目登记目录。请检查当前用户的读写权限后重试。")?;
+    app.manage(desktop.clone());
+    host::backup::start_scheduler(desktop, backups.clone())
+        .map_err(|_| "备份服务未能启动。请重新打开应用。")?;
+    let webview_path = webview.path().to_owned();
+    app.manage(webview);
+    exercise_marker("window-build");
+    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("Visual Story Studio · 写作工作台")
+        .theme(Some(Theme::Dark))
+        .inner_size(1320.0, 840.0)
+        .min_inner_size(750.0, 510.0)
+        .center()
+        .data_directory(webview_path)
+        .disable_drag_drop_handler()
+        .on_navigation(move |url| {
+            // Refresh would discard the webview draft without a CloseRequested event.
+            !ready.load(std::sync::atomic::Ordering::Acquire)
+                && matches!(
+                    (url.scheme(), url.host_str()),
+                    ("http" | "https", Some("tauri.localhost")) | ("tauri", Some("localhost"))
+                )
+        })
+        .build()
+        .map_err(|_| {
+            if tauri::webview_version().is_err() {
+                "未能读取 Microsoft Edge WebView2 Runtime。请安装或修复该运行时后重试。"
+            } else {
+                "无法创建写作工作台窗口。请检查 WebView2 运行时和本地用户目录的读写权限后重试。"
+            }
+        })?;
+    exercise_marker("window-built");
+    exercise_catalog::start(window, exercise);
+    Ok(())
+}
+
+#[cfg(windows)]
+fn report_startup_failure(silent: bool, reason: &'static str) {
+    if silent {
+        exercise_marker("startup-failed");
+        return;
+    }
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+    use windows::core::HSTRING;
+    // Only fixed messages reach the desktop. OS errors can include user and project paths.
+    let message = HSTRING::from(format!("无法启动 Visual Story Studio。\n\n{reason}"));
+    unsafe {
+        let _ = MessageBoxW(
+            None,
+            &message,
+            &HSTRING::from("Visual Story Studio"),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+#[cfg(windows)]
+fn run(exercise: Option<String>) -> tauri::Result<()> {
     exercise_marker("builder");
     let guard = exit_guard::ExitGuard::default();
     let ready = std::sync::Arc::clone(&guard.ready);
@@ -164,6 +250,7 @@ fn run() -> tauri::Result<()> {
                 host::workspace_windows::workspace_list_slots,
                 host::workspace_windows::workspace_reveal_slots,
                 host::workspace_windows::workspace_read_slot,
+                host::workspace_windows::workspace_slot_ready,
                 host::workspace_windows::workspace_select_target,
                 host::workspace_windows::workspace_locate_main,
                 host::workspace_windows::workspace_validate_locate,
@@ -178,6 +265,8 @@ fn run() -> tauri::Result<()> {
                 host::shots::mutate_shot_list,
                 host::shots::preview_edit_exchange,
                 host::shots::publish_edit_exchange,
+                host::shots::preview_shot_subtitles,
+                host::shots::publish_shot_subtitles,
                 host::asset_library::read_asset_library,
                 host::asset_library::asset_link_targets,
                 host::asset_library::list_asset_recovery_candidates,
@@ -343,51 +432,13 @@ fn run() -> tauri::Result<()> {
             ],
         ))
         .setup(move |app| {
-            if app.config().identifier != APP_ID {
-                return Err("This executable is Development-only".into());
+            // Tauri panics on a returned setup error. Report it here before ending the event loop.
+            if let Err(reason) = start_workspace(app, exercise.as_deref(), &managed_backups, ready)
+            {
+                managed_backups.shutdown();
+                report_startup_failure(exercise.is_some(), reason);
+                app.handle().exit(1);
             }
-            let exercise =
-                std::env::args().find_map(|arg| arg.strip_prefix("--exercise=").map(str::to_owned));
-            if exercise.as_deref().is_some_and(ids::valid_id) {
-                let runtime = tauri::webview_version().map_err(|_| {
-                    exercise_marker("runtime-unavailable");
-                    io::Error::other("WebView2 Runtime unavailable")
-                })?;
-                if !runtime.is_empty() && runtime.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
-                    eprintln!("VSS_EXERCISE runtime {runtime}");
-                }
-            }
-            exercise_marker("isolated-profile");
-            let (registrations, webview) =
-                profile_dirs(&app.path().local_data_dir()?, exercise.as_deref())?;
-            let desktop = host::Desktop::new(registrations.path()).map_err(io::Error::other)?;
-            app.manage(desktop.clone());
-            host::backup::start_scheduler(desktop, managed_backups.clone())
-                .map_err(io::Error::other)?;
-            let webview_path = webview.path().to_owned();
-            app.manage(webview);
-            exercise_marker("window-build");
-            let window =
-                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                    .title("vss  ·  写作工作台  ·  创作工作区开发版")
-                    .theme(Some(Theme::Dark))
-                    .inner_size(1320.0, 840.0)
-                    .min_inner_size(750.0, 510.0)
-                    .center()
-                    .data_directory(webview_path)
-                    .disable_drag_drop_handler()
-                    .on_navigation(move |url| {
-                        // Refresh would discard the webview draft without a CloseRequested event.
-                        !ready.load(std::sync::atomic::Ordering::Acquire)
-                            && matches!(
-                                (url.scheme(), url.host_str()),
-                                ("http" | "https", Some("tauri.localhost"))
-                                    | ("tauri", Some("localhost"))
-                            )
-                    })
-                    .build()?;
-            exercise_marker("window-built");
-            exercise_catalog::start(window, exercise.as_deref());
             Ok(())
         })
         .run(tauri::generate_context!());
@@ -421,24 +472,14 @@ fn main() {
     if let Some(status) = business_api::dispatch() {
         std::process::exit(status);
     }
-    if let Err(err) = run() {
-        if std::env::args().any(|arg| arg.strip_prefix("--exercise=").is_some_and(ids::valid_id)) {
-            exercise_marker("startup-failed");
-            std::process::exit(1)
-        }
-        use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
-        use windows::core::HSTRING;
-        let explanation = HSTRING::from(format!(
-            "无法启动 vss 开发版。请检查本地用户目录与 WebView2。\n\n{err}"
-        ));
-        unsafe {
-            let _ = MessageBoxW(
-                None,
-                &explanation,
-                &HSTRING::from("vss"),
-                MB_OK | MB_ICONERROR,
-            );
-        }
+    let exercise =
+        std::env::args().find_map(|arg| arg.strip_prefix("--exercise=").map(str::to_owned));
+    let silent = exercise.is_some();
+    if run(exercise).is_err() {
+        report_startup_failure(
+            silent,
+            "无法初始化桌面应用。请完整解压程序文件，并检查 Microsoft Edge WebView2 Runtime 后重试。",
+        );
         std::process::exit(1)
     }
 }

@@ -1,3 +1,4 @@
+import {conversionError} from './scale'
 import { completeCalendar, loopTypes, models, precisions, relationTypes, type EventTime, type TimelineAction, type TimelineEdit, type TimelineGraph } from './types'
 
 export function descendants(graph: TimelineGraph, id: string) {
@@ -185,6 +186,8 @@ export function validate(edit: TimelineEdit, graph: TimelineGraph) {
       if(c.schemaVersion!==1)return '这个历法版本仅能查看。'
       if(c.worldId&&!graph.worlds.some(w=>w.id===c.worldId))return '请选择有效的所属世界。'
       if([c.epoch,c.units,c.conversion].some(v=>!isJsonObject(v)))return '纪元、单位和换算规则须为有效的 JSON 对象。'
+      const error=conversionError(c.conversion)
+      if(error)return error
       break
     }
     case 'putTemporalRule': {

@@ -1,4 +1,4 @@
-import {hasExactCoordinates} from './proof'
+import {positionComparator} from './scale'
 import type {EventTime, TimelineGraph, TimeRelation} from './types'
 
 type Step = {from:string; to:string; relation:TimeRelation}
@@ -56,7 +56,7 @@ export function inspectOrder(graph:TimelineGraph, lineId:string, anchor:string) 
   }
   const all = traverse(anchor,outgoing,()=>true)
   const unique = traverse(anchor,outgoing,id=>positions.get(id)?.length === 1)
-  const supported = new Set(graph.calendars?.filter(c=>c.schemaVersion === 1).map(c=>c.id))
+  const compare = positionComparator(graph)
   const checks: EndCheck[] = []
   for (const [id,possible] of all) {
     const known = unique.get(id), route = known ?? possible
@@ -64,15 +64,16 @@ export function inspectOrder(graph:TimelineGraph, lineId:string, anchor:string) 
     const annotations = parallel.get(id) ?? []
     const start = positions.get(anchor), end = positions.get(id)
     const a = start?.length === 1 ? start[0] : undefined, b = end?.length === 1 ? end[0] : undefined
-    const comparable = a && b && hasExactCoordinates(a) && hasExactCoordinates(b) &&
-      (a.calendarId ?? null) === (b.calendarId ?? null) && (!a.calendarId || supported.has(a.calendarId))
+    const result = a && b && compare(a,b)
+    const comparable = result?.kind==='comparable'
     const reasons: string[] = []
     if (annotations.length) reasons.push('两端另有同时或重叠标注')
-    if (comparable && (a.end ?? a.start!) >= b.start!) reasons.push('起始事件结束时，终点事件已经开始')
+    if (comparable && result.order!=='before') reasons.push('起始事件结束时，终点事件已经开始')
     const status = !known ? 'uncertain' : reasons.length ? 'conflict' : comparable ? 'compatible' : 'incomparable'
     if (!known) reasons.push('链中有事件缺少唯一时位')
-    if (!comparable) reasons.push('两端缺少同一可比较历法的唯一确定坐标')
+    if (!comparable) reasons.push(result?.reason??'两端缺少同一可比较历法的唯一确定坐标')
     if (!reasons.length) reasons.push('端点坐标与严格先后相容')
+    if (comparable && result.converted) reasons.push('共同刻度「'+result.axis+'」 · '+result.left+' → '+result.right)
     checks.push({id,status,reasons,annotations,depth:route.depth})
   }
   const rank = {conflict:0,uncertain:1,incomparable:2,compatible:3}
