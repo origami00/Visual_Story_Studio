@@ -75,3 +75,18 @@
   .tl-endpoint { padding: 5px }
   .tl-member-tools { flex-direction: column }
 }
+.tl-network-frame { overflow: auto; height: clamp(190px,37vh,400px); border: 1px solid var(--rule); background: var(--input); border-radius: 5px; overscroll-behavior: contain }
+.tl-network-frame svg { display: block; margin-inline: auto }
+.tl-world-col { fill: var(--canvas); stroke: var(--rule) }
+.tl-world-name { fill: var(--soft); font-size: 13px; font-weight: 600 }
+.tl-world-node, .tl-graph-edge { cursor: pointer }
+.tl-world-node rect { fill: var(--panel); stroke: var(--soft) }
+.tl-world-node text { fill: var(--ink); font-size: 13px; pointer-events: none }
+.tl-world-node .tl-model { fill: var(--soft); font-size: 10px }
+.tl-world-node[aria-pressed=true] rect { stroke: var(--green); stroke-width: 2; fill: color-mix(in srgb,var(--green) 9%,var(--panel)) }
+.tl-world-node:hover rect, .tl-world-node:focus-visible rect { stroke: var(--ring); stroke-width: 2 }
+.tl-graph-edge path { fill: none }
+.tl-edge-hit { stroke: transparent; stroke-width: 12 }
+.tl-edge-visible { stroke: var(--soft); stroke-width: 1.5; pointer-events: none }
+.tl-graph-edge[data-transfer=true] .tl-edge-visible { stroke: var(--green); stroke-dasharray: 5 3 }
+.tl-graph-edge:is(:hover,:focus-visible) .tl-edge-visible { stroke-width: 3 }

@@ -7,7 +7,7 @@ interface Props {
   line?: Timeline
   edit: (action:TimelineEdit) => void
 }
-export type TimeView = 'facts'|'relations'|'transfers'|'loops'
+export type TimeView = 'facts'|'network'|'relations'|'transfers'|'loops'
 
 export function TimelineFacts({graph,line,edit}:Props) {
   if (!line) return <p className="tl-empty">在这个世界添加时间线，即可定位故事事件。</p>

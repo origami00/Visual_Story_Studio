@@ -53,8 +53,8 @@ export function TimelineFields({draft, set, graph, existing}: {
       const owner = graph.timelines.find(line => line.id === t.timelineId)?.worldId
       const calendars = (graph.calendars ?? []).filter(c => !c.worldId || c.worldId === owner).map(c => ({id:c.id,label:c.name}))
       return <>
-        <Pick label="发生事件" value={t.eventId} options={events} change={eventId => patch({eventId})}/>
-        <Pick label="所在时间线" value={t.timelineId} options={tracks} change={timelineId => patch({timelineId,calendarId:null})}/>
+        <Pick label="发生事件" disabled={existing} value={t.eventId} options={events} change={eventId => patch({eventId})}/>
+        <Pick label="所在时间线" disabled={existing} value={t.timelineId} options={tracks} change={timelineId => patch({timelineId,calendarId:null})}/>
         <div className="ev-field-pair">
           <Pick label="时间精度" value={t.precision} options={entries(precisions)}
             change={v => patch(v === 'unknown' ? {precision:'unknown',start:null,end:null} : {precision:v as typeof t.precision})}/>

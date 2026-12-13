@@ -110,10 +110,22 @@ export function axisGroups(times: EventTime[]) {
   return {groups, uncertain}
 }
 
+function summaryDescription(edit: Exclude<TimelineEdit,{kind:'putEventTime'}>) {
+  switch (edit.kind) {
+    case 'putTimeline': return edit.timeline.description
+    case 'putTimeRelation': return edit.relation.description
+    case 'putTransfer': return edit.transfer.description
+    case 'putLoop': return edit.loop.description
+  }
+}
+
 export function validate(edit: TimelineEdit, graph: TimelineGraph) {
+  const size = (text: string) => Array.from(text).length
+  if (edit.kind !== 'putEventTime' && size(summaryDescription(edit)) > 20000) return '说明最多 20000 字。'
   switch (edit.kind) {
     case 'putTimeline': {
       const t = edit.timeline
+      if (size(t.name) > 150) return '时间线名称最多 150 字。'
       if (!t.name.trim() || !t.worldId) return '请填写时间线名称并选择世界。'
       if (t.parentTimelineId && (graph.timelines.find(p => p.id === t.parentTimelineId)?.worldId !== t.worldId ||
         descendants(graph,t.id).has(t.parentTimelineId))) return '母线须在同一世界，且不能形成父子循环。'
@@ -121,6 +133,7 @@ export function validate(edit: TimelineEdit, graph: TimelineGraph) {
     }
     case 'putEventTime': {
       const t = edit.eventTime
+      if (size(t.localTimeLabel) > 2000) return '本地时间描述最多 2000 字。'
       if (!t.eventId || !t.timelineId) return '请选择事件和时间线。'
       if ([t.start,t.end].some(n => n !== null && !Number.isSafeInteger(n))) return '本地坐标须为安全整数。'
       if (t.precision === 'unknown' && (t.start !== null || t.end !== null)) return '未知时间请保留空坐标。'
@@ -144,9 +157,10 @@ export function validate(edit: TimelineEdit, graph: TimelineGraph) {
     }
     case 'putLoop': {
       const l = edit.loop
+      if (size(l.name) > 150) return '闭环名称最多 150 字。'
       if (!l.name.trim()) return '请填写闭环名称。'
       if (l.events.length > 128) return '每个闭环最多 128 个参与位置。'
-      if (l.events.some(m => !m.eventId || !m.role.trim())) return '请为每个参与事件填写角色。'
+      if (l.events.some(m => !m.eventId || size(m.role) > 64)) return '请选择参与事件，每个角色最多 64 字。'
       break
     }
   }

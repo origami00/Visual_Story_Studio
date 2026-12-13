@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../Icons'
 import { eventTitle, timelineName, worldName } from './model'
+import { WorldNetwork } from './WorldNetwork'
 import { TimelineEditor } from './TimelineEditor'
 import { Loops, TimelineFacts, TimeRelations, TransferRoutes, type TimeView } from './TimelineViews'
 import { models, readTimelineGraph, type TimelineAction, type TimelineEdit, type TimelineGraph, type TimelineWorkspaceProps } from './types'
 import '../events/events.css'
 import './timelines.css'
 
-const views: Record<TimeView,string> = {facts:'事件时间',relations:'时间关系',transfers:'转移路径',loops:'叙事闭环'}
-const actionNames: Record<TimeView,string> = {facts:'定位事件',relations:'添加时间关系',transfers:'添加转移路径',loops:'添加闭环'}
+const views: Record<TimeView,string> = {facts:'事件时间',network:'世界网络',relations:'时间关系',transfers:'转移路径',loops:'叙事闭环'}
+const actionNames: Record<TimeView,string> = {facts:'定位事件',network:'添加时间线',relations:'添加时间关系',transfers:'添加转移路径',loops:'添加闭环'}
 const hints: Record<TimeView,string> = {
+  network:'每列是一个世界。选择时间线可定位，选择连线可编辑分支或转移。',
   facts:'记录故事中实际发生的时间。章节中的呈现顺序可独立安排；各历法分别显示。',
   relations:'显示当前时间线和全项目的时间关系。可直接记录早晚、并行、穿越与循环。',
   transfers:'箭头从来源时间线指向目标时间线。选择端点可定位时间线，触发事件单独记录。',
@@ -55,6 +57,7 @@ function Workspace({projectId,documentId,onDirtyChange,onClose}:TimelineWorkspac
     switch (view) {
       case 'facts': case 'transfers': return !!line && !!graph.events.length
       case 'relations': return !!graph.events.length
+      case 'network': return !!world
       case 'loops': return true
     }
   }
@@ -63,6 +66,7 @@ function Workspace({projectId,documentId,onDirtyChange,onClose}:TimelineWorkspac
     const id = crypto.randomUUID()
     const eventId = graph.events[0]?.id
     switch (view) {
+      case 'network': createLine(); break
       case 'facts':
         if (line) edit({kind:'putEventTime',eventTime:{id,eventId,timelineId:line.id,
           localTimeLabel:'',precision:'exact',start:null,end:null,calendarId:null}})
@@ -125,11 +129,12 @@ function Workspace({projectId,documentId,onDirtyChange,onClose}:TimelineWorkspac
       <section className="tl-content" aria-label={views[view]}><div className="ev-heading">
         <h3>{views[view]}</h3><button type="button" disabled={!canCreate()} className="ev-text-action" onClick={create}>
           <Icon name="plus" size={14}/>{actionNames[view]}</button></div><p className="tl-hint">{hints[view]}</p>
+        {view === 'network' && <WorldNetwork graph={graph} selected={line?.id} locate={locate} edit={edit}/>}
         {view === 'facts' && <TimelineFacts graph={graph} line={line} edit={edit}/>}
         {view === 'relations' && <TimeRelations graph={graph} line={line} edit={edit}/>}
         {view === 'transfers' && <TransferRoutes graph={graph} line={line} edit={edit} locate={locate}/>}
         {view === 'loops' && <Loops graph={graph} line={line} edit={edit}/>}
-        {!graph.events.length && view !== 'loops' && <p className="ev-hint">在「故事事件」中创建项目事件后，即可在此引用。</p>}
+        {!graph.events.length && view !== 'loops' && view !== 'network' && <p className="ev-hint">在「故事事件」中创建项目事件后，即可在此引用。</p>}
       </section>
     </div></div>}
     {draft && graph && <TimelineEditor initial={draft} graph={graph} projectId={projectId} documentId={documentId}
