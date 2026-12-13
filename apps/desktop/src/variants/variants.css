@@ -6,3 +6,8 @@
 .variant-reference,.variant-error{padding:10px;background:var(--panel)}.variant-reference button{margin-left:12px}.variant-error{color:var(--negative)}.variant-lineage,.variant-history{padding:12px}.variant-history button{margin:4px}.variant-history pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto;padding:12px;background:var(--input)}
 .variant-close{position:fixed;inset:30% 20% auto;background:var(--panel);padding:24px;border:1px solid var(--ring);box-shadow:0 0 0 100vmax #0008;z-index:100}.variant-close button{margin:6px}
 @media(max-width:760px){.variant-content aside{width:180px;padding:6px}.variant-toolbar{gap:5px}.variant-close{inset:25% 5% auto}}
+.variant-scripts{border-top:1px solid var(--line);margin-top:8px;padding-top:12px;display:grid;gap:6px}
+.variant-scripts button{white-space:normal;overflow-wrap:anywhere;min-width:0}
+.variant-content .script-source{display:flex;flex-direction:row;align-items:flex-start;font-size:13px;line-height:1.5}
+.variant-content .script-source input{width:auto;flex:none;margin:3px 0}
+.variant-content aside small{line-height:1.5;overflow-wrap:anywhere}

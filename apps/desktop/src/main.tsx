@@ -485,6 +485,16 @@ function Studio() {
   </div>
   if (variantPanel && project) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
     <variantPanel.Editor projectId={project.id} workId={variantPanel.workId} title={variantPanel.title} initial={variantPanel.catalog} preferredVariantId={variantPanel.preferredVariantId}
+      onScript={async snapshot=>{
+        if(!work || snapshot.projectId!==project.id || snapshot.workId!==variantPanel.workId || snapshot.workId!==work.id)
+          throw Error('SCRIPT_LINK_INVALID')
+        const {NativeScreenplay}=await import('./screenplay/NativeScreenplay')
+        setCreatedScripts(items=>[...(items??[]).filter(d=>d.documentId!==snapshot.documentId),
+          {documentId:snapshot.documentId,workId:snapshot.workId,title:snapshot.title,kind:'screenplay'}])
+        setVariantPanel(undefined)
+        if(quitFromScript.current){quitFromScript.current=false;void writer.leave('quit');return}
+        setScript({snapshot,Editor:NativeScreenplay})
+      }}
       onAdvanced={async target=>{if(target.workId!==variantPanel.workId)throw Error('MERGE_TARGET_MISMATCH');const {AdvancedMergeStudio}=await import('./advancedHistory/AdvancedMergeStudio');setAdvanced({target,title:variantPanel.title,Editor:AdvancedMergeStudio})}}
       closeRequest={closeScriptRequest} onClose={()=>{
         setVariantPanel(undefined)
