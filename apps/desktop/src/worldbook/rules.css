@@ -1,0 +1,64 @@
+.wb-rules {
+  container: wb-rules / inline-size;
+  display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0;
+  color: var(--ink); background: var(--canvas);
+}
+.wb-rules[role=alert] { padding: 12px; color: var(--negative) }
+.wb-rules :is(.wbr-tools, .wbr-filter) {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 7px;
+  padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.wb-rules .wbr-tools label {
+  display: flex; align-items: center; gap: 6px; white-space: nowrap;
+  min-width: 0; flex: 1 1 190px; color: var(--soft); font-size: 12px;
+}
+.wb-rules .wbr-tools select {
+  flex: 1; padding: 4px 7px; color: var(--ink); background: var(--input);
+  border: 1px solid var(--line); border-radius: 3px; height: 28px;
+}
+.wb-rules .wbr-filter button { font-size: 12px; padding: 4px 9px }
+.wb-rules .wbr-filter button[aria-pressed=true] { background: var(--select); color: var(--on-blue) }
+.wb-rules .wbr-filter small { margin-inline-start: auto }
+.wb-rules .wbr-list { overflow: auto; min-height: 0; overscroll-behavior: contain }
+.wb-rules .wbr-list ul { list-style: none; padding: 0; margin: 0 }
+.wb-rules .wbr-list li {
+  display: flex; align-items: baseline; gap: 8px; user-select: text; overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--orange) 9%, var(--panel));
+  border-bottom: 1px solid var(--rule); padding: 9px 12px; font-size: 12px;
+}
+.wb-rules .wbr-list li :is(svg, b), .wb-rules [data-state=conflict] .wbr-state { color: var(--orange) }
+.wb-rules .wb-rule { border-bottom: 1px solid var(--line) }
+.wb-rules summary {
+  display: grid; grid-template-columns: 14px 50px minmax(0, 1fr) 70px 60px;
+  align-items: center; gap: 6px; padding: 9px 12px; background: var(--panel); list-style: none;
+}
+.wb-rules summary:hover { background: var(--bar) }
+.wb-rules summary::before { content: '›'; text-align: center; color: var(--soft); font-size: 17px }
+.wb-rules details[open] summary::before { transform: rotate(90deg) }
+.wb-rules summary strong { overflow-wrap: anywhere; color: var(--strong) }
+.wb-rules .wbr-scope { color: var(--ring); font-size: 12px }
+.wb-rules .wbr-state { text-align: end; font-size: 12px; color: var(--soft) }
+.wb-rules [data-state=active] .wbr-state { color: var(--green) }
+.wb-rules .wbr-details {
+  padding: 12px 16px; overflow-wrap: anywhere; white-space: pre-wrap;
+  user-select: text; border-inline-start: 3px solid var(--select);
+}
+.wb-rules .wbr-details dl { display: grid; grid-template-columns: 65px minmax(0,1fr); gap: 7px; font-size: 12px }
+.wb-rules .wbr-details p { margin-bottom: 10px }
+.wb-rules .wbr-details dt { color: var(--soft) }
+.wb-rules .wbr-empty { text-align: center; color: var(--soft); padding: 28px 10px }
+@container wb-rules (max-width: 410px) {
+  .wb-rules summary { grid-template-columns: 12px 42px minmax(0, 1fr) 52px; padding: 8px }
+  .wb-rules summary small { display: none }
+  .wb-rules .wbr-details { padding: 9px }
+}
+.wbr-actions { display: flex; justify-content: flex-end; padding: 6px 12px }
+.wbr-editor { min-height: 0; max-width: 920px; overflow: auto; padding: 12px 18px; }
+.wbr-editor fieldset { display: grid; gap: 10px; margin: 0; min-width: 0; padding: 8px 0 12px; border: 0; }
+.wbr-editor legend { padding: 0; font-size: 15px; font-weight: 600; color: var(--strong); }
+.wbr-editor label, .wbr-editor-grid { display: grid; gap: 5px; min-width: 0; }
+.wbr-editor-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 10px; }
+.wbr-editor :is(input, select, textarea) { width: 100%; min-width: 0; padding: 6px 8px; }
+.wbr-editor textarea { resize: vertical; }
+.wbr-editor-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.wbr-editor [role=alert] { color: var(--negative); margin-block-end: 8px; }

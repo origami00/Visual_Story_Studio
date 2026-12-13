@@ -13,6 +13,7 @@ mod bootstrap;
 mod chapter_cut;
 mod chapter_store;
 mod chapters;
+mod characters;
 mod checkpoints;
 mod copy_text;
 mod events;
@@ -34,6 +35,7 @@ mod snapshots;
 mod structure_undo;
 #[cfg(test)]
 mod studio_tests;
+mod worldbook;
 
 use folder::FolderGuard;
 use std::{fs, io, path::Path};
@@ -107,6 +109,10 @@ fn run() -> tauri::Result<()> {
             host::backup::backup_verify,
             host::backup::backup_restore,
             host::backup::backup_cancel,
+            host::characters::character_directory,
+            host::characters::character_commit,
+            host::worldbook::worldbook_directory,
+            host::worldbook::worldbook_commit,
             host::events::read_event_graph,
             host::events::mutate_event_graph,
             host::edit_chapters,

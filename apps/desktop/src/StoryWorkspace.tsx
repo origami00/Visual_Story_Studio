@@ -1,9 +1,15 @@
 import { Component, lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Project, Work } from './native'
+import type { UsageTarget } from './worldbook/types'
+import { Icon } from './Icons'
 import './storyWorkspace.css'
 
 const Events = lazy(() => import('./events/EventWorkspace').then(m => ({default: m.EventWorkspace})))
-export const storyTools = { events: '故事事件与因果网络' }
+const Cast = lazy(() => import('./characters/CharacterPanel').then(m => ({default: m.CharacterPanel})))
+const Lore = lazy(() => import('./worldbook/WorldbookPanel').then(m => ({default: m.WorldbookPanel})))
+export const storyTools = {
+  cast: '人物档案与关系', lore: '世界观与设定集', events: '故事事件与因果网络',
+}
 export type StoryTool = keyof typeof storyTools
 
 interface Props {
@@ -11,6 +17,7 @@ interface Props {
   project: Project
   work: Work
   onClose: () => void
+  onNavigate: (work:Work, nodeId?:string) => void
   notice: string
 }
 
@@ -27,7 +34,8 @@ class PanelBoundary extends Component<{children: ReactNode; close: () => void}> 
   }
 }
 
-export function StoryWorkspace({tool, project, work, onClose, notice}: Props) {
+export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate, notice}: Props) {
+  const [{tool,id},setPage] = useState<{tool:StoryTool;id?:string}>({tool:initial})
   const ref = useRef<HTMLDialogElement>(null)
   const dirty = useRef(false)
   const composing = useRef(false)
@@ -49,6 +57,30 @@ export function StoryWorkspace({tool, project, work, onClose, notice}: Props) {
     dirty.current = value
     if (!value) warn('')
   }
+  function navigate(tool:StoryTool,id?:string) {
+    if (composing.current || dirty.current) {
+      warn('请先保存修改或取消本次编辑。')
+      return
+    }
+    warn('')
+    setPage({tool,id})
+  }
+  function targetWork(target:UsageTarget) {
+    return project.works.find(w=>target.type==='work' ? w.id===target.id
+      : target.type==='document' ? w.id===target.workId && w.documentId===target.id
+      : target.type==='storyNode' && w.id===target.workId)
+  }
+  function canJump(target:UsageTarget) {
+    return !target.archived && target.projectId===project.id &&
+      (target.type==='character' || target.type==='storyEvent' || !!targetWork(target))
+  }
+  function jump(target:UsageTarget) {
+    if (!canJump(target) || dirty.current || composing.current) return
+    if (target.type==='character') return navigate('cast',target.id)
+    if (target.type==='storyEvent') return navigate('events',target.id)
+    const next=targetWork(target)
+    if (next) onNavigate(next,target.type==='storyNode' ? target.id : undefined)
+  }
   const shared = {projectId:project.id, documentId:work.documentId, onDirtyChange:changed, onClose:requestClose}
   return <dialog className="story-panel" ref={ref} aria-label={storyTools[tool]}
     onCompositionStartCapture={()=>{ composing.current = true }}
@@ -64,9 +96,19 @@ export function StoryWorkspace({tool, project, work, onClose, notice}: Props) {
       event.preventDefault()
       requestClose()
     }}>
+    {(tool==='cast'||tool==='lore') && <header className="story-panel-bar">
+      <button onClick={()=>navigate('cast')} aria-pressed={tool==='cast'}><Icon name="people"/>人物</button>
+      <button onClick={()=>navigate('lore')} aria-pressed={tool==='lore'}><Icon name="world"/>世界观</button>
+      <span title={project.title}>{project.title}</span>
+      <button type="button" onClick={requestClose} aria-label="关闭资料面板"><Icon name="close"/></button>
+    </header>}
     <PanelBoundary close={onClose}>
       <Suspense fallback={<div className="story-panel-message" role="status">正在打开{storyTools[tool]}…</div>}>
-        {tool==='events' && <Events {...shared} works={project.works}/>}
+        {tool==='cast' && <Cast key={id} projectId={project.id} documentId={work.documentId}
+          initialCharacterId={id} onProtectedChange={changed} onInspectLore={key=>navigate('lore',key)}/>}
+        {tool==='lore' && <Lore key={id} projectId={project.id} documentId={work.documentId}
+          initialEntityId={id} onProtectedChange={changed} canJump={canJump} onJump={jump}/>}
+        {tool==='events' && <Events {...shared} initialEventId={id} works={project.works}/>}
       </Suspense>
     </PanelBoundary>
     {(warning || notice) && <div className="story-panel-notice" role="status">{warning || notice}</div>}

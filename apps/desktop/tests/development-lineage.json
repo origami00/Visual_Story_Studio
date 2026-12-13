@@ -7,5 +7,8 @@
   [6, "work_metadata", "e4be99109b3656c4e81cf3a95c582efe95c8d838d879013580a334fa1fbdfe93"],
   [7, "story_events", "bb854ca8ccb5d3d0a328eebc67cb5a67da2f0b90d2662686dbbd9cb26e88b574"],
   [8, "cast_lore", "a48fd7f5b7874f5d37166245a783cd1cd7f38bcb0189464f58bec9b0d948b13d"],
-  [9, "story_node_relations", "c43910d31388897d44dfaef149bea692736a33ea2ad601005e5e04d804996cd2"]
+  [9, "story_node_relations", "c43910d31388897d44dfaef149bea692736a33ea2ad601005e5e04d804996cd2"],
+  [10, "worldbook", "486b502ee8172c55650dd93842158e0517a51bb06ec0b9b0eb6b1da49ffae559"],
+  [11, "timelines", "d1a60ef1cb4c2106a8a579d9416d5a30855b712025180eeb0956785b14cd5499"],
+  [12, "setting_rules", "1961358dc3c87ce236494712a51cb3df06400cdfd35cce5ca98216a7e033bf6d"]
 ]

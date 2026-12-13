@@ -1,9 +1,11 @@
 pub(crate) mod backup;
+pub(crate) mod characters;
 pub(crate) mod diagnostics;
 pub(crate) mod events;
 pub(crate) mod history;
 pub(crate) mod management;
 pub(crate) mod structure;
+pub(crate) mod worldbook;
 use std::{
     fs,
     path::{Path, PathBuf},

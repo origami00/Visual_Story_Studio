@@ -40,7 +40,8 @@ fn invoke(
     let scope = match cmd {
         "list_projects" => return Ok(json!([summary])),
         "open_recent" => &args["id"],
-        "stage_checkpoint" | "save_document" | "mutate_event_graph" => &request["projectId"],
+        "character_commit" | "worldbook_commit" | "stage_checkpoint" | "save_document"
+        | "mutate_event_graph" => &request["projectId"],
         _ => &args["projectId"],
     };
     if scope != project {
@@ -88,6 +89,28 @@ fn invoke(
         }
         "structure_read" | "structure_history" | "structure_edit" => {
             crate::project::structure::test_dispatch(db, project, actor, cmd, args)
+        }
+        "character_directory" => Ok(json!(crate::characters::load(db, project)?)),
+        "worldbook_directory" => Ok(json!(crate::worldbook::load(db, project)?)),
+        "character_commit" => {
+            let change = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
+            Ok(json!(crate::characters::commit(
+                db,
+                project,
+                actor,
+                args["documentId"].as_str().ok_or("COMMAND_INVALID")?,
+                change
+            )?))
+        }
+        "worldbook_commit" => {
+            let change = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
+            Ok(json!(crate::worldbook::commit(
+                db,
+                project,
+                actor,
+                args["documentId"].as_str().ok_or("COMMAND_INVALID")?,
+                change
+            )?))
         }
         "read_event_graph" => Ok(json!(events::read(db, project)?)),
         "mutate_event_graph" => {

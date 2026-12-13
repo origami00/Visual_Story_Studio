@@ -1,0 +1,59 @@
+.wb-worlds {
+  container: wb-worlds / inline-size;
+  flex: 1 1 0; min-width: 0; min-height: 0;
+  color: var(--ink); background: var(--canvas);
+}
+.wb-worlds .wbw-workspace {
+  display: grid; height: 100%;
+  grid-template-columns: clamp(210px, 28%, 320px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.wb-worlds :is(nav, .wbw-editor) {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0;
+}
+.wb-worlds nav { background: var(--panel); border-right: 1px solid var(--line) }
+.wb-worlds :is(ol, .wbw-detail, .wbw-fields) { overflow: auto; overscroll-behavior: contain }
+.wb-worlds :is(.wbw-tools, .wbw-actions, h3) { display: flex; align-items: center; gap: 7px }
+.wb-worlds nav .wbw-tools, .wb-worlds .wbw-actions {
+  background: var(--bar); min-height: 37px; padding: 5px 9px; flex: none; flex-wrap: wrap;
+}
+.wb-worlds .wbw-tools button { color: var(--ring); margin-inline-start: auto; padding: 4px 6px }
+.wb-worlds ol { margin: 0; list-style: none; padding: 4px; min-height: 0 }
+.wb-worlds li button { width: 100%; justify-content: flex-start; padding: 6px }
+.wb-worlds li button span { overflow: hidden; text-overflow: ellipsis; min-width: 0; text-align: left; flex: 1 }
+.wb-worlds li button[aria-pressed=true] { background: var(--select); color: var(--on-blue) }
+.wb-worlds li button[aria-pressed=true] small { color: inherit }
+.wb-worlds :is(.wbw-detail, .wbw-fields) { padding: 14px 18px; overflow-wrap: anywhere; min-width: 0 }
+.wb-worlds h2 { font-size: 18px; min-width: 0; color: var(--strong) }
+.wb-worlds h3 { font-size: 13px; font-weight: 600; margin: 0 0 10px; color: var(--strong) }
+.wb-worlds h3 small { font-weight: 400 }
+.wb-worlds :is(.wbw-detail p, dd) { white-space: pre-wrap; user-select: text }
+.wb-worlds .wbw-detail p { line-height: 1.75; margin-top: 14px }
+.wb-worlds .wbw-parent { color: var(--soft); margin-top: 8px }
+.wb-worlds .wbw-parent button { margin-inline-start: 4px; color: var(--ring); white-space: normal; text-align: left }
+.wb-worlds .wbw-calendars { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--rule) }
+.wb-worlds article { padding: 6px 0 }
+.wb-worlds article small { margin-inline-start: 8px }
+.wb-worlds dl {
+  display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 4px;
+  padding: 8px 0; font-size: 13px;
+}
+.wb-worlds dt { color: var(--soft) }
+.wb-worlds .wbw-fields { flex: 1; min-height: 0 }
+.wb-worlds .wbw-fields label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-block: 10px; color: var(--soft) }
+.wb-worlds :is(input, textarea, select) {
+  background: var(--input); border: 1px solid var(--rule); border-radius: 3px;
+  padding: 6px 8px; color: var(--ink); width: 100%;
+}
+.wb-worlds textarea { resize: vertical; line-height: 1.6 }
+.wb-worlds textarea:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px }
+.wb-worlds [role=alert] { color: var(--negative) }
+.wb-worlds .wbw-actions { justify-content: flex-end; border-top: 1px solid var(--line) }
+.wb-worlds .wbw-actions button { padding: 5px 12px; background: var(--panel) }
+.wb-worlds .wbw-actions button:last-child { color: white; background: var(--blue) }
+.wb-worlds .wbw-actions button:last-child:enabled:hover { background: var(--select) }
+@container wb-worlds (max-width: 590px) {
+  .wb-worlds .wbw-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(64px, 28%) minmax(0, 1fr) }
+  .wb-worlds nav { border: 0; border-bottom: 1px solid var(--line) }
+  .wb-worlds :is(.wbw-detail, .wbw-fields) { padding: 10px }
+}
