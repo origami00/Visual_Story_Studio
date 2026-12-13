@@ -701,3 +701,42 @@ impl Project {
         Ok(result)
     }
 }
+
+impl Project {
+    pub(crate) fn history_pack_list(
+        &self,
+        target: &crate::recovery_read::Target,
+        before: Option<i64>,
+    ) -> Result<crate::history_pack::Listing, String> {
+        self.verify()?;
+        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let result = crate::history_pack::list(&tx, self.id(), target, before)?;
+        tx.commit().map_err(save::sql_error)?;
+        self.verify()?;
+        Ok(result)
+    }
+    pub(crate) fn history_pack_build(
+        &self,
+        request: &crate::history_pack::Request,
+        flag: &std::sync::atomic::AtomicBool,
+    ) -> Result<crate::history_pack::Package, String> {
+        self.verify()?;
+        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let result = crate::history_pack::build(&tx, self.id(), request, flag)?;
+        tx.commit().map_err(save::sql_error)?;
+        self.verify()?;
+        Ok(result)
+    }
+    pub(crate) fn history_pack_compare(
+        &self,
+        package: &crate::history_pack::Package,
+        flag: &std::sync::atomic::AtomicBool,
+    ) -> Result<crate::history_pack::Comparison, String> {
+        self.verify()?;
+        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let result = crate::history_pack::compare(&tx, self.id(), package, flag)?;
+        tx.commit().map_err(save::sql_error)?;
+        self.verify()?;
+        Ok(result)
+    }
+}

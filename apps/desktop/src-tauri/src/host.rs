@@ -9,6 +9,7 @@ pub(crate) mod diagnostics;
 pub(crate) mod events;
 pub(crate) mod export;
 pub(crate) mod history;
+pub(crate) mod history_pack;
 pub(crate) mod management;
 pub(crate) mod maps;
 pub(crate) mod presentations;

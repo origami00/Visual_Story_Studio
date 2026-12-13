@@ -31,6 +31,7 @@ mod exit_guard;
 mod export;
 mod folder;
 mod history;
+mod history_pack;
 #[cfg(windows)]
 mod host;
 mod ids;
@@ -103,6 +104,7 @@ fn run() -> tauri::Result<()> {
         .manage(host::asset_library::AssetSelections::default())
         .manage(backups.clone())
         .manage(host::export::Jobs::default())
+        .manage(host::history_pack::Packs::default())
         .on_window_event(exit_guard::on_window_event)
         .invoke_handler(tauri::generate_handler![
             host::boards::read_visual_boards,
@@ -117,6 +119,13 @@ fn run() -> tauri::Result<()> {
             host::asset_library::import_asset,
             host::asset_library::mutate_asset_library,
             host::asset_library::preview_asset_image,
+            host::history_pack::history_pack_list,
+            host::history_pack::history_pack_preview,
+            host::history_pack::history_pack_write,
+            host::history_pack::history_pack_open,
+            host::history_pack::history_pack_read,
+            host::history_pack::history_pack_compare,
+            host::history_pack::history_pack_release,
             host::list_projects,
             host::diagnostics::list_registered_projects,
             host::diagnostics::diagnose_project,

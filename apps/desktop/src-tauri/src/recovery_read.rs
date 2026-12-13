@@ -270,9 +270,16 @@ impl<'a> Reader<'a> {
             variants::get(self.db, self.project, work, id)
         }
     }
+    fn unit_key(target: &Target, key: &str) -> bool {
+        if matches!(target, Target::Screenplay { .. }) {
+            screenplay::valid_line_key(key)
+        } else {
+            ids::valid_id(key)
+        }
+    }
     pub fn units(&self, state: &State, after: Option<&str>) -> Result<Units, String> {
         self.validate(&state.target)?;
-        if after.is_some_and(|id| !ids::valid_id(id)) {
+        if after.is_some_and(|id| !Self::unit_key(&state.target, id)) {
             return Err(INVALID.into());
         }
         let all: Vec<Unit> = match &state.target {
@@ -371,7 +378,7 @@ impl<'a> Reader<'a> {
     }
     pub fn text(&self, selection: &Selection) -> Result<Text, String> {
         self.validate(&selection.state.target)?;
-        if !ids::valid_id(&selection.unit_id) {
+        if !Self::unit_key(&selection.state.target, &selection.unit_id) {
             return Err(INVALID.into());
         }
         let state = &selection.state;

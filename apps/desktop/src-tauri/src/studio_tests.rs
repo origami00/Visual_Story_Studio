@@ -9,6 +9,8 @@ use std::{
     path::Path,
 };
 use vss_migration_runner::desktop_development;
+#[path = "history_pack_fixture.rs"]
+mod history_pack_fixture;
 
 pub(crate) fn migrate_and_connect(root: &Path, path: &Path, project: &str) -> Connection {
     let ctx = bootstrap::context(root, path, project).unwrap();
@@ -57,6 +59,9 @@ fn invoke(
     args: &Value,
 ) -> Result<Value, String> {
     use crate::asset_library::{self, fixture};
+    if cmd.starts_with("history_pack_") {
+        return history_pack_fixture::invoke(root, db, project, cmd, args);
+    }
     let summary = json!({"id":project,"title":"合成事件项目","path":"Synthetic"});
     let request = &args["request"];
     let scope = match cmd {

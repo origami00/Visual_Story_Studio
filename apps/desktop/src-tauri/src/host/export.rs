@@ -82,7 +82,7 @@ impl Store {
     }
 }
 
-fn check_folder(folder: &FolderGuard, profile: &Path) -> Result<(), String> {
+pub(super) fn check_folder(folder: &FolderGuard, profile: &Path) -> Result<(), String> {
     folder.verify()?;
     let path = std::fs::canonicalize(folder.path()).map_err(|_| SELECT_AGAIN)?;
     let app_dir = profile
@@ -178,13 +178,13 @@ struct Running {
 #[derive(Clone, Default)]
 pub(crate) struct Jobs(Arc<Mutex<Option<Running>>>);
 
-struct Job {
+pub(super) struct Job {
     registry: Jobs,
     task: Running,
 }
 
 impl Jobs {
-    fn start(&self, id: &str) -> Result<Job, String> {
+    pub(super) fn start(&self, id: &str) -> Result<Job, String> {
         if !ids::valid_id(id) {
             return Err("导出编号无效。".into());
         }
@@ -340,6 +340,12 @@ pub(crate) async fn reveal_export(
             Ok(())
         })
         .await
+}
+
+impl Job {
+    pub(super) fn cancelled(&self) -> &AtomicBool {
+        &self.task.cancelled
+    }
 }
 
 #[cfg(test)]

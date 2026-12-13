@@ -61,6 +61,29 @@ fn fixture() -> Fixture {
     work = manuscripts::get(&db, &project, &work.document_id).unwrap();
     let script =
         screenplay::create(&mut db, &project, &actor, &work.id, "合成剧本", &id()).unwrap();
+    let mut lines = script.lines.clone();
+    lines[0].key = "opaque:合成元素甲".into();
+    lines[0].text = "只读原文\r\n🎬".into();
+    let mut second = lines[0].clone();
+    second.key = "opaque:合成元素乙".into();
+    second.text = "第二元素".into();
+    lines.push(second);
+    screenplay::save(
+        &mut db,
+        &project,
+        &actor,
+        &screenplay::Request {
+            kind: "screenplay".into(),
+            project_id: project.clone(),
+            work_id: work.id.clone(),
+            document_id: script.document_id.clone(),
+            expected_revision: script.revision,
+            command_id: id(),
+            lines,
+        },
+    )
+    .unwrap();
+    let script = screenplay::get(&db, &project, &script.document_id).unwrap();
     let (template, level, node) = (id(), id(), id());
     db.execute("INSERT INTO structure_templates(id,project_id,name,created_at,updated_at) VALUES(?1,?2,'模板',1,1)",params![template,project]).unwrap();
     db.execute("INSERT INTO structure_levels(id,template_id,level_index,level_name,node_type,allow_children,created_at,updated_at) VALUES(?1,?2,0,'章','terminal',0,1,1)",params![level,template]).unwrap();
@@ -200,6 +223,14 @@ fn screenplay_elements_and_variant_history_keep_native_scope() {
     };
     let lines = reader.units(&script, None).unwrap();
     assert_eq!(lines.items.len(), f.script.lines.len());
+    assert_eq!(
+        reader
+            .units(&script, Some(&lines.items[0].id))
+            .unwrap()
+            .items
+            .len(),
+        1
+    );
     let histories = reader.versions(&script.target, None).unwrap();
     let history = State {
         history_id: Some(histories.items[0].id.clone()),
