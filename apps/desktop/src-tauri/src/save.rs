@@ -1,4 +1,6 @@
 //! Development-only commands for an already authenticated, bound desktop project.
+mod scoped;
+
 use crate::{
     ids,
     manuscripts::{self, Chapter, Work},
@@ -180,22 +182,57 @@ impl<'a> Command<'a> {
         tx: &Transaction<'_>,
         work: &Work,
         now: i64,
+        effect: Effect,
+    ) -> Result<(), String> {
+        self.record_mapped(tx, work, now, effect, None)
+    }
+
+    // Trusted literal replacement provenance avoids guessing between repeated
+    // quotations when a batch has several disjoint changes in one chapter.
+    pub(crate) fn record_mapped(
+        self,
+        tx: &Transaction<'_>,
+        work: &Work,
+        now: i64,
         mut effect: Effect,
+        literal: Option<(&str, &str)>,
     ) -> Result<(), String> {
         if self.kind.starts_with("chapter.") && self.kind != "chapter.save" {
             crate::structure_undo::seal::bind(tx, work, &mut effect)?;
         }
+        let adjustments = crate::annotations::on_record(
+            tx,
+            self.project,
+            work,
+            self.kind,
+            now,
+            &effect.forward,
+            &effect.inverse,
+            literal,
+        )?;
+        let (target_type, target_id) = if self.kind == "work.create" {
+            ("work", &work.id)
+        } else {
+            ("document", &work.document_id)
+        };
+        self.record_target(tx, target_type, target_id, now, effect, &adjustments)
+    }
+
+    fn record_target(
+        self,
+        tx: &Transaction<'_>,
+        target_type: &str,
+        target_id: &str,
+        now: i64,
+        effect: Effect,
+        adjustments: &[crate::annotations::Adjustment],
+    ) -> Result<(), String> {
         let Effect {
             result,
             forward,
             inverse,
             group,
         } = effect;
-        let (target_type, target_id) = if self.kind == "work.create" {
-            ("work", &work.id)
-        } else {
-            ("document", &work.document_id)
-        };
         let session = &self.session;
         let transaction = &self.transaction;
         let operation = ids::new_id()?;
@@ -249,6 +286,15 @@ impl<'a> Command<'a> {
                 },
             ],
         ))?;
+        crate::annotations::record_adjustments(
+            tx,
+            self.project,
+            session,
+            transaction,
+            &group,
+            now,
+            adjustments,
+        )?;
         require_one(tx.execute(
             "UPDATE edit_sessions SET status='closed', closed_at=?1, revision=revision+1
              WHERE id=?2 AND status='open'",

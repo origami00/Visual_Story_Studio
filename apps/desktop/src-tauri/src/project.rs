@@ -1,6 +1,7 @@
 //! The Development writer never opens a managed/production package and never
 //! grants access based on a path supplied by the webview.
 mod history;
+mod annotations;
 pub(crate) mod replace;
 use std::{
     fs::{self, File, OpenOptions},

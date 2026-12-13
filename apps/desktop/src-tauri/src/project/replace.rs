@@ -150,34 +150,47 @@ struct Batch<'a> {
 
 impl Project {
     pub(crate) fn replace_chapters(&mut self, request: &ReplaceRequest) -> Result<Work, String> {
-        let batch = Batch {
-            project: self.id(),
-            actor: &self.binding.actor,
-            request,
-            literal: Literal::new(request)?,
-        };
-        let parent = request.command(batch.project, batch.actor)?;
-        let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)
-            .map_err(sql_error)?;
-        self.verify()?;
-        let prior = parent.replay(&tx)?;
-        let work = manuscripts::get(&tx, batch.project, &request.document_id)?;
-        let positions = request.positions(&work)?;
-        // Advancing the document would also invalidate a recovery draft on
-        // an unselected chapter of this work. Other works remain independent.
-        if !checkpoints::pending(&tx, batch.project, batch.actor, &work)?.is_empty() {
-            return Err("请先处理这部作品的未保存草稿，再重新查找。".into());
-        }
-        let result = if let Some(reply) = prior {
-            batch.verify_replay(&tx, &work, &positions, reply)?;
-            work
-        } else {
-            batch.apply(&tx, parent, work, &positions)?
-        };
-        self.verify()?;
-        tx.commit().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
-        Ok(result)
+        transaction(&self.db, self.id(), &self.binding.actor, request, || {
+            self.verify()
+        })
     }
+}
+
+// The same transaction body is exercised on synthetic SQLite databases without
+// pretending that Linux can authorize a Windows FolderGuard.
+pub(crate) fn transaction(
+    db: &rusqlite::Connection,
+    project: &str,
+    actor: &str,
+    request: &ReplaceRequest,
+    verify: impl Fn() -> Result<(), String>,
+) -> Result<Work, String> {
+    let batch = Batch {
+        project,
+        actor,
+        request,
+        literal: Literal::new(request)?,
+    };
+    let parent = request.command(batch.project, batch.actor)?;
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate).map_err(sql_error)?;
+    verify()?;
+    let prior = parent.replay(&tx)?;
+    let work = manuscripts::get(&tx, batch.project, &request.document_id)?;
+    let positions = request.positions(&work)?;
+    // Advancing the document would also invalidate a recovery draft on
+    // an unselected chapter of this work. Other works remain independent.
+    if !checkpoints::pending(&tx, batch.project, batch.actor, &work)?.is_empty() {
+        return Err("请先处理这部作品的未保存草稿，再重新查找。".into());
+    }
+    let result = if let Some(reply) = prior {
+        batch.verify_replay(&tx, &work, &positions, reply)?;
+        work
+    } else {
+        batch.apply(&tx, parent, work, &positions)?
+    };
+    verify()?;
+    tx.commit().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+    Ok(result)
 }
 
 impl Batch<'_> {
@@ -288,7 +301,7 @@ impl Batch<'_> {
             sha256: hash(&text),
         };
         command.start(tx, work, now)?;
-        command.record(
+        command.record_mapped(
             tx,
             work,
             now,
@@ -298,6 +311,7 @@ impl Batch<'_> {
                 inverse,
                 result: child.result(self.request),
             },
+            Some((&self.request.query, &self.request.replacement)),
         )?;
         // Mirror set_text's postconditions for the next snapshot. Reload the
         // entire work only once at the end, not for each chapter of a novel.

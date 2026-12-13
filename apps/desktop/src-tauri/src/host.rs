@@ -344,6 +344,36 @@ pub async fn writing_activity(
         .await
 }
 
+#[tauri::command]
+pub async fn list_annotations(
+    store: State<'_, Desktop>,
+    project_id: String,
+    work_id: String,
+    document_id: String,
+    expected_revision: i64,
+) -> Result<Vec<crate::annotations::Annotation>, String> {
+    store
+        .run(move |s| {
+            s.active(&project_id)?
+                .list_annotations(crate::annotations::Scope {
+                    work_id,
+                    document_id,
+                    expected_revision,
+                })
+        })
+        .await
+}
+#[tauri::command]
+pub async fn change_annotation(
+    store: State<'_, Desktop>,
+    project_id: String,
+    request: crate::annotations::ChangeRequest,
+) -> Result<crate::annotations::Version, String> {
+    store
+        .run(move |s| s.active(&project_id)?.change_annotation(request))
+        .await
+}
+
 // A replay acknowledges the original command, even if later edits have replaced
 // its result. Only tell the editor "saved" when the current draft still matches.
 fn save_current(

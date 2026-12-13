@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod annotations;
 mod binding;
 mod bootstrap;
 mod chapter_cut;
@@ -74,6 +75,8 @@ fn run() -> tauri::Result<()> {
             host::edit_chapters,
             host::replace_chapters,
             host::writing_activity,
+            host::list_annotations,
+            host::change_annotation,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,
