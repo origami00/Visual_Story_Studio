@@ -102,7 +102,12 @@ impl Batch<'_> {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .map_err(|_| INVALID)?;
-        if forward != expected.0.to_string() || inverse != expected.1.to_string() {
+        // Compare the exact stored serialization, including the inverse.
+        // A serde_json::Value comparison against a String tests a JSON string
+        // scalar and cannot authenticate serialized operations.
+        let forward_json = serde_json::to_string(&expected.0).map_err(|_| INVALID)?;
+        let inverse_json = serde_json::to_string(&expected.1).map_err(|_| INVALID)?;
+        if forward != forward_json || inverse != inverse_json {
             return Err(INVALID.into());
         }
         Ok(())

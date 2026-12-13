@@ -267,10 +267,10 @@ pub(crate) fn on_record(
     work: &Work,
     kind: &str,
     now: i64,
-    forward: &Value,
-    inverse: &Value,
+    effect: &crate::save::Effect,
     literal: Option<(&str, &str)>,
 ) -> Result<Vec<Adjustment>, String> {
+    let (forward, inverse) = (&effect.forward, &effect.inverse);
     let text = matches!(
         kind,
         "chapter.save" | "document.save" | "history.restore" | "draft.recover"

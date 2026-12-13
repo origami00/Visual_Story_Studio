@@ -206,8 +206,7 @@ impl<'a> Command<'a> {
             work,
             self.kind,
             now,
-            &effect.forward,
-            &effect.inverse,
+            &effect,
             literal,
         )?;
         let (target_type, target_id) = if matches!(
