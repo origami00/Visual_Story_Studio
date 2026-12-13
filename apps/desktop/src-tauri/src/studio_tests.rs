@@ -72,6 +72,8 @@ fn invoke(
         | "set_primary_variant"
         | "stage_checkpoint"
         | "save_document"
+        | "mutate_character_arcs"
+        | "mutate_curves"
         | "mutate_timeline_graph"
         | "mutate_event_graph" => &request["projectId"],
         _ => &args["projectId"],
@@ -217,6 +219,23 @@ fn invoke(
                 change
             )?))
         }
+        "read_character_arcs" => Ok(json!(crate::character_arcs::read(db, project, work_id)?)),
+        "mutate_character_arcs" => Ok(json!(crate::character_arcs::mutate(db, actor, decode!())?)),
+        "read_curves" => Ok(json!(crate::curves::read(db, project, document, work_id)?)),
+        "mutate_curves" => Ok(json!(crate::curves::mutate(
+            db,
+            project,
+            actor,
+            decode!(),
+            || Ok(())
+        )?)),
+        "preview_curve_history" => Ok(json!(crate::curves::preview(
+            db,
+            project,
+            document,
+            work_id,
+            args["id"].as_str().ok_or("COMMAND_INVALID")?
+        )?)),
         "read_timeline_graph" => Ok(json!(crate::timelines::read(db, project)?)),
         "mutate_timeline_graph" => {
             let change = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;

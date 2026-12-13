@@ -3,7 +3,9 @@
 mod annotations;
 #[cfg(windows)]
 pub(crate) mod backup;
+mod character_arcs;
 mod characters;
+mod curves;
 mod events;
 mod export;
 mod history;

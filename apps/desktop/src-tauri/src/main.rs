@@ -14,10 +14,12 @@ mod bootstrap;
 mod chapter_cut;
 mod chapter_store;
 mod chapters;
+mod character_arcs;
 mod characters;
 mod checkpoints;
 mod copy_text;
 mod creative_recovery;
+mod curves;
 mod documents;
 mod events;
 #[cfg(windows)]
@@ -119,6 +121,8 @@ fn run() -> tauri::Result<()> {
             host::backup::backup_verify,
             host::backup::backup_restore,
             host::backup::backup_cancel,
+            host::character_arcs::read_character_arcs,
+            host::character_arcs::mutate_character_arcs,
             host::characters::character_directory,
             host::characters::character_commit,
             host::worldbook::worldbook_directory,
@@ -150,6 +154,9 @@ fn run() -> tauri::Result<()> {
             host::writing_activity,
             host::list_annotations,
             host::change_annotation,
+            host::curves::read_curves,
+            host::curves::mutate_curves,
+            host::curves::preview_curve_history,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,

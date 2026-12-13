@@ -1,5 +1,7 @@
 pub(crate) mod backup;
+pub(crate) mod character_arcs;
 pub(crate) mod characters;
+pub(crate) mod curves;
 pub(crate) mod diagnostics;
 pub(crate) mod events;
 pub(crate) mod export;
