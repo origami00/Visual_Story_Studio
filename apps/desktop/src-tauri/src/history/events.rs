@@ -374,7 +374,11 @@ fn walk(
         }
         if matches!(
             kind.as_str(),
-            "document.save" | "chapter.save" | "history.restore" | "draft.recover"
+            "document.save"
+                | "chapter.save"
+                | "history.restore"
+                | "draft.recover"
+                | "history.merge"
         ) {
             let a: Delta = decode(&forward)?;
             let b: Delta = decode(&inverse)?;

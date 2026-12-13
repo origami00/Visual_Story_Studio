@@ -34,12 +34,37 @@ pub(crate) fn list(
     work: &str,
     document: &str,
 ) -> Result<Vec<Version>, String> {
+    history_rows(db, project, work, document, None)
+}
+pub(crate) fn history_version(
+    db: &Connection,
+    project: &str,
+    work: &str,
+    document: &str,
+    history_id: &str,
+) -> Result<Version, String> {
+    if !ids::valid_id(history_id) {
+        return Err("HISTORY_NOT_FOUND".into());
+    }
+    history_rows(db, project, work, document, Some(history_id))?
+        .pop()
+        .ok_or_else(|| "HISTORY_NOT_FOUND".into())
+}
+fn history_rows(
+    db: &Connection,
+    project: &str,
+    work: &str,
+    document: &str,
+    history_id: Option<&str>,
+) -> Result<Vec<Version>, String> {
     let current = screenplay::get(db, project, document)?;
     if current.work_id != work {
         return Err("COMMAND_PERMISSION_DENIED".into());
     }
-    let mut query=db.prepare("SELECT id,revision_number,revision_kind,snapshot_json,snapshot_hash,transaction_id FROM revisions WHERE environment_id='development' AND project_id=?1 AND subject_type='document' AND subject_id=?2 ORDER BY revision_number DESC").map_err(sql_error)?;
-    let mut rows = query.query(params![project, document]).map_err(sql_error)?;
+    let mut query=db.prepare("SELECT id,revision_number,revision_kind,snapshot_json,snapshot_hash,transaction_id FROM revisions WHERE environment_id='development' AND project_id=?1 AND subject_type='document' AND subject_id=?2 AND (?3 IS NULL OR id=?3) ORDER BY revision_number DESC").map_err(sql_error)?;
+    let mut rows = query
+        .query(params![project, document, history_id])
+        .map_err(sql_error)?;
     let mut result = vec![];
     while let Some(row) = rows.next().map_err(sql_error)? {
         let raw: String = row.get(3).map_err(sql_error)?;

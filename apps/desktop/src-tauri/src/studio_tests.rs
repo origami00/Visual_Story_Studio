@@ -68,6 +68,10 @@ pub(crate) fn invoke(
             picker.release();
             return Ok(Value::Null);
         }
+        "name_version" | "restore_version" => &request["projectId"],
+        "merge_sources" | "merge_preview" => &request["projectId"],
+        "merge_review" => &request["selection"]["projectId"],
+        "merge_commit" => &request["review"]["selection"]["projectId"],
         "import_asset"
         | "preview_asset_playback"
         | "copy_asset_attachment"
@@ -120,6 +124,33 @@ pub(crate) fn invoke(
     }
     match cmd {
         "open_recent" | "refresh_project" => view(db),
+        "merge_sources" => Ok(json!(crate::advanced_history::sources(
+            db,
+            project,
+            decode!()
+        )?)),
+        "merge_preview" => Ok(json!(crate::advanced_history::preview(
+            db,
+            project,
+            decode!()
+        )?)),
+        "merge_review" => Ok(json!(crate::advanced_history::review(
+            db,
+            project,
+            decode!()
+        )?)),
+        "merge_current" => Ok(json!(crate::advanced_history::current(
+            db,
+            project,
+            &serde_json::from_value(args["target"].clone()).map_err(|_| "COMMAND_INVALID")?
+        )?)),
+        "merge_commit" => Ok(json!(crate::advanced_history::commit(
+            db,
+            project,
+            actor,
+            decode!()
+        )?)),
+
         "open_screenplay" => Ok(json!(crate::screenplay::get(db, project, document)?)),
         "create_screenplay" => Ok(json!(crate::screenplay::create(
             db,
@@ -206,6 +237,21 @@ pub(crate) fn invoke(
             let work = manuscripts::get(db, project, document)?;
             Ok(json!(structure_undo::candidate(db, project, &work)?))
         }
+        "name_version" => Ok(json!(history::name_version(
+            db,
+            project,
+            actor,
+            history::Named {
+                document: request["documentId"].as_str().ok_or("COMMAND_INVALID")?,
+                chapter: request["chapterId"].as_str().ok_or("COMMAND_INVALID")?,
+                expected: request["expectedRevision"]
+                    .as_i64()
+                    .ok_or("COMMAND_INVALID")?,
+                name: args["name"].as_str().ok_or("COMMAND_INVALID")?,
+                note: args["note"].as_str().ok_or("COMMAND_INVALID")?,
+                command: request["commandId"].as_str().ok_or("COMMAND_INVALID")?,
+            }
+        )?)),
         "history_preview" => Ok(json!(history::preview(
             db,
             project,
@@ -213,6 +259,21 @@ pub(crate) fn invoke(
             document,
             args["chapterId"].as_str().ok_or("COMMAND_INVALID")?,
             args["id"].as_str().ok_or("COMMAND_INVALID")?
+        )?)),
+        "restore_version" => Ok(json!(history::restore_version(
+            db,
+            project,
+            actor,
+            history::Restore {
+                document: request["documentId"].as_str().ok_or("COMMAND_INVALID")?,
+                chapter: request["chapterId"].as_str().ok_or("COMMAND_INVALID")?,
+                expected: request["expectedRevision"]
+                    .as_i64()
+                    .ok_or("COMMAND_INVALID")?,
+                id: args["id"].as_str().ok_or("COMMAND_INVALID")?,
+                preview: args["preview"].as_str().ok_or("COMMAND_INVALID")?,
+                command: request["commandId"].as_str().ok_or("COMMAND_INVALID")?,
+            }
         )?)),
         "history_list" => Ok(json!(history::list(
             db,

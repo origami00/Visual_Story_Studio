@@ -7,13 +7,13 @@ import { Diagnostic, type Result } from './Diagnostic'
 import './center.css'
 export { recordProjectOpened } from './catalog'
 
-type Props = { onOpen: (id: string) => void; onClose: () => void; opening?: boolean; openError?: string }
+type Props = { onInspect?:(id:string)=>void; onOpen: (id: string) => void; onClose: () => void; opening?: boolean; openError?: string }
 const shelves = { all: '全部项目', recent: '最近打开', pinned: '已固定', hidden: '已隐藏' }
 const empty = { all: '没有可显示的本机项目。', recent: '成功打开过的项目会出现在这里。',
   pinned: '固定项目后，可以从这里快速打开。', hidden: '隐藏的项目可以在这里恢复显示。' }
 const pageSize = 50
 
-export function ProjectCenter({ onOpen, onClose, opening = false, openError = '' }: Props) {
+export function ProjectCenter({ onOpen, onInspect, onClose, opening = false, openError = '' }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -194,6 +194,7 @@ export function ProjectCenter({ onOpen, onClose, opening = false, openError = ''
         <div className="pc-inspect">
           <div className="pc-line">
             <b>状态与存储</b>
+            {onInspect&&<button disabled={busy||!id} onClick={()=>{if(id)onInspect(id)}}>检查保全副本</button>}
             <button disabled={busy} onClick={() => void diagnose()}><Icon name="info" size={14}/>
               {checking === id ? '诊断中…' : reports[id] ? '重新诊断' : '诊断项目'}</button>
           </div>

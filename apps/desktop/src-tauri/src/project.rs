@@ -674,3 +674,60 @@ impl Project {
         Ok(result)
     }
 }
+
+impl Project {
+    pub(crate) fn merge_sources(
+        &self,
+        request: &crate::advanced_history::SourceRequest,
+    ) -> Result<crate::advanced_history::Sources, String> {
+        self.verify()?;
+        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let result = crate::advanced_history::sources(&tx, self.id(), request)?;
+        tx.commit().map_err(save::sql_error)?;
+        Ok(result)
+    }
+    pub(crate) fn merge_preview(
+        &self,
+        request: &crate::advanced_history::Selection,
+    ) -> Result<crate::advanced_history::Plan, String> {
+        self.verify()?;
+        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let result = crate::advanced_history::preview(&tx, self.id(), request)?;
+        tx.commit().map_err(save::sql_error)?;
+        Ok(result)
+    }
+    pub(crate) fn merge_review(
+        &self,
+        request: &crate::advanced_history::ReviewRequest,
+    ) -> Result<crate::advanced_history::Review, String> {
+        self.verify()?;
+        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let result = crate::advanced_history::review(&tx, self.id(), request)?;
+        tx.commit().map_err(save::sql_error)?;
+        Ok(result)
+    }
+    pub(crate) fn merge_current(
+        &self,
+        target: &crate::advanced_history::Target,
+    ) -> Result<crate::advanced_history::Outcome, String> {
+        self.verify()?;
+        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let result = crate::advanced_history::current(&tx, self.id(), target)?;
+        tx.commit().map_err(save::sql_error)?;
+        Ok(result)
+    }
+    pub(crate) fn merge_commit(
+        &mut self,
+        request: &crate::advanced_history::Commit,
+    ) -> Result<crate::advanced_history::Outcome, String> {
+        self.verify()?;
+        let result = crate::advanced_history::commit(
+            &mut self.db,
+            &self.binding.id,
+            &self.binding.actor,
+            request,
+        )?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        Ok(result)
+    }
+}
