@@ -258,6 +258,55 @@ fn preview_and_body_restore_keep_the_anchor_on_the_surviving_occurrence() {
 }
 
 #[test]
+fn approval_preserves_the_position_between_joined_crlf_bytes() {
+    let (mut db, work) = fixture();
+    let original = "甲\rX\n乙";
+    let joined = "甲\r\n乙";
+    let work = write(&mut db, PROJECT, &work, original);
+    let selection = select(&db, PROJECT, [(&work, "X", "")]);
+    let super::super::Intent::Change(details) =
+        super::super::intent(&db, PROJECT, ACTOR, Purpose::Execute, &selection).unwrap()
+    else {
+        panic!("expected one original change");
+    };
+    let [detail] = details.as_slice() else {
+        panic!("expected one original preview");
+    };
+    assert_eq!(detail.boundary, Some(LineBoundary::Join));
+    assert_eq!(detail.line, 2);
+    assert_eq!(detail.difference.before, "X");
+    assert_eq!(detail.difference.after, "");
+    let request = apply(&mut db, PROJECT, selection);
+    let after = manuscripts::get(&db, PROJECT, &work.document_id).unwrap();
+    assert_eq!(after.chapters[0].text.as_bytes(), joined.as_bytes());
+    let offset = "甲\r".len();
+    let lease = id();
+    let grant = approve(
+        intent(&db, PROJECT, ACTOR, Purpose::Execute, request).unwrap(),
+        &lease,
+        |_, rows| {
+            let [item] = rows.unwrap() else {
+                panic!("expected one inverse change");
+            };
+            assert_eq!(item.proof.offset_bytes, offset);
+            assert_eq!(item.proof.before_sha256, hash_bytes(joined.as_bytes()));
+            assert_eq!(item.proof.after_sha256, hash_bytes(original.as_bytes()));
+            assert_eq!(item.edit.find, "");
+            assert_eq!(item.edit.replace, "X");
+            assert_eq!(item.details.boundary, Some(LineBoundary::Split));
+            assert_eq!(item.details.line, 1);
+            assert_eq!(&joined.as_bytes()[offset - 1..offset + 1], b"\r\n");
+            true
+        },
+    )
+    .unwrap();
+    let result = operate(&mut db, PROJECT, &lease, ACTOR, Purpose::Execute, grant).unwrap();
+    assert_eq!(result["outcome"], "committed");
+    let restored = manuscripts::get(&db, PROJECT, &work.document_id).unwrap();
+    assert_eq!(restored.chapters[0].text.as_bytes(), original.as_bytes());
+}
+
+#[test]
 fn replaced_authorization_and_reassigned_command_keys_do_not_expose_or_replay_receipts() {
     let (mut db, first, second, request) = two_works();
     let before = [current(&db, &first), current(&db, &second)];
