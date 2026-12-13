@@ -87,7 +87,7 @@ function install() {
   }
 }
 
-export async function runStudio(test,{testName,timeoutMs=8000,startupTimeoutMs=300000}={}) {
+export async function runStudio(test,{testName,timeoutMs=8000,startupTimeoutMs=300000,...options}={}) {
   const service=startService(testName,startupTimeoutMs)
   let browser,server,failed=false
   try {
@@ -108,7 +108,8 @@ export async function runStudio(test,{testName,timeoutMs=8000,startupTimeoutMs=3
     await page.exposeFunction('testCommand',async(command,args)=>{
       commands.push(command)
       const data=await service.request(command,args)
-      if(data.error) errors.push(command+' '+data.error)
+      if(data.error&&!options.expectedError?.(command,data.error)) errors.push(command+' '+data.error)
+      await options.afterReply?.(command,data)
       return data
     })
     await page.addInitScript(install)
@@ -119,7 +120,7 @@ export async function runStudio(test,{testName,timeoutMs=8000,startupTimeoutMs=3
     }
     try {
       await open()
-      await test({page,open,commands,schema})
+      await test({page,open,commands,schema,request:service.request})
       assert.deepEqual(errors,[])
     } catch(error) {
       console.error({errors,commands,screen:await page.locator('body').innerText().catch(()=>'(closed)')})
