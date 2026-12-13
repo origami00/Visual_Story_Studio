@@ -1,6 +1,7 @@
 //! Read-only projections from a separately verified preservation copy. The
 //! Windows adapter supplies native registration and full bundle proof; paths,
 //! Project IDs and this reader never grant activation or business write access.
+pub(crate) mod compare;
 pub(crate) mod media;
 
 use crate::{
@@ -125,6 +126,7 @@ pub(crate) struct TextPage {
 pub(crate) struct Text {
     pub title: String,
     pub text: String,
+    revision: i64,
 }
 pub(crate) struct Reader<'a> {
     db: &'a Connection,
@@ -354,7 +356,19 @@ impl<'a> Reader<'a> {
         }
         let (subject, id) = target.subject();
         let novel = matches!(target, Target::Novel { .. });
-        let mut query=self.db.prepare("SELECT id,revision_number,revision_kind,CASE WHEN json_valid(operation_summary) THEN json_extract(operation_summary,'$.name') END,CASE WHEN json_valid(operation_summary) THEN json_extract(operation_summary,'$.chapterId') END FROM revisions WHERE environment_id='development' AND project_id=?1 AND subject_type=?2 AND subject_id=?3 AND (?4 IS NULL OR revision_number<?4) AND (?5=0 OR CASE WHEN json_valid(operation_summary) THEN json_extract(operation_summary,'$.schema')='vss.chapter_history.v1' END) ORDER BY revision_number DESC LIMIT 65").map_err(sql_error)?;
+        let mut query = self.db.prepare(
+            "SELECT id,revision_number,revision_kind,
+                    CASE WHEN json_valid(operation_summary) THEN json_extract(operation_summary,'$.name') END,
+                    CASE WHEN json_valid(operation_summary) THEN json_extract(operation_summary,'$.chapterId') END
+             FROM revisions
+             WHERE environment_id='development' AND project_id=?1 AND subject_type=?2 AND subject_id=?3
+               AND snapshot_scope='aggregate' AND integrity_status='verified'
+               AND snapshot_json IS NOT NULL AND snapshot_hash IS NOT NULL
+               AND (?4 IS NULL OR revision_number<?4)
+               AND (?5=0 OR CASE WHEN json_valid(operation_summary)
+                                 THEN json_extract(operation_summary,'$.schema')='vss.chapter_history.v1' END)
+             ORDER BY revision_number DESC LIMIT 65",
+        ).map_err(sql_error)?;
         let mut items = query
             .query_map(params![self.project, subject, id, before, novel], |r| {
                 Ok(Version {
@@ -403,6 +417,7 @@ impl<'a> Reader<'a> {
                 Text {
                     title: format!("{} · {}", work.title, chapter.title),
                     text,
+                    revision: work.revision,
                 }
             }
             Target::Screenplay {
@@ -418,6 +433,7 @@ impl<'a> Reader<'a> {
                 Text {
                     title: format!("{} · {}", script.title, line.kind),
                     text: line.text.clone(),
+                    revision: script.revision,
                 }
             }
             Target::Variant {
@@ -432,6 +448,7 @@ impl<'a> Reader<'a> {
                 Text {
                     title: v.name,
                     text: v.text,
+                    revision: v.revision,
                 }
             }
         };

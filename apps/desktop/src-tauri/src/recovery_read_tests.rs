@@ -209,6 +209,178 @@ fn selection_without_source(work: &manuscripts::Work) -> Selection {
         unit_id: work.chapters[0].id.clone(),
     }
 }
+
+#[test]
+fn comparison_proves_two_checkpoints_or_current_for_one_archived_chapter() {
+    let mut f = fixture();
+    let actor = id();
+    let chapter = f.work.chapters[0].id.clone();
+    let later = crate::history::name_version(
+        &mut f.db,
+        &f.project,
+        &actor,
+        crate::history::Named {
+            document: &f.work.document_id,
+            chapter: &chapter,
+            expected: f.work.revision,
+            name: "第二个检查点",
+            note: "",
+            command: &id(),
+        },
+    )
+    .unwrap();
+    let current = format!("{}🙂\r\n此处\r", "甲".repeat(PAGE_UNITS + 1));
+    let command = id();
+    let revision = crate::save::save(
+        &mut f.db,
+        &f.project,
+        &actor,
+        crate::save::Edit {
+            document: &f.work.document_id,
+            chapter: Some(&chapter),
+            expected: f.work.revision,
+            text: &current,
+            command: &command,
+        },
+    )
+    .unwrap();
+    crate::chapters::edit(
+        &mut f.db,
+        &f.project,
+        &actor,
+        crate::chapters::Request {
+            document: &f.work.document_id,
+            expected: revision,
+            id: &chapter,
+            action: &crate::chapters::ChapterAction::Create {
+                title: "另一个单元".into(),
+            },
+            command: &id(),
+        },
+    )
+    .unwrap();
+    let snapshot = manuscripts::get(&f.db, &f.project, &f.work.document_id).unwrap();
+    let other_chapter = &snapshot
+        .chapters
+        .iter()
+        .find(|item| item.id != chapter)
+        .unwrap()
+        .id;
+    let operation: String =
+        f.db.query_row(
+            "SELECT id FROM edit_operations WHERE command_id=?1",
+            [&command],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let foreign_revision: String =
+        f.db.query_row(
+            "SELECT id FROM revisions WHERE subject_id=?1 LIMIT 1",
+            [&f.script.document_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    f.db.execute("UPDATE works SET archived_at=1 WHERE id=?1", [&f.work.id])
+        .unwrap();
+    std::fs::remove_file(&f.path).unwrap();
+    f.db.backup(
+        rusqlite::MAIN_DB,
+        &f.path,
+        None::<fn(rusqlite::backup::Progress)>,
+    )
+    .unwrap();
+    drop(f.db);
+    let original = std::fs::read(&f.path).unwrap();
+    let db = reader_db_without_source(&f.path);
+    let reader = Reader::new(&db, &f.project).unwrap();
+    let target = selection_without_source(&f.work).state.target;
+    let pair = |unit: &str, right: Option<&str>| {
+        serde_json::from_value(serde_json::json!({
+            "target":target,"unitId":unit,"leftHistoryId":f.mark,"rightHistoryId":right
+        }))
+        .unwrap()
+    };
+    let live = serde_json::to_value(reader.compare(pair(&chapter, None)).unwrap()).unwrap();
+    assert_eq!(live["unitId"], chapter);
+    assert_eq!(live["left"]["historyId"], f.mark);
+    assert_eq!(live["left"]["text"], "核验🙂正文\r\n旧尾");
+    assert_eq!(live["right"]["historyId"], serde_json::Value::Null);
+    assert_eq!(live["right"]["number"], snapshot.revision);
+    assert_eq!(live["right"]["text"], current);
+    assert_eq!(
+        live["right"]["sha256"],
+        format!("{:x}", Sha256::digest(current.as_bytes()))
+    );
+    assert_eq!(live["right"]["bytes"], current.len());
+    let versions = reader.versions(&target, None).unwrap();
+    let history =
+        serde_json::to_value(reader.compare(pair(&chapter, Some(&later))).unwrap()).unwrap();
+    assert_eq!(history["left"], live["left"]);
+    assert_eq!(history["right"]["historyId"], later);
+    assert_eq!(history["right"]["text"], "核验🙂正文\r新尾\n");
+    assert_eq!(
+        history["right"]["number"],
+        versions
+            .items
+            .iter()
+            .find(|v| v.id == later)
+            .unwrap()
+            .number
+    );
+    assert!(reader.compare(pair(other_chapter, None)).is_err());
+    assert!(
+        reader
+            .compare(pair(&chapter, Some(&foreign_revision)))
+            .is_err()
+    );
+    assert!(reader.compare(pair(&chapter, Some(&operation))).is_err());
+    assert!(reader.compare(pair(&chapter, Some(&f.mark))).is_err());
+    assert_eq!(std::fs::read(&f.path).unwrap(), original);
+    for suffix in ["-wal", "-shm", "-journal"] {
+        assert!(!std::path::PathBuf::from(format!("{0}{suffix}", f.path.display())).exists());
+    }
+}
+
+#[test]
+fn comparison_limits_combined_utf8_bytes_without_truncating_single_reads() {
+    let mut f = fixture();
+    let actor = id();
+    let chapter = &f.work.chapters[0].id;
+    let current = "甲".repeat((4 * 1024 * 1024) / 3);
+    crate::save::save(
+        &mut f.db,
+        &f.project,
+        &actor,
+        crate::save::Edit {
+            document: &f.work.document_id,
+            chapter: Some(chapter),
+            expected: f.work.revision,
+            text: &current,
+            command: &id(),
+        },
+    )
+    .unwrap();
+    std::fs::remove_file(&f.path).unwrap();
+    f.db.backup(
+        rusqlite::MAIN_DB,
+        &f.path,
+        None::<fn(rusqlite::backup::Progress)>,
+    )
+    .unwrap();
+    let db = reader_db(&f);
+    let reader = Reader::new(&db, &f.project).unwrap();
+    let selected = selection(&f);
+    let pair = serde_json::from_value(serde_json::json!({
+        "target":selected.state.target,"unitId":chapter,"leftHistoryId":f.mark,"rightHistoryId":null
+    }))
+    .unwrap();
+    assert_eq!(
+        reader.compare(pair).err().as_deref(),
+        Some("RECOVERY_COMPARE_BUDGET")
+    );
+    assert_eq!(reader.text(&selected).unwrap().text, current);
+}
+
 #[test]
 fn screenplay_elements_and_variant_history_keep_native_scope() {
     let f = fixture();
@@ -302,6 +474,7 @@ fn pagination_preserves_full_utf16_and_mixed_line_endings_and_rejects_mid_pairs(
     let text = Text {
         title: "合成".into(),
         text: format!("{}🙂\r\n尾\r", "甲".repeat(PAGE_UNITS - 1)),
+        revision: 1,
     };
     let one = page(&text, 0).unwrap();
     let two = page(&text, one.next_start.unwrap()).unwrap();
@@ -315,7 +488,8 @@ fn pagination_preserves_full_utf16_and_mixed_line_endings_and_rejects_mid_pairs(
         page(
             &Text {
                 title: "空".into(),
-                text: String::new()
+                text: String::new(),
+                revision: 1,
             },
             0
         )
