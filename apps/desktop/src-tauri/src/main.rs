@@ -61,6 +61,7 @@ mod ids;
 mod interchange;
 #[cfg(test)]
 mod large_project_tests;
+mod layout_exchange;
 mod manuscripts;
 mod maps;
 mod merge_engine;
@@ -150,6 +151,7 @@ fn run() -> tauri::Result<()> {
         .manage(host::history_pack::Packs::default())
         .manage(extensions::SelectionState::default())
         .manage(interchange::ExchangeSelections::default())
+        .manage(layout_exchange::Selections::default())
         .manage(host::workspace_windows::WorkspaceWindows::default())
         .on_window_event(|window, event| {
             host::workspace_windows::on_window_event(window, event);
@@ -252,6 +254,11 @@ fn run() -> tauri::Result<()> {
                 host::extensions::extension_install,
                 host::extensions::extension_change,
                 host::extensions::extension_preview,
+                host::layout_exchange::inspect_layout_exchange,
+                host::layout_exchange::preview_layout_exchange,
+                host::layout_exchange::confirm_layout_exchange,
+                host::layout_exchange::publish_layout_exchange,
+                host::layout_exchange::release_layout_exchange,
                 host::interchange::inspect_screenplay_exchange,
                 host::interchange::import_screenplay_exchange,
                 host::interchange::preview_screenplay_exchange,

@@ -7,6 +7,7 @@ import {
   type ApplyLayout, type Layouts, type TaskWindows, type Template,
 } from './layoutTemplates'
 import './layoutTemplates.css'
+const Exchange=deferredDialog('布局安全交换',()=>import('./layoutExchange/LayoutExchangeDialog').then(m=>({default:m.LayoutExchangeDialog})))
 
 export type LayoutDialogProps = {
   layouts: Layouts
@@ -60,6 +61,7 @@ function DeviceLayouts({ layouts, bounds, warning, readError, taskWindows, save,
   const [error, report] = useState('')
   const [message, notify] = useState('')
   const [pending, setPending] = useState(false)
+  const [exchanging,setExchanging]=useState(false)
   const [includeWindows, include] = useState(false)
   const [confirm, ask] = useState<'switch' | 'delete'>()
   const last: Template[] = layouts.previous ? [{ name: '上次布局', layout: layouts.previous }] : []
@@ -89,7 +91,7 @@ function DeviceLayouts({ layouts, bounds, warning, readError, taskWindows, save,
     notify('')
   }
   function dismiss() {
-    if (pending || composing.current) return
+    if (pending || composing.current || exchanging) return
     if (confirm) { ask(undefined); report('') }
     else close()
   }
@@ -209,6 +211,7 @@ function DeviceLayouts({ layouts, bounds, warning, readError, taskWindows, save,
           onClick={() => void submit(confirm)}>{switching ? '确认切换' : '确认删除'}</button>
         <button type="button" key="cancel" className="lt-cancel" disabled={pending} onClick={dismiss}>取消</button>
       </> : <>
+        <button type="button" disabled={pending} onClick={()=>setExchanging(true)}>安全导入导出</button>
         <button type="button" key="close" disabled={pending} onClick={dismiss}>关闭</button>
         <button type="button" key="preview" className="lt-apply" disabled={pending || (!changed && !current.task)} onClick={() => {
           if (plan.removed.length || current.task) { report(''); notify(''); ask('switch') }
@@ -216,5 +219,6 @@ function DeviceLayouts({ layouts, bounds, warning, readError, taskWindows, save,
         }}>{readError ? '在此窗口应用' : '应用布局'}</button>
       </>}
     </div>
+    {exchanging&&<Exchange source={current} layouts={layouts} readError={readError} save={save} onClose={()=>setExchanging(false)} saved={title=>{select(title);notify('已新增本机模板，当前布局保留。')}}/>}
   </dialog>
 }

@@ -12,6 +12,7 @@ pub(crate) mod extensions;
 pub(crate) mod history;
 pub(crate) mod history_pack;
 pub(crate) mod interchange;
+pub(crate) mod layout_exchange;
 pub(crate) mod management;
 pub(crate) mod maps;
 pub(crate) mod narrative_diagnostics;
