@@ -55,7 +55,7 @@ fn execute(f: &Fixture, db: &mut Connection, data: &Data, edit: Edit) -> Result<
         |_, _, _| Ok(()),
     )
 }
-fn geography(label: &str, vertices: Vec<[f64; 2]>) -> Fields {
+pub(super) fn geography(label: &str, vertices: Vec<[f64; 2]>) -> Fields {
     Fields {
         name: label.into(),
         description: "合成测试".into(),

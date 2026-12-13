@@ -10,6 +10,34 @@ export async function run(ctx) {
   const button=(page,name)=>role(page,'button',name)
   const panel=()=>role(ctx.page,'dialog','辅助窗口')
   const library=()=>ctx.page.getByRole('button',{name:/^新建项目/}).first()
+  const namedTask='资料核对'
+  const emptyTask='只用主窗口'
+  async function templates() {
+    const launch=ctx.button('布局模板')
+    if (await launch.isVisible()) await launch.click()
+    else {
+      await ctx.button('正文区域操作').click()
+      await role(ctx.page,'menuitem','布局模板').click()
+    }
+    const dialog=role(ctx.page,'dialog','布局模板')
+    await dialog.waitFor()
+    return dialog
+  }
+  async function saveTask(name) {
+    const dialog=await templates()
+    await dialog.getByLabel('模板名称',{exact:true}).fill(name)
+    await dialog.getByLabel('连同本项目辅助窗口',{exact:true}).check()
+    await dialog.getByRole('button',{name:'保存当前布局',exact:true}).click()
+    await dialog.getByRole('button',{name,exact:true}).waitFor()
+    await dialog.getByRole('button',{name:'关闭布局模板',exact:true}).click()
+  }
+  async function applyTask(name) {
+    const dialog=await templates()
+    await dialog.getByRole('button',{name,exact:true}).click()
+    await dialog.getByRole('button',{name:'应用布局',exact:true}).click()
+    await dialog.getByRole('button',{name:'确认切换',exact:true}).click()
+    await dialog.waitFor({state:'hidden'})
+  }
   async function settings() {
     const toolbar=ctx.button('辅助窗口')
     if (await toolbar.isVisible()) await toolbar.click()
@@ -107,6 +135,10 @@ export async function run(ctx) {
     try {await window.__TAURI_INTERNALS__.invoke('save_document',{});return 'ALLOWED'}
     catch (error) {return String(error)}
   }),'COMMAND_PERMISSION_DENIED')
+  assert.equal(await reference.evaluate(async()=>{
+    try {await window.__TAURI_INTERNALS__.invoke('workspace_open_slots',{request:{specs:[],replace:true}});return 'ALLOWED'}
+    catch (error) {return String(error)}
+  }),'COMMAND_PERMISSION_DENIED')
   await verifyText([['正文','第一章',first],['对照文稿','第一章',sibling]])
   await ctx.pass('A separate native WebView receives saved text while IPC and browser storage isolate the editor')
 
@@ -133,6 +165,7 @@ export async function run(ctx) {
   await button(remember,'记住当前布局').click()
   await remember.getByText('辅助窗口布局已保存。',{exact:true}).waitFor()
   await button(remember,'关闭').click()
+  await saveTask(namedTask)
 
   // Stay on the first chapter in the reference pane while the main window
   // changes it. The navigation request must persist the change before moving.
@@ -154,19 +187,35 @@ export async function run(ctx) {
 
   await ctx.launch()
   await ctx.openProject()
+  await saveTask(emptyTask)
   await button(await settings(),'恢复已记住的布局').click()
   const restoredReference=await child('独立对照')
   const restoredNavigator=await child('章节定位')
   assert.equal(await saved(restoredReference).textContent(),sibling)
   assert.equal(await saved(restoredNavigator).textContent(),second)
-  await restoredReference.screenshot({path:join(ctx.root,'workspace-reference.png')})
-  await restoredNavigator.screenshot({path:join(ctx.root,'workspace-navigator.png')})
-  await locate(restoredNavigator)
-  const windowsClosed=Promise.all([closed(restoredReference),closed(restoredNavigator)])
+  const rememberedClosed=Promise.all([closed(restoredReference),closed(restoredNavigator)])
+  await applyTask(emptyTask)
+  await rememberedClosed
+  await applyTask(namedTask)
+  const taskReference=await child('独立对照')
+  const taskNavigator=await child('章节定位')
+  assert.equal(await saved(taskReference).textContent(),sibling)
+  assert.equal(await saved(taskNavigator).textContent(),second)
+  const scopes=await ctx.page.evaluate(()=>{
+    const {layouts}=JSON.parse(localStorage.getItem('vss.writer.areas.v2'))
+    return layouts.templates.filter(template=>template.task).map(template=>template.task.slots)
+  })
+  assert.deepEqual(scopes.map(slots=>slots.length),[2,0])
+  assert.ok(scopes[0].some(slot=>slot.target.documentId===ids[0]))
+  assert.ok(!JSON.stringify(scopes).includes(sibling))
+  await taskReference.screenshot({path:join(ctx.root,'workspace-reference.png')})
+  await taskNavigator.screenshot({path:join(ctx.root,'workspace-navigator.png')})
+  await locate(taskNavigator)
+  const windowsClosed=Promise.all([closed(taskReference),closed(taskNavigator)])
   await ctx.button('文件').click()
   await role(ctx.page,'menuitem','退出 vss').click()
   await ctx.exited()
   await windowsClosed
   await verifyText([['正文','第一章',changed],['正文','渡口',second],['对照文稿','第一章',sibling]])
-  await ctx.pass('Closing and restarting restores each saved layout target and main exit closes all windows')
+  await ctx.pass('Restart restores remembered and named task layouts, an empty task closes their exact window set, and main exit closes all windows')
 }

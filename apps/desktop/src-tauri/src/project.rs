@@ -15,7 +15,11 @@ mod characters;
 mod curves;
 mod events;
 mod export;
+#[cfg(windows)]
+mod extensions;
 mod history;
+#[cfg(windows)]
+mod interchange;
 #[cfg(windows)]
 mod maps;
 mod presentations;

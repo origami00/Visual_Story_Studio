@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { leaves, validLayout, type Node, type View } from './layout'
-import { LayoutStore, nameError, planTemplate, presets } from './layoutTemplates'
+import { LayoutStore, nameError, planTemplate, presets, templatesForProject, type Template } from './layoutTemplates'
 
 const script: View = { id: 'script', kind: 'script' }
 const first: View = { id: 'one', kind: 'preview' }
@@ -34,6 +34,7 @@ function memory() {
   return {
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => { values.set(key, value) },
+    removeItem: (key: string) => { values.delete(key) },
   }
 }
 
@@ -85,9 +86,9 @@ it('freezes the validated geometry before waiting for a storage lock', async () 
   const storage = memory()
   const store = new LayoutStore(() => storage)
   const active = { ...script }
-  vi.stubGlobal('navigator', { locks: { request: async (_key: string, run: () => void) => {
+  vi.stubGlobal('navigator', { locks: { request: async (_key: string, run: () => Promise<void>) => {
     await Promise.resolve()
-    run()
+    return run()
   } } })
   try {
     const saving = store.write({ ...store.initial, active })
@@ -96,6 +97,63 @@ it('freezes the validated geometry before waiting for a storage lock', async () 
     expect(storage.getItem('vss.writer.areas.v2')).not.toContain('草稿')
     expect(new LayoutStore(() => storage).initial.active).toEqual(script)
   } finally { vi.unstubAllGlobals() }
+})
+
+const projectId = '00000001-0000-4000-8000-000000000000'
+const target = {
+  workId: '00000002-0000-4000-8000-000000000000',
+  documentId: '00000003-0000-4000-8000-000000000000',
+  chapterId: '00000004-0000-4000-8000-000000000000',
+}
+
+it('reopens project task templates with only exact window scopes and bounded placement', async () => {
+  const storage = memory()
+  const store = new LayoutStore(() => storage)
+  const scoped: Template = {
+    name: '剧情核对', layout: presets[1].layout,
+    task: { projectId, slots: [{ role: 'reference', target,
+      placement: { preferOther: true, x: 500, y: 500, width: 620, height: 640 } }] },
+  }
+  const empty: Template = { name: '单窗口写作', layout: script, task: { projectId, slots: [] } }
+  const global: Template = { name: '单栏', layout: script }
+  const layouts = { ...store.initial, templates: [scoped, empty, global] }
+  await store.write(layouts)
+  const key = 'vss.writer.areas.v2'
+  const raw = storage.getItem(key)
+  expect(JSON.parse(raw!).layout_schema_version).toBe(3)
+  const loaded = new LayoutStore(() => storage).initial.templates
+  expect(templatesForProject(loaded, projectId)).toEqual([scoped, empty, global])
+  expect(templatesForProject(loaded, target.workId)).toEqual([global])
+  for (const invalid of [
+    { ...scoped.task, projectId: 'other' },
+    { projectId, slots: [{ role: 'reference', target: { ...target, text: '正文' } }] },
+    { projectId, slots: [{ role: 'reference', target, placement: { x: -10 } }] },
+  ]) {
+    await expect(store.write({
+      ...layouts, templates: [{ ...scoped, task: invalid as Template['task'] }],
+    })).rejects.toThrow()
+    expect(storage.getItem(key)).toBe(raw)
+  }
+})
+
+it('rolls back exact device layout bytes if scoped windows cannot be restored', async () => {
+  const storage = memory()
+  const key = 'vss.writer.areas.v2'
+  const legacy = JSON.stringify(script)
+  storage.setItem('vss.writer.areas.v1', legacy)
+  const store = new LayoutStore(() => storage)
+  const next = { ...store.initial, active: presets[1].layout }
+  const restore = vi.fn(async () => { throw new Error('章节已归档') })
+  await expect(store.write(next, restore)).rejects.toThrow('章节已归档')
+  expect(storage.getItem(key)).toBeNull()
+  expect(storage.getItem('vss.writer.areas.v1')).toBe(legacy)
+  await store.write(store.initial)
+  const previous = storage.getItem(key)
+  await expect(store.write(next, restore)).rejects.toThrow('章节已归档')
+  expect(storage.getItem(key)).toBe(previous)
+  expect(restore).toHaveBeenCalledTimes(2)
+  await store.write(next, async () => {})
+  expect(new LayoutStore(() => storage).initial).toEqual(next)
 })
 
 it('preserves changes from legacy windows during first migration and rejects confusing names', async () => {

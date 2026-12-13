@@ -193,7 +193,7 @@ impl WorkspaceWindows {
         replace: bool,
         light: bool,
     ) -> Result<(Preparation, Vec<String>), String> {
-        if !ids::valid_id(project_id) || specs.is_empty() || specs.len() > MAX_SLOTS {
+        if !ids::valid_id(project_id) || (specs.is_empty() && !replace) || specs.len() > MAX_SLOTS {
             return Err(INVALID.into());
         }
         let mut registry = self.0.lock().map_err(|_| DENIED)?;
@@ -266,6 +266,21 @@ impl WorkspaceWindows {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    fn snapshot(&self, project_id: &str) -> Result<Vec<(String, Spec)>, String> {
+        let registry = self.0.lock().map_err(|_| DENIED)?;
+        if registry.pending_open {
+            return Err("正在切换辅助窗口，请稍候。".into());
+        }
+        Ok(registry
+            .order
+            .iter()
+            .filter_map(|label| {
+                let slot = registry.slots.get(label)?;
+                (slot.project == project_id).then(|| (label.clone(), slot.spec.clone()))
+            })
+            .collect())
     }
 }
 
@@ -402,45 +417,74 @@ fn pane(view: &ProjectView, spec: &Spec, light: bool) -> Result<Pane, String> {
     })
 }
 
+fn placement_coordinate(
+    origin: i32,
+    extent: u32,
+    size: u32,
+    index: usize,
+    fraction: Option<u16>,
+) -> i32 {
+    let available = i64::from(extent.saturating_sub(size));
+    let offset = fraction.map_or_else(
+        || (available / 2 + index as i64 * 38).clamp(0, available),
+        |fraction| available * i64::from(fraction) / i64::from(PLACEMENT_SCALE),
+    );
+    i32::try_from(i64::from(origin) + offset).unwrap_or(i32::MAX)
+}
+
 fn place(window: &WebviewWindow, main: &Window, index: usize, placement: Option<Placement>) {
     let Ok(monitors) = main.available_monitors() else {
         return;
     };
-    let current = main.current_monitor().ok().flatten();
-    let other = monitors.iter().find(|monitor| {
-        current
-            .as_ref()
-            .is_some_and(|home| home.position() != monitor.position())
+    let current = main.current_monitor().ok().flatten().and_then(|reported| {
+        monitors
+            .iter()
+            .find(|monitor| monitor.position() == reported.position())
     });
+    let other = monitors
+        .iter()
+        .find(|monitor| current.is_some_and(|home| home.position() != monitor.position()));
     let chosen = other
         .filter(|_| placement.is_none_or(|hint| hint.prefer_other))
-        .or(current.as_ref())
+        .or(current)
         .or(monitors.first());
     let Some(monitor) = chosen else { return };
     let area = monitor.work_area();
-    if let Some(hint) = placement {
+    if let (Ok(inner), Ok(outer)) = (window.inner_size(), window.outer_size()) {
         let scale = monitor.scale_factor();
-        let width = (f64::from(hint.width) * scale).round() as u32;
-        let height = (f64::from(hint.height) * scale).round() as u32;
-        let _ = window.set_size(PhysicalSize::new(
-            width.min(area.size.width),
-            height.min(area.size.height),
-        ));
+        let logical = |value: u16| (f64::from(value) * scale).round() as u32;
+        let client_limit = |extent: u32, outer: u32, inner: u32| {
+            extent.saturating_sub(outer.saturating_sub(inner)).max(1)
+        };
+        let size = PhysicalSize::new(
+            placement
+                .map_or(inner.width, |hint| logical(hint.width))
+                .min(client_limit(area.size.width, outer.width, inner.width)),
+            placement
+                .map_or(inner.height, |hint| logical(hint.height))
+                .min(client_limit(area.size.height, outer.height, inner.height)),
+        );
+        if size != inner {
+            let _ = window.set_size(size);
+        }
     }
     let Ok(size) = window.outer_size() else {
         return;
     };
-    let offset = (index as i32) * 38;
-    let max_x = area.size.width.saturating_sub(size.width) as i32;
-    let max_y = area.size.height.saturating_sub(size.height) as i32;
-    let project = |max: i32, ratio: Option<u16>| {
-        ratio.map_or_else(
-            || (max / 2 + offset).clamp(0, max),
-            |ratio| (i64::from(max) * i64::from(ratio) / i64::from(PLACEMENT_SCALE)) as i32,
-        )
-    };
-    let x = area.position.x + project(max_x, placement.map(|hint| hint.x));
-    let y = area.position.y + project(max_y, placement.map(|hint| hint.y));
+    let x = placement_coordinate(
+        area.position.x,
+        area.size.width,
+        size.width,
+        index,
+        placement.map(|hint| hint.x),
+    );
+    let y = placement_coordinate(
+        area.position.y,
+        area.size.height,
+        size.height,
+        index,
+        placement.map(|hint| hint.y),
+    );
     let _ = window.set_position(PhysicalPosition::new(x, y));
 }
 
@@ -487,7 +531,7 @@ pub(crate) async fn workspace_open_slots(
         replace,
         light,
     } = request;
-    if specs.is_empty()
+    if (specs.is_empty() && !replace)
         || specs.len() > MAX_SLOTS
         || specs
             .iter()
@@ -499,14 +543,25 @@ pub(crate) async fn workspace_open_slots(
     let shared = windows.clone();
     let (mut opening, previous, title) = desktop
         .run(move |state| {
-            let view = state.active(&project_id)?.view()?;
-            for spec in &specs {
-                saved_target(&view, &spec.target)?;
-            }
+            let project = state.active(&project_id)?;
+            let title = if specs.is_empty() {
+                String::new()
+            } else {
+                let view = project.view()?;
+                for spec in &specs {
+                    saved_target(&view, &spec.target)?;
+                }
+                view.summary.title
+            };
             let (prepared, previous) = shared.reserve(&project_id, &specs, replace, light)?;
-            Ok((prepared, previous, view.summary.title))
+            Ok((prepared, previous, title))
         })
         .await?;
+    if opening.labels.is_empty() {
+        opening.committed = true;
+        retire(&app, &windows, &previous);
+        return Ok(());
+    }
     let directory = app.try_state::<FolderGuard>().ok_or(DENIED)?;
     directory.verify()?;
     let initial_index = if replace {
@@ -603,11 +658,7 @@ pub(crate) async fn workspace_list_slots(
     let specs = desktop
         .run(move |state| {
             state.active(&project_id)?;
-            windows
-                .project_labels(Some(&project_id))
-                .into_iter()
-                .map(|label| windows.slot(&label).map(|slot| (label, slot.spec)))
-                .collect::<Result<Vec<_>, _>>()
+            windows.snapshot(&project_id)
         })
         .await?;
     Ok(specs
@@ -910,9 +961,54 @@ mod tests {
         let (pending, previous) = state.reserve(&project, &initial, true, false).unwrap();
         assert_eq!(previous, original);
         assert!(state.reserve(&project, &initial, true, false).is_err());
+        assert!(state.reserve(&project, &[], true, false).is_err());
+        assert!(state.snapshot(&project).is_err());
         drop(pending);
         assert_eq!(state.project_labels(Some(&project)), original);
         assert_eq!(state.slot(&original[0]).unwrap().spec, initial[0]);
         assert_eq!(state.slot(&original[1]).unwrap().spec, initial[1]);
+    }
+
+    #[test]
+    fn an_empty_task_can_replace_only_its_own_project_slot_set() {
+        let state = WorkspaceWindows::default();
+        let project = ids::new_id().unwrap();
+        let initial = spec(Role::Reference);
+        let (mut prepared, _) = state
+            .reserve(&project, std::slice::from_ref(&initial), false, false)
+            .unwrap();
+        prepared.committed = true;
+        drop(prepared);
+        assert!(state.reserve(&project, &[], false, false).is_err());
+        assert!(
+            state
+                .reserve(&ids::new_id().unwrap(), &[], true, false)
+                .is_err()
+        );
+        let (mut empty, previous) = state.reserve(&project, &[], true, false).unwrap();
+        assert!(empty.labels.is_empty());
+        assert_eq!(previous.len(), 1);
+        assert_eq!(state.slot(&previous[0]).unwrap().spec, initial);
+        empty.committed = true;
+        state.remove(&previous);
+        drop(empty);
+        assert!(state.snapshot(&project).unwrap().is_empty());
+    }
+
+    #[test]
+    fn placement_projects_into_a_smaller_or_negatively_positioned_work_area() {
+        assert_eq!(
+            placement_coordinate(-1280, 1280, 620, 0, Some(PLACEMENT_SCALE)),
+            -620
+        );
+        assert_eq!(
+            placement_coordinate(0, 800, 620, 2, Some(PLACEMENT_SCALE)),
+            180
+        );
+        assert_eq!(
+            placement_coordinate(0, 620, 900, 2, Some(PLACEMENT_SCALE)),
+            0
+        );
+        assert_eq!(placement_coordinate(-50, 700, 620, 2, None), 30);
     }
 }

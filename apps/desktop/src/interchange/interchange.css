@@ -1,0 +1,48 @@
+.ix-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  padding: 12px 16px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  background: var(--canvas);
+  color: var(--ink);
+}
+.ix-workspace header, .ix-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.ix-workspace header { justify-content: space-between }
+.ix-workspace :is(h2, h3, h4, p, ol, ul) { margin: 0 }
+.ix-workspace h2 { font-size: 17px }
+.ix-workspace h3 { font-size: 14px }
+.ix-workspace h4 { font-size: 13px }
+.ix-body, .ix-preview { display: grid; gap: 10px; min-width: 0 }
+.ix-preview { padding: 12px; border: 1px solid var(--rule); border-radius: 5px; background: var(--panel) }
+.ix-preview :is(p, li, code, h3) { overflow-wrap: anywhere }
+.ix-preview ol p { white-space: pre-wrap }
+.ix-preview ol, .ix-preview ul { padding-inline-start: 24px }
+.ix-preview ol { display: grid; gap: 5px }
+.ix-workspace button {
+  min-height: 30px;
+  padding: 4px 9px;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+.ix-workspace button[aria-pressed="true"] { background: var(--select); color: var(--on-blue) }
+.ix-workspace button:disabled { opacity: .55 }
+.ix-workspace label { display: grid; gap: 4px; width: min(100%, 34ch) }
+.ix-workspace :is(input, select, textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 5px 8px;
+  background: var(--input);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+.ix-workspace textarea { width: 100%; min-height: 170px; resize: vertical }
+.ix-workspace :is(button, input, select, textarea, summary):focus-visible { outline: 2px solid var(--ring) }
+.ix-error { color: var(--negative) }

@@ -2,12 +2,12 @@ import { invoke } from '@tauri-apps/api/core'
 import type { Geometry, ImageKey, Marker, Vertex } from '../maps/api'
 
 export const featureNames = {
-  continent:'大陆',island:'岛屿',shoreline:'海岸线',lake:'湖泊',river:'河流',road:'道路',
+  continent:'大陆',island:'岛屿',shoreline:'海岸线',lake:'湖泊',river:'河流',road:'道路',terrain:'地形区',boundary:'边界线',
 } as const
 export type FeatureType = keyof typeof featureNames
 export const featureTypeList = Object.keys(featureNames) as FeatureType[]
 export function geometry(type:FeatureType):Geometry {
-  return (type==='continent'||type==='island'||type==='lake')?'area':'line'
+  return (type==='continent'||type==='island'||type==='lake'||type==='terrain')?'area':'line'
 }
 export interface Frame extends ImageKey {id:string;name:string;worldId:string|null}
 export interface Atlas extends Frame {mapId:string}

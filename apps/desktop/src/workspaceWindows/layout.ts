@@ -29,6 +29,10 @@ function hasSlotShape(spec:unknown, ids:number): spec is Spec {
     (ids===3 ? isId(target.documentId) : target.documentId===undefined)
 }
 
+export function validWindowSlots(value:unknown):value is Spec[] {
+  return Array.isArray(value) && value.length<=3 && value.every(slot=>hasSlotShape(slot,3))
+}
+
 export function readWindowLayout(project:string, storage:StoragePort = localStorage, known:readonly Target[]=[]): Spec[] {
   if (!isId(project)) throw new Error(unavailable)
   try {
@@ -39,7 +43,7 @@ export function readWindowLayout(project:string, storage:StoragePort = localStor
     if (!data || Object.keys(data).length!==2 ||
       !Array.isArray(data.slots) || data.slots.length>3) throw new Error()
     const slots:unknown[]=data.slots
-    if (data.version===2 && slots.every(slot=>hasSlotShape(slot,3))) return slots as Spec[]
+    if (data.version===2 && validWindowSlots(slots)) return slots
     if (data.version!==1) throw new Error()
     return slots.map(slot=>{
       if (!hasSlotShape(slot,2)) throw new Error()
@@ -52,6 +56,6 @@ export function readWindowLayout(project:string, storage:StoragePort = localStor
 
 export function writeWindowLayout(project:string, slots:Spec[], storage:StoragePort = localStorage, known:readonly Target[]=[]) {
   readWindowLayout(project,storage,known)
-  if (!Array.isArray(slots) || slots.length>3 || !slots.every(slot=>hasSlotShape(slot,3))) throw new Error(unavailable)
+  if (!validWindowSlots(slots)) throw new Error(unavailable)
   storage.setItem(key(project),JSON.stringify({version:2,slots}))
 }

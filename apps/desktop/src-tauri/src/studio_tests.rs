@@ -1,6 +1,8 @@
 //! Test-only stdin/stdout adapter for the Chromium flow in tests/studio-sqlite.mjs.
 //! There is no network listener and no path, credentials or SQL in its protocol.
 //! The Windows binding, file picker and webview are deliberately outside this test.
+mod document_tools;
+
 use crate::{bootstrap, checkpoints, events, history, ids, manuscripts, save, structure_undo};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
@@ -394,6 +396,7 @@ fn chromium_transport() {
     };
     reply(json!({"ready":true,"schema":desktop_development::MAXIMUM_SCHEMA}));
     let mut picker = crate::asset_library::fixture::Picker::default();
+    let mut tools = document_tools::DocumentTools::default();
     for input in io::stdin().lock().lines() {
         let msg: Value = serde_json::from_str(&input.unwrap()).unwrap();
         let cmd = msg["command"].as_str().unwrap();
@@ -403,15 +406,21 @@ fn chromium_transport() {
             verify();
             db = connect(&path);
         }
-        let mut result = match invoke(
-            root.path(),
-            &mut picker,
-            &mut db,
-            &project,
-            &actor,
-            cmd,
-            &msg["args"],
-        ) {
+        let args = &msg["args"];
+        let operation = tools
+            .dispatch(&mut db, &project, &actor, cmd, args)
+            .unwrap_or_else(|| {
+                invoke(
+                    root.path(),
+                    &mut picker,
+                    &mut db,
+                    &project,
+                    &actor,
+                    cmd,
+                    args,
+                )
+            });
+        let mut result = match operation {
             Ok(value) => json!({"value":value}),
             Err(code) => json!({"error":code}),
         };
