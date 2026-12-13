@@ -54,7 +54,10 @@ const assets=await build({
   plugins:[{name:'line-test', resolveId(id){if(id==='stats-test')return '\0stats-test.jsx'},
     load(id){if(id==='\0stats-test.jsx')return fixture}}],
 })
-const code=assets.output.find(a=>a.isEntry).code
+const origin='http://127.0.0.1/'
+const entry=assets.output.find(a=>a.isEntry).fileName
+// Serve the exact in-memory production chunks, including deferred modules.
+const resources=new Map(assets.output.map(asset=>[origin+asset.fileName,asset]))
 const css=assets.output.filter(a=>a.fileName.endsWith('.css')).map(a=>a.source).join('\n')
 const browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?
   {executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH} : {channel:'msedge'}),headless:true,timeout:90000})
@@ -69,12 +72,15 @@ try {
       contentType:'text/html; charset=utf-8',
       body:'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><body class="studio"><div id="root"></div></body></html>',
     })
+    const asset=resources.get(route.request().url())
+    if(asset?.type==='chunk') return route.fulfill({contentType:'text/javascript',body:asset.code})
+    if(asset?.fileName.endsWith('.css')) return route.fulfill({contentType:'text/css',body:asset.source})
     errors.push('external request')
     return route.abort()
   })
   await page.goto('http://127.0.0.1/stats')
   await page.addStyleTag({content:css})
-  await page.addScriptTag({type:'module',content:code})
+  await page.addScriptTag({type:'module',url:origin+entry})
   const modal=page.getByRole('dialog',{name:'写作统计'})
   const button=name=>modal.getByRole('button',{name,exact:true})
   const data=tag=>modal.getByTestId('stats-'+tag)

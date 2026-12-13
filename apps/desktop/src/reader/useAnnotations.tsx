@@ -1,8 +1,10 @@
+import {deferredDialog} from '../deferredDialog'
 import { useLayoutEffect, useState } from 'react'
 import type { Writer } from '../useWriter'
-import { AnnotationPanel } from './AnnotationPanel'
 import { revealSelection, type Destination } from './destinations'
 import type { Span } from './paragraphs'
+
+const AnnotationPanel = deferredDialog('书签与批注', () => import('./AnnotationPanel').then(m => m.AnnotationPanel))
 
 interface Binding {
   projectId: string

@@ -17,23 +17,11 @@ impl Project {
         query: crate::writing_activity::ActivityQuery,
     ) -> Result<crate::writing_activity::ActivityReport, String> {
         self.verify()?;
-        query.validate(self.id())?;
         let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
-        let work = crate::manuscripts::get(&tx, self.id(), &query.document_id)?;
-        if work.id != query.work_id || work.revision != query.expected_revision {
-            return Err("REVISION_CONFLICT".into());
-        }
-        let operations =
-            crate::history::events::activity(&tx, self.id(), &self.binding.actor, &work, &query)?;
+        let report = crate::writing_activity::report(&tx, self.id(), &self.binding.actor, query)?;
         self.verify()?;
         tx.commit().map_err(save::sql_error)?;
-        Ok(crate::writing_activity::ActivityReport {
-            schema: 1,
-            session_complete: query.session_start_revision.is_some(),
-            day_complete: true,
-            query,
-            operations,
-        })
+        Ok(report)
     }
 
     pub(crate) fn star_version(

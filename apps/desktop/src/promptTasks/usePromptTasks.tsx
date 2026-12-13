@@ -1,12 +1,15 @@
+import {deferredDialog} from '../deferredDialog'
 import {useLayoutEffect,useState} from 'react'
 import type {Writer} from '../useWriter'
 import {native} from '../native'
 import {editorText} from '../lineEndings'
-import {PromptTasksDialog} from './PromptTasksDialog'
 import {PromptDraft,checkedDirectory,openingSnapshot} from './model'
 import {promptApi,promptError} from './native'
 import {promptDestination,revealPrompt,type PromptDestination} from './navigation'
 import {sameScope,type PromptApi,type PromptSelection} from './types'
+
+const PromptTasksDialog = deferredDialog('提示任务', () => import('./PromptTasksDialog').then(m => m.PromptTasksDialog))
+
 interface Panel {source:PromptSelection;label:string;draft?:PromptDraft}
 export function usePromptTasks(writer:Writer,enterChapter:()=>void,api:PromptApi=promptApi){
  const [panel,setPanel]=useState<Panel>(),[jump,setJump]=useState<PromptDestination>()

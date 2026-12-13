@@ -11,7 +11,6 @@ import type { StoryInitialLocation } from './storyLocation'
 import { StoryWorkspace, storyTools } from './StoryWorkspace'
 import { WorkCenter } from './WorkCenter'
 import { UpgradeDialog } from './UpgradeDialog'
-import { ProjectCenter } from './projectCenter'
 import { Writing, saveLabels } from './Writing'
 import { EditorActivation } from './Desk'
 import { useAnnotations } from './reader/useAnnotations'
@@ -28,7 +27,6 @@ import { DocumentUtilityDialog } from './DocumentUtilityDialog'
 import { variantNative, type Catalog as VariantCatalog } from './variants/native'
 import {useNodeWritingNavigation} from './structure/useNodeWritingNavigation'
 import { AuxiliaryWindow } from './workspaceWindows/AuxiliaryWindow'
-import { WorkspacePanel } from './workspaceWindows/WorkspacePanel'
 import { isAuxiliaryWindow,windowsApi } from './workspaceWindows/api'
 import { useWorkspaceLocation } from './workspaceWindows/useWorkspaceLocation'
 import type { MergeTarget } from './advancedHistory/native'
@@ -38,6 +36,10 @@ import {prepareLocation,type PreparedLocation} from './search/prepareLocation'
 import './studio.css'
 import {CommandBar,useBindings} from './commandSettings/CommandBar'
 import {actionsFor,bindingFor,withBindings} from './commandSettings/registry'
+
+const WorkspacePanel = deferredDialog('辅助窗口', () => import('./workspaceWindows/WorkspacePanel').then(m => m.WorkspacePanel))
+const ProjectCenter = deferredDialog('本机项目中心', () => import('./projectCenter').then(m => m.ProjectCenter))
+
 const CommandSettings=deferredDialog('自定义常用命令',()=>import('./commandSettings/CommandSettings').then(m=>m.CommandSettings))
 
 const StudioSearchDialog=deferredDialog('项目搜索',()=>import('./search/StudioSearchDialog').then(m=>m.StudioSearchDialog))

@@ -1,7 +1,9 @@
+import {deferredDialog} from '../deferredDialog'
 import { useLayoutEffect, useState } from 'react'
 import type { Writer } from '../useWriter'
 import type { ActivityReader } from './activity'
-import { WritingStatsDialog } from './WritingStatsDialog'
+
+const WritingStatsDialog = deferredDialog('写作统计', () => import('./WritingStatsDialog').then(m => m.WritingStatsDialog))
 
 /**
  * Mount once in the writing host, including while the dialog is closed.

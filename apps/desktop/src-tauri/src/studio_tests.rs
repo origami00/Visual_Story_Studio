@@ -133,6 +133,7 @@ fn invoke_with_search(
         | "set_primary_variant"
         | "stage_checkpoint"
         | "save_document"
+        | "writing_activity"
         | "mutate_shot_list"
         | "preview_edit_exchange"
         | "publish_edit_exchange"
@@ -591,6 +592,23 @@ fn invoke_with_search(
             project,
             document,
             args["chapterId"].as_str().ok_or("COMMAND_INVALID")?
+        )?)),
+        "writing_activity" => {
+            let query = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
+            let tx = db.unchecked_transaction().map_err(save::sql_error)?;
+            let report = crate::writing_activity::report(&tx, project, actor, query)?;
+            tx.commit().map_err(save::sql_error)?;
+            Ok(json!(report))
+        }
+        "list_annotations" => Ok(json!(crate::annotations::list(
+            db,
+            project,
+            actor,
+            &crate::annotations::Scope {
+                work_id: work_id.to_owned(),
+                document_id: document.to_owned(),
+                expected_revision: args["expectedRevision"].as_i64().ok_or("COMMAND_INVALID")?,
+            }
         )?)),
         "stage_checkpoint" | "save_document" => {
             let edit = save::Edit {

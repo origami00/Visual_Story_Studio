@@ -55,6 +55,28 @@ pub(crate) struct ActivityReport {
     pub operations: Vec<VerifiedOperation>,
 }
 
+/// Resolve the manuscript and all activity against a single read snapshot.
+pub(crate) fn report(
+    tx: &rusqlite::Transaction<'_>,
+    project: &str,
+    actor: &str,
+    query: ActivityQuery,
+) -> Result<ActivityReport, String> {
+    query.validate(project)?;
+    let work = crate::manuscripts::get(tx, project, &query.document_id)?;
+    if work.id != query.work_id || work.revision != query.expected_revision {
+        return Err("REVISION_CONFLICT".into());
+    }
+    let operations = crate::history::events::activity(tx, project, actor, &work, &query)?;
+    Ok(ActivityReport {
+        schema: 1,
+        session_complete: query.session_start_revision.is_some(),
+        day_complete: true,
+        query,
+        operations,
+    })
+}
+
 // Match ECMAScript /\s/u, including BOM and excluding U+0085. Rust's
 // char::is_whitespace differs on those two values.
 pub(crate) fn characters(text: &str) -> usize {
