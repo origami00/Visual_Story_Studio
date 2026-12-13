@@ -75,11 +75,11 @@ def json_bytes(value):
     return (json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
 
 
-def command(argv, cwd):
+def command(argv, cwd, failure):
     env = {**os.environ, "CARGO_NET_OFFLINE": "true", "RUSTUP_TOOLCHAIN": RUST}
     result = subprocess.run(argv, cwd=cwd, env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, check=False)
-    require(result.returncode == 0, "An offline Rust tool command failed. Check the locked cache and pinned toolchain.")
+    require(result.returncode == 0, failure)
     return result.stdout
 
 
@@ -161,6 +161,7 @@ def rust_components(desktop, rust_docs, target):
     metadata = json.loads(command(
         ["cargo", "metadata", "--manifest-path", str(manifest), "--locked", "--offline",
          "--filter-platform", target, "--format-version", "1"], desktop,
+        f"Offline Cargo metadata failed for {target}. During build preparation, fetch the locked packages for this target.",
     ))
     packages, nodes = normal_graph(metadata)
     lock = tomllib.loads(verified_bytes(manifest.with_name("Cargo.lock"), MAX_TEXT).decode())
@@ -208,8 +209,10 @@ def npm_path(name, origin, modules):
 
 def frontend_components(desktop, dist):
     manifest = json.loads(verified_bytes(desktop / "package.json", MAX_TEXT))
-    lock = verified_bytes(desktop / "pnpm-lock.yaml", MAX_TEXT).decode()
-    package_rows, snapshots = lock.split("\npackages:\n", 1)[1].split("\nsnapshots:\n", 1)
+    lock = verified_bytes(desktop / "pnpm-lock.yaml", MAX_TEXT).decode("utf-8-sig").replace("\r\n", "\n")
+    _, packages_header, remainder = lock.partition("\npackages:\n")
+    package_rows, snapshots_header, snapshots = remainder.partition("\nsnapshots:\n")
+    require(packages_header and snapshots_header, "The pnpm lock is missing its packages or snapshots section.")
     locked = {m.group(1).strip("'\"") for m in re.finditer(r"(?m)^  (\S.*):$", package_rows)}
     snapshot_header = re.compile(r"(?m)^  (\S.*?):(?: \{\})?$")
     starts = list(snapshot_header.finditer(snapshots))
@@ -379,12 +382,27 @@ def render(components, inputs):
     return text("\n\n".join(lines).encode()).encode()
 
 
+def rust_documents(desktop, override, target):
+    if override is None:
+        sysroot = command(
+            ["rustc", "--print", "sysroot"], desktop,
+            "The pinned Rust 1.100.0 toolchain could not report its sysroot.",
+        )
+        override = Path(os.fsdecode(sysroot.strip())) / "share/doc/rust"
+    required = ["COPYRIGHT-library.html", "licenses/Apache-2.0.txt", "licenses/MIT.txt"]
+    if target == GNU:
+        required.extend(("licenses/GCC-exception-3.1.txt", "licenses/GPL-3.0-or-later.txt"))
+    require(all((override / name).is_file() for name in required),
+            "The Rust 1.100.0 standard library notices are unavailable. Use --rust-docs to supply them.")
+    return override
+
+
 def generate(args):
     require(re.fullmatch(r"[0-9a-f]{40}", args.source_commit), "Expected a full source commit.")
     require(not args.out_dir.exists() and not args.out_dir.is_symlink(), "Use a new notice output directory.")
     desktop = args.source_root.resolve() / "apps/desktop"
     dist = args.dist or desktop / "dist"
-    rust_docs = args.rust_docs or Path(os.fsdecode(command(["rustc", "--print", "sysroot"], desktop).strip())) / "share/doc/rust"
+    rust_docs = rust_documents(desktop, args.rust_docs, args.target)
     crates, native, fallbacks = rust_components(desktop, rust_docs, args.target)
     npm = frontend_components(desktop, dist)
     sdk, files, sdk_hashes = webview_sdk(args.webview2_sdk, args.webview2_sdk_sha256, native, args.target, args.loader)

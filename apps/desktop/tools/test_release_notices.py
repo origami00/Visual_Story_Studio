@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 from release_notices import (
     Component, GNU, LOADERS, MSVC, NoticeError, SDK_ID, SDK_VERSION,
-    frontend_components, generate, normal_graph, render, text, webview_sdk,
+    frontend_components, generate, normal_graph, npm_path, render, rust_documents, text, webview_sdk,
 )
 
 
@@ -56,6 +56,17 @@ class GraphTests(unittest.TestCase):
                       b"https://github.com/origami00/internal", b"-----BEGIN RSA PRIVATE KEY-----"):
             with self.subTest(token=token), self.assertRaisesRegex(NoticeError, "private"):
                 text(token)
+
+    def test_rust_document_preflight_requires_the_target_specific_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            docs = Path(directory) / "Rust documents"
+            (docs / "licenses").mkdir(parents=True)
+            (docs / "COPYRIGHT-library.html").write_text("copyright", encoding="utf-8")
+            for file in ("Apache-2.0.txt", "MIT.txt"):
+                (docs / "licenses" / file).write_text("license", encoding="utf-8")
+            self.assertEqual(rust_documents(None, docs, MSVC), docs)
+            with self.assertRaisesRegex(NoticeError, "Use --rust-docs"):
+                rust_documents(None, docs, GNU)
 
     def test_existing_output_directory_is_preserved_before_loading_inputs(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -171,6 +182,33 @@ class FrontendTests(unittest.TestCase):
         self.assertEqual({c.name for c in result}, {"react-dom", "scheduler", "vite", "rolldown"})
         self.assertNotIn("private@example.com", str(result))
         self.assertNotIn("origami00", str(result))
+
+    def test_accepts_git_crlf_without_changing_frontend_inventory(self):
+        before = frontend_components(self.desktop, self.dist)
+        path = self.desktop / "pnpm-lock.yaml"
+        original = path.read_bytes()
+        disk = b"\xef\xbb\xbf" + original.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        path.write_bytes(disk)
+        self.assertEqual(frontend_components(self.desktop, self.dist), before)
+        self.assertEqual(path.read_bytes(), disk)
+
+    def test_resolves_pnpm_links_and_rejects_unrelated_external_virtual_store(self):
+        virtual = self.modules / ".pnpm/react-dom@19.3.1/node_modules/react-dom"
+        virtual.parent.mkdir(parents=True)
+        (self.modules / "react-dom").rename(virtual)
+        link = self.modules / "react-dom"
+        try:
+            link.symlink_to(virtual, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("Directory links are unavailable on this host.")
+        self.assertEqual(npm_path("react-dom", self.desktop, self.modules), virtual.resolve())
+        self.assertIn("react-dom", {entry.name for entry in frontend_components(self.desktop, self.dist)})
+        outside = self.desktop / "outside-store/scheduler"
+        outside.parent.mkdir()
+        (self.modules / "scheduler").rename(outside)
+        (self.modules / "scheduler").symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(NoticeError, "outside the installed lock tree"):
+            frontend_components(self.desktop, self.dist)
 
     def test_version_from_another_snapshot_cannot_pass_runtime_validation(self):
         manifest = self.modules / "scheduler/package.json"
