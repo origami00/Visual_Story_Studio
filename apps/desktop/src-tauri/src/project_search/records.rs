@@ -160,6 +160,13 @@ pub(super) fn decode(row: &Row<'_>, payload: Payload) -> Result<Record, String> 
                     if format != format!("vss.screenplay.{kind}.v1") {
                         return Err(INVALID.into());
                     }
+                    // Only the native projection binds an occurrence to the editor.
+                    // Missing legacy keys remain searchable without guessing a row.
+                    record.context.screenplay_key = map
+                        .get("key")
+                        .and_then(Value::as_str)
+                        .filter(|key| crate::screenplay::valid_line_key(key))
+                        .map(str::to_owned);
                 }
                 let Value::String(text) = map.remove("text").ok_or(INVALID)? else {
                     return Err(INVALID.into());

@@ -161,6 +161,9 @@ pub(crate) struct Context {
     pub document_id: Option<String>,
     #[serde(default)]
     pub chapter_id: Option<String>,
+    /// Per-document screenplay element key. The DocumentItem remains the target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screenplay_key: Option<String>,
     #[serde(default)]
     pub node_id: Option<String>,
     #[serde(default)]
