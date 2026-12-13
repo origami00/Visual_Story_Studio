@@ -68,6 +68,14 @@ pub(super) const SCOPE: &str = "
    UNION
    SELECT lore_entity_id FROM lore_document_usages WHERE project_id=?1 AND work_id=?2
       AND document_id IN (SELECT id FROM node_documents)
+ ), node_people AS (
+   SELECT DISTINCT c.id
+   FROM story_node_character_links u
+   JOIN character_work_links l ON l.id=u.character_work_link_id AND l.project_id=u.project_id
+      AND l.work_id=u.work_id AND l.character_id=u.character_id AND l.status='active'
+   JOIN characters c ON c.id=u.character_id AND c.project_id=u.project_id
+      AND c.deleted_at IS NULL AND c.status<>'archived'
+   WHERE u.project_id=?1 AND u.work_id=?2 AND u.node_id=?3 AND u.deleted_at IS NULL
  ), scoped_shots AS (
    SELECT s.id,s.project_id,s.title,s.source_type,s.source_board_id,s.source_item_id,s.sort_order,
      s.duration_ms,s.production_status
@@ -215,34 +223,78 @@ pub(super) const GROUPS: &[(&str, &str)] = &[
      ORDER BY l.id,m.sequence_order,m.id LIMIT ?5"),
     ("assetLinks", "
      SELECT json_object('id',links.id,'assetId',a.asset_id,'assetTitle',substr(a.title,1,120),
-       'targetType',links.target_type,'targetId',links.target_id,'usageRole',links.usage_role)
+       'targetType',links.target_type,'targetId',links.target_id,'usageRole',links.usage_role,
+       'targetRevision',links.target_revision,'assetVersionId',v.id,'assetVersion',v.version_no,
+       'availability',file.availability_status)
      FROM (
-       SELECT id,asset_id,work_id AS target_id,'work' AS target_type,usage_role FROM asset_work_links
+       SELECT id,asset_id,work_id AS target_id,'work' AS target_type,usage_role,
+         NULL AS version_id,NULL AS target_revision FROM asset_work_links
        WHERE project_id=?1 AND work_id=?2 AND deleted_at IS NULL
        UNION ALL
-       SELECT id,asset_id,document_id,'document',usage_role FROM asset_document_links
+       SELECT id,asset_id,document_id,'document',usage_role,NULL,NULL FROM asset_document_links
        WHERE project_id=?1 AND work_id=?2 AND deleted_at IS NULL
          AND document_id IN (SELECT id FROM node_documents)
+       UNION ALL
+       SELECT id,asset_id,node_id,'storyNode',usage_role,version_id,target_revision FROM asset_story_node_links
+       WHERE project_id=?1 AND work_id=?2 AND node_id=?3 AND deleted_at IS NULL
+       UNION ALL
+       SELECT id,asset_id,event_id,'storyEvent',usage_role,version_id,target_revision FROM asset_story_event_links
+       WHERE project_id=?1 AND deleted_at IS NULL AND event_id IN (SELECT event_id FROM node_events)
+       UNION ALL
+       SELECT id,asset_id,character_id,'character',usage_role,version_id,target_revision FROM asset_character_links
+       WHERE project_id=?1 AND deleted_at IS NULL AND character_id IN (SELECT id FROM node_people)
+       UNION ALL
+       SELECT l.id,l.asset_id,l.lore_entity_id,'loreEntity',l.usage_role,l.version_id,l.target_revision
+       FROM asset_lore_entity_links l JOIN lore_entities e ON e.id=l.lore_entity_id AND e.project_id=l.project_id
+       WHERE l.project_id=?1 AND l.deleted_at IS NULL AND e.deleted_at IS NULL AND e.status<>'archived'
+         AND e.id IN (SELECT lore_entity_id FROM node_lore)
+       UNION ALL
+       SELECT l.id,l.asset_id,l.board_item_id,'boardItem',l.usage_role,l.version_id,l.target_revision
+       FROM asset_board_item_links l
+       JOIN board_items i ON i.id=l.board_item_id AND i.board_id=l.board_id AND i.project_id=l.project_id
+       JOIN visual_boards b ON b.id=l.board_id AND b.work_id=i.work_id AND b.project_id=l.project_id
+       WHERE l.project_id=?1 AND l.deleted_at IS NULL AND i.work_id=?2 AND i.node_id=?3
+         AND i.deleted_at IS NULL AND b.status='active'
      ) links JOIN asset_library_items a ON a.asset_id=links.asset_id AND a.project_id=?1
      JOIN assets anchor ON anchor.id=a.asset_id AND anchor.project_id=a.project_id AND anchor.deleted_at IS NULL
+     LEFT JOIN asset_library_versions v ON v.id=links.version_id AND v.project_id=a.project_id AND v.asset_id=a.asset_id
+     LEFT JOIN assets file ON file.id=v.file_asset_id AND file.project_id=v.project_id AND file.deleted_at IS NULL
+     WHERE links.version_id IS NULL OR file.id IS NOT NULL
      ORDER BY links.target_type,links.id LIMIT ?5"),
     ("maps", "
      SELECT json_object('id',m.id,'name',substr(m.name,1,120),'revision',m.revision,'worldId',world.id,
        'assetId',m.asset_id,'assetVersionId',m.asset_version_id,'assetVersion',v.version_no,
-       'availability',f.availability_status)
+       'availability',f.availability_status,'markerId',pin.marker_id,'markerRevision',pin.marker_revision,
+       'linkId',pin.id,'targetType',pin.target_type,'targetId',pin.target_id,
+       'targetRevision',pin.target_revision,'usageRole',pin.usage_role)
      FROM image_maps m JOIN asset_library_versions v ON v.id=m.asset_version_id AND v.asset_id=m.asset_id
         AND v.project_id=m.project_id
      JOIN assets f ON f.id=v.file_asset_id AND f.project_id=v.project_id AND f.deleted_at IS NULL
      LEFT JOIN worlds world ON world.id=m.world_id AND world.project_id=m.project_id
         AND world.status<>'archived' AND world.deleted_at IS NULL
-     WHERE m.project_id=?1 AND (m.world_id IS NULL OR world.id IS NOT NULL) AND EXISTS(
+     LEFT JOIN (
+       SELECT links.*,marker.revision AS marker_revision FROM (
+         SELECT id,marker_id,map_id,node_id AS target_id,'storyNode' AS target_type,target_revision,usage_role
+         FROM image_marker_story_node_links WHERE project_id=?1 AND work_id=?2 AND node_id=?3 AND deleted_at IS NULL
+         UNION ALL
+         SELECT id,marker_id,map_id,event_id,'storyEvent',target_revision,usage_role
+         FROM image_marker_story_event_links WHERE project_id=?1 AND deleted_at IS NULL
+           AND event_id IN (SELECT event_id FROM node_events)
+         UNION ALL
+         SELECT id,marker_id,map_id,character_id,'character',target_revision,usage_role
+         FROM image_marker_character_links WHERE project_id=?1 AND deleted_at IS NULL
+           AND character_id IN (SELECT id FROM node_people)
+       ) links JOIN image_map_markers marker ON marker.id=links.marker_id AND marker.map_id=links.map_id
+         AND marker.project_id=?1 AND marker.archived_at IS NULL
+     ) pin ON pin.map_id=m.id
+     WHERE m.project_id=?1 AND (m.world_id IS NULL OR world.id IS NOT NULL) AND (pin.id IS NOT NULL OR EXISTS(
        SELECT 1 FROM lore_entities lore WHERE lore.project_id=m.project_id AND lore.deleted_at IS NULL
          AND lore.status<>'archived' AND lore.id IN (SELECT lore_entity_id FROM node_lore)
          AND (lore.id=m.lore_entity_id OR EXISTS(
            SELECT 1 FROM image_map_markers marker WHERE marker.project_id=m.project_id
              AND marker.map_id=m.id AND marker.lore_entity_id=lore.id AND marker.archived_at IS NULL
          ))
-     ) ORDER BY m.id LIMIT ?5"),
+     )) ORDER BY m.id,pin.marker_id,pin.id LIMIT ?5"),
     ("boardPins", "
      SELECT json_object('id',pin.id,'boardId',board.id,'boardRevision',board.revision,'boardType',board.board_type,
        'assetId',v.asset_id,'assetVersionId',v.id,'assetVersion',v.version_no)

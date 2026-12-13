@@ -251,6 +251,64 @@ fn authorized_snapshot_projects_content_facts_cast_and_pinned_media() {
     assert!(!bytes.contains(&other_event));
     assert_eq!(view["fingerprint"].as_str().unwrap().len(), 64);
     db.execute_batch("PRAGMA query_only=OFF").unwrap();
+    // The same immutable frame is pinned in five different roles. The other
+    // node and unrelated event must not expand the inspected scope.
+    for (table, column, target) in [
+        ("asset_story_event_links", "event_id", &event),
+        ("asset_character_links", "character_id", &person),
+        ("asset_lore_entity_links", "lore_entity_id", &place),
+        ("asset_story_event_links", "event_id", &other_event),
+    ] {
+        insert(db,&format!("INSERT INTO {table}(id,project_id,asset_id,version_id,{column},target_revision,usage_role,created_at)
+            VALUES(?1,?2,?3,?4,?5,1,'reference',1)"),params![id(),f.project,asset,version,target]);
+    }
+    for key in [&f.node, &f.other_node] {
+        insert(db,"INSERT INTO asset_story_node_links(id,project_id,asset_id,version_id,work_id,node_id,target_revision,usage_role,created_at)
+            VALUES(?1,?2,?3,?4,?5,?6,1,'reference',1)",params![id(),f.project,asset,version,f.work,key]);
+    }
+    insert(db,"INSERT INTO asset_board_item_links(id,project_id,asset_id,version_id,board_id,board_item_id,target_revision,usage_role,created_at)
+        VALUES(?1,?2,?3,?4,?5,?6,1,'reference',1)",params![id(),f.project,asset,version,board,pin]);
+    let (marker, layer) = (id(), id());
+    insert(
+        db,
+        "INSERT INTO image_map_layers(id,project_id,map_id,name,sort_order,created_at,updated_at)
+        VALUES(?1,?2,?3,'图层',0,1,1)",
+        params![layer, f.project, map],
+    );
+    insert(db,"INSERT INTO image_map_markers(id,project_id,map_id,layer_id,name,geometry_kind,vertices_json,created_at,updated_at)
+        VALUES(?1,?2,?3,?4,'码头','point','[[0.3,0.4]]',1,1)",params![marker,f.project,map,layer]);
+    for (table, column, target) in [
+        ("image_marker_story_event_links", "event_id", &event),
+        ("image_marker_character_links", "character_id", &person),
+        ("image_marker_story_event_links", "event_id", &other_event),
+    ] {
+        insert(db,&format!("INSERT INTO {table}(id,project_id,map_id,marker_id,{column},target_revision,usage_role,created_at)
+            VALUES(?1,?2,?3,?4,?5,1,'position',1)"),params![id(),f.project,map,marker,target]);
+    }
+    insert(db,"INSERT INTO image_marker_story_node_links(id,project_id,map_id,marker_id,work_id,node_id,target_revision,usage_role,created_at)
+        VALUES(?1,?2,?3,?4,?5,?6,1,'position',1)",params![id(),f.project,map,marker,f.work,f.node]);
+    let typed = f.inspect(None).unwrap();
+    assert!(!typed.to_string().contains("hidden-"));
+    assert!(!typed.to_string().contains(&other_event));
+    let references = typed["collections"]["assetLinks"]["items"]
+        .as_array()
+        .unwrap();
+    assert_eq!(references.len(), 6);
+    for target in [&person, &event, &place, &pin, &f.node] {
+        assert!(references.iter().any(|row| row["targetId"] == *target
+            && row["assetVersionId"] == version
+            && row["targetRevision"] == 1
+            && row["availability"] == "available"));
+    }
+    let positions = typed["collections"]["maps"]["items"].as_array().unwrap();
+    assert_eq!(positions.len(), 3);
+    for target in [&person, &event, &f.node] {
+        assert!(positions.iter().any(|row| row["targetId"] == *target
+            && row["markerId"] == marker
+            && row["assetVersionId"] == version
+            && row["markerRevision"] == 1));
+    }
+
     insert(
         db,
         "UPDATE story_events SET revision=revision+1,title='改名' WHERE id=?1",
@@ -276,6 +334,32 @@ fn authorized_snapshot_projects_content_facts_cast_and_pinned_media() {
         f.inspect(None).unwrap()["collections"]["presentations"]["items"],
         json!([])
     );
+    let reduced = f.inspect(None).unwrap();
+    for key in ["assetLinks", "maps"] {
+        assert!(
+            !reduced["collections"][key]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["targetId"] == event)
+        );
+    }
+    insert(
+        db,
+        "UPDATE image_map_markers SET archived_at=2,revision=2,updated_at=2 WHERE id=?1",
+        [&marker],
+    );
+    let archived = f.inspect(None).unwrap();
+    let lore = &archived["collections"]["maps"]["items"];
+    assert_eq!(lore.as_array().unwrap().len(), 1);
+    assert_eq!(lore[0]["id"], map);
+    assert!(lore[0]["markerId"].is_null());
+    insert(
+        db,
+        "UPDATE story_nodes SET status='archived' WHERE id=?1",
+        [&f.node],
+    );
+    assert!(f.inspect(None).is_err());
 }
 
 #[test]

@@ -43,7 +43,8 @@
 - `documentLinks`、`chapterPlacements`、`variants`、`variantBlocks` 和 `namedRevisions` 提供文稿、内容块及历史版本的标识和修订。
 - `presentations` 提供事件在节点中的呈现记录和揭示顺序。`nodeRelations` 与 `eventRelations` 给出明确记录的一跳关系。`appearances` 记录出场，`stateChanges` 给出同事件的状态定义标识和生效时间位置。
 - `eventTimes` 给出事件发生的世界、时间线、历法、精度和局部数值。`timeRelations`、`timelineTransfers` 与 `causalLoops` 给出各自记录的时间关系、世界线转移和因果环成员。局部刻度只在同一时间线、同一历法中有比较意义。
-- `assetLinks` 列出明确连到作品或关联文稿的素材。`maps` 通过已记录的设定用法关联地图，`boardPins`、`shots` 和 `shotAssets` 提供分镜与镜头的固定素材版本。可用状态来自数据库中的记录，取证前应在编辑器中复核磁盘资产。
+- `assetLinks` 列出明确连到作品或关联文稿的素材，也列出当前节点、其呈现事件、明确出场人物、引用设定及分镜卡的固定版本。作品或文稿原有的逻辑引用不推测具体版本，版本字段为空。
+- `maps` 保留通过设定引用的地图，并投影节点、呈现事件和出场人物的明确标注。每个活动标注关系一条，可按 `linkId` 区分同一地图上的不同关联。仅通过设定匹配且没有显式标注关系时，标注字段为空。`boardPins`、`shots` 和 `shotAssets` 提供分镜与镜头的固定素材版本。可用状态来自数据库中的记录，取证前应在编辑器中复核磁盘资产。
 
 每个集合最多 24 条，`truncated: true` 表示省略了后续记录。响应总量超限会返回 `RESULT_LIMIT`。该接口返回有限元数据，正文、完整历史快照、路径、日志及状态值留在本机相应的编辑视图。
 
