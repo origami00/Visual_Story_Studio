@@ -2,6 +2,9 @@
 //! There is no network listener and no path, credentials or SQL in its protocol.
 //! The Windows binding, file picker and webview are deliberately outside this test.
 mod document_tools;
+#[cfg(not(windows))]
+#[path = "project/backup/schema027_sqlite_tests.rs"]
+mod schema027_sqlite_tests;
 
 use crate::{bootstrap, checkpoints, events, history, ids, manuscripts, save, structure_undo};
 use rusqlite::{Connection, OpenFlags};
