@@ -59,8 +59,8 @@ fn fixture() -> Fixture {
         let v = variants::create(&mut db, &project, &actor, &req).unwrap();
         variants::save(&mut db, &project, &actor, &edit(&v, text)).unwrap()
     };
-    let first = make(0, "甲\\n第一稿");
-    let second = make(1, "乙\\n第二稿");
+    let first = make(0, "甲\n第一稿");
+    let second = make(1, "乙\n第二稿");
     Fixture {
         db,
         project,
@@ -244,4 +244,56 @@ fn late_abort_rolls_back_native_links_history_and_receipts_and_corruption_fails_
     .unwrap();
     assert!(crate::manuscripts::list(&f.db, &f.project).is_err());
     assert!(f.run(&change).is_err());
+}
+
+#[test]
+fn export_reads_only_verified_placements_in_requested_order_and_rechecks_sources() {
+    let mut f = fixture();
+    let saved = f.run(&f.request()).unwrap();
+    let layout = &saved.catalog.documents[0];
+    let ids: Vec<_> = layout
+        .placements
+        .iter()
+        .rev()
+        .map(|p| &p.body_item_id)
+        .collect();
+    let mut request: crate::export::Request = serde_json::from_value(json!({
+        "projectId":f.project,"workId":f.work,"documentId":layout.document_id,
+        "revision":layout.revision,"chapterIds":ids,"assemblySourceHash":saved.catalog.source_hash,
+        "options":{"format":"txt","split":false,"includeWork":false,"includeChapter":true,
+            "separation":"blank","indent":false,"lineEnding":"original","bom":false,"fileStem":""}
+    }))
+    .unwrap();
+    let output = export::project(&f.db, &f.project, &request).unwrap();
+    assert_eq!(output.chapters.len(), 3);
+    assert_eq!(output.chapters[0].title, "");
+    assert_eq!(output.chapters[1].title, "同名节点");
+    assert_eq!(output.chapters[0].text, f.first.text);
+    assert_eq!(output.chapters[1].text, f.second.text);
+    assert_eq!(output.chapters[2].text, f.first.text);
+    let preview = json!(crate::export::preview(&output, &request.options, None).unwrap());
+    assert!(
+        preview["sample"]
+            .as_str()
+            .unwrap()
+            .starts_with(&f.first.text)
+    );
+    assert_eq!(
+        preview["sample"]
+            .as_str()
+            .unwrap()
+            .matches("同名节点")
+            .count(),
+        2
+    );
+    request.chapter_ids.push(request.chapter_ids[0].clone());
+    assert!(export::project(&f.db, &f.project, &request).is_err());
+    request.chapter_ids.pop();
+    variants::save(&mut f.db, &f.project, &f.actor, &edit(&f.second, "已修改")).unwrap();
+    assert_eq!(
+        export::project(&f.db, &f.project, &request)
+            .err()
+            .as_deref(),
+        Some(CHANGED)
+    );
 }

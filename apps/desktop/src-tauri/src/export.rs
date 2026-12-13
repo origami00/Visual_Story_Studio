@@ -78,6 +78,7 @@ pub(crate) struct Request {
     pub document_id: String,
     pub revision: i64,
     pub chapter_ids: Vec<String>,
+    pub assembly_source_hash: Option<String>,
     pub options: Options,
 }
 
@@ -153,7 +154,7 @@ fn source_hash(work: &Work) -> String {
 fn filenames(book: &Manuscript<'_>, options: &Options) -> (Option<String>, Vec<String>) {
     let ext = options.format.extension();
     let stem = if options.file_stem.trim().is_empty() {
-        if book.chapters.len() == 1 && !options.split {
+        if book.chapters.len() == 1 && !options.split && !book.chapters[0].title.is_empty() {
             file_stem(&format!("{} - {}", book.title, book.chapters[0].title))
         } else {
             file_stem(book.title)

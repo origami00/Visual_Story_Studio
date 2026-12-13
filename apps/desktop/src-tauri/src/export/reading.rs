@@ -105,7 +105,7 @@ fn content(out: &mut String, book: &Manuscript<'_>, options: &Options) -> Result
         }
         let number = index + 1;
         write!(out, r#"<section id="chapter-{number}"{section_class}>"#).unwrap();
-        if options.include_chapter {
+        if options.include_chapter && !chapter.title.is_empty() {
             title_element(out, chapter_tag, chapter.title)?;
         }
         out.push_str(r#"<div class="prose" xml:space="preserve">"#);

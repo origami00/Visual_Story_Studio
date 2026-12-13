@@ -51,6 +51,9 @@ impl Store {
     }
 
     fn source(&mut self, request: &Request) -> Result<Work, String> {
+        if request.assembly_source_hash.is_some() {
+            return self.active(&request.project_id)?.export_assembly(request);
+        }
         self.active(&request.project_id)?.export_work(
             &request.work_id,
             &request.document_id,

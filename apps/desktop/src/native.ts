@@ -60,6 +60,8 @@ const explanations: Record<string, string> = {
   RECOVERY_INVALID: '恢复缓冲完整性校验失败，原记录已保留。请备份完整项目目录。',
   RECOVERY_PENDING: '请先处理此目标已有的恢复草稿，再继续编辑。',
   RECOVERY_NOT_FOUND: '这份恢复草稿已处理或不可用，请重新打开项目核对。',
+  ASSEMBLY_INVALID: '组稿引用与已保存的正文不符，请保留项目并核对来源。',
+  NO_CHANGES: '当前编排与保存版本一致。',
   VARIANT_UNSUPPORTED: '当前正文变体包含无法完整读取的结构，已停止写入。请保留原项目。',
   READ_ONLY: '此稿是只读引用，请先选择复制后编辑。',
   INVALID_RECEIPT: '保存回执与当前变体不匹配，请保留输入并重试。',

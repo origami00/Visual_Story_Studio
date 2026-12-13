@@ -11,6 +11,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
+pub(crate) mod export;
 pub(crate) mod history;
 mod store;
 #[cfg(test)]

@@ -135,7 +135,7 @@ pub(crate) fn render(book: &Manuscript<'_>, options: &Options) -> Result<Vec<u8>
                 }
             }
         }
-        if options.include_chapter {
+        if options.include_chapter && !chapter.title.is_empty() {
             if markdown {
                 out.push_str("## ");
                 out.push_str(&heading(chapter.title));

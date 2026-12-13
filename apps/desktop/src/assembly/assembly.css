@@ -1,0 +1,40 @@
+.assembly-studio{display:flex;flex:1;min-height:0;min-width:0;flex-direction:column;background:var(--wall);color:var(--ink)}
+.assembly-bar,.assembly-columns header,.assembly-order li>div{display:flex;align-items:center;gap:8px}
+.assembly-bar{padding:10px 14px;flex-wrap:wrap;background:var(--top);border-bottom:1px solid var(--line)}
+.assembly-bar>span{flex:1 1 90px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;color:var(--muted)}
+.assembly-bar select{max-width:220px}
+.assembly-studio button:not(.tool),.assembly-studio input:not([type=checkbox]),.assembly-studio select{border-radius:5px;border:1px solid var(--line);padding:7px 10px;color:var(--ink);background:var(--input)}
+.assembly-studio button:not(:disabled):hover{background:var(--select);color:var(--strong)}
+.assembly-bar .assembly-save:not(.tool){border-color:var(--ring);background:var(--select);color:var(--strong)}
+.assembly-studio button:disabled{opacity:.5;cursor:default}
+.assembly-studio .assembly-note{border-bottom:1px solid var(--line);padding:8px 16px}
+.assembly-studio .assembly-note[role=alert]{color:var(--negative)}
+.assembly-columns{display:grid;grid-template-columns:minmax(204px,22%) minmax(292px,30%) minmax(250px,1fr);flex:1;min-height:0;overflow:auto}
+.assembly-columns>aside,.assembly-columns>section{display:flex;flex-direction:column;gap:12px;background:var(--panel);padding:15px 14px;min-width:0;overflow:auto}
+.assembly-columns .assembly-order{border-inline:1px solid var(--line)}
+.assembly-columns header{font-size:14px;min-height:28px;flex-wrap:wrap}
+.assembly-columns header small{margin-left:auto}
+.assembly-columns p,.assembly-columns small{line-height:1.65;font-size:12px;color:var(--muted);margin:0}
+.assembly-sources,.assembly-history{display:grid;gap:8px}
+.assembly-sources button{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;overflow-wrap:anywhere}
+.assembly-sources button p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.assembly-sources b{align-self:flex-end;font-weight:500;color:var(--strong)}
+.assembly-order input:not([type=checkbox]){display:block;width:100%;margin-top:6px}
+.assembly-order ol{display:flex;flex-direction:column;gap:6px;list-style:none;margin:0;padding:0}
+.assembly-order li{border-bottom:1px solid var(--line);padding:9px 0}
+.assembly-order li>div:first-child{overflow-wrap:anywhere;align-items:baseline;margin-bottom:8px}
+.assembly-order li span{font-variant-numeric:tabular-nums;color:var(--muted)}
+.assembly-order li label{display:flex;align-items:center;gap:6px;flex:1;font-size:12px}
+.assembly-order li button:not(.tool){padding:4px 7px}
+.assembly-columns .assembly-preview{background:var(--canvas);overflow:hidden;padding:0}
+.assembly-preview header{padding:12px 18px;border-bottom:1px solid var(--line)}
+.assembly-preview article{min-height:0;overflow:auto;flex:1;padding:0 clamp(18px,4vw,84px) 72px;overflow-wrap:anywhere;font-family:"Source Han Serif SC","Songti SC",serif}
+.assembly-preview article h1{text-align:center;font-size:24px;margin:20px 0 30px}
+.assembly-preview article h2{font-size:19px;margin:0 0 14px}
+.assembly-preview article section{margin:0 auto 26px;max-width:42em}
+.assembly-preview article section>div{white-space:pre-wrap;user-select:text;font-size:17px;line-height:1.95}
+.assembly-studio .modal-content button+button{margin-left:8px}
+@media(max-width:845px){
+  .assembly-columns{grid-template-columns:minmax(170px,38%) minmax(260px,1fr);grid-template-rows:minmax(305px,50%) minmax(285px,1fr)}
+  .assembly-columns .assembly-preview{grid-column:1/-1;border-top:1px solid var(--line)}
+}
