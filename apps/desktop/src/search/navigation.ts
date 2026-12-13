@@ -1,7 +1,8 @@
 /** Stable identities and freshly verified evidence; titles and offsets are never identities. */
 export type SearchMode = 'literal'|'semantic'
-export type SearchKind = 'work'|'document'|'text'|'chapter'|'storyNode'|'storyEvent'|'character'|'loreEntity'|'world'|'timeline'|'settingRule'|'contentVariant'|'comment'
+export type SearchKind = 'mapMarker'|'assetVersion'|'boardCard'|'work'|'document'|'text'|'chapter'|'storyNode'|'storyEvent'|'character'|'loreEntity'|'world'|'timeline'|'settingRule'|'contentVariant'|'comment'
 export interface NavigationContext {
+  mapId?:string|null;layerId?:string|null;boardId?:string|null;assetId?:string|null;assetVersionId?:string|null
   workId?:string|null; documentId?:string|null; chapterId?:string|null; nodeId?:string|null
   variantId?:string|null; blockId?:string|null; worldId?:string|null
   documentRevision?:number|null; blockRevision?:number|null;usageId?:string|null;usageRevision?:number|null

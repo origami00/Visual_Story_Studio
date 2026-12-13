@@ -11,6 +11,7 @@ import {
 } from './api'
 
 interface Props {
+  initialSearch?:{data:MapData;mapId:string;layerId:string;markerId:string}
   projectId:string
   documentId:string
   workId:string
@@ -44,15 +45,16 @@ function acknowledged(next:MapData, edit:MapEdit, id:string) {
   }
 }
 
-export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange}:Props) {
-  const [available,setData]=useState<MapData>()
+export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange,initialSearch}:Props) {
+  const [origin]=useState(initialSearch)
+  const [available,setData]=useState<MapData|undefined>(origin?.data)
   const [library,setLibrary]=useState<AssetLibrary>()
   const [error,setError]=useState('')
   const [assetsError,setAssetsError]=useState('')
   const [reloading,reload]=useState(0)
-  const [selected,setSelected]=useState('')
-  const [layerId,setLayer]=useState('')
-  const [markerId,setMarker]=useState('')
+  const [selected,setSelected]=useState(origin?.mapId??'')
+  const [layerId,setLayer]=useState(origin?.layerId??'')
+  const [markerId,setMarker]=useState(origin?.markerId??'')
   const [showArchive,showArchived]=useState(false)
   const [draft,setDraft]=useState<Draft>()
   const [startSnapshot,pin]=useState('')
@@ -64,7 +66,7 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange}
   useLayoutEffect(()=>{pickerCleanup.current?.(!!draft||busy)},[draft,busy,onDirtyChange])
   useLayoutEffect(()=>()=>pickerCleanup.current?.(false),[])
   const data=available?.projectId===projectId?available:undefined
-  const map=data?.maps.find(record=>record.id===selected)??data?.maps[0]
+  const map=data?.maps.find(record=>record.id===selected)??(origin&&selected===origin.mapId?undefined:data?.maps[0])
   const layers=data?.layers.filter(layer=>layer.mapId===map?.id)??[]
   const activeLayer=layers.find(layer=>layer.id===layerId)??layers[0]
   const markers=data?.markers.filter(marker=>marker.mapId===map?.id)??[]
@@ -79,7 +81,7 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange}
 
   useEffect(()=>{
     let alive=true
-    mapNative.read(projectId).then(next=>{
+    if(!origin||reloading>0)mapNative.read(projectId).then(next=>{
       if (next.projectId!==projectId) throw new Error('地图不属于当前项目。')
       if(alive) setData(next)
     }).catch(reason=>{if(alive) setError(mapFailure(reason))})
@@ -87,7 +89,7 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange}
       if(alive){setLibrary(next);setAssetsError('')}
     }).catch(reason=>{if(alive)setAssetsError(mapFailure(reason))})
     return ()=>{alive=false}
-  },[projectId,reloading])
+  },[projectId,reloading,origin])
 
   function begin(form:Draft) {
     if (!data||!writable||saving.current||draft) return
@@ -270,11 +272,11 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange}
 
 function MarkerDetail({marker,layers,data,edit,archive}:{marker:Marker;layers:Layer[];data:MapData;edit?:()=>void;archive?:()=>void}) {
   const entity=data.lore.find(row=>row.id===marker.loreEntityId)
-  return <div className="map-marker-detail">
-    <strong>{marker.name}</strong>
+  return <div className="map-marker-detail" data-entity-kind="mapMarker" data-entity-id={marker.id}>
+    <strong data-search-field="title">{marker.name}</strong>
     <small>{layers.find(layer=>layer.id===marker.layerId)?.name} · {marker.vertices.length} 个坐标</small>
     {entity&&<p><Icon name="link" size={14}/>{entity.name}{entity.archived?' · 已归档':''}</p>}
-    {marker.note&&<p>{marker.note}</p>}
+    {marker.note&&<p data-search-field="description">{marker.note}</p>}
     <div className="map-form-actions">
       {edit&&<button type="button" onClick={edit}>编辑标注</button>}
       {archive&&<button type="button" onClick={archive}>{marker.archived?'恢复标注':'归档标注'}</button>}

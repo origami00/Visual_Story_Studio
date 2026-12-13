@@ -20,6 +20,9 @@ pub(super) fn priority(kind: Kind) -> u8 {
         Kind::Document => 10,
         Kind::Chapter => 11,
         Kind::Text => 12,
+        Kind::MapMarker => 13,
+        Kind::AssetVersion => 14,
+        Kind::BoardCard => 15,
     }
 }
 fn key(target: &Target) -> Key {
@@ -64,7 +67,10 @@ pub(super) fn filter_references(
     for reference in references {
         // Literal hits retain their existing document/usage navigation. An
         // explicit cross-work relationship always respects the selected scope.
-        if query.mode == Mode::Literal && reference.work_relation.is_none() {
+        if query.mode == Mode::Literal
+            && reference.work_relation.is_none()
+            && !reference.media_scoped
+        {
             result.push(reference);
             continue;
         }

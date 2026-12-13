@@ -37,7 +37,7 @@ fn node_world(node: &str, work: &str) -> String {
         project_world_work(work)
     )
 }
-fn wrap(kind: Kind, mut select: String, payload: Payload) -> Spec {
+pub(super) fn wrap(kind: Kind, mut select: String, payload: Payload) -> Spec {
     // Bound source values before json_object materializes an encoded record.
     // Null is a limit sentinel, decoded as an explicit skipped record.
     for column in [
@@ -247,7 +247,7 @@ pub(super) fn catalog(db: &Connection, scope: &Scope) -> Result<Catalog, String>
         }
         Ok(result)
     };
-    let comments = comments(db)?;
+    let available = available_specs(db)?;
     Ok(Catalog {
         works: named(
             "SELECT id,CASE WHEN octet_length(name)<=1024 THEN name ELSE '标题过长' END FROM works WHERE project_id=?1 AND deleted_at IS NULL AND archived_at IS NULL ORDER BY name,id",
@@ -257,7 +257,20 @@ pub(super) fn catalog(db: &Connection, scope: &Scope) -> Result<Catalog, String>
         )?,
         kinds: Kind::ALL
             .into_iter()
-            .filter(|kind| specs(comments).iter().any(|s| s.kind == *kind))
+            .filter(|kind| available.iter().any(|s| s.kind == *kind))
             .collect(),
     })
+}
+
+pub(super) fn available_specs(db: &Connection) -> Result<Vec<&'static Spec>, String> {
+    let mut result = specs(comments(db)?).iter().collect::<Vec<_>>();
+    let caps = media::registrations(db)?;
+    result.extend(media::specs(caps.indexed_asset).iter().filter(|s| {
+        if s.kind == Kind::MapMarker {
+            caps.marker
+        } else {
+            caps.asset
+        }
+    }));
+    Ok(result)
 }

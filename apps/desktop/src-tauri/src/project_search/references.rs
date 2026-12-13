@@ -1,6 +1,8 @@
 //! Typed relationship traversal over existing canonical links. Every destination
 //! is loaded through the same active-target reader before it can be followed.
 use super::*;
+mod media;
+pub(super) mod primary;
 mod time;
 mod works;
 use rusqlite::{Connection, params};
@@ -73,10 +75,20 @@ pub(super) fn read_budget(
     if key.kind == Kind::Work && works::read(db, project, &key.id, &mut edges, bytes)? {
         return Ok((Vec::new(), true));
     }
+    let first_media = edges.len();
+    let primary_limited = media::read(db, project, key, &source, &mut edges)?;
+    *bytes += edges[first_media..]
+        .iter()
+        .map(|e| e.context.len() + e.id.len() + e.key.id.len())
+        .sum::<usize>();
+    if *bytes >= MAX_BYTES {
+        return Ok((Vec::new(), true));
+    }
     let mut add = |sql: &str, kind: Kind, label: &str| {
         query(db, project, &key.id, sql, kind, label, &mut edges)
     };
     match key.kind {
+        Kind::MapMarker | Kind::AssetVersion | Kind::BoardCard => {}
         Kind::Work => {
             add(
                 "SELECT d.id,d.id,d.title,NULL FROM documents d JOIN works w ON w.id=d.work_id WHERE w.project_id=?1 AND w.id=?2 AND d.deleted_at IS NULL ORDER BY d.id LIMIT 101",
@@ -418,7 +430,7 @@ pub(super) fn read_budget(
     }
     let mut seen = HashSet::new();
     let mut result = vec![];
-    let mut limited = edges.len() >= 101;
+    let mut limited = primary_limited || edges.len() >= 101;
     *bytes += source.fields.values().map(String::len).sum::<usize>();
     let started = Instant::now();
     for edge in edges {
@@ -471,6 +483,7 @@ pub(super) fn read_budget(
         let signature = format!("{signature}:{}:{}", target.revision, target.sha256);
         result.push(Reference {
             work_relation: edge.work_relation,
+            media_scoped: key.kind.is_media() || edge.key.kind.is_media(),
             id: digest(signature),
             relation: edge.relation,
             title: record.title.clone(),

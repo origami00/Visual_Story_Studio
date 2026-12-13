@@ -179,12 +179,12 @@ export function StoryWorkspace({tool:initial, project, work:activeWork, onClose,
           }} onInspectLore={key=>navigate('lore',key)}/>}
         {tool==='lore' && <Lore key={id} projectId={project.id} documentId={work.documentId}
           initialEntityId={locationKind==='world'||locationKind==='settingRule'?undefined:id} initialWorldId={locationKind==='world'?id:undefined} initialRuleId={locationKind==='settingRule'?id:undefined} initialEventTraceId={traceEventId} initialData={seedData?.lore} onProtectedChange={changed} canJump={canJump} onJump={jump}/>}
-        {tool==='boards' && <Boards {...shared} workId={work.id}
+        {tool==='boards' && <Boards {...shared} workId={work.id} initialSearch={seedData?.boards&&location?.boardId?{data:seedData.boards,boardId:location.boardId,cardId:location.id}:undefined}
           onOpenShots={(board,card)=>navigate('shots',board,card)}/>}
         {tool==='shots' && <Shots {...shared} workId={work.id} initialBoardId={id} initialCardId={cardId}/>}
-        {tool==='assets' && <Assets {...shared} workId={work.id}/>}
+        {tool==='assets' && <Assets {...shared} workId={work.id} initialSearch={seedData?.assets&&location?.assetId?{data:seedData.assets,assetId:location.assetId,versionId:location.id}:undefined}/>}
         {tool==='atlas' && <Atlas {...shared} workId={work.id}/>}
-        {tool==='maps' && <Maps {...shared} workId={work.id}/>}
+        {tool==='maps' && <Maps {...shared} workId={work.id} initialSearch={seedData?.maps&&location?.mapId&&location?.layerId?{data:seedData.maps,mapId:location.mapId,layerId:location.layerId,markerId:location.id}:undefined}/>}
         {tool==='arcs' && <Arcs key={JSON.stringify(location)} {...shared} workId={work.id} workTitle={work.title} initialCharacterId={location?.characterId??(location?undefined:id)} initialStateId={cardId} initialArcId={location?.kind==='characterArc'?location.id:undefined} initialChangeId={location?.kind==='stateChange'?location.id:undefined}/>}
         {tool==='curves' && <Curves key={JSON.stringify(location)} {...shared} evidenceOrigin={curveOrigin} onEvidence={(target,confirm,origin)=>
           locateDiagnostic(target,async()=>{const fresh=await confirm();if(fresh)setCurveOrigin(origin);return fresh})} workId={work.id} initialSeriesId={location?.seriesId??(location?.kind==='curveSeries'?location.id:undefined)} initialPointId={location?.kind==='curvePoint'?location.id:undefined} initialNodeId={location?.nodeId}

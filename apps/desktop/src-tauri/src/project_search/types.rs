@@ -4,6 +4,9 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Kind {
+    MapMarker,
+    AssetVersion,
+    BoardCard,
     Work,
     Document,
     Text,
@@ -19,8 +22,14 @@ pub(crate) enum Kind {
     Comment,
 }
 impl Kind {
+    pub fn is_media(self) -> bool {
+        matches!(self, Self::MapMarker | Self::AssetVersion | Self::BoardCard)
+    }
     pub fn name(self) -> &'static str {
         match self {
+            Self::MapMarker => "mapMarker",
+            Self::AssetVersion => "assetVersion",
+            Self::BoardCard => "boardCard",
             Self::Work => "work",
             Self::Document => "document",
             Self::Text => "text",
@@ -36,7 +45,7 @@ impl Kind {
             Self::Comment => "comment",
         }
     }
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 16] = [
         Self::Work,
         Self::Document,
         Self::Text,
@@ -50,6 +59,9 @@ impl Kind {
         Self::SettingRule,
         Self::ContentVariant,
         Self::Comment,
+        Self::MapMarker,
+        Self::AssetVersion,
+        Self::BoardCard,
     ];
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -129,6 +141,16 @@ pub(crate) struct Catalog {
 #[derive(Clone, Debug, Deserialize, Serialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Context {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_version_id: Option<String>,
     #[serde(default)]
     pub work_id: Option<String>,
     #[serde(default)]
@@ -217,6 +239,8 @@ pub(crate) struct WorkRelationEvidence {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Reference {
+    #[serde(skip)]
+    pub media_scoped: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work_relation: Option<WorkRelationEvidence>,
     pub id: String,
