@@ -5,6 +5,7 @@ pub(crate) mod events;
 pub(crate) mod history;
 pub(crate) mod management;
 pub(crate) mod structure;
+pub(crate) mod timelines;
 pub(crate) mod worldbook;
 use std::{
     fs,

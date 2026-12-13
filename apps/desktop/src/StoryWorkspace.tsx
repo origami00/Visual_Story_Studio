@@ -4,11 +4,12 @@ import type { UsageTarget } from './worldbook/types'
 import { Icon } from './Icons'
 import './storyWorkspace.css'
 
+const Timelines = lazy(() => import('./timelines/TimelineWorkspace').then(m => ({default: m.TimelineWorkspace})))
 const Events = lazy(() => import('./events/EventWorkspace').then(m => ({default: m.EventWorkspace})))
 const Cast = lazy(() => import('./characters/CharacterPanel').then(m => ({default: m.CharacterPanel})))
 const Lore = lazy(() => import('./worldbook/WorldbookPanel').then(m => ({default: m.WorldbookPanel})))
 export const storyTools = {
-  cast: '人物档案与关系', lore: '世界观与设定集', events: '故事事件与因果网络',
+  cast: '人物档案与关系', lore: '世界观与设定集', events: '故事事件与因果网络', timelines: '多世界与时间线',
 }
 export type StoryTool = keyof typeof storyTools
 
@@ -108,6 +109,7 @@ export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate
           initialCharacterId={id} onProtectedChange={changed} onInspectLore={key=>navigate('lore',key)}/>}
         {tool==='lore' && <Lore key={id} projectId={project.id} documentId={work.documentId}
           initialEntityId={id} onProtectedChange={changed} canJump={canJump} onJump={jump}/>}
+        {tool==='timelines' && <Timelines {...shared}/>}
         {tool==='events' && <Events {...shared} initialEventId={id} works={project.works}/>}
       </Suspense>
     </PanelBoundary>

@@ -35,6 +35,7 @@ mod snapshots;
 mod structure_undo;
 #[cfg(test)]
 mod studio_tests;
+mod timelines;
 mod worldbook;
 
 use folder::FolderGuard;
@@ -113,6 +114,8 @@ fn run() -> tauri::Result<()> {
             host::characters::character_commit,
             host::worldbook::worldbook_directory,
             host::worldbook::worldbook_commit,
+            host::timelines::read_timeline_graph,
+            host::timelines::mutate_timeline_graph,
             host::events::read_event_graph,
             host::events::mutate_event_graph,
             host::edit_chapters,

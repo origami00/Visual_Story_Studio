@@ -40,7 +40,11 @@ fn invoke(
     let scope = match cmd {
         "list_projects" => return Ok(json!([summary])),
         "open_recent" => &args["id"],
-        "character_commit" | "worldbook_commit" | "stage_checkpoint" | "save_document"
+        "character_commit"
+        | "worldbook_commit"
+        | "stage_checkpoint"
+        | "save_document"
+        | "mutate_timeline_graph"
         | "mutate_event_graph" => &request["projectId"],
         _ => &args["projectId"],
     };
@@ -111,6 +115,11 @@ fn invoke(
                 args["documentId"].as_str().ok_or("COMMAND_INVALID")?,
                 change
             )?))
+        }
+        "read_timeline_graph" => Ok(json!(crate::timelines::read(db, project)?)),
+        "mutate_timeline_graph" => {
+            let change = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
+            Ok(json!(crate::timelines::mutate(db, actor, &change)?))
         }
         "read_event_graph" => Ok(json!(events::read(db, project)?)),
         "mutate_event_graph" => {

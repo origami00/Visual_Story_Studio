@@ -208,6 +208,7 @@ function Studio() {
     {label:storyTools.cast,icon:'people',execute:()=>void writer.enterStory('cast')},
     {label:storyTools.lore,icon:'world',execute:()=>void writer.enterStory('lore')},
     {label:storyTools.events,icon:'graph',execute:()=>void writer.enterStory('events')},
+    {label:storyTools.timelines,icon:'clockLine',execute:()=>void writer.enterStory('timelines')},
   ]
   const view:Action[]=[
     {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work},

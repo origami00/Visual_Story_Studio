@@ -60,6 +60,7 @@ run('cargo',['test','--manifest-path','../../crates/migration-runner/Cargo.toml'
   target,'--features','desktop-development-story','desktop_development::'])
 run('node',['tests/studio-sqlite.mjs'])
 run('node',['tests/studio-structure.mjs'])
+run('node',['tests/studio-worlds.mjs'])
 if(mode==='--desktop') {
   // Requires an interactive Windows desktop, WebView2, Python and a fixed NTFS drive.
   for(const scenario of ['core','editing','chapters','chapter-failure','chapter-layout',
