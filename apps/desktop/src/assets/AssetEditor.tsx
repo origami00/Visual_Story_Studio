@@ -84,6 +84,8 @@ export function AssetEditor({initial,library,projectId,documentId,workId,dismiss
       const code = failure instanceof Error ? failure.message : String(failure)
       if (code==='REVISION_CONFLICT') {
         setOutcome('conflict');setError('资产库已经更新。请先对照最新记录。')
+      } else if (code==='MIGRATION_SQL_FAILED' && job.method==='import') {
+        setOutcome('unknown');setError('资产登记失败。请检查磁盘后用原命令重试；重新打开项目后，可在相册找回未登记素材。')
       } else if (Object.hasOwn(messages,code) || (code.startsWith('ASSET_') && !code.includes('COMMIT_UNKNOWN'))) {
         setOutcome('editing');setError(messages[code] ?? '资产服务未接受这项操作。请核对文件、版本和引用后重试。')
       } else {

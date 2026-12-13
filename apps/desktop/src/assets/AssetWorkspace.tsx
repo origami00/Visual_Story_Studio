@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../Icons'
-import { pickAssetFile, readAssetLibrary, releaseAssetFile, type AssetLibrary, type AssetWorkspaceProps } from './api'
+import { pickAssetFile, selectAssetRecovery, readAssetLibrary, releaseAssetFile, type AssetLibrary, type AssetWorkspaceProps } from './api'
+import { AssetRecovery } from './AssetRecovery'
 import { AssetEditor, imported, type AssetEdit } from './AssetEditor'
 import { AssetImage } from './AssetImage'
 import { AssetInspector } from './AssetInspector'
@@ -18,6 +19,7 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
   const [loading,setLoading] = useState(true)
   const [readError,setReadError] = useState(false)
   const [pickerError,setPickerError] = useState('')
+  const [recovery,setRecovery] = useState(false)
   const [picking,setPicking] = useState(false)
   const [selectedId,setAsset] = useState('')
   const [versionId,setVersion] = useState('')
@@ -64,20 +66,20 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
   const version = library?.versions.find(v=>v.assetId===selected?.id && v.id===versionId) ??
     library?.versions.find(v=>v.assetId===selected?.id && v.current)
   const ready=!!library && !readError && !loading && !picking
-  async function chooseFile(assetId:string|null) {
+  async function chooseFile(assetId:string|null,key?:string) {
     if (!ready || pickerLock.current || editor) return
     pickerLock.current=true
     setPicking(true);setPickerError('');setNotice('');notify.current?.(true)
     let retained=false
     try {
-      const choice = await pickAssetFile(projectId)
+      const choice = key ? await selectAssetRecovery(projectId,key) : await pickAssetFile(projectId)
       if (!choice) return
       heldTokens.current.add(choice.token)
       if (!mounted.current) { release(choice.token);return }
       retained=true
       setEditor({kind:'import',choice,assetId})
     } catch {
-      if (mounted.current) setPickerError('无法选择文件。请重新打开文件选择器。')
+      if (mounted.current) setPickerError(key?'该项目副本已变化、已登记或无法核验。请重新扫描。':'无法选择文件。请重新打开文件选择器。')
     } finally {
       pickerLock.current=false
       if (mounted.current) {
@@ -121,7 +123,7 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
       <button type="button" onClick={()=>setAttempt(n=>n+1)}>重试读取</button></div>}
     {pickerError && <p className="ev-load-error" role="alert">{pickerError}</p>}
     {library && <div className="asset-body"><section className="asset-album" aria-label="项目相册">
-      <div className="ev-heading"><h3><Icon name="grid"/>项目相册</h3><button type="button" className="ev-primary"
+      <div className="ev-heading"><h3><Icon name="grid"/>项目相册</h3><button type="button" disabled={!ready} onClick={()=>setRecovery(true)}>找回未登记素材</button><button type="button" className="ev-primary"
         disabled={!ready} onClick={()=>void chooseFile(null)}><Icon name="plus" size={14}/>导入素材</button></div>
       <div className="asset-filterbar"><label className="ev-search"><Icon name="search" size={14}/>
         <input aria-label="搜索资产" placeholder="搜索标题、文件名或说明" value={query} onChange={e=>setQuery(e.target.value)}/></label>
@@ -148,6 +150,8 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
     </section>{selected && <AssetInspector key={selected.id} projectId={projectId} library={library} asset={selected} version={version}
       selectVersion={setVersion} workId={workId} ready={ready} addVersion={()=>void chooseFile(selected.id)}
       edit={action=>{if(ready){setNotice('');setEditor(action)}}}/>}</div>}
+    {recovery && <AssetRecovery projectId={projectId} close={()=>setRecovery(false)}
+      choose={key=>{setRecovery(false);void chooseFile(null,key)}}/>}
     {editor && library && <AssetEditor initial={editor} library={library} projectId={projectId} documentId={documentId} workId={workId}
       onDirtyChange={onDirtyChange} dismiss={dismiss} saved={saved} refresh={setLibrary}/>}
   </section>
