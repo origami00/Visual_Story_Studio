@@ -310,6 +310,11 @@ impl Project {
         let migration_lock = options.open(&lock).map_err(|_| BUSY)?;
         verify_regular(&lock)?;
         migration_lock.try_lock().map_err(|_| BUSY)?;
+        bootstrap::verify_before_write(
+            &db_path,
+            &file,
+            vss_migration_runner::DESKTOP_MAXIMUM_SCHEMA,
+        )?;
         let db = read_write(&db_path)?;
         let current = Self {
             db,

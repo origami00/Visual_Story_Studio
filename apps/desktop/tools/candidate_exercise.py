@@ -16,6 +16,7 @@ spec.loader.exec_module(portable)
 EXERCISE_FORMAT = "vss.desktop.development.portable-exercise.v1"
 STEPS = (
     "stage-two-verified-releases",
+    "read-only-preflight-verifies-candidate",
     "real-windows-lock-rejects-activation",
     "activate-candidate-with-previous-retained",
     "reject-damaged-active-copy",
@@ -144,9 +145,15 @@ def exercise(previous_archive, previous, candidate_archive, candidate):
         check_current(root, previous)
         pointer = root / portable.POINTER
         before = portable.read_regular(pointer, portable.MAX_JSON)
+        plan = portable.preflight(root, new_sha)
+        portable.require(plan["activeArchiveSha256"] == old_sha and plan["candidateArchiveSha256"] == new_sha
+                         and plan["candidateExeSha256"] == candidate["exeSha256"]
+                         and plan["retainsProgramRollback"]
+                         and portable.read_regular(pointer, portable.MAX_JSON) == before,
+                         "Read-only program preflight changed the pointer or reported unexpected candidates.")
         with hold_pointer(pointer):
             try:
-                portable.select_release(root, new_sha)
+                portable.select_release(root, new_sha, expected_pointer=plan["expectedPointerSha256"])
             except OSError as error:
                 code = getattr(error, "winerror", None)
                 portable.require(code in {5, 32}, "The Windows file-sharing guard did not produce the expected failure.")
@@ -157,7 +164,7 @@ def exercise(previous_archive, previous, candidate_archive, candidate):
         check_current(root, previous)
         portable.require(project_fingerprint(project) == initial, "The synthetic project changed during failed activation.")
 
-        selected = portable.select_release(root, new_sha)
+        selected = portable.select_release(root, new_sha, expected_pointer=plan["expectedPointerSha256"])
         portable.require(selected["previous"] == old_sha, "Activation failed to retain the previous candidate.")
         new_copy = check_current(root, candidate)
         portable.require(project_fingerprint(project) == initial, "The synthetic project changed during activation.")
