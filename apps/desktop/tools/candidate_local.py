@@ -101,7 +101,11 @@ def command_plan(ctx):
     yield "web-build", npm + ("build",), ("node", "pnpm")
     yield "rust-format", fmt + desktop + ("--", "--check"), ("cargo",)
     yield "desktop-services", cargo_test + desktop, ("cargo",)
-    yield "migration-runner", cargo_test + runner + ("--features", "desktop-development-story"), ("cargo",)
+    # The crash fixtures spawn and kill subprocesses while holding SQLite and
+    # project handles. Schedule each fixture independently on the local runner.
+    yield "migration-runner", cargo_test + runner + (
+        "--features", "desktop-development-story", "--", "--test-threads=1",
+    ), ("cargo",)
     yield "large-project-native", cargo_test + desktop + (
         "large_project_tests::native_profile", "--", "--ignored", "--exact", "--nocapture",
     ), ("cargo",)
