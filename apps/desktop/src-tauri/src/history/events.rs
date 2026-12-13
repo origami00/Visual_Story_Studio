@@ -21,7 +21,8 @@ use sha2::{Digest, Sha256};
 const EVENTS: &str = "SELECT o.id,o.operation_type,o.created_at,
             json_extract(r.result_json,'$.revision') AS rev,
             json_extract(r.result_json,'$.chapter_id'),
-            json_extract(r.result_json,'$.selected_id'), o.operation_group_id, r.result_json, o.source, o.command_id, o.transaction_id, r.request_hash
+            json_extract(r.result_json,'$.selected_id'), o.operation_group_id, r.result_json, o.source, o.command_id, o.transaction_id, r.request_hash,
+            json_extract(r.result_json,'$.post_restore')
      FROM edit_operations o
      JOIN command_receipts r ON r.project_id=o.project_id AND r.environment_id=o.environment_id
         AND r.command_id=o.command_id AND r.operation_id=o.id AND r.command_type=o.operation_type
@@ -259,11 +260,28 @@ fn legacy_text(
     state: &State,
     chapter: &str,
     text: &str,
+    current_save: Option<&rusqlite::Row<'_>>,
 ) -> Result<(), String> {
     if state.chapter(chapter)?.block_revision == 1 {
         return Ok(());
     }
-    let (kind,command,digest,revision,post):(String,String,String,i64,Option<String>)=db.query_row(
+    // At an ordinary save the strictly contiguous EVENTS cursor already
+    // joined the exact receipt for this document revision. Looking up the
+    // latest save again sorts the whole receipt history for every edit.
+    // Reuse only its immutable metadata, never a prior verification verdict.
+    // Structural boundaries and restores still discover/prove their retained
+    // body through the original lookup and protected checkpoint path.
+    let (kind, command, digest, revision, post): (String, String, String, i64, Option<String>) =
+        if let Some(row) = current_save {
+            (
+                row.get(1).map_err(|_| INVALID)?,
+                row.get(9).map_err(|_| INVALID)?,
+                row.get(11).map_err(|_| INVALID)?,
+                row.get(3).map_err(|_| INVALID)?,
+                row.get(12).map_err(|_| INVALID)?,
+            )
+        } else {
+            db.query_row(
         "SELECT r.command_type,r.command_id,r.request_hash,json_extract(result_json,'$.revision') AS rev,
            json_extract(result_json,'$.post_restore') FROM command_receipts r
            WHERE r.environment_id='development' AND r.project_id=?1
@@ -273,7 +291,8 @@ fn legacy_text(
            ORDER BY rev DESC LIMIT 1",
         params![project,state.document_id,state.revision,chapter],
         |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))
-    ).map_err(|_|INVALID)?;
+    ).map_err(|_|INVALID)?
+        };
     if revision <= 1 {
         return Err(INVALID.into());
     }
@@ -529,6 +548,7 @@ fn walk(
                     &state,
                     chapter,
                     cursor.text.as_deref().ok_or(INVALID)?,
+                    visible.then_some(row),
                 )?;
             }
             if verify.is_some() && relevant {
@@ -609,6 +629,7 @@ fn walk(
                         &state,
                         chapter,
                         cursor.text.as_deref().ok_or(INVALID)?,
+                        None,
                     )?;
                 }
                 return if involved {
