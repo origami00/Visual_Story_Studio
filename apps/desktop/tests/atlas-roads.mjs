@@ -2,6 +2,17 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {runStudio} from './studio-native.mjs'
 
+let holdRead
+function holdNextVerification(){
+  let entered,release,timeout
+  const seen=new Promise((resolve,reject)=>{
+    timeout=setTimeout(()=>reject(Error('Road verification did not start')),40000)
+    entered=()=>{clearTimeout(timeout);resolve()}
+  })
+  const resumed=new Promise(resolve=>{release=resolve})
+  holdRead={entered,resumed}
+  return {seen,release:()=>{clearTimeout(timeout);release()}}
+}
 await runStudio(async({page,open,request,commands})=>{
   const run=async(cmd,args)=>{const response=await request(cmd,args);assert.ok(!response.error,cmd+' '+response.error);return response.value}
   const [{id:projectId}]=await run('list_projects',{})
@@ -38,6 +49,13 @@ await runStudio(async({page,open,request,commands})=>{
   const panel=page.getByText('道路路径与连通性',{exact:true})
   const result=page.getByRole('region',{name:'最短路径结果'}),highlight=field('图面路径高亮')
   const groups=page.getByRole('region',{name:'道路连通组'})
+  const paint=visible=>page.waitForFunction(expected=>{
+    const canvas=document.querySelector('.atlas-workspace canvas')
+    if(!canvas)return false
+    const data=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data
+    for(let i=0;i<data.length;i+=4)if(data[i]===76&&data[i+1]===245&&data[i+2]===186&&data[i+3]===255)return expected
+    return !expected
+  },visible)
   const cost=(.3*width+.5*height).toFixed(2)
   const commits=()=>commands.filter(c=>c==='atlas_commit').length
   async function visit(){
@@ -61,8 +79,17 @@ await runStudio(async({page,open,request,commands})=>{
   await select(trunk,0,bridge,0)
   await result.getByText('2 段 · '+cost+' 底图像素',{exact:true}).waitFor()
   assert.match(await result.innerText(),/短桥道 · v1 · 顶点 2 → 1/)
-  await highlight.waitFor();assert.equal(await highlight.innerText(),'路径高亮 · 2 段')
+  await highlight.waitFor();assert.equal(await highlight.innerText(),'路径高亮 · 2 段');await paint(true)
   await groups.getByRole('heading',{name:'2 个连通组'}).waitFor()
+  const gate=holdNextVerification()
+  try{
+    await click('计算沿路最短路径')
+    await button('取消路网计算').waitFor()
+    await gate.seen
+    await click('取消路网计算')
+  }finally{gate.release()}
+  assert.equal(await result.count(),0);assert.equal(await highlight.count(),0)
+  await select(trunk,0,bridge,0);await result.waitFor()
   await click('定位路径第 2 段起点')
   await page.getByText('路径第 2 段起点 · X 0.400000 · Y 0.200000',{exact:true}).waitFor()
   assert.equal(await row('短桥道').getAttribute('aria-pressed'),'true')
@@ -71,6 +98,9 @@ await runStudio(async({page,open,request,commands})=>{
   await select(trunk,0,island,1)
   await page.getByText(/两点分属不同连通组/).waitFor()
   assert.equal(await highlight.count(),0)
+  await paint(false)
+  await click('定位断路终点')
+  await page.getByText('断路终点 · X 0.270000 · Y 0.950000',{exact:true}).waitFor()
   const alone=groups.locator('details').filter({hasText:'过街高架'});await alone.locator('summary').click()
   await alone.getByRole('button',{name:'定位连通组道路 过街高架'}).click()
   await page.getByText('道路来源 · X 0.270000 · Y 0.050000',{exact:true}).waitFor()
@@ -95,6 +125,39 @@ await runStudio(async({page,open,request,commands})=>{
   assert.equal(persisted.features.find(f=>f.id===bridge).revision,3)
   assert.ok(persisted.features.some(f=>f.id===detour))
 
+  // The worker receives only geometry. Measure the bounded worst case on the same
+  // Chromium page without writing artificial bulk measurements into the author's project.
+  const large=await page.evaluate(async()=>{
+    const {packRoads}=await import('/src/atlas/roadAnalysis.ts')
+    const count=128,perRoad=512
+    const roads=Array.from({length:count},(_,r)=>({
+      id:'segment-'+r,revision:1,archived:false,featureType:'road',atlasId:'large-synthetic',vertices:Array.from({length:perRoad},(_,v)=>[(r*(perRoad-1)+v)/(count*(perRoad-1)),0.5]),
+    }))
+    const raster={width:4096,height:1024},atlas='large-synthetic'
+    const begin=performance.now(),input=packRoads(roads,atlas,raster),packed=performance.now()
+    const worker=new Worker('/src/atlas/roadNetwork.worker.ts?worker_file&type=module',{type:'module'})
+    let ticks=0
+    const timer=setInterval(()=>ticks++,10)
+    const request=(message,transfer=[])=>new Promise((resolve,reject)=>{
+      const timeout=setTimeout(()=>reject(Error('Large road worker timed out')),40000)
+      worker.onmessage=e=>{clearTimeout(timeout);if(e.data.error)reject(Error(e.data.error));else resolve(e.data)}
+      worker.onerror=e=>{clearTimeout(timeout);reject(Error(e.message))}
+      worker.postMessage(message,transfer)
+    })
+    try{
+      const stops=[{id:roads[0].id,index:0},{id:roads.at(-1).id,index:perRoad-1}]
+      const first=await request({input,stops},[input.coordinates.buffer]),computed=performance.now()
+      const reverse=await request({stops:stops.slice().reverse()}),end=performance.now()
+      return {packedMs:Math.round(packed-begin),firstMs:Math.round(computed-packed),repeatMs:Math.round(end-computed),
+        ticks,segments:first.path.segments.length/4,distance:first.path.pixels,reverse:reverse.path.pixels,
+        firstReverse:[...reverse.path.segments.slice(0,3)],groups:first.groups.length,vertices:first.groups[0].vertices}
+    }finally{clearInterval(timer);worker.terminate()}
+  })
+  assert.equal(large.segments,65408);assert.equal(large.vertices,65409);assert.equal(large.groups,1)
+  assert.ok(Math.abs(large.distance-4096)<1e-8&&Math.abs(large.reverse-4096)<1e-8)
+  assert.deepEqual(large.firstReverse,[127,511,510]);assert.ok(large.ticks>0)
+  console.log('Road worker, synthetic 65,536 saved coordinates',JSON.stringify(large))
+
   // The route read on screen must not locate a now obsolete road or frame.
   await save('高架修订',islandPoints,island)
   await click('定位路径终点')
@@ -109,4 +172,8 @@ await runStudio(async({page,open,request,commands})=>{
   await panel.click();await page.getByText(/请选择固定到当前图片版本的图册重新分析/).waitFor()
   assert.equal(await highlight.count(),0);assert.equal(await button('计算沿路最短路径').count(),0)
   assert.equal(commits(),before)
-},{timeoutMs:40000,startupTimeoutMs:900000})
+},{timeoutMs:40000,startupTimeoutMs:900000,afterReply:async cmd=>{
+  if(cmd==='atlas_directory'&&holdRead){
+    const gate=holdRead;holdRead=undefined;gate.entered();await gate.resumed
+  }
+}})
