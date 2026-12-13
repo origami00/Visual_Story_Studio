@@ -195,7 +195,7 @@ function ProjectBackups({ project, onClose, closeNotice }: Props) {
             <div className="backup-heading"><small title={entry.bytes.toLocaleString() + ' 字节'}>{size(entry.bytes)} · {entry.files.toLocaleString()} 个文件</small>
               <div className="actions"><button disabled={locked} onClick={() => void run('正在校验备份', () =>
                 perform('正在校验备份', id => backupApi.verify(project.id, entry.id, id), '校验通过'))}>校验</button>
-                <button disabled={locked || entry.verification === 'failed'} onClick={() => askRestore(entry)}>还原到独立位置</button></div></div>
+                <button disabled={locked || entry.verification !== 'verified'} onClick={() => askRestore(entry)}>还原到独立位置</button></div></div>
           </li>)}</ul>
         </section>
         {settings && <section className="backup-auto" aria-label="自动备份设置">

@@ -30,6 +30,11 @@ try {
   await page.addInitScript(projects => {
     window.calls = []
     window.openMode = 'fail'
+    const work = { id: '44444444-2222-4333-8444-000000000001', documentId: '44444444-2222-4333-8444-000000000002',
+      title: '归档合成稿', revision: 1, updatedAt: 2, sectioned: false,
+      chapters: [{ id: '44444444-2222-4333-8444-000000000003', title: '第一章', text: '保留的原稿。', archived: false, updatedAt: 1 }] }
+    let summary = { id: work.id, documentId: work.documentId, title: work.title, description: '校验说明',
+      workType: 'novel', archived: true, archivedAt: 2, updatedAt: 2, chapterCount: 1, characterCount: 6 }
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => 1,
       invoke: async (command, args) => {
@@ -38,7 +43,18 @@ try {
         if (command === 'mark_editor_ready' || command === 'close_project' || command === 'cancel_upgrade') return
         if (command === 'list_projects') return projects.slice(0, 20)
         if (command === 'list_registered_projects') return { projects, invalidCount: 1 }
-        if (command === 'list_works') return []
+        if (command === 'list_works') return [summary]
+        if (command === 'undo_candidate') return null
+        if (command === 'set_work_archived') {
+          if (args.expectedUpdatedAt !== summary.updatedAt || args.workId !== work.id)
+            throw Error('Unexpected work mutation')
+          summary = { ...summary, archived: args.archived, archivedAt: args.archived ? 3 : null, updatedAt: 3 }
+          return summary
+        }
+        if (command === 'refresh_project') {
+          const next = { ...projects.find(item => item.id === args.projectId), works: summary.archived ? [] : [work], drafts: [] }
+          return new Promise(resolve => { window.finishRefresh = () => resolve(next) })
+        }
         if (command === 'diagnose_project') {
           return new Promise(resolve => { window.respond = report => resolve({ ...report, projectId: args.projectId }) })
         }
@@ -107,6 +123,18 @@ try {
   await center.getByRole('button', { name: '打开项目', exact: true }).click()
   await center.waitFor({ state: 'hidden' })
   await page.getByRole('heading', { name: projects[26].title }).waitFor()
+  await btn('已归档').click()
+  await btn('恢复').click()
+  const restore = page.getByRole('dialog', { name: '恢复作品' })
+  await restore.getByRole('button', { name: '恢复作品', exact: true }).click()
+  await page.waitForFunction(() => typeof window.finishRefresh === 'function')
+  assert.ok(await restore.isVisible(), 'The restoration dialog holds the workspace until the refreshed project arrives')
+  await page.evaluate(() => window.finishRefresh())
+  await restore.waitFor({ state: 'hidden' })
+  await btn('活跃作品').click()
+  await btn('打开').click()
+  assert.equal(await page.getByRole('textbox', { name: '正文' }).inputValue(), '保留的原稿。')
+  assert.equal(await page.evaluate(() => window.calls.filter(([command]) => command === 'set_work_archived').length), 1)
   await btn('项目库').click()
   await open()
   await btn('最近打开').click()
@@ -130,7 +158,7 @@ try {
   await open()
   await visible(26)
   assert.deepEqual(errors, [])
-  console.log('Project center · real application entry, synthetic IPC, upgrade cancellation, successful open, storage and late diagnostics passed', browser.version())
+  console.log('Project center · real application entry, synthetic IPC, upgrade cancellation, successful open, work restoration, storage and late diagnostics passed', browser.version())
 } finally {
   await browser?.close()
   await server.close()

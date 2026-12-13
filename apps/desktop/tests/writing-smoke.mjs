@@ -195,7 +195,7 @@ async function databaseCheck(expected) {
     'import sqlite3,sys,json,pathlib,hashlib',
     "db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=ro',uri=True,timeout=5)",
     'assert db.execute("PRAGMA application_id").fetchone()[0]==0x56535344',
-    'assert db.execute("PRAGMA user_version").fetchone()[0]==4',
+    'assert db.execute("PRAGMA user_version").fetchone()[0]==6',
     'assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)',
     'assert not db.execute("PRAGMA foreign_key_check").fetchall()',
     'rows=db.execute("SELECT content_json,revision FROM content_blocks WHERE deleted_at IS NULL").fetchall()',
@@ -498,8 +498,16 @@ async function createProject() {
   await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='正文')
   await verifyFixture()
 }
-async function openProject() {
+async function openProject(legacyDigest) {
   await folderDialog(page.getByRole('button',{name:/^打开项目/}),'打开 vss 项目文件夹',location)
+  if (legacyDigest) {
+    const upgrade = page.getByRole('dialog', {name:'升级开发项目', exact:true})
+    await upgrade.waitFor()
+    await verifyFixture()
+    assert.equal(createHash('sha256').update(await readFile(database)).digest('hex'), legacyDigest)
+    await upgrade.getByRole('checkbox').check()
+    await upgrade.getByRole('button', {name:'备份并升级', exact:true}).click()
+  }
   await draft().waitFor()
 }
 const ctx={

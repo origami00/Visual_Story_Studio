@@ -9,12 +9,12 @@ const sha = async path => createHash('sha256').update(await readFile(path)).dige
 
 // This reader is deliberately independent of the Tauri history API. Read only
 // the new exercise DB, including the exact blocks referenced by each chapter.
-export async function readDisk(ctx) {
+export async function readDisk(ctx, schema = 6) {
   return JSON.parse(await ctx.inspectDatabase([
     'import json,pathlib,sqlite3,sys',
     "db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=ro',uri=True,timeout=5)",
     'assert db.execute("PRAGMA application_id").fetchone()==(0x56535344,)',
-    `assert db.execute("PRAGMA user_version").fetchone()==(${ctx.evidence.mode === "backup" ? 6 : 4},)`,
+    `assert db.execute("PRAGMA user_version").fetchone()==(${schema},)`,
     'assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)',
     'assert not db.execute("PRAGMA foreign_key_check").fetchall()',
     'docs=db.execute("SELECT id,work_id,revision FROM documents WHERE deleted_at IS NULL ORDER BY id").fetchall()',
@@ -69,8 +69,8 @@ export async function run(ctx, oldExe) {
   const clean = () => ctx.page.locator('.save-state.clean:enabled').waitFor({ timeout: 45000 })
   const test = id => ctx.page.getByTestId(id)
   const row = id => test('history-row').and(ctx.page.locator('[data-id="' + id + '"]'))
-  const disk = async label => {
-    const value = await readDisk(ctx)
+  const disk = async (label, schema) => {
+    const value = await readDisk(ctx, schema)
     evidence.diskReads.push({ label, receipts: value.receipts.length, versions: value.versions.length })
     return value
   }
@@ -168,7 +168,7 @@ export async function run(ctx, oldExe) {
   const oldIds = []
   for (const text of [a, b, c]) {
     await save(text)
-    const state = await disk('legacy-save-' + oldIds.length)
+    const state = await disk('legacy-save-' + oldIds.length, 4)
     const chapter = byChapter(state, chapterId)
     assert.equal(chapter.text, text)
     const saved = commands(state, 'chapter.save').filter(item => item.result.chapter_id === chapterId)
@@ -178,7 +178,7 @@ export async function run(ctx, oldExe) {
   }
   await ctx.snap('history-01-legacy-chapters')
   await ctx.closeWindow()
-  const legacy = await disk('legacy-closed')
+  const legacy = await disk('legacy-closed', 4)
   const legacyHash = await sha(ctx.database)
   const document = byChapter(legacy, chapterId).document
   const otherChapter = legacy.chapters.find(item => item.id !== chapterId)
@@ -187,9 +187,8 @@ export async function run(ctx, oldExe) {
   await ctx.pass('Verified #77 binary creates two isolated chapters and three saved UTF-8 draft states before native close')
 
   await ctx.launch()
-  await ctx.openProject()
+  await ctx.openProject(legacyHash)
   assert.equal(await ctx.draft().inputValue(), c)
-  assert.equal(await sha(ctx.database), legacyHash, 'Opening the older project must not rewrite its database')
   await openHistory()
   for (const [id, text] of [[oldIds[0], a], [oldIds[1], b], [oldIds[2], c]]) await preview(id, text)
   await preview(oldIds[0], a)
