@@ -1,5 +1,6 @@
 //! The Development writer never opens a managed/production package and never
 //! grants access based on a path supplied by the webview.
+#[cfg(windows)]
 pub(crate) mod backup;
 mod history;
 pub(crate) mod works;
@@ -148,6 +149,7 @@ fn read_write(path: &Path) -> Result<Connection, String> {
 }
 
 impl Project {
+    #[cfg(windows)]
     pub fn create(profile: &Path, directory: FolderGuard, title: &str) -> Result<Self, String> {
         let title = ids::title(title)?;
         directory.require_creation_access()?;
@@ -170,7 +172,7 @@ impl Project {
         let data = FolderGuard::open(&data_dir)?;
         let db_path = data_dir.join("project.sqlite3");
         let report = bootstrap::development::initialize(&directory, &id, &title)?;
-        if report.to_version != vss_migration_runner::desktop_development::MAXIMUM_SCHEMA
+        if report.to_version != vss_migration_runner::DESKTOP_MAXIMUM_SCHEMA
             || report.backup.is_none()
         {
             return Err("项目初始化未完成。请保留该目录，勿在此重试。".into());
@@ -191,6 +193,7 @@ impl Project {
         Self::activate(directory, data, database, marker, native)
     }
 
+    #[cfg(windows)]
     pub fn open(
         profile: &Path,
         directory: FolderGuard,
@@ -211,7 +214,7 @@ impl Project {
         verify_regular(&root.join(".vss-migration.lock"))?;
         // Verify registration, identities and schema. Never migrate merely by opening.
         let verified = bootstrap::development::verify(profile, &directory, &native.id)?;
-        if verified != vss_migration_runner::desktop_development::MAXIMUM_SCHEMA {
+        if verified != vss_migration_runner::DESKTOP_MAXIMUM_SCHEMA {
             return Err(format!("VSS_UPGRADE_REQUIRED:{}:{verified}", native.id));
         }
         Self::activate(directory, data, database, marker, native)
@@ -275,7 +278,7 @@ impl Project {
                     vss_migration_runner::Environment::Development.product_application_id(),
                     self.binding.id,
                     self.binding.title,
-                    vss_migration_runner::desktop_development::MAXIMUM_SCHEMA
+                    vss_migration_runner::DESKTOP_MAXIMUM_SCHEMA
                 ],
                 |row| row.get(0),
             )

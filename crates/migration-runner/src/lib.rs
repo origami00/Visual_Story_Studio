@@ -8,6 +8,16 @@ mod policy;
 mod scope;
 mod shape;
 
+// The schema identifier is also used by portable service checks. It never
+// grants the ability to migrate or to activate a project.
+#[cfg(all(
+    feature = "desktop-development-d09",
+    not(feature = "desktop-development-006")
+))]
+pub const DESKTOP_MAXIMUM_SCHEMA: i64 = lineage::D09_SCHEMA;
+#[cfg(feature = "desktop-development-006")]
+pub const DESKTOP_MAXIMUM_SCHEMA: i64 = lineage::WORK_METADATA_SCHEMA;
+
 // This opt-in route does not change stable product or managed-host admission.
 #[cfg(all(any(windows, test), feature = "desktop-development-d09"))]
 pub mod desktop_development;
