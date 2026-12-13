@@ -12,6 +12,7 @@ interface Props extends Omit<TimelineWorkspaceProps,'onClose'> {
   refresh: (snapshot:TimelineGraph) => void
 }
 const messages: Record<string,string> = {
+  CALENDAR_DEFINITION_IN_USE:'已有时位使用这份历法。可复制为新历法，再修改纪元、单位或换算规则。',
   COMMAND_INVALID: '项目拒绝了这项更改。请核对字段与对象。',
   TARGET_NOT_FOUND: '项目中找不到相关对象。请重新核对时间网络。',
   COMMAND_PERMISSION_DENIED: '当前项目拒绝写入。请检查目录权限后重试。',
@@ -112,22 +113,22 @@ export function TimelineEditor({initial,graph,projectId,documentId,dismiss,saved
       }
     }}>
     <div className="ev-dialog-head"><h2>{title}</h2><button type="button" disabled={busy} aria-label="关闭编辑" onClick={close}><Icon name="close"/></button></div>
-    {confirm ? <div className="ev-confirm"><h3>{confirm === 'discard' ? '放弃当前编辑？' : '移除这项' + noun + '？'}</h3>
+    {confirm ? <div className="ev-confirm"><h3>{confirm === 'discard' ? '放弃当前编辑？' : initial.kind==='putCalendar'?'归档这项历法？':'移除这项' + noun + '？'}</h3>
       <p>{confirm === 'discard' ? (outcome === 'unknown' ? '提交结果尚待核对。关闭后将丢弃本地输入。' : '关闭后，这次未保存的更改将丢失。') :
-        '项目会检查依赖。其他记录仍在使用时，将保留这项内容。'}</p>
+        initial.kind==='putCalendar'?'已登记的时位会保留历法引用。归档历法不再用于新时位。':'项目会检查依赖。其他记录仍在使用时，将保留这项内容。'}</p>
       <div className="ev-actions"><button type="button" autoFocus onClick={() => ask(null)}>继续编辑</button>
         <button type="button" className="ev-danger" onClick={() => {
           if (confirm === 'discard') dismiss()
           else { ask(null); void write(remove(initial)) }
-        }}>{confirm === 'discard' ? '放弃更改' : '确认移除'}</button></div></div> :
+        }}>{confirm === 'discard' ? '放弃更改' : initial.kind==='putCalendar'?'确认归档':'确认移除'}</button></div></div> :
     <form onSubmit={e => { e.preventDefault(); if (outcome === 'editing') void write(draft) }}>
       <fieldset disabled={busy || outcome === 'unknown'}><TimelineFields draft={draft} set={setDraft} graph={graph} existing={existing}/></fieldset>
       {error && <p className="ev-error" role="alert">{error}</p>}
       {remote && <div className="ev-comparison"><h3>磁盘版本 · {remote.revision}</h3>
         <pre>{latest ? summary(latest,remote).filter(Boolean).join('\n') : '最新版本没有这项记录。'}</pre>
         <p>采用此版本为基础后，可调整上方输入，再保存。</p></div>}
-      <div className="ev-actions">{existing && outcome === 'editing' &&
-        <button type="button" disabled={busy} className="ev-delete" onClick={() => ask('remove')}><Icon name="trash" size={14}/>移除{noun}</button>}
+      <div className="ev-actions">{existing && (initial.kind!=='putCalendar'||initial.calendar.status!=='archived') && outcome === 'editing' &&
+        <button type="button" disabled={busy} className="ev-delete" onClick={() => ask('remove')}><Icon name="trash" size={14}/>{initial.kind==='putCalendar'?'归档':'移除'}{noun}</button>}
         <button type="button" disabled={busy} onClick={close}>取消</button>
         {outcome === 'conflict' ? <button key="compare" type="button" className="ev-primary" disabled={busy}
           onClick={e => { e.preventDefault(); if (remote) useRemote(); else void compare() }}>{remote ? '以此版本继续编辑' : '对照磁盘版本'}</button> :

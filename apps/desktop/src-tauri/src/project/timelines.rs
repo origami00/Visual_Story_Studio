@@ -2,6 +2,14 @@ use super::Project;
 use crate::timelines::{self, Graph, Request};
 
 impl Project {
+    pub(crate) fn read_temporal_proof(
+        &self,
+        document: &str,
+    ) -> Result<timelines::proof::Proof, String> {
+        self.verify()?;
+        timelines::proof::read(&self.db, self.id(), document)
+    }
+
     pub(crate) fn read_timeline_graph(&self) -> Result<Graph, String> {
         self.verify()?;
         timelines::read(&self.db, self.id())

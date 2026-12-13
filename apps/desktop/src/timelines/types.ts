@@ -29,6 +29,7 @@ export interface EventTime {
   precision: keyof typeof precisions
   start: number | null
   end: number | null
+  coordinateReadOnly?: boolean
   calendarId?: string | null
 }
 export interface TimeRelation {
@@ -55,19 +56,35 @@ export interface CausalLoop {
   id: string
   name: string
   loopType: keyof typeof loopTypes
+  consistencyStatus?:string
+  originStatus?:string
   description: string
   events: {eventId: string; role: string}[]
+}
+export interface CalendarDefinition {
+  id:string;name:string;worldId:string|null;schemaVersion:number;status:'draft'|'active'|'archived'
+  epoch:string;units:string;conversion:string
+}
+export type CalendarRecord=Pick<CalendarDefinition,'id'|'name'|'worldId'>&Partial<CalendarDefinition>
+export function completeCalendar(c:CalendarRecord):c is CalendarDefinition {
+  return typeof c.epoch==='string'&&typeof c.units==='string'&&typeof c.conversion==='string'&&c.schemaVersion!==undefined&&c.status!==undefined
+}
+export interface TemporalRule {
+  id:string;scope:'project'|'world'|'timeline';worldId:string|null;lineId:string|null;name:string
+  description:string;status:'draft'|'active'|'unresolved'|'archived';priority:number;schemaVersion:number
+  conditions:string;consequences:string
 }
 export interface TimelineGraph {
   revision: number
   worlds: {id: string; name: string}[]
-  events: {id: string; title: string}[]
-  calendars?: {id: string; name: string; worldId: string | null}[]
+  events: {id: string; title: string;archived?:boolean}[]
+  calendars?: CalendarRecord[]
   timelines: Timeline[]
   eventTimes: EventTime[]
   timeRelations: TimeRelation[]
   transfers: TimelineTransfer[]
   loops: CausalLoop[]
+  rules?:TemporalRule[]
 }
 export type TimelineEdit =
   | {kind: 'putTimeline'; timeline: Timeline}
@@ -75,8 +92,10 @@ export type TimelineEdit =
   | {kind: 'putTimeRelation'; relation: TimeRelation}
   | {kind: 'putTransfer'; transfer: TimelineTransfer}
   | {kind: 'putLoop'; loop: CausalLoop}
+  | {kind:'putTemporalRule';rule:TemporalRule}
+  | {kind:'putCalendar';calendar:CalendarDefinition}
 
-export type TimelineAction = TimelineEdit | {kind: 'removeTimeline' | 'removeEventTime' | 'removeTimeRelation' | 'removeTransfer' | 'removeLoop'; id: string}
+export type TimelineAction = TimelineEdit | {kind: 'removeTimeline' | 'removeEventTime' | 'removeTimeRelation' | 'removeTransfer' | 'removeLoop' | 'removeTemporalRule' | 'archiveCalendar'; id: string}
 export interface TimelineRequest {
   projectId: string
   documentId: string
@@ -87,6 +106,8 @@ export interface TimelineRequest {
 export interface TimelineWorkspaceProps {
   projectId: string
   documentId: string
+  onOpenEvent?: (id:string)=>void
+  onOpenNode?: (workId:string,nodeId:string)=>void
   onClose: () => void
   onDirtyChange?: (dirty: boolean) => void
 }

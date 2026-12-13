@@ -6,6 +6,9 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub(crate) mod proof;
+#[cfg(test)]
+mod proof_tests;
 mod storage;
 #[cfg(test)]
 mod tests;
@@ -39,6 +42,8 @@ pub(crate) struct EventTime {
     start: Option<i64>,
     end: Option<i64>,
     calendar_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    coordinate_read_only: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -80,6 +85,10 @@ pub(crate) struct CausalLoop {
     id: String,
     name: String,
     loop_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    consistency_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin_status: Option<String>,
     description: String,
     events: Vec<LoopEvent>,
 }
@@ -94,14 +103,37 @@ pub(crate) struct World {
 pub(crate) struct StoryEvent {
     id: String,
     title: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    archived: bool,
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Calendar {
     id: String,
     name: String,
     world_id: Option<String>,
+    status: String,
+    schema_version: i64,
+    epoch: String,
+    units: String,
+    conversion: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct TemporalRule {
+    id: String,
+    scope: String,
+    world_id: Option<String>,
+    line_id: Option<String>,
+    name: String,
+    description: String,
+    status: String,
+    priority: i64,
+    schema_version: i64,
+    conditions: String,
+    consequences: String,
 }
 
 #[derive(Serialize)]
@@ -116,6 +148,7 @@ pub(crate) struct Graph {
     time_relations: Vec<TimeRelation>,
     transfers: Vec<Transfer>,
     loops: Vec<CausalLoop>,
+    rules: Vec<TemporalRule>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -131,11 +164,15 @@ pub(crate) enum Action {
     PutTimeRelation { relation: TimeRelation },
     PutTransfer { transfer: Transfer },
     PutLoop { r#loop: CausalLoop },
+    PutTemporalRule { rule: TemporalRule },
+    PutCalendar { calendar: Calendar },
     RemoveTimeline { id: String },
     RemoveEventTime { id: String },
     RemoveTimeRelation { id: String },
     RemoveTransfer { id: String },
     RemoveLoop { id: String },
+    RemoveTemporalRule { id: String },
+    ArchiveCalendar { id: String },
 }
 
 #[derive(Deserialize)]
@@ -159,6 +196,10 @@ impl Action {
             Self::PutTransfer { transfer } => {
                 ("timeline_transfer.put", "timeline_transfer", &transfer.id)
             }
+            Self::PutCalendar { calendar } => ("calendar.put", "calendar", &calendar.id),
+            Self::ArchiveCalendar { id } => ("calendar.archive", "calendar", id),
+            Self::PutTemporalRule { rule } => ("temporal_rule.put", "temporal_rule", &rule.id),
+            Self::RemoveTemporalRule { id } => ("temporal_rule.remove", "temporal_rule", id),
             Self::PutLoop { r#loop } => ("causal_loop.put", "causal_loop", &r#loop.id),
             Self::RemoveTimeline { id } => ("timeline.remove", "timeline", id),
             Self::RemoveEventTime { id } => ("event_time.remove", "event_time", id),
@@ -176,6 +217,8 @@ impl Graph {
             "event_time" => json!(self.event_times.iter().find(|row| row.id == id)),
             "time_relation" => json!(self.time_relations.iter().find(|row| row.id == id)),
             "timeline_transfer" => json!(self.transfers.iter().find(|row| row.id == id)),
+            "calendar" => json!(self.calendars.iter().find(|row| row.id == id)),
+            "temporal_rule" => json!(self.rules.iter().find(|row| row.id == id)),
             "causal_loop" => json!(self.loops.iter().find(|row| row.id == id)),
             _ => Value::Null,
         }

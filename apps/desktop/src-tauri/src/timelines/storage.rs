@@ -5,7 +5,11 @@ use std::collections::{BTreeMap, VecDeque};
 
 const MAX_ROWS: usize = 10_000;
 
-fn rows<T: DeserializeOwned>(db: &Connection, project: &str, sql: &str) -> Result<Vec<T>, String> {
+pub(super) fn rows<T: DeserializeOwned>(
+    db: &Connection,
+    project: &str,
+    sql: &str,
+) -> Result<Vec<T>, String> {
     let mut statement = db.prepare_cached(sql).map_err(save::sql_error)?;
     let mut records = statement.query([project]).map_err(save::sql_error)?;
     let mut items = Vec::new();
@@ -17,6 +21,32 @@ fn rows<T: DeserializeOwned>(db: &Connection, project: &str, sql: &str) -> Resul
         items.push(serde_json::from_str(&raw).map_err(|_| "时空资料格式有误，已停止读取。")?);
     }
     Ok(items)
+}
+
+fn event_times(db: &Connection, project: &str) -> Result<Vec<EventTime>, String> {
+    // Other calendar encodings remain valid project data. Their values may not
+    // be round-tripped through the v1 integer-coordinate form.
+    let supported = |column: &str| {
+        format!("({column} IS NULL OR coalesce(json_extract({column},'$.schemaVersion')=1
+        AND json_type({column},'$.tick')='integer' AND json_extract({column},'$.tick') BETWEEN -9007199254740991 AND 9007199254740991
+        AND (SELECT count(*) FROM json_each({column}))=2,0))")
+    };
+    let start = supported("start_value_json");
+    let end = supported("end_value_json");
+    let sql=format!("WITH positions AS MATERIALIZED (
+        SELECT t.*,({start} AND {end} AND (end_value_json IS NULL OR
+          json_extract(end_value_json,'$.tick')>=json_extract(start_value_json,'$.tick'))
+          AND (t.calendar_id IS NULL OR (c.schema_version=1 AND (c.world_id IS NULL OR c.world_id=l.world_id)))) AS supported
+        FROM event_times t JOIN timelines l ON l.id=t.timeline_id AND l.project_id=t.project_id
+        LEFT JOIN calendars c ON c.id=t.calendar_id AND c.project_id=t.project_id
+        WHERE t.project_id=?1 AND t.deleted_at IS NULL)
+        SELECT json_object('id',id,'eventId',event_id,'timelineId',timeline_id,'calendarId',calendar_id,
+          'localTimeLabel',local_time_label,'precision',time_precision,
+          'coordinateReadOnly',json(CASE WHEN supported THEN 'false' ELSE 'true' END),
+          'start',CASE WHEN supported THEN json_extract(start_value_json,'$.tick') END,
+          'end',CASE WHEN supported THEN json_extract(end_value_json,'$.tick') END)
+        FROM positions ORDER BY created_at,id");
+    rows(db, project, &sql)
 }
 
 pub(super) fn graph(db: &Connection, project: &str) -> Result<Graph, String> {
@@ -33,19 +63,17 @@ pub(super) fn graph(db: &Connection, project: &str) -> Result<Graph, String> {
         revision,
         worlds: rows(db, project, "SELECT json_object('id',id,'name',name) FROM worlds
             WHERE project_id=?1 AND deleted_at IS NULL ORDER BY name,id")?,
-        events: rows(db, project, "SELECT json_object('id',id,'title',title) FROM story_events
+        events: rows(db, project, "SELECT json_object('id',id,'title',title,'archived',json(CASE WHEN status='archived' THEN 'true' ELSE 'false' END)) FROM story_events
             WHERE project_id=?1 AND deleted_at IS NULL ORDER BY title,id")?,
-        calendars: rows(db, project, "SELECT json_object('id',id,'name',name,'worldId',world_id)
+        calendars: rows(db, project, "SELECT json_object('id',id,'name',name,'worldId',world_id,'status',status,'schemaVersion',schema_version,
+            'epoch',epoch_definition_json,'units',unit_definition_json,'conversion',conversion_rules_json)
             FROM calendars WHERE project_id=?1 ORDER BY name,id")?,
         timelines: rows(db, project, "SELECT json_object('id',id,'worldId',world_id,'name',name,
             'description',description,'parentTimelineId',parent_timeline_id,'branchEventId',branch_event_id,
             'timeModel',time_model) FROM timelines WHERE project_id=?1 AND deleted_at IS NULL ORDER BY name,id")?,
         // This order is only display order. The graph may contain incomparable
         // clocks, and its coordinates do not order events across timelines.
-        event_times: rows(db, project, "SELECT json_object('id',id,'eventId',event_id,'timelineId',timeline_id,
-            'calendarId',calendar_id,'localTimeLabel',local_time_label,'precision',time_precision,
-            'start',json_extract(start_value_json,'$.tick'),'end',json_extract(end_value_json,'$.tick'))
-            FROM event_times WHERE project_id=?1 AND deleted_at IS NULL ORDER BY created_at,id")?,
+        event_times: event_times(db,project)?,
         time_relations: rows(db, project, "SELECT json_object('id',id,'sourceEventId',source_event_id,
             'targetEventId',target_event_id,'timelineId',timeline_id,'relationType',relation_type,'description',description)
             FROM time_relations WHERE project_id=?1 AND deleted_at IS NULL ORDER BY created_at,id")?,
@@ -54,8 +82,12 @@ pub(super) fn graph(db: &Connection, project: &str) -> Result<Graph, String> {
             'targetTimelineId',target_timeline_id,'triggerEventId',trigger_event_id,'transferType',transfer_type,
             'sourceEventTimeId',source_event_time_id,'targetEventTimeId',target_event_time_id,'description',description)
             FROM timeline_transfers WHERE project_id=?1 AND deleted_at IS NULL ORDER BY created_at,id")?,
+        rules: rows(db,project,"SELECT json_object('id',id,'name',name,'scope',rule_scope,'worldId',world_id,'lineId',timeline_id,
+           'description',description,'status',status,'priority',priority,'schemaVersion',schema_version,
+           'conditions',conditions_json,'consequences',consequences_json)
+           FROM temporal_rules WHERE project_id=?1 AND deleted_at IS NULL ORDER BY priority DESC,name,id")?,
         loops: rows(db, project, "SELECT json_object('id',l.id,'name',l.name,'loopType',l.loop_type,
-            'description',l.description,'events',json((
+            'description',l.description,'consistencyStatus',l.consistency_status,'originStatus',l.origin_status,'events',json((
                 SELECT json_group_array(json_object('eventId',member.event_id,'role',member.loop_role))
                 FROM (SELECT event_id,loop_role FROM causal_loop_events WHERE loop_id=l.id
                       AND project_id=l.project_id AND deleted_at IS NULL ORDER BY sequence_order) member
@@ -170,6 +202,12 @@ fn put_event_time(
             && row.calendar_id.as_ref().is_none_or(|id| {
                 graph.calendars.iter().any(|calendar| {
                     calendar.id == *id
+                        && calendar.schema_version == 1
+                        && (calendar.status == "active"
+                            || graph
+                                .event_times
+                                .iter()
+                                .any(|t| t.id == row.id && t.calendar_id.as_deref() == Some(id)))
                         && calendar
                             .world_id
                             .as_ref()
@@ -184,6 +222,14 @@ fn put_event_time(
                     old.event_id == row.event_id && old.timeline_id == row.timeline_id
                 }),
         SCOPE,
+    )?;
+    require(
+        !row.coordinate_read_only
+            && !graph
+                .event_times
+                .iter()
+                .any(|old| old.id == row.id && old.coordinate_read_only),
+        "该时位采用扩展历法编码，当前坐标表单无法保真修改。",
     )?;
     let encode = |tick| json!({"schemaVersion":1,"tick":tick}).to_string();
     let sort_key = if row.precision == "exact" {
@@ -301,6 +347,10 @@ fn put_loop(
         name(&row.name, 150)
             && text_len(&row.description, 20000)
             && row.events.len() <= 128
+            && [row.consistency_status.as_ref(), row.origin_status.as_ref()]
+                .into_iter()
+                .flatten()
+                .all(|s| name(s, 150))
             && matches!(
                 row.loop_type.as_str(),
                 "self_consistent" | "bootstrap" | "paradox" | "unresolved" | "custom"
@@ -314,11 +364,12 @@ fn put_loop(
             .all(|member| event(graph, &member.event_id)),
         SCOPE,
     )?;
-    write(db, "INSERT INTO causal_loops(id,project_id,name,loop_type,description,created_at,updated_at)
-        VALUES(?1,?2,?3,?4,?5,?6,?6) ON CONFLICT(id) DO UPDATE SET name=excluded.name,loop_type=excluded.loop_type,
-        description=excluded.description,updated_at=max(updated_at,excluded.updated_at),revision=revision+1
+    write(db, "INSERT INTO causal_loops(id,project_id,name,loop_type,description,created_at,updated_at,consistency_status,origin_status)
+        VALUES(?1,?2,?3,?4,?5,?6,?6,coalesce(?7,'unresolved'),coalesce(?8,'unresolved')) ON CONFLICT(id) DO UPDATE SET name=excluded.name,loop_type=excluded.loop_type,
+        description=excluded.description,consistency_status=coalesce(?7,consistency_status),origin_status=coalesce(?8,origin_status),
+        updated_at=max(updated_at,excluded.updated_at),revision=revision+1
         WHERE causal_loops.project_id=excluded.project_id AND causal_loops.deleted_at IS NULL",
-        params![row.id,project,row.name.trim(),row.loop_type,row.description,now])?;
+        params![row.id,project,row.name.trim(),row.loop_type,row.description,now,row.consistency_status,row.origin_status])?;
     let mut statement = db
         .prepare_cached(
             "SELECT id,event_id FROM causal_loop_events WHERE project_id=?1 AND loop_id=?2
@@ -363,6 +414,114 @@ fn retire_loop_members(db: &Connection, project: &str, id: &str, now: i64) -> Re
     Ok(())
 }
 
+fn validate_objects(db: &Connection, values: &[&String]) -> Result<(), String> {
+    // Validate object shape in SQLite; persist the author's exact JSON text,
+    // including unknown keys and integer literals outside the JS number range.
+    for raw in values {
+        let object = db
+            .query_row(
+                "SELECT CASE WHEN json_valid(?1) THEN json_type(?1)='object' ELSE 0 END",
+                [raw],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(save::sql_error)?;
+        require(object, INVALID)?;
+    }
+    Ok(())
+}
+
+fn put_calendar(
+    db: &Connection,
+    project: &str,
+    graph: &Graph,
+    row: &Calendar,
+    now: i64,
+) -> Result<(), String> {
+    require(
+        row.schema_version == 1
+            && name(&row.name, 150)
+            && matches!(row.status.as_str(), "active" | "draft" | "archived"),
+        INVALID,
+    )?;
+    if let Some(world) = &row.world_id {
+        require(graph.worlds.iter().any(|w| w.id == *world), SCOPE)?;
+        // Archived positions also retain their original world/calendar interpretation.
+        require(!exists(db,"SELECT EXISTS(SELECT 1 FROM event_times t JOIN timelines l ON l.id=t.timeline_id AND l.project_id=t.project_id
+            WHERE t.project_id=?1 AND t.calendar_id=?2 AND l.world_id<>?3)",params![project,row.id,world])?,REFERENCED)?;
+    }
+    if let Some(current) = graph.calendars.iter().find(|c| c.id == row.id)
+        && (current.epoch != row.epoch
+            || current.units != row.units
+            || current.conversion != row.conversion)
+    {
+        require(
+            !exists(
+                db,
+                "SELECT EXISTS(SELECT 1 FROM event_times WHERE project_id=?1 AND calendar_id=?2)",
+                params![project, row.id],
+            )?,
+            "CALENDAR_DEFINITION_IN_USE",
+        )?;
+    }
+    validate_objects(db, &[&row.epoch, &row.units, &row.conversion])?;
+    write(db,"INSERT INTO calendars(id,project_id,world_id,name,status,epoch_definition_json,unit_definition_json,conversion_rules_json,created_at,updated_at)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?9)
+        ON CONFLICT(id) DO UPDATE SET world_id=excluded.world_id,name=excluded.name,status=excluded.status,
+        epoch_definition_json=excluded.epoch_definition_json,unit_definition_json=excluded.unit_definition_json,
+        conversion_rules_json=excluded.conversion_rules_json,updated_at=max(updated_at,excluded.updated_at)
+        WHERE calendars.project_id=excluded.project_id AND calendars.schema_version=1",
+        params![row.id,project,row.world_id,row.name.trim(),row.status,row.epoch,row.units,row.conversion,now])
+}
+
+fn put_rule(
+    db: &Connection,
+    project: &str,
+    graph: &Graph,
+    row: &TemporalRule,
+    now: i64,
+) -> Result<(), String> {
+    require(
+        match row.scope.as_str() {
+            "project" => row.world_id.is_none() && row.line_id.is_none(),
+            "world" => {
+                row.line_id.is_none()
+                    && row
+                        .world_id
+                        .as_deref()
+                        .is_some_and(|id| graph.worlds.iter().any(|w| w.id == id))
+            }
+            "timeline" => {
+                row.world_id.is_none()
+                    && row
+                        .line_id
+                        .as_deref()
+                        .is_some_and(|id| timeline(graph, id).is_some())
+            }
+            _ => false,
+        },
+        SCOPE,
+    )?;
+    require(
+        row.schema_version == 1
+            && name(&row.name, 150)
+            && text_len(&row.description, 20000)
+            && matches!(
+                row.status.as_str(),
+                "draft" | "active" | "unresolved" | "archived"
+            )
+            && (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&row.priority),
+        INVALID,
+    )?;
+    validate_objects(db, &[&row.conditions, &row.consequences])?;
+    write(db,"INSERT INTO temporal_rules(id,project_id,rule_scope,world_id,timeline_id,name,description,status,priority,conditions_json,consequences_json,created_at,updated_at)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12)
+        ON CONFLICT(id) DO UPDATE SET rule_scope=excluded.rule_scope,world_id=excluded.world_id,timeline_id=excluded.timeline_id,
+        name=excluded.name,description=excluded.description,status=excluded.status,priority=excluded.priority,conditions_json=excluded.conditions_json,
+        consequences_json=excluded.consequences_json,updated_at=max(updated_at,excluded.updated_at),revision=revision+1
+        WHERE temporal_rules.project_id=excluded.project_id AND deleted_at IS NULL AND schema_version=1",
+        params![row.id,project,row.scope,row.world_id,row.line_id,row.name,row.description,row.status,row.priority,row.conditions,row.consequences,now])
+}
+
 pub(super) fn apply(
     db: &Connection,
     project: &str,
@@ -371,6 +530,25 @@ pub(super) fn apply(
     now: i64,
 ) -> Result<(), String> {
     let table = match action {
+        Action::PutCalendar { calendar } => return put_calendar(db, project, graph, calendar, now),
+        Action::ArchiveCalendar { id } => {
+            return write(
+                db,
+                "UPDATE calendars SET status='archived',updated_at=max(updated_at,?1) WHERE project_id=?2 AND id=?3 AND status<>'archived' AND schema_version=1",
+                params![now, project, id],
+            );
+        }
+        Action::PutTemporalRule { rule } => return put_rule(db, project, graph, rule, now),
+        Action::RemoveTemporalRule { id } => {
+            require(
+                graph
+                    .rules
+                    .iter()
+                    .any(|r| r.id == *id && r.schema_version == 1),
+                MISSING,
+            )?;
+            "temporal_rules"
+        }
         Action::PutTimeline { timeline } => return put_timeline(db, project, graph, timeline, now),
         Action::PutEventTime { event_time } => {
             return put_event_time(db, project, graph, event_time, now);
@@ -410,6 +588,10 @@ pub(super) fn apply(
                 .iter()
                 .find(|row| row.id == *id)
                 .ok_or(MISSING)?;
+            require(
+                !time.coordinate_read_only,
+                "该时位采用扩展历法编码，当前坐标表单无法保真修改。",
+            )?;
             let another = graph.event_times.iter().any(|row| {
                 row.id != *id
                     && row.event_id == time.event_id
