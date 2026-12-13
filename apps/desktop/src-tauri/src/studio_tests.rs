@@ -494,15 +494,21 @@ fn chromium_playback_transport() {
     run_chromium_transport(
         crate::asset_library::fixture::Picker::playback(),
         |_, _, _, _| {},
+        |_, _, _, _| {},
     );
 }
 
 pub(crate) fn serve_seeded(seed: impl FnOnce(&mut Connection, &str, &str, &manuscripts::Work)) {
-    run_chromium_transport(crate::asset_library::fixture::Picker::default(), seed);
+    run_chromium_transport(
+        crate::asset_library::fixture::Picker::default(),
+        seed,
+        |_, _, _, _| {},
+    );
 }
-fn run_chromium_transport(
+pub(crate) fn run_chromium_transport(
     mut picker: crate::asset_library::fixture::Picker,
     seed: impl FnOnce(&mut Connection, &str, &str, &manuscripts::Work),
+    finish: impl FnOnce(&Path, &str, &str, &manuscripts::Work),
 ) {
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("data")).unwrap();
@@ -556,6 +562,7 @@ fn run_chromium_transport(
         reply(result);
     }
     drop(db);
+    finish(&path, &project, &actor, &first);
     verify();
 }
 

@@ -90,7 +90,7 @@ function install() {
 
 export async function runStudio(test,{testName,timeoutMs=8000,startupTimeoutMs=300000}={}) {
   const service=startService(testName,startupTimeoutMs)
-  let browser,server,failed=false
+  let browser,server,report,failed=false
   try {
     const ready=await service.started
     const {schema}=ready
@@ -134,11 +134,14 @@ export async function runStudio(test,{testName,timeoutMs=8000,startupTimeoutMs=3
       console.error({errors,commands,screen:(await page.locator('body').innerText().catch(()=>'(closed)')).slice(0,2000)})
       throw error
     }
-    console.log('Passed synthetic Chromium + Rust/SQLite, schema', schema, commands.length,'requests')
+    report={schema,requests:commands.length}
   } catch(error) {
     failed=true
     throw error
   } finally {
     await finishStudioCleanup([()=>browser?.close(),()=>server?.close(),()=>service.close()],failed)
   }
+  // The child verifies the closed SQLite file at EOF. Report success only
+  // after those assertions complete and its exit code has been checked.
+  console.log('Passed synthetic Chromium + Rust/SQLite, schema',report.schema,report.requests,'requests')
 }

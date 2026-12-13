@@ -14,6 +14,8 @@ mod native;
 #[cfg(windows)]
 pub(crate) use native::dispatch;
 #[cfg(test)]
+mod story_path;
+#[cfg(test)]
 mod tests;
 
 const INVALID: &str = "COMMAND_INVALID";
