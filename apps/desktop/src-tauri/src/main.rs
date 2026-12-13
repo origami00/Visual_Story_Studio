@@ -15,6 +15,7 @@ mod history;
 mod host;
 mod ids;
 mod manuscripts;
+mod merge_engine;
 mod picker;
 mod project;
 #[cfg(test)]
