@@ -101,8 +101,8 @@ export function Replacement({ map,data,markers,library,documentId,disabled,canCa
     <div className="map-form-actions">
       {checked && <span role="status">已核对 {checked.markers.length} 个标注</span>}
       <button type="button" disabled={locked||same||!target||!calibration||!after.image} onClick={()=>void read()}>预览校准</button>
-      <button type="button" className="map-primary" disabled={locked||!checked||!target||!calibration}
-        onClick={()=>{if(target&&calibration&&checked) onSave(target,calibration)}}>确认换图</button>
+      <button type="button" className="map-primary" disabled={locked||!checked||!target||!calibration||!after.image}
+        onClick={()=>{if(target&&calibration&&checked&&after.image) onSave(target,calibration)}}>确认换图</button>
     </div>
   </div>
 }

@@ -102,7 +102,7 @@ Object.assign(window,{
         case 'read_asset_library': return library
         case 'preview_asset_image':
           if(previewError) throw Error('合成图片无法读取。')
-          return {assetId:args.assetId,versionId:args.versionId,mimeType:'image/png',bytesBase64:picture(args.versionId),width:630,height:390}
+          return {assetId:args.assetId,versionId:args.versionId,mimeType:'image/png',bytesBase64:preview.has('truncated')&&args.versionId==='original'?picture(args.versionId).slice(0,48):picture(args.versionId),width:630,height:390}
         case 'pick_asset_file': return {token:'synthetic-token',name:'合成图.png',size:300}
         case 'release_asset_file': return
         case 'import_asset':
