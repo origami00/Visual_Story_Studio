@@ -85,7 +85,7 @@ function Read-SmokePackage([string]$Path, [string]$ExpectedSha, [string]$Destina
             $kind = ($entry.ExternalAttributes -shr 16) -band 0xf000
             Assert-Smoke ($kind -eq 0 -or $kind -eq 0x8000) 'PACKAGE_NONREGULAR_MEMBER'
             Assert-Smoke (($entry.ExternalAttributes -band 0x10) -eq 0) 'PACKAGE_DIRECTORY_REJECTED'
-            $limit = if ($entry.Name -ceq $script:ProgramName) { 192MB } elseif ($entry.Name -ceq 'WebView2Loader.dll') { 8MB } else { 2MB }
+            $limit = if ($entry.Name -ceq $script:ProgramName) { 192MB } elseif ($entry.Name -ceq 'WebView2Loader.dll') { 8MB } elseif ($entry.Name -ceq 'ThirdPartyNotices.txt') { 10MB } else { 2MB }
             Assert-Smoke ($entry.Length -gt 0 -and $entry.Length -le $limit) 'PACKAGE_MEMBER_SIZE'
             $total += $entry.Length
         }

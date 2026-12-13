@@ -26,7 +26,7 @@ function Image([int]$Machine = 0x8664, [int]$Subsystem = 2) {
     [BitConverter]::GetBytes([uint16]$Subsystem).CopyTo($bytes, 0xdc)
     return ,$bytes
 }
-function Zip([object[]]$Names, [byte[]]$Exe = (Image), [string]$Special = '') {
+function Zip([object[]]$Names, [byte[]]$Exe = (Image), [string]$Special = '', [int]$NoticesSize = 0) {
     $path = Join-Path $testRoot ([guid]::NewGuid().ToString('D') + ' package.zip')
     $file = [IO.File]::Open($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     $archive = [IO.Compression.ZipArchive]::new($file, [IO.Compression.ZipArchiveMode]::Create, $true)
@@ -34,7 +34,11 @@ function Zip([object[]]$Names, [byte[]]$Exe = (Image), [string]$Special = '') {
         foreach ($name in $Names) {
             $entry = $archive.CreateEntry($name)
             if ($Special -eq 'symlink' -and $name.EndsWith('README.txt')) { $entry.ExternalAttributes = -1577123840 }
-            $payload = if ($name.EndsWith('.exe')) { $Exe } elseif ($Special -eq 'oversize' -and $name.EndsWith('README.txt')) { [byte[]]::new(2MB+1) } else { [Text.Encoding]::ASCII.GetBytes('synthetic') }
+            $payload = [Text.Encoding]::ASCII.GetBytes('synthetic')
+            if ($name.EndsWith('.exe')) { $payload = $Exe }
+            elseif ($Special -eq 'oversize' -and $name.EndsWith('README.txt')) { $payload = [byte[]]::new(2MB+1) }
+            elseif ($Special -eq 'license-oversize' -and $name.EndsWith('LICENSE.txt')) { $payload = [byte[]]::new(2MB+1) }
+            elseif ($NoticesSize -gt 0 -and $name.EndsWith('ThirdPartyNotices.txt')) { $payload = [byte[]]::new($NoticesSize) }
             $stream = $entry.Open()
             try { $stream.Write($payload, 0, $payload.Length) } finally { $stream.Dispose() }
         }
@@ -61,7 +65,7 @@ try {
         $path = Zip $names
         $package = Read-SmokePackage $path ((Digest $path).ToUpperInvariant()) (Join-Path $testRoot 'accepted program with spaces') $true
         try {
-            Check ($package.ExePath.EndsWith('accepted program with spaces\Visual Story Studio.exe'))
+            Check ($package.ExePath -ceq (Join-Path (Join-Path $testRoot 'accepted program with spaces') 'Visual Story Studio.exe'))
             Check ($null -eq $package.DllHandle)
             Check ($package.ExeSha256 -cmatch '^[a-f0-9]{64}$')
         } finally { $package.ExeHandle.Dispose() }
@@ -75,6 +79,18 @@ try {
     Test { [void](Reject (Zip @($names[0],$names[1],'Visual Story Studio/license.txt',$names[3])) 'PACKAGE_MEMBER_REJECTED') }
     Test { [void](Reject (Zip $names (Image) 'symlink') 'PACKAGE_NONREGULAR_MEMBER') }
     Test { [void](Reject (Zip $names (Image) 'oversize') 'PACKAGE_MEMBER_SIZE') }
+    Test { [void](Reject (Zip $names (Image) 'license-oversize') 'PACKAGE_MEMBER_SIZE') }
+    foreach ($noticesSize in @(2156824, 10MB)) {
+        Test {
+            $path = Zip $names (Image) '' $noticesSize
+            $destination = Join-Path $testRoot ([guid]::NewGuid().ToString('D'))
+            $package = Read-SmokePackage $path (Digest $path) $destination $true
+            try {
+                Check (([IO.FileInfo]::new((Join-Path $destination 'ThirdPartyNotices.txt'))).Length -eq $noticesSize)
+            } finally { $package.ExeHandle.Dispose() }
+        }
+    }
+    Test { [void](Reject (Zip $names (Image) '' (10MB+1)) 'PACKAGE_MEMBER_SIZE') }
     Test {
         $destination = Reject (Zip $names) 'ARCHIVE_SHA256_MISMATCH' $true ('0'*64)
         Check (![IO.Directory]::Exists($destination))
