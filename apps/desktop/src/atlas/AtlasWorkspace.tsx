@@ -8,6 +8,8 @@ import { FeatureEditor } from './FeatureEditor'
 import { GeneratePanel } from './GeneratePanel'
 import { SpatialPanel } from './SpatialPanel'
 import { RiverPanel } from './RiverPanel'
+import {RoadPanel} from './RoadPanel'
+import {readAssetImage} from '../assets/preview'
 import {
   asMarker,atlasNative,featureNames,featureTypeList,geometry,measurements,
   type AtlasData,type Edit,type Feature,type FeatureFields,type FeatureType,type Version,
@@ -46,6 +48,7 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
   const [atlasId,setAtlas]=useState('')
   const [featureId,selectFeature]=useState('')
   const [location,setLocation]=useState<{atlasId:string;featureId:string;snapshot:string;point:Vertex;label:string}>()
+  const [route,setRoute]=useState<{atlasId:string;snapshot:string;points:Vertex[]}>()
   const [filter,setFilter]=useState<FeatureType|''>('')
   const [archived,showArchived]=useState(false)
   const [vertex,setVertex]=useState(-1)
@@ -89,6 +92,7 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
   const shown=features.filter(feature=>feature.archived===archived&&(!filter||feature.featureType===filter))
   const image=useMapImage(projectId,atlas)
   const sourceImage=useMapImage(projectId,draft?.kind==='create'?data?.maps.find(frame=>frame.id===draft.mapId):undefined)
+  const activeRoute=route&&route.atlasId===atlas?.id&&route.snapshot===data?.snapshot&&!archived&&!draft&&!obsolete&&image.image?route:undefined
   const writable=!!documentId&&!!workId
   const stale=!!draft&&pinned!==data?.snapshot
   const locked=!writable||busy||stale||verifying
@@ -97,6 +101,11 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
     .map(feature=>asMarker(feature,feature.id,feature.atlasId))
   const colors: Record<string,{stroke:string;fill:string;dashed?:boolean}> =
     Object.fromEntries(features.map(feature=>[feature.id,paint[feature.featureType]]))
+  if(activeRoute&&atlas&&activeRoute.points.length>1){
+    const id='road-analysis-path'
+    rendered.push(asMarker({name:'',description:'',featureType:'road',loreEntityId:null,vertices:activeRoute.points},id,atlas.id))
+    colors[id]={stroke:'#4cf5ba',fill:'transparent',dashed:true}
+  }
   for(const [i,candidate] of candidates.entries()){
     const id='candidate-'+i
     rendered.push(asMarker(candidate,id,atlas?.id??''))
@@ -104,7 +113,8 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
   }
 
   function begin(next:Draft){
-    if(!data||draft||waiting.current||!writable)return
+    if(!data||draft||waiting.current||checkLock.current||!writable)return
+    setRoute(undefined)
     setHistory({past:[],future:[]});setCoordinatesPending(false);setGuide(undefined)
     setLocation(undefined);pin(data.snapshot);setDraft(next);setFailure('');setVertex(-1)
   }
@@ -161,6 +171,27 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
     }catch(error){if(alive.current&&latestScope.current===scope)setFailure(mapFailure(error));return false}
     finally{checkLock.current=false;if(alive.current)setVerifying(false)}
   }
+  async function verifyRoads(){
+    if(!data||!atlas||!source||obsolete||!image.image||draft||waiting.current||checkLock.current)return false
+    checkLock.current=true;setVerifying(true);setFailure('')
+    try{
+      const verified=await readAssetImage(projectId,atlas.assetId,atlas.assetVersionId)
+      const fresh=await atlasNative.read(projectId)
+      if(!alive.current||latestScope.current!==scope)return false
+      if(fresh.projectId!==projectId)throw Error('来源图册不属于当前项目。')
+      const frame=fresh.atlases.find(a=>a.id===atlas.id)
+      const currentMap=fresh.maps.find(m=>m.id===atlas.mapId)
+      if(fresh.snapshot!==data.snapshot||frame?.assetId!==atlas.assetId||frame.assetVersionId!==atlas.assetVersionId||
+         currentMap?.assetId!==atlas.assetId||currentMap.assetVersionId!==atlas.assetVersionId){
+        publish(fresh);throw Error('已保存的道路或底图已更新，请重新核对路径。')
+      }
+      if(verified.src!==image.image.src)throw Error('无法核对固定底图。')
+      return true
+    }catch(error){
+      if(alive.current&&latestScope.current===scope){setRoute(undefined);setLocation(undefined);setFailure(mapFailure(error))}
+      return false
+    }finally{checkLock.current=false;if(alive.current)setVerifying(false)}
+  }
   function add(point:Vertex){
     if(draft?.kind!=='feature'||locked)return
     const existing=draft.fields.vertices
@@ -179,8 +210,8 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
   }}>
     <header className="map-top">
       <h1><Icon name="world" size={18}/>地理编辑器</h1>
-      {data&&<select aria-label="当前图册" value={atlas?.id??''} disabled={!!draft||busy}
-        onChange={e=>{setAtlas(e.target.value);selectFeature('');setFilter('');setLocation(undefined)}}>
+      {data&&<select aria-label="当前图册" value={atlas?.id??''} disabled={!!draft||busy||verifying}
+        onChange={e=>{setRoute(undefined);setAtlas(e.target.value);selectFeature('');setFilter('');setLocation(undefined)}}>
         {!atlas&&<option value="">没有图册</option>}
         {data.atlases.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
       </select>}
@@ -224,9 +255,11 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
             </div>
             <MapCanvas label={atlas.name+' 图面'} markers={rendered} colors={colors} selected={featureId} focusAt={focus}
               pending={overlay?{geometryKind:geometry(overlay.featureType),vertices:overlay.vertices}:undefined}
-              anchors={draft?.kind==='feature'?[draft.fields.vertices[vertex],guide].filter((v):v is Vertex=>!!v):[]}
+              anchors={draft?.kind==='feature'?[draft.fields.vertices[vertex],guide].filter((v):v is Vertex=>!!v):
+                activeRoute?.points.length?[activeRoute.points[0],...activeRoute.points.slice(-1).filter(p=>p!==activeRoute.points[0])]:[]}
               image={image.image} unavailable={image.error} retryImage={image.retry}
               onPoint={draft?.kind==='feature'&&!locked&&!coordinatesPending?add:undefined}/>
+            {activeRoute&&<output className="atlas-position" aria-label="图面路径高亮">路径高亮 · {activeRoute.points.length-1} 段</output>}
             {focus&&image.image&&<output className="atlas-position" aria-live="polite">
               {focus.label} · X {focus.point[0].toFixed(6)} · Y {focus.point[1].toFixed(6)}
             </output>}
@@ -262,7 +295,7 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
             </div>:
             <section className="atlas-list">
               <div className="map-side-title"><h2>地理对象</h2>
-                <label className="map-inline"><input type="checkbox" checked={archived} onChange={e=>showArchived(e.target.checked)}/>已归档</label>
+                <label className="map-inline"><input type="checkbox" checked={archived} disabled={verifying} onChange={e=>{setRoute(undefined);showArchived(e.target.checked)}}/>已归档</label>
               </div>
               <select aria-label="筛选地理类型" value={filter} onChange={e=>{setFilter(e.target.value as FeatureType|'');setLocation(undefined)}}>
                 <option value="">全部类型</option>
@@ -282,6 +315,10 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
                 onRestore={locked||selected.archived?undefined:version=>begin({kind:'restore',version})}/>}
               {visibleSelection&&!archived&&<SpatialPanel key={selected.id} current={selected} features={features}
                 image={image.image} onClear={()=>setLocation(undefined)} onLocate={(point,label)=>setLocation({atlasId:atlas.id,featureId:selected.id,snapshot:data.snapshot,point,label})}/>}
+              {!archived&&<RoadPanel key={atlas.id+data.snapshot} features={features} atlasId={atlas.id} image={image.image}
+                obsolete={!source||!!obsolete} busy={busy||verifying} verify={verifyRoads}
+                onPath={points=>setRoute(points.length?{atlasId:atlas.id,snapshot:data.snapshot,points}:undefined)}
+                onLocate={({road,index},label)=>{setFilter('road');selectFeature(road.id);setLocation({atlasId:atlas.id,featureId:road.id,snapshot:data.snapshot,point:road.vertices[index],label})}}/>}
               {!archived&&<RiverPanel key={atlas.id+data.snapshot} features={features} image={image.image}
                 onLocate={(id,point,label)=>{setFilter('');selectFeature(id);setLocation({atlasId:atlas.id,featureId:id,snapshot:data.snapshot,point,label})}}/>}
             </section>}

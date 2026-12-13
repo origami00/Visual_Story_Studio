@@ -37,3 +37,12 @@
 .atlas-precision fieldset label { display: grid; gap: 3px }
 .atlas-precision select { max-width: 100%; min-width: 0 }
 .atlas-precision code { font-size: 11px }
+
+.atlas-road-controls { min-width:0; margin:0; padding:8px; border:1px solid var(--line) }
+.atlas-road-choice { display:grid; gap:6px; grid-template-columns:minmax(0,3fr) minmax(0,2fr) }
+.atlas-road-choice select { min-width:0 }
+.atlas-road-steps { padding-inline-start:20px; margin:8px 0; display:grid; gap:7px }
+.atlas-road-steps li { display:list-item }
+.atlas-road-steps button { margin-inline-start:6px }
+.atlas-road-group { margin-top:8px; padding:6px; border:1px solid var(--line) }
+.atlas-road-group ul { margin-block:6px }
