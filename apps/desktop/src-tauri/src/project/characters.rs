@@ -2,6 +2,14 @@ use super::Project;
 use crate::characters::{self, CommitResult, Data, Request};
 
 impl Project {
+    pub(crate) fn character_context(
+        &self,
+        id: &str,
+    ) -> Result<characters::context::Context, String> {
+        self.verify()?;
+        characters::context::load(&self.db, self.id(), id)
+    }
+
     pub(crate) fn character_directory(&self) -> Result<Data, String> {
         self.verify()?;
         characters::load(&self.db, self.id())
