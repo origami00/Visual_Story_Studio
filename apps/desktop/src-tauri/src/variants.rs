@@ -12,7 +12,7 @@ const INVALID: &str = "VARIANT_UNSUPPORTED";
 const CONFLICT: &str = "REVISION_CONFLICT";
 const BLOCK: &str = "vss.plain_text.v1";
 const MAX: i64 = serde_jcs::MAX_SAFE_INTEGER as i64;
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Variant {
     pub id: String,
@@ -39,7 +39,7 @@ pub(crate) struct Node {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub screenplays: Vec<crate::screenplay::node::Choice>,
 }
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Create {
     pub project_id: String,
@@ -471,6 +471,13 @@ pub(crate) fn create(
         "blank" => "",
         _ => return Err(INVALID.into()),
     };
+    let source_point = if request.mode == "copy" {
+        source
+            .as_ref()
+            .and_then(|v| origins::source_point(&tx, v).ok())
+    } else {
+        None
+    };
     let id = ids::new_id()?;
     let now = ids::now_ms();
     let group = ids::new_id()?;
@@ -496,22 +503,37 @@ pub(crate) fn create(
         },
         now,
     )?;
+    let mut origin_relations = None;
     if let Some(source) = &source {
-        require_one(tx.execute("INSERT INTO variant_relations(id,source_variant_id,target_variant_id,relation_type,created_at) VALUES(?1,?2,?3,?4,?5)",params![ids::new_id()?,source.id,id,relation,now]))?;
+        let variant_relation_id = ids::new_id()?;
+        require_one(tx.execute("INSERT INTO variant_relations(id,source_variant_id,target_variant_id,relation_type,created_at) VALUES(?1,?2,?3,?4,?5)",params![variant_relation_id,source.id,id,relation,now]))?;
         if request.mode == "copy" {
-            require_one(tx.execute("INSERT INTO content_block_relations(id,source_block_id,target_block_id,relation_type,operation_group_id,created_at) VALUES(?1,?2,?3,'copied_from',?4,?5)",params![ids::new_id()?,source.block_id,block,group,now]))?;
+            let block_relation_id = ids::new_id()?;
+            require_one(tx.execute("INSERT INTO content_block_relations(id,source_block_id,target_block_id,relation_type,operation_group_id,created_at) VALUES(?1,?2,?3,'copied_from',?4,?5)",params![block_relation_id,source.block_id,block,group,now]))?;
+            origin_relations = Some((variant_relation_id, block_relation_id));
         }
     }
     require_one(tx.execute("UPDATE story_nodes SET revision=revision+1,updated_at=max(updated_at,?1) WHERE id=?2 AND revision=?3",params![now,request.node_id,request.expected_node_revision]))?;
     let variant = get(&tx, project, &request.work_id, &id)?;
     capture(&tx, &variant, command.transaction(), "initial", now)?;
+    let origin = origins::seal(
+        &tx,
+        actor,
+        request,
+        source_point,
+        &variant,
+        command.transaction(),
+        origin_relations
+            .as_ref()
+            .map(|(a, b)| (a.as_str(), b.as_str())),
+    );
     command.commit_variant(
         tx,
         &id,
         now,
         Effect {
-            result: json!({"variant_id":id}),
-            forward: json!({"created":variant}),
+            result: json!({"variant_id":id,"origin":origin}),
+            forward: json!({"created":variant,"origin":origin}),
             inverse: json!({"variant_id":id,"archived":true}),
             group,
         },
@@ -773,3 +795,10 @@ pub(crate) fn check(
 #[cfg(test)]
 #[path = "variants_lineage_tests.rs"]
 mod lineage_tests;
+
+#[path = "variants_origins.rs"]
+pub(crate) mod origins;
+
+#[cfg(test)]
+#[path = "variants_test_support.rs"]
+mod test_support;
