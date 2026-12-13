@@ -1,3 +1,4 @@
+import { DraftQueue } from '../draftQueue'
 import {
   dialogueLabels, hasSpeaker, kinds, settingLabels,
   type CharacterOption, type Element, type Elements, type NewKey,
@@ -28,12 +29,15 @@ export interface SaveReceipt extends Identity {
  * transaction. It must bind a command ID to the entire request, including order. */
 export interface ScriptHost {
   save(request: SaveRequest): Promise<SaveReceipt>
+  stageDraft?(request:SaveRequest):Promise<void>
+  clearDraft?(identity:Identity & {expectedRevision:number}):Promise<void>
   // Read-only. null is a *confirmed* non-commit with the base still current.
   // If uncertain, unauthorized or out of date, the host must reject instead.
   checkReceipt?(request: SaveRequest): Promise<SaveReceipt | null>
 }
 
 const messages = {
+  CHECKPOINT_FAILED: '恢复草稿尚未暂存，请保留当前输入并重试保存。',
   INVALID_SCRIPT: '剧本身份或内容格式无效，已停止写入。',
   INVALID_CHARACTER: '人物关联不可用，请重新选择人物或解除关联。',
   INVALID_SOURCE: '段落来源无法核实，已保留当前稿件。',
@@ -132,12 +136,14 @@ export class ScriptSession {
   private readonly uncommitted = new Map<string, Pick<Origin, 'region' | 'sourceKeys'>>()
   private readonly aliases = new Map<string, SourceAlias>()
   private pendingKeys = new Set<string>()
+  private preparingKeys = new Set<string>()
   private referenceCount = 0
   private saved: Elements
   private version: number
   private unresolved?: SaveRequest
   private locked?: Code
   private writing = false
+  private readonly drafts = new DraftQueue()
 
   constructor(initial: ScriptSnapshot, host: ScriptHost, newKey: NewKey, characters: readonly CharacterOption[]) {
     if (!fields(initial, ['kind', 'projectId', 'workId', 'documentId', 'revision', 'title', 'lines']) ||
@@ -170,7 +176,7 @@ export class ScriptSession {
   // A new line in an unresolved request might already exist on disk. Preserve
   // its key through the read-only check and validate again after resolution.
   isKnownSource(key: string) {
-    return this.origins.has(key) || this.inherited.has(key) || (this.pending && this.pendingKeys.has(key))
+    return this.origins.has(key) || this.inherited.has(key) || (this.pending && this.pendingKeys.has(key)) || (this.writing && this.preparingKeys.has(key))
   }
 
   private remember(lines: Elements) {
@@ -193,14 +199,14 @@ export class ScriptSession {
 
   // Only a definitive refusal or a negative receipt can retire an in-flight
   // parent. Its request was already validated and contains normalized sources.
-  private notCommitted(request: SaveRequest) {
+  private abandonLines(lines:Elements) {
     let region = 0
-    for (const line of request.lines) {
+    for (const line of lines) {
       if (line.readOnly) region++
       else if (!this.origins.has(line.key)) this.uncommitted.set(line.key, { region, sourceKeys: line.sourceKeys })
     }
-    this.unresolved = undefined
   }
+  private notCommitted(request:SaveRequest){this.abandonLines(request.lines);this.unresolved=undefined}
 
   // Undo frames keep their original keys. Bind the rewrite to the exact child
   // and source list so that saving its parent later cannot reparent this child.
@@ -261,8 +267,25 @@ export class ScriptSession {
     if (region !== this.referenceCount) fail('READ_ONLY')
   }
 
+  private queueDraft(lines:Elements) {
+    if(!this.host.stageDraft)return Promise.resolve(false)
+    const version=this.version
+    const commandId=this.newKey()
+    if(!id(commandId)||this.commands.has(commandId))fail('IDEMPOTENCY_KEY_REUSED')
+    this.commands.add(commandId)
+    const request={...this.identity,expectedRevision:version,commandId,lines:structuredClone(lines)}
+    return this.drafts.stage(()=>this.host.stageDraft!(request),()=>this.version===version)
+  }
+  async checkpoint(lines:Elements):Promise<boolean> {
+    if(this.writing||this.drafts.closed||!this.host.stageDraft)return false
+    validate(lines);const submitted=structuredClone(lines)
+    if(this.unresolved){this.writing=true;try{await this.resolve(this.unresolved,'check')}finally{this.writing=false}}
+    const draft=this.normalize(submitted);this.verify(draft)
+    return this.queueDraft(draft)
+  }
+  releaseDraft():Promise<void>{return this.drafts.release(async()=>{await this.host.clearDraft?.({...this.identity,expectedRevision:this.version})})}
   async save(lines: Elements): Promise<void> {
-    if (this.writing) fail('BUSY')
+    if (this.writing||this.drafts.closed) fail('BUSY')
     if (this.locked) fail(this.locked)
     this.writing = true
     try {
@@ -279,6 +302,10 @@ export class ScriptSession {
         this.verify(draft)
       }
       if (same(this.saved, draft)) return
+      if(this.host.stageDraft){
+        this.preparingKeys=new Set(draft.map(line=>line.key))
+        try {await this.queueDraft(draft)} catch {this.abandonLines(draft);fail('CHECKPOINT_FAILED')}
+      }
       if (this.version >= Number.MAX_SAFE_INTEGER) fail('REVISION_CONFLICT')
       const commandId = this.newKey()
       if (!id(commandId) || this.commands.has(commandId)) fail('IDEMPOTENCY_KEY_REUSED')
@@ -297,6 +324,7 @@ export class ScriptSession {
       fail('INVALID_SCRIPT')
     } finally {
       if (!this.pending) this.pendingKeys.clear()
+      this.preparingKeys.clear()
       this.writing = false
     }
   }

@@ -4,6 +4,7 @@ import { historyApi, type DraftAction, type HistoryEntry, type StructuralChange 
 import { applyEditorChange } from './lineEndings'
 import { explain, native, type Project, type ProjectSummary, type Work, type ChapterAction } from './native'
 
+import { creativeNative, type ResolveCreative } from './creativeRecovery'
 import { lastChapter, lastWork, rememberChapter } from './readingPosition'
 
 type Session = { project: Project; work: Work | null; chapterId: string; view: number; saver: Autosave | null }
@@ -369,6 +370,16 @@ export function useWriter() {
       exported.current = undefined
     })
   }
+  function resolveCreative(request:ResolveCreative){
+    return run('正在处理恢复草稿',async()=>{
+      const current=session.current
+      if(!current||request.projectId!==current.project.id||!await flush(true))return false
+      const next=await creativeNative.resolve(request)
+      if(next.id!==current.project.id)throw Error('COMMAND_PERMISSION_DENIED')
+      choose(next,next.works.find(w=>w.documentId===current.work?.documentId)??lastWork(next),current.chapterId)
+      return true
+    })
+  }
   async function saveNow() {
     if (transition.current) return false
     // Manual saves share the autosave queue. Never steal focus or swallow
@@ -442,7 +453,7 @@ export function useWriter() {
   return {
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit, externalClose,
     openDocument: (action:()=>Promise<void>) => run('正在打开文档',async()=>{ if (!await flush(true)) return false; await action(); return true }),
-    checkpoint, historyRefresh, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
+    checkpoint, historyRefresh, resolveCreative, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
     undo: saving.status === 'clean' && reversible?.view===view && reversible.revision===work?.revision ? reversible.action : undefined,
     markHistoryDialog: (open:boolean) => { pendingHistory.current = open },
     open, run, select, selectChapter, editChapter, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary,

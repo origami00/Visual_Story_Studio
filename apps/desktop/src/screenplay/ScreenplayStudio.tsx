@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { explain } from '../native'
 import { Icon, type IconName } from '../Icons'
 import { ElementInspector } from './ElementInspector'
 import { SceneNavigator } from './SceneNavigator'
@@ -77,6 +78,7 @@ function Workspace({ initial, characters, session, switched, files, references, 
   const [side, setSide] = useState<Side | null>(null)
   const [dialog, setDialog] = useState<'import' | 'export' | null>(null)
   const [fileBusy, setFileBusy] = useState(false)
+  const [releasing,setReleasing]=useState(false)
   const [confirmation, showConfirmation] = useState<'close' | 'discard' | Element | null>(null)
   const closeToken = useRef(0)
   function setConfirm(next: typeof confirmation) {
@@ -110,7 +112,7 @@ function Workspace({ initial, characters, session, switched, files, references, 
         guard.pending || draft.failure || savingBlocked || dialog || confirm) return
     const timer = window.setTimeout(() => void save(), Math.max(250, autoSaveMs))
     return () => window.clearTimeout(timer)
-  }, [frame.lines, guard.dirty, guard.pending, draft.failure, savingBlocked, autoSaveMs, save, dialog, confirm])
+  }, [frame.lines, guard.dirty, guard.pending, draft.failure, draft.checkpointVersion, savingBlocked, autoSaveMs, save, dialog, confirm])
 
   useEffect(() => {
     const area = root.current!
@@ -138,10 +140,18 @@ function Workspace({ initial, characters, session, switched, files, references, 
     if (next === 'edit') draft.restoreFocus()
     setMode(next)
   }
+  async function finishClose(){
+    if(composing()||busy)return
+    const intent=++closeToken.current
+    setFileBusy(true);setReleasing(true)
+    try{await session.releaseDraft();if(closeToken.current===intent)onClose?.()}
+    catch(error){draft.notify(explain(error))}
+    finally{setFileBusy(false);setReleasing(false)}
+  }
   function close() {
     if (composing() || busy) return
     if (guard.dirty || guard.pending) setConfirm('close')
-    else onClose?.()
+    else void finishClose()
   }
   const lastCloseRequest = useRef(closeRequest)
   useEffect(() => {
@@ -177,7 +187,7 @@ function Workspace({ initial, characters, session, switched, files, references, 
     }
   }
 
-  return <section className="sp-studio" aria-label="剧本工作区" ref={root}
+  return <section className="sp-studio" inert={releasing} aria-label="剧本工作区" ref={root}
     onKeyDown={keyboard} onCompositionStart={event => {
       setConfirm(null)
       draft.startComposition(event.target)
@@ -243,12 +253,12 @@ function Workspace({ initial, characters, session, switched, files, references, 
       </> : confirm === 'discard' ? <>
         <span>{guard.pending ? '磁盘上的结果尚未核实。关闭会丢弃本地改动，也不会撤销可能已提交的内容。'
           : '关闭后无法找回未保存的改动。'}</span>
-        <button type="button" disabled={busy || guard.composing} onClick={onClose}>确认放弃并关闭</button>
+        <button type="button" disabled={busy || guard.composing} onClick={()=>void finishClose()}>确认放弃并关闭</button>
       </> : <>
         <span>{guard.pending ? '上一次保存结果还不确定，请先核对。' : '剧本有未保存改动。'}</span>
         <button type="button" disabled={savingBlocked} onClick={async () => {
           const intent = ++closeToken.current
-          if (await save() && closeToken.current === intent) onClose?.()
+          if (await save() && closeToken.current === intent) await finishClose()
         }}>保存并关闭</button>
         <button type="button" disabled={busy} onClick={() => setConfirm('discard')}>放弃本次改动</button>
       </>}
@@ -270,7 +280,7 @@ function Workspace({ initial, characters, session, switched, files, references, 
     <div className="sp-status">
       <span className="sp-doc-status" data-dirty={guard.dirty} role="status">{status}</span>
       <span>修订 {guard.revision}</span>
-      <span role="status" className="sp-notice">{guard.composing ? '正在输入…' : draft.message !== status && draft.message}</span>
+      <span role="status" className="sp-notice">{guard.composing ? '正在输入…' : draft.message !== status && draft.message || draft.checkpoint}</span>
       <span>{readOnly ? '只读引用　' : ''}{kindLabels[active.kind]}　{index + 1} / {frame.lines.length} 段</span>
     </div>
     {dialog && <ScriptExchange mode={dialog} files={switched ? undefined : files} lines={frame.lines} newKey={newKey}

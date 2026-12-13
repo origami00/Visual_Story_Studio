@@ -1,6 +1,6 @@
 # P0-06-SCREENPLAY · 剧本工作区
 
-从 `./screenplay` 导入 `ScreenplayStudio`。组件沿用桌面 `.studio` 的深浅主题与图标，放在有明确高度的工作区内。它使用宿主传入的剧本文档和保存服务。公共入口、Tauri 命令、SQLite 映射与原生关闭协调由集成方接入。
+从 `./screenplay` 导入 `ScreenplayStudio`。组件沿用桌面 `.studio` 的深浅主题与图标，放在有明确高度的工作区内。它使用宿主传入的剧本文档和保存服务。仓库入口已通过 NativeScreenplay 接入 Tauri、SQLite、原生恢复缓冲和关闭协调；该组件仍可使用独立宿主。
 
 ## 宿主接线
 
@@ -23,7 +23,7 @@
 3. `ScriptHost.save` 的请求携带 `kind / projectId / workId / documentId / expectedRevision / commandId / lines`。请先复核项目绑定、权限、文档类型、人物归属、编辑权、来源与修订。在一个事务中写入内容、顺序、谱系、历史和命令收据。成功时回传同一组身份、同一命令 ID 及 `revision = expectedRevision + 1`。不要复用当前只接受小说纯文本的 `save_document`。
 4. 写入结果不确定时，相同请求使用相同键重试。改稿或撤销后须由 `checkReceipt` 只读核对原命令。只有原命令确定未提交且原基线仍有效时返回 `null`。无法确认时拒绝 Promise。版本冲突或键复用错误锁住当前会话写入。命令未决时保持保护，另存交换文件不清除脏标记。
 5. `onGuardChange` 上报 `dirty / busy / pending / composing / revision`。请把前四项接入桌面的换作品、关窗、退出和崩溃恢复协调。任何一项为真均应先交还编辑器处理。仅在用户明确放弃或确认保存后响应 `onClose`。宿主保留原生恢复缓冲职责。需要自动保存时传入正值 `autoSaveMs`，最短间隔 250 ms。省略时为手动保存。错误和未决请求不会在后台反复重试。
-6. 启用工作区时，宿主应暂停小说快捷键路由，尤其是捕获阶段的全局命令。保持独立正文控件和编辑会话。当前基线的 `manuscripts.rs` 仅支持每作品单个活动小说文档，必须先让原生读取、保存、检查点和历史按类型分派，再在同一作品落地多文档。
+6. 启用工作区时，宿主应暂停小说快捷键路由，尤其是捕获阶段的全局命令。保持独立正文控件和编辑会话。原生入口现按 Document.id 和文档类型分派小说与剧本，支持同作品多份活动文档；剧本恢复协议见 apps/desktop/CREATIVE_RECOVERY.md。
 
 ## 结构投影
 
@@ -59,3 +59,5 @@ node tests/screenplay-flow.mjs
 ```
 
 以上验证覆盖内存宿主和浏览器。原生持久化、跨进程恢复、真实输入法、多显示器 DPI、真实打印及外部剧本软件互操作须在接线后验证。回退时先撤销宿主入口，再移除本目录及这组专用测试。此模块没有迁移或权限配置变更。
+
+`ScriptHost.stageDraft/clearDraft` 是可选的原生恢复适配器。原生宿主使用串行缓冲队列；清理等待已派发写入结束，并阻止旧编辑 lease 再创建缓冲。`closeRequest` 将原生关闭请求送入相同的保存/二次确认丢弃路径。单独使用内存宿主不会因此获得原生恢复保证。

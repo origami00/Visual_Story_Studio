@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 import type { Element, Elements } from './model'
 import {
   ScriptSession, ScriptSessionError,
-  type SaveReceipt, type SaveRequest, type ScriptSnapshot,
+  type SaveReceipt, type SaveRequest, type ScriptSnapshot, type ScriptHost,
 } from './session'
 
 const action = (text: string, key = 'a'): Element => ({ key, kind: 'action', text })
@@ -278,4 +278,14 @@ it('rejects unknown, unauthorized and cross-reference keys even alongside an abs
   }
   await expect(session.save([reference, derived('y', 'x')])).rejects.toMatchObject({ code: 'READ_ONLY' })
   expect(save).toHaveBeenCalledTimes(1)
+})
+
+it('preserves in-flight presentation sources while native recovery staging is pending',async()=>{
+ let finish!:()=>void
+ const gate=new Promise<void>(done=>finish=done)
+ const initial:ScriptSnapshot={kind:'screenplay',projectId:'p',workId:'w',documentId:'d',revision:1,title:'合成',lines:[{key:'a',kind:'action',text:'原稿'}]}
+ const host:ScriptHost={async stageDraft(){await gate},async save(request){return {kind:request.kind,projectId:request.projectId,workId:request.workId,documentId:request.documentId,commandId:request.commandId,revision:request.expectedRevision+1}}}
+ let nonce=0;const session=new ScriptSession(initial,host,()=>`key-${++nonce}`,[])
+ const pending=session.save([{key:'x',kind:'action',text:'新段'}]);expect(session.isKnownSource('x')).toBe(true)
+ finish();await pending;expect(session.revision).toBe(2)
 })

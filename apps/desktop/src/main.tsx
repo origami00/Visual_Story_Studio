@@ -9,10 +9,12 @@ import { CommandList, Dialog, Help, Menu, type Action } from './UI'
 import { Empty, Library, NewProject, NewWork } from './Library'
 import { Writing, saveLabels } from './Writing'
 import { EditorActivation } from './Desk'
+import { CreativeRecoveryDialog } from './CreativeRecoveryDialog'
 import { RecoveryDialog } from './RecoveryDialog'
 import type { StructuralChange } from './historyApi'
-import { ScreenplayStudio, type ScriptSnapshot } from './screenplay'
-import { screenplayHost, openScreenplay, createScreenplay } from './screenplay/native'
+import type { ScriptSnapshot } from './screenplay'
+import { NativeScreenplay } from './screenplay/NativeScreenplay'
+import { openScreenplay, createScreenplay } from './screenplay/native'
 import { VariantStudio } from './variants/VariantStudio'
 import { variantNative, type Catalog as VariantCatalog } from './variants/native'
 import './studio.css'
@@ -67,9 +69,10 @@ function Studio() {
     })
   }
   const draft = project?.drafts?.[0]
+  const creativeDraft = !draft ? project?.creativeDrafts?.[0] : undefined
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft
+  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || !!creativeDraft
   function historyAction(intent:'toggle'|'name') {
     if (!work || busy || writer.composing.current ||
         (popup !== 'commands' && (modal || document.querySelector('dialog[open]')))) return
@@ -263,7 +266,7 @@ function Studio() {
       }}/>
   </div>
   if (script) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
-    <ScreenplayStudio key={script.documentId} initial={script} host={screenplayHost} autoSaveMs={1200}
+    <NativeScreenplay key={script.documentId} initial={script}
       closeRequest={closeScriptRequest} onClose={()=>{
         setScript(undefined)
         if (quitFromScript.current) { quitFromScript.current=false; void writer.leave('quit') }
@@ -347,6 +350,8 @@ function Studio() {
       <span className="scope">vss　·　版本历史开发版</span>
     </footer>
 
+    {creativeDraft && project && <CreativeRecoveryDialog key={creativeDraft.id+creativeDraft.hash} draft={creativeDraft} projectId={project.id}
+      busy={!!busy} error={error} resolve={writer.resolveCreative} later={()=>void writer.leave('library')}/>}
     {draft && recoveryWork && recoveryChapter && <RecoveryDialog draft={draft} work={recoveryWork}
       chapter={recoveryChapter} busy={!!busy} onResolve={writer.resolveDraft} onLater={leaveProject}/>}
     {structure && work && <Dialog title={(structure.redo?'重做':'撤销')+structure.name} busy={!!busy}
