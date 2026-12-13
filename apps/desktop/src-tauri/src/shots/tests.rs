@@ -342,7 +342,7 @@ fn review_checks_the_exact_pinned_source_before_committing_status() {
         |_, asset, version| {
             assert_eq!(asset, shot.pins[0].asset_id);
             assert_eq!(version, shot.pins[0].version_id);
-            Err("ASSET_FILE_CHANGED".into())
+            Err::<(), _>("ASSET_FILE_CHANGED".into())
         },
     );
     assert_eq!(result.unwrap_err(), "ASSET_FILE_CHANGED");
