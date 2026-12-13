@@ -90,3 +90,19 @@
 .tl-edge-visible { stroke: var(--soft); stroke-width: 1.5; pointer-events: none }
 .tl-graph-edge[data-transfer=true] .tl-edge-visible { stroke: var(--green); stroke-dasharray: 5 3 }
 .tl-graph-edge:is(:hover,:focus-visible) .tl-edge-visible { stroke-width: 3 }
+
+.tl-proof{min-width:0}
+.tl-proof-toolbar,.tl-proof nav{display:flex;align-items:end;flex-wrap:wrap;gap:.5rem}
+.tl-proof-toolbar label{display:grid;gap:.35rem;font-size:.86rem;min-width:0}
+.tl-proof select{max-width:100%;color:inherit;background:var(--surface,#fff);border:1px solid #a0a49f;padding:.35rem .55rem;border-radius:4px}
+.tl-proof nav{margin:.8rem 0;border-bottom:1px solid #b5b8b0;padding-bottom:.5rem}
+.tl-proof nav button[aria-pressed=true]{border-color:currentColor;font-weight:700}
+.tl-proof h4,.tl-proof h5{margin:1rem 0 .5rem}
+.tl-proof article{border-inline-start:3px solid #9aa99e;padding:.55rem .8rem;margin:.65rem 0;overflow-wrap:anywhere}
+.tl-proof article p{margin:.35rem 0}
+.tl-proof article button{margin:.15rem .28rem .15rem 0}
+.tl-proof details{margin-top:.4rem}
+.tl-proof code{display:block;user-select:all}
+.tl-proof .tl-finding.conflict{border-color:#aa5339}
+.tl-proof .tl-finding.uncertain{border-color:#987632}
+.tl-proof pre{white-space:pre-wrap;overflow-wrap:anywhere}

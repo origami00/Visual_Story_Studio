@@ -29,6 +29,7 @@ export interface EventTime {
   precision: keyof typeof precisions
   start: number | null
   end: number | null
+  coordinateReadOnly?: boolean
   calendarId?: string | null
 }
 export interface TimeRelation {
@@ -87,6 +88,8 @@ export interface TimelineRequest {
 export interface TimelineWorkspaceProps {
   projectId: string
   documentId: string
+  onOpenEvent?: (id:string)=>void
+  onOpenNode?: (workId:string,nodeId:string)=>void
   onClose: () => void
   onDirtyChange?: (dirty: boolean) => void
 }

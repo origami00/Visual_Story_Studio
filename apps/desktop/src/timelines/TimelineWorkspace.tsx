@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../Icons'
 import { eventTitle, timelineName, worldName } from './model'
+import { TemporalProofView } from './TemporalProofView'
 import { WorldNetwork } from './WorldNetwork'
 import { TimelineEditor } from './TimelineEditor'
 import { Loops, TimelineFacts, TimeRelations, TransferRoutes, type TimeView } from './TimelineViews'
@@ -8,9 +9,10 @@ import { models, readTimelineGraph, type TimelineAction, type TimelineEdit, type
 import '../events/events.css'
 import './timelines.css'
 
-const views: Record<TimeView,string> = {facts:'事件时间',network:'世界网络',relations:'时间关系',transfers:'转移路径',loops:'叙事闭环'}
-const actionNames: Record<TimeView,string> = {facts:'定位事件',network:'添加时间线',relations:'添加时间关系',transfers:'添加转移路径',loops:'添加闭环'}
+const views: Record<TimeView,string> = {facts:'事件时间',network:'世界网络',relations:'时间关系',transfers:'转移路径',loops:'叙事闭环',proof:'时序核对'}
+const actionNames: Record<TimeView,string> = {facts:'定位事件',network:'添加时间线',relations:'添加时间关系',transfers:'添加转移路径',loops:'添加闭环',proof:''}
 const hints: Record<TimeView,string> = {
+  proof:'按实际时位、各作揭示顺序与因果来源核对同一事件。',
   network:'每列是一个世界。选择时间线可定位，选择连线可编辑分支或转移。',
   facts:'记录故事中实际发生的时间。章节中的呈现顺序可独立安排；各历法分别显示。',
   relations:'显示当前时间线和全项目的时间关系。可直接记录早晚、并行、穿越与循环。',
@@ -21,7 +23,7 @@ const hints: Record<TimeView,string> = {
 export function TimelineWorkspace(props:TimelineWorkspaceProps) {
   return <Workspace key={JSON.stringify([props.projectId,props.documentId])} {...props}/>
 }
-function Workspace({projectId,documentId,onDirtyChange,onClose}:TimelineWorkspaceProps) {
+function Workspace({projectId,documentId,onDirtyChange,onClose,onOpenEvent,onOpenNode}:TimelineWorkspaceProps) {
   const [graph,setGraph] = useState<TimelineGraph|null>(null)
   const [attempt,setAttempt] = useState(0)
   const [loading,setLoading] = useState(true)
@@ -59,6 +61,7 @@ function Workspace({projectId,documentId,onDirtyChange,onClose}:TimelineWorkspac
       case 'relations': return !!graph.events.length
       case 'network': return !!world
       case 'loops': return true
+      case 'proof': return false
     }
   }
   function create() {
@@ -127,8 +130,10 @@ function Workspace({projectId,documentId,onDirtyChange,onClose}:TimelineWorkspac
       <nav className="tl-tabs" aria-label="时空视图">{(Object.keys(views) as TimeView[]).map(v =>
         <button type="button" key={v} aria-pressed={v === view} onClick={() => setView(v)}>{views[v]}</button>)}</nav>
       <section className="tl-content" aria-label={views[view]}><div className="ev-heading">
-        <h3>{views[view]}</h3><button type="button" disabled={!canCreate()} className="ev-text-action" onClick={create}>
-          <Icon name="plus" size={14}/>{actionNames[view]}</button></div><p className="tl-hint">{hints[view]}</p>
+        <h3>{views[view]}</h3>{view!=='proof'&&<button type="button" disabled={!canCreate()} className="ev-text-action" onClick={create}>
+          <Icon name="plus" size={14}/>{actionNames[view]}</button>}</div><p className="tl-hint">{hints[view]}</p>
+        {view === 'proof' && <TemporalProofView projectId={projectId} documentId={documentId} revision={graph.revision} refresh={attempt} lineId={line?.id??''}
+          onOpenEvent={onOpenEvent} onOpenNode={onOpenNode} onEdit={edit}/>}
         {view === 'network' && <WorldNetwork graph={graph} selected={line?.id} locate={locate} edit={edit}/>}
         {view === 'facts' && <TimelineFacts graph={graph} line={line} edit={edit}/>}
         {view === 'relations' && <TimeRelations graph={graph} line={line} edit={edit}/>}

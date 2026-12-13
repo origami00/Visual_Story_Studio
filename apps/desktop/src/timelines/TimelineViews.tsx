@@ -7,7 +7,7 @@ interface Props {
   line?: Timeline
   edit: (action:TimelineEdit) => void
 }
-export type TimeView = 'facts'|'network'|'relations'|'transfers'|'loops'
+export type TimeView = 'facts'|'network'|'relations'|'transfers'|'loops'|'proof'
 
 export function TimelineFacts({graph,line,edit}:Props) {
   if (!line) return <p className="tl-empty">在这个世界添加时间线，即可定位故事事件。</p>
@@ -29,10 +29,10 @@ export function TimelineFacts({graph,line,edit}:Props) {
       </button>)}</section>
   })}
     {uncertain.length > 0 && <section className="tl-unplaced"><h4>未定位于数值轴</h4>
-      {uncertain.map(t => <button key={t.id} type="button" onClick={() => open(t)}
+      {uncertain.map(t => <button key={t.id} type="button" disabled={t.coordinateReadOnly} onClick={() => open(t)}
         aria-label={'编辑事件时间 · ' + eventTitle(graph,t.eventId) + ' · ' + (t.localTimeLabel || precisions[t.precision])}>
         <Icon name="clock" size={14}/><strong>{eventTitle(graph,t.eventId)}</strong><small>{precisions[t.precision]}</small>
-        <span>{[t.localTimeLabel,coordinates(t),t.calendarId && calendarName(graph,t.calendarId)].filter(Boolean).join(' · ')}</span>
+        <span>{[t.localTimeLabel,t.coordinateReadOnly?'扩展历法 · 只读':coordinates(t),t.calendarId && calendarName(graph,t.calendarId)].filter(Boolean).join(' · ')}</span>
       </button>)}</section>}
   </div>
 }

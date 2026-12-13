@@ -131,7 +131,8 @@ export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate
         {tool==='arcs' && <Arcs {...shared} initialCharacterId={id} initialStateId={cardId} workId={work.id} workTitle={work.title}/>}
         {tool==='curves' && <Curves {...shared} workId={work.id}
           onOpenNode={node=>{if(!dirty.current && !composing.current) onNavigate(work,node)}}/>}
-        {tool==='timelines' && <Timelines {...shared}/>}
+        {tool==='timelines' && <Timelines {...shared} onOpenEvent={id=>navigate('events',id)}
+          onOpenNode={(workId,id)=>jump({projectId:project.id,type:'storyNode',id,workId,worldId:null,name:''})}/>}
         {tool==='events' && <Events {...shared} initialEventId={id} works={project.works}/>}
       </Suspense>
     </PanelBoundary>
