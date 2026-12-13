@@ -1,0 +1,203 @@
+"""Synthetic evidence and portable exercises. Windows-only operations are skipped elsewhere."""
+
+from pathlib import Path
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+from candidate_evidence import MANUAL_CHECKS, REQUIRED_UPGRADE, RUNS, identity, manual_template, validate
+from candidate_exercise import EXERCISE_FORMAT, STEPS, create_project, exercise, portable, project_fingerprint, release
+from test_windows_portable import archive_for
+
+OBSERVED = "2026-12-13T08:00:00.000Z"
+LEGACY_SHA = "9" * 64
+PREVIOUS_COMMIT = "a" * 40
+CANDIDATE_COMMIT = "b" * 40
+
+
+class CandidateVerificationTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.previous_zip = self.folder / "previous.zip"
+        self.candidate_zip = self.folder / "candidate.zip"
+        self.previous_sha = archive_for(self.previous_zip, commit=PREVIOUS_COMMIT)
+        self.candidate_sha = archive_for(self.candidate_zip, commit=CANDIDATE_COMMIT)
+        self.previous = release(self.previous_zip, self.previous_sha, PREVIOUS_COMMIT)
+        self.candidate = release(self.candidate_zip, self.candidate_sha, CANDIDATE_COMMIT)
+        self.exercise_path = self.folder / "exercise.json"
+        self.runtime_path = self.folder / "runtime"
+        self.runtime_path.mkdir()
+        self.manual_path = self.folder / "manual.json"
+
+    def save(self, path, item):
+        path.write_bytes(portable.json_bytes(item))
+
+    def make_reports(self):
+        self.exercise_report = {
+            "format": EXERCISE_FORMAT, "platform": portable.TARGET, "filesystem": "NTFS",
+            "checks": list(STEPS), "previous": self.previous, "candidate": self.candidate,
+            "syntheticProjectBefore": "a" * 64, "syntheticProjectAfter": "a" * 64, "shareViolation": 32,
+        }
+        self.save(self.exercise_path, self.exercise_report)
+        self.runtime = {}
+        for mode, (count, assertions) in RUNS.items():
+            exercise_id = str(uuid4())
+            directory = self.runtime_path / ("vss-writing-" + exercise_id)
+            directory.mkdir()
+            launches, exits, crashes = [], [], []
+            for index in range(count):
+                pid = 1051 + index
+                sha = LEGACY_SHA if mode == "upgrade-work" and index == 0 else self.candidate["exeSha256"]
+                launch = {"exe": r"C:\vss\vss-desktop-dev.exe", "pid": pid, "sha256": sha,
+                          "webview": {"agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}}
+                launches.append(launch)
+                code = 1 if mode == "history-recovery" and index < 3 else 0
+                exit_record = {"pid": pid, "code": code, "signal": None, "at": OBSERVED}
+                exits.append(exit_record)
+                if code:
+                    crashes.append({**exit_record, "launch": index + 1})
+            labels = REQUIRED_UPGRADE if mode == "upgrade-work" else {f"Synthetic assertion {i}" for i in range(assertions)}
+            report = {"mode": mode, "exercise": exercise_id, "exeSha256": self.candidate["exeSha256"],
+                      "receipts": [{"pid": 1051, "label": label, "at": OBSERVED} for label in sorted(labels)],
+                      "errors": [], "crashes": crashes, "exits": exits, "launches": launches, "complete": True}
+            if mode == "upgrade-work":
+                report["legacySha256"] = LEGACY_SHA
+            report_path = directory / "results.json"
+            self.save(report_path, report)
+            self.runtime[mode] = report_path, report
+        self.manual = manual_template(self.candidate)
+        for key, record in zip(MANUAL_CHECKS, self.manual["checks"]):
+            name = key + ".txt"
+            data = ("synthetic QA fixture " + key).encode("utf-8")
+            (self.folder / name).write_bytes(data)
+            record.update(status="passed", reviewer="Synthetic reviewer", observedAt=OBSERVED,
+                          artifact={"file": name, "sha256": portable.full_hash(data)})
+        self.save(self.manual_path, self.manual)
+
+    def valid(self):
+        with patch("candidate_evidence.verify_oracle", side_effect=lambda mode, _: portable.full_hash(mode.encode())):
+            return validate(self.previous, self.candidate, self.exercise_path, self.runtime_path,
+                            self.manual_path, LEGACY_SHA)
+
+    def test_exact_candidate_and_all_proofs_are_required(self):
+        self.make_reports()
+        summary = self.valid()
+        self.assertEqual(summary["candidate"], identity(self.candidate))
+        self.assertEqual(summary["previous"], identity(self.previous))
+        self.assertIs(summary["evidenceComplete"], True)
+        self.assertEqual(set(summary["runtimeReports"]), set(RUNS))
+        path, report = self.runtime["core"]
+        receipt = report["receipts"].pop()
+        self.save(path, report)
+        with self.assertRaisesRegex(portable.PackageError, "assertions are incomplete"):
+            self.valid()
+        report["receipts"].append(receipt)
+        self.save(path, report)
+        with self.assertRaisesRegex(portable.PackageError, "commit"):
+            release(self.candidate_zip, self.candidate_sha, PREVIOUS_COMMIT)
+        with self.assertRaisesRegex(portable.PackageError, "Archive SHA"):
+            release(self.candidate_zip, self.previous_sha, CANDIDATE_COMMIT)
+        self.runtime["chapters"][0].unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.valid()
+
+    def test_checks_actual_launch_identity_in_addition_to_summary(self):
+        self.make_reports()
+        path, result = self.runtime["upgrade-work"]
+        result["legacySha256"] = self.candidate["exeSha256"]
+        self.save(path, result)
+        with self.assertRaisesRegex(portable.PackageError, "legacy executable"):
+            self.valid()
+        result["legacySha256"] = LEGACY_SHA
+        result["launches"][1]["sha256"] = self.previous["exeSha256"]
+        self.save(path, result)
+        with self.assertRaisesRegex(portable.PackageError, "different executable"):
+            self.valid()
+        result["launches"][1]["sha256"] = self.candidate["exeSha256"]
+        result["receipts"].pop()
+        self.save(path, result)
+        with self.assertRaisesRegex(portable.PackageError, "omitted preservation"):
+            self.valid()
+
+    def test_manual_record_cannot_skip_a_review_or_reference_another_binary(self):
+        self.make_reports()
+        self.manual["checks"][0]["status"] = "skipped"
+        self.save(self.manual_path, self.manual)
+        with self.assertRaisesRegex(portable.PackageError, "skipped"):
+            self.valid()
+        self.manual["checks"][0]["status"] = "passed"
+        self.manual["candidate"]["exeSha256"] = self.previous["exeSha256"]
+        self.save(self.manual_path, self.manual)
+        with self.assertRaisesRegex(portable.PackageError, "Manual review does not match"):
+            self.valid()
+        self.manual["candidate"]["exeSha256"] = self.candidate["exeSha256"]
+        (self.folder / self.manual["checks"][0]["artifact"]["file"]).write_bytes(b"changed")
+        self.save(self.manual_path, self.manual)
+        with self.assertRaisesRegex(portable.PackageError, "artifact bytes differ"):
+            self.valid()
+
+    def test_missing_rollback_or_drift_cannot_report_evidence_complete(self):
+        self.make_reports()
+        self.exercise_report["checks"].remove("rollback-to-verified-previous-copy")
+        self.save(self.exercise_path, self.exercise_report)
+        with self.assertRaisesRegex(portable.PackageError, "rollback exercise is incomplete"):
+            self.valid()
+        self.exercise_report["checks"] = list(STEPS)
+        self.exercise_report["syntheticProjectAfter"] = "b" * 64
+        self.save(self.exercise_path, self.exercise_report)
+        with self.assertRaisesRegex(portable.PackageError, "retention is unverified"):
+            self.valid()
+
+    def test_machine_evidence_rejects_missing_backup_and_export_artifacts(self):
+        self.make_reports()
+        with self.assertRaisesRegex(portable.PackageError, "Independent backup evidence"):
+            validate(self.previous, self.candidate, self.exercise_path, self.runtime_path,
+                     self.manual_path, LEGACY_SHA)
+
+    def test_cli_cannot_emit_a_pass_for_template_or_wrong_release(self):
+        tool = Path(__file__).with_name("windows-candidate-verification.py")
+        command = [sys.executable, "-B", str(tool), "manual-template", "--candidate-zip", str(self.candidate_zip),
+                   "--candidate-sha256", self.candidate_sha, "--candidate-commit", CANDIDATE_COMMIT]
+        process = subprocess.run(command, capture_output=True, check=True)
+        template = portable.strict_json(process.stdout)
+        self.assertTrue(all(item["status"] == "pending" for item in template["checks"]))
+        self.assertNotIn("evidenceComplete", template)
+        wrong = subprocess.run([*command[:-1], PREVIOUS_COMMIT], capture_output=True)
+        self.assertNotEqual(wrong.returncode, 0)
+        self.assertEqual(wrong.stdout, b"")
+
+    def test_synthetic_project_fingerprint_reads_sqlite_and_covers_assets(self):
+        project = self.folder / "synthetic"
+        create_project(project)
+        first = project_fingerprint(project)
+        (project / "assets" / "synthetic.txt").write_bytes(b"changed")
+        self.assertNotEqual(first, project_fingerprint(project))
+
+    def test_pointer_lock_acquisition_failure_is_not_accepted_as_failed_activation(self):
+        error = PermissionError("synthetic failure to acquire the pointer handle")
+        error.winerror = 32
+        with patch("candidate_exercise.require_windows"), patch("candidate_exercise.hold_pointer", side_effect=error):
+            with self.assertRaisesRegex(PermissionError, "acquire the pointer"):
+                exercise(self.previous_zip, self.previous, self.candidate_zip, self.candidate)
+
+    @unittest.skipUnless(os.name == "nt", "The real Windows file-sharing exercise needs Windows x64 NTFS.")
+    def test_native_file_sharing_blocks_failed_switch_and_preserves_project(self):
+        result = exercise(self.previous_zip, self.previous, self.candidate_zip, self.candidate)
+        self.assertEqual(result["checks"], list(STEPS))
+        self.assertIn(result["shareViolation"], {5, 32})
+        self.assertEqual(result["syntheticProjectBefore"], result["syntheticProjectAfter"])
+
+    @unittest.skipIf(os.name == "nt", "This case verifies that non-Windows cannot attest the Windows exercise.")
+    def test_non_windows_cannot_run_the_native_exercise(self):
+        with self.assertRaisesRegex(portable.PackageError, "Windows x64"):
+            exercise(self.previous_zip, self.previous, self.candidate_zip, self.candidate)
+
+
+if __name__ == "__main__":
+    unittest.main()
