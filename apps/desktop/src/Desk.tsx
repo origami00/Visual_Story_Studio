@@ -27,6 +27,7 @@ type Props = {
   resetKey: number
   onDialog?: (open:boolean) => void
   taskWindows?: TaskWindows
+  editorPaneId?:string
 }
 const icons: Record<Pane, IconName> = { tree: 'outline', script: 'pen', properties: 'settings', preview: 'book', history: 'history' }
 
@@ -103,7 +104,7 @@ function DeskPopup({ popup, close }: { popup: Popup; close: () => void }) {
 type Cue = { rect: Rect; label: string; join?: boolean; accept?: () => void }
 type Drag = { handle: HTMLElement; id: number; update: (e: ReactPointerEvent, finish: boolean) => void }
 
-export function Desk({ focus, blocked, render, resetKey, history, onDialog, taskWindows }: Props) {
+export function Desk({ focus, blocked, render, resetKey, history, onDialog, taskWindows, editorPaneId }: Props) {
   const activation = useContext(EditorActivation)
   const desk = useRef<HTMLElement>(null)
   const previousReset = useRef(resetKey)
@@ -131,10 +132,11 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog, task
   const [cue, mark] = useState<Cue>()
   const revealAfterFrame = useRef<string | undefined>(undefined)
   const views = leaves(root)
+  const primary=views.some(view=>view.id===editorPaneId)?editorPaneId!:"script"
   const layout = live ?? root
   const { width, height } = bounds
   const visible = !focus && !solo && fits(layout, bounds) ? layout
-    : projected(layout, width, height, 'script', focus ? 'script' : solo)
+    : projected(layout, width, height, primary, focus ? primary : solo)
   const { areas, gutters } = arrange(visible, width, height)
   const historyArea = areas.find(a => a.view.kind === 'history')?.view
   const hidden = views.filter(view=>!areas.some(area=>area.view.id===view.id))
@@ -168,7 +170,7 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog, task
     if (!focusAfterSwitch.current || templates || blocked) return
     focusAfterSwitch.current = false
     if (!blocked && !document.querySelector('dialog[open]'))
-      desk.current?.querySelector<HTMLTextAreaElement>('[data-kind=script] textarea')?.focus({ preventScroll: true })
+      desk.current?.querySelector<HTMLTextAreaElement>(`[data-pane="${CSS.escape(primary)}"] textarea`)?.focus({ preventScroll: true })
   }, [templates, blocked])
   useLayoutEffect(()=>{
     const id=revealAfterFrame.current
@@ -212,7 +214,7 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog, task
   }, [bounds, blocked, focus, resetKey])
   // Reveal the manuscript without resetting the split layout or a maximized manuscript.
   useLayoutEffect(() => {
-    maximize(id => id === 'script' ? id : undefined)
+    maximize(id => id === primary ? id : undefined)
   }, [activation])
   useLayoutEffect(() => {
     history.reportVisible(!!historyArea)

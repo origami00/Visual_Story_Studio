@@ -1,5 +1,12 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
 import './manuscript.css'
+import {difference,mapOffset} from './linkedViews/history'
+export interface ManuscriptControl {
+ activate:(area:HTMLTextAreaElement)=>boolean
+ beforeInput:(area:HTMLTextAreaElement,kind:string)=>boolean
+ change:(area:HTMLTextAreaElement,text:string)=>void
+ key:(area:HTMLTextAreaElement,event:{code:string;ctrlKey:boolean;metaKey:boolean;altKey:boolean;shiftKey:boolean;isComposing:boolean})=>boolean
+}
 
 type Cursor = { line: number; column: number; selected: number }
 type ManuscriptProps = {
@@ -12,6 +19,8 @@ type ManuscriptProps = {
   field: RefObject<HTMLTextAreaElement | null>
   fontSize: number
   layoutKey?: string
+  label?:string
+  control?:ManuscriptControl
 }
 
 type Viewport = {
@@ -99,15 +108,16 @@ function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: numb
   return result
 }
 
-export function Manuscript({ id, view, value, onChange, onComposition, onCursor, field, fontSize, layoutKey }: ManuscriptProps) {
+export function Manuscript({ id, view, value, onChange, onComposition, onCursor, field, fontSize, layoutKey, label='正文', control }: ManuscriptProps) {
   const mirror = useRef<HTMLDivElement>(null)
   const remeasure = useRef<((restore?:boolean) => void) | null>(null)
   // A ref can be reattached to the same textarea while the IME still owns it.
   const composing = useRef<HTMLTextAreaElement | null>(null)
-  const callbacks = useRef({ onCursor, onComposition })
+  const callbacks = useRef({ onCursor, onComposition, control })
+  const previousValue=useRef(value)
   useLayoutEffect(() => {
-    callbacks.current = { onCursor, onComposition }
-  }, [onCursor, onComposition])
+    callbacks.current = { onCursor, onComposition, control }
+  }, [onCursor, onComposition, control])
 
   useLayoutEffect(() => {
     const area = field.current!
@@ -155,6 +165,7 @@ export function Manuscript({ id, view, value, onChange, onComposition, onCursor,
     }
     function beginComposition() {
       if (field.current !== area || composing.current === area) return
+      if(callbacks.current.control&&!callbacks.current.control.activate(area))return
       composing.current = area
       callbacks.current.onComposition(true)
     }
@@ -168,6 +179,7 @@ export function Manuscript({ id, view, value, onChange, onComposition, onCursor,
       reportCursor()
     }
 
+    function beforeInput(event:InputEvent){if(callbacks.current.control&&!callbacks.current.control.beforeInput(area,event.inputType))event.preventDefault()}
     const last = views.get(id)
     if (last) area.setSelectionRange(last.start, last.end, last.direction)
     resize(true)
@@ -179,6 +191,7 @@ export function Manuscript({ id, view, value, onChange, onComposition, onCursor,
     // blur nor detaching the old document may release the writer's save guard.
     const events = ['scroll', 'select', 'selectionchange', 'input', 'blur']
     events.forEach(name => area.addEventListener(name, remember))
+    area.addEventListener('beforeinput',beforeInput)
     area.addEventListener('compositionstart', beginComposition)
     area.addEventListener('compositionend', endComposition)
     return () => {
@@ -186,10 +199,20 @@ export function Manuscript({ id, view, value, onChange, onComposition, onCursor,
       remeasure.current = null
       observer.disconnect()
       events.forEach(name => area.removeEventListener(name, remember))
+      area.removeEventListener('beforeinput',beforeInput)
       area.removeEventListener('compositionstart', beginComposition)
       area.removeEventListener('compositionend', endComposition)
     }
   }, [field, id])
+
+  useLayoutEffect(()=>{
+    const area=field.current,prior=previousValue.current;previousValue.current=value
+    if(!control||!area||prior===value||document.activeElement===area||composing.current===area)return
+    const last=positions.get(field)?.get(id);if(!last)return
+    const patch=difference(prior,value)
+    area.setSelectionRange(mapOffset(last.start,patch),mapOffset(last.end,patch),last.direction)
+    area.scrollTop=last.top
+  },[value,control,field,id])
 
   // Changing the font can rewrap the text without resizing the element.
   useLayoutEffect(() => {
@@ -197,10 +220,13 @@ export function Manuscript({ id, view, value, onChange, onComposition, onCursor,
   }, [fontSize, layoutKey])
 
   return <div className="manuscript" lang="zh-CN" style={{ fontSize }}>
-    <textarea key={id} ref={field} className="prose" data-document={id} data-view={view} aria-label="正文"
+    <textarea key={id} ref={field} className="prose" data-document={id} data-view={view} aria-label={label}
       placeholder="开始写作…" spellCheck={false} autoComplete="off"
-      value={value} onChange={event => {
-        if (field.current === event.currentTarget) onChange(event.currentTarget.value)
+      value={value} onPointerDownCapture={event=>{if(control&&!control.activate(event.currentTarget))event.preventDefault()}}
+      onFocus={event=>{control?.activate(event.currentTarget)}}
+      onKeyDownCapture={event=>{if(control?.key(event.currentTarget,event.nativeEvent)){event.preventDefault();event.stopPropagation()}}}
+      onChange={event => {
+        if (field.current === event.currentTarget){if(control)control.change(event.currentTarget,event.currentTarget.value);else onChange(event.currentTarget.value)}
       }} />
     <div ref={mirror} className="prose mirror" aria-hidden="true" />
   </div>
