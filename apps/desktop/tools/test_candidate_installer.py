@@ -12,7 +12,7 @@ from candidate_installer import (
     RECEIPT, SETUP, TEMPLATE, create_protected_fixture, exercise_program, fixture_snapshot,
     installer_plan, retire_program, setup_identity, verify_installer,
 )
-from test_windows_portable import ROWS, archive_for
+from test_windows_portable import ROWS, archive_for, executable
 
 
 class InstallerFixtureTests(TestCase):
@@ -30,7 +30,7 @@ class InstallerFixtureTests(TestCase):
     def setup_fixture(self):
         directory = self.root / "installer"
         directory.mkdir()
-        data = b"MZ synthetic wrapper fixture"
+        data = executable()
         identity = setup_identity(data)
         portable.write_bytes(directory / SETUP, data)
         portable.write_bytes(directory / RECEIPT, portable.json_bytes({
@@ -63,6 +63,8 @@ class InstallerFixtureTests(TestCase):
         portable.write_bytes(directory / "unexpected.txt", b"fixture")
         with self.assertRaisesRegex(portable.PackageError, "only the installer"):
             verify_installer(directory, digest, self.new_plan)
+        with self.assertRaisesRegex(portable.PackageError, "complete PE header"):
+            setup_identity(b"MZ" + bytes(128))
 
     def test_cli_plan_is_portable_and_linux_builder_publishes_nothing(self):
         tool = Path(__file__).with_name("windows-candidate-verification.py")

@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -72,7 +73,19 @@ def build_installer(archive, expected_sha, commit, compiler, compiler_sha, outpu
 
 
 def setup_identity(data):
-    portable.require(data.startswith(b"MZ"), "Expected a Windows setup executable.")
+    portable.require(len(data) >= 64 and data[:2] == b"MZ", "Expected a Windows setup executable.")
+    header = struct.unpack_from("<I", data, 0x3C)[0]
+    portable.require(64 <= header <= len(data) - 94 and data[header:header + 4] == b"PE\0\0",
+                     "The setup executable has no complete PE header.")
+    machine, sections = struct.unpack_from("<HH", data, header + 4)
+    optional_size = struct.unpack_from("<H", data, header + 20)[0]
+    optional = header + 24
+    portable.require(70 <= optional_size <= len(data) - optional and sections > 0,
+                     "The setup executable has an incomplete optional header.")
+    magic = struct.unpack_from("<H", data, optional)[0]
+    subsystem = struct.unpack_from("<H", data, optional + 68)[0]
+    portable.require((machine, magic) in {(0x14C, 0x10B), (0x8664, 0x20B)} and subsystem == 2,
+                     "Expected an x86 or x64 Windows GUI setup executable.")
     return {"file": SETUP, "size": len(data), "sha256": portable.full_hash(data)}
 
 
