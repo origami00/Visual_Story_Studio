@@ -146,7 +146,9 @@ pub(crate) fn capture(
     let mut hits = vec![];
     let mut skipped = 0;
     let mut limited = false;
-    let mut specs = providers::specs(providers::comments(&tx)?);
+    let mut specs = providers::specs(providers::comments(&tx)?)
+        .iter()
+        .collect::<Vec<_>>();
     if query.mode == Mode::Semantic {
         specs.sort_by_key(|spec| semantic::priority(spec.kind));
     }

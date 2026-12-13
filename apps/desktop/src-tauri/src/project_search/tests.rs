@@ -804,3 +804,36 @@ fn semantic_temporal_and_cross_world_paths_need_live_explicit_facts() {
     let next = capture(&f.db, query, &AtomicBool::new(false)).unwrap();
     assert!(!next.hits.iter().any(|h| h.target.id == other_world));
 }
+#[test]
+fn semantic_scope_distinguishes_canonical_character_from_work_presentation() {
+    let f = Fixture::new();
+    let (world, _, _, _, _, character) = f.seed();
+    f.db.execute(
+        "DELETE FROM lore_character_usages WHERE character_id=?1",
+        [&character],
+    )
+    .unwrap();
+    f.db.execute(
+        "UPDATE character_work_links SET display_name='海上旅人' WHERE character_id=?1",
+        [&character],
+    )
+    .unwrap();
+    let mut query = f.query("海上旅人", vec![Kind::Character]);
+    query.mode = Mode::Semantic;
+    query.world_id = Some(world);
+    let data = capture(&f.db, query, &AtomicBool::new(false)).unwrap();
+    assert!(
+        data.hits
+            .iter()
+            .any(|h| h.target.id == character && h.target.occurrence.is_some())
+    );
+    assert!(
+        !data
+            .hits
+            .iter()
+            .any(|h| h.target.id == character && h.target.occurrence.is_none())
+    );
+    for hit in &data.hits {
+        resolve(&f.db, &data, &hit.id).unwrap();
+    }
+}

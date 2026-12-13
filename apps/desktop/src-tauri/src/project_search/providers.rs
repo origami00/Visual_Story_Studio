@@ -15,7 +15,10 @@ pub(super) enum Payload {
 pub(super) struct Spec {
     pub kind: Kind,
     pub sql: String,
+    pub lookup: String,
+    pub membership: String,
     pub payload: Payload,
+    pub occurrence: bool,
 }
 fn project_world_work(work: &str) -> String {
     format!(
@@ -100,13 +103,31 @@ fn wrap(kind: Kind, mut select: String, payload: Payload) -> Spec {
         );
         select = select.replace(column, &guarded);
     }
+    let occurrence = select.contains("'occurrence',");
+    let lookup = select
+        .replace("(?4 IS NULL OR ", "(")
+        .replace("(?5 IS NULL OR ", "(");
+    let membership = format!("SELECT 1 FROM ({lookup}) LIMIT 1");
     Spec {
+        occurrence,
+        lookup,
+        membership,
         kind,
         sql: select,
         payload,
     }
 }
-pub(super) fn specs(comments: bool) -> Vec<Spec> {
+// Cache immutable SQL code only. No project data enters these static values.
+pub(super) fn specs(comments: bool) -> &'static [Spec] {
+    static BASE: std::sync::OnceLock<Vec<Spec>> = std::sync::OnceLock::new();
+    static ANNOTATED: std::sync::OnceLock<Vec<Spec>> = std::sync::OnceLock::new();
+    if comments {
+        ANNOTATED.get_or_init(|| build_specs(true))
+    } else {
+        BASE.get_or_init(|| build_specs(false))
+    }
+}
+fn build_specs(comments: bool) -> Vec<Spec> {
     let mut result=vec![
       wrap(Kind::Character,format!("SELECT json_object('id',c.id,'occurrence',u.id,'title',c.name,'revision',c.revision,'context',json_object('workId',w.id,'usageId',u.id,'usageRevision',u.revision),'fields',json_object('workDisplayName',coalesce(u.display_name,''),'workRole',u.role_description),'evidence',json_object('usageId',u.id,'usageRevision',u.revision,'usageRole',u.usage_role)),json_object('profile',json(u.local_profile_override_json))
         FROM characters c JOIN character_work_links u ON u.character_id=c.id AND u.project_id=c.project_id JOIN works w ON w.id=u.work_id AND w.project_id=u.project_id WHERE c.project_id=?1 AND c.deleted_at IS NULL AND c.status<>'archived' AND u.status='active' AND w.deleted_at IS NULL AND w.archived_at IS NULL

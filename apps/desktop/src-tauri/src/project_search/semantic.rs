@@ -62,8 +62,9 @@ pub(super) fn filter_references(
     }
     let mut result = vec![];
     for reference in references {
-        match filtered(db, query, &reference.target) {
-            Ok(_) => result.push(reference),
+        match records::allows(db, query, &reference.target) {
+            Ok(true) => result.push(reference),
+            Ok(false) => {}
             Err(e) if partial(&e) => {}
             Err(e) => return Err(e),
         }
@@ -138,12 +139,8 @@ pub(super) fn expand(
                 continue;
             }
             if query.filter_work_id.is_some() || query.world_id.is_some() {
-                match filtered(db, query, &reference.target) {
-                    Ok(record) => {
-                        bytes += record.fields.values().map(String::len).sum::<usize>();
-                    }
-                    Err(e) if partial(&e) => continue,
-                    Err(e) => return Err(e),
+                if !records::allows(db, query, &reference.target)? {
+                    continue;
                 }
             }
             if bytes > MAX_BYTES {
@@ -209,11 +206,8 @@ pub(super) fn verify(
         {
             return Err(STALE.into());
         }
-        let record = filtered(db, query, &current.target)?;
-        if record.revision != current.target.revision
-            || records::hash(&record)? != current.target.sha256
-        {
-            return Err(STALE.into());
+        if !records::allows(db, query, &current.target)? {
+            return Err(MISSING.into());
         }
         previous = &expected.target;
     }
