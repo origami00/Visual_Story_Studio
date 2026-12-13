@@ -15,7 +15,7 @@ pub(crate) use recovery::{RecoveryList, list_candidates, select_candidate};
 mod media;
 mod storage;
 #[cfg(windows)]
-pub(crate) use files::Selected;
+pub(crate) use files::{AssetPin, Selected};
 #[cfg(test)]
 pub(crate) mod fixture;
 #[cfg(test)]
@@ -336,6 +336,14 @@ pub(crate) fn mutate(
 }
 
 #[cfg(windows)]
+pub(crate) fn pin_file(
+    root: &crate::folder::FolderGuard,
+    physical: &Physical,
+) -> Result<AssetPin, String> {
+    files::verify_pinned(root, physical)
+}
+
+#[cfg(all(windows, test))]
 pub(crate) fn verify_file(
     root: &crate::folder::FolderGuard,
     physical: &Physical,
@@ -352,14 +360,14 @@ pub(crate) fn preview(
     version: Option<&str>,
 ) -> Result<Preview, String> {
     let (version_id, physical) = storage::resolve(db, project, asset, version)?;
-    let (bytes, width, height) = files::image(root, &physical)?;
+    let image = files::image(root, &physical)?;
     Ok(Preview {
         asset_id: asset.into(),
         version_id,
         mime_type: physical.mime,
-        bytes_base64: media::encode(&bytes),
-        width,
-        height,
+        bytes_base64: media::encode(&image.bytes),
+        width: image.width,
+        height: image.height,
     })
 }
 
@@ -372,8 +380,8 @@ pub(crate) fn verify_image(
     version: &str,
 ) -> Result<(u32, u32), String> {
     let (_, physical) = storage::resolve(db, project, asset, Some(version))?;
-    let (_, width, height) = files::image(root, &physical)?;
-    Ok((width, height))
+    let image = files::image(root, &physical)?;
+    Ok((image.width, image.height))
 }
 
 fn select(mut graph: Graph, asset: &str, version: &str) -> Graph {
@@ -395,4 +403,16 @@ fn text(value: &str, max: usize) -> bool {
 
 fn name(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && !value.chars().any(char::is_control) && text(value, max)
+}
+
+#[cfg(windows)]
+pub(crate) fn pin_image(
+    db: &Connection,
+    root: &crate::folder::FolderGuard,
+    project: &str,
+    asset: &str,
+    version: &str,
+) -> Result<AssetPin, String> {
+    let (_, physical) = storage::resolve(db, project, asset, Some(version))?;
+    Ok(files::image(root, &physical)?.pin)
 }

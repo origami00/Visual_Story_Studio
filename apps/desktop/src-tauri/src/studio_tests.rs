@@ -257,11 +257,13 @@ fn invoke(
         "image_map_commit" => {
             let req: crate::maps::Request =
                 serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
-            let verified = req.image_version().map_or(Ok(()), |(asset, version)| {
-                fixture::image(db, root, project, asset, Some(version)).map(drop)
-            });
             Ok(json!(crate::maps::commit(
-                db, project, actor, document, req, verified
+                db,
+                project,
+                actor,
+                document,
+                req,
+                |tx, asset, version| fixture::pin_image(tx, root, project, asset, version)
             )?))
         }
         "read_character_arcs" => Ok(json!(crate::character_arcs::read(db, project, work_id)?)),
