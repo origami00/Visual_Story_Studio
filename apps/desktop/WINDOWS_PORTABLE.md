@@ -2,6 +2,29 @@
 
 本工具构建与验证 `com.visualstorystudio.desktop.development` 的无签名便携 ZIP。程序包只包含 `vss-desktop-dev.exe`、`manifest.json` 与 `README.txt`。Tauri 保持便携构建配置。MSI、NSIS、注册表与正式安装的准入条件仍由 P0-03 安装提案管理。 [Windows 安装准入提案](../../docs/development/P0-03-WINDOWS-INSTALL-ADMISSION-PROPOSAL.md)
 
+## 隔离安装夹具
+
+第 25 批增加 Development 安装夹具。从已验证的便携 ZIP 生成候选构建计划。Windows 构建使用本机预装、已经由验收方独立核对摘要的 MakeNSIS 3.13 发行工具目录。其安装器只将一个原样 ZIP 投递到持有夹具准备标记的独立临时目录。它采用当前用户权限。程序暂存、原子切换和同谱系回退沿用现有便携工具。输入 ZIP 的源码、版本、迁移谱系、文件摘要及脚本与编译器摘要记录在安装夹具回执中。
+
+```powershell
+$tool = 'apps/desktop/tools/windows-candidate-verification.py'
+$candidateArgs = @('--candidate-zip', $candidateZip, '--candidate-sha256', $candidateZipSha, '--candidate-commit', $candidateCommit)
+python -B $tool setup-plan @candidateArgs
+python -B $tool setup-build @candidateArgs --makensis $makeNsisExe --makensis-sha256 $makeNsisExeSha --installer-dir $candidateInstallerDir
+```
+
+在可销毁的 Windows x64 NTFS 环境中，准备前一份与当前两份已独立记录摘要的安装夹具。演练核对未准备的投递被拒绝、不能通过指定目的地转向合成数据目录、重复执行保留原 ZIP。然后分别暂存并选择两份程序，尝试回退。相同谱系可回退，增加迁移谱系时回退被拒绝。合成卸载将经过完整验证的程序目录原子移至独立保留位置。过程对 SQLite 项目、素材、合成登记、待恢复日志和备份清单逐项核对内容摘要和文件身份。
+
+```powershell
+$previousArgs = @('--previous-zip', $previousZip, '--previous-sha256', $previousZipSha, '--previous-commit', $previousCommit)
+python -B $tool setup-exercise @candidateArgs @previousArgs `
+  --candidate-installer-dir $candidateInstallerDir --candidate-installer-sha256 $candidateInstallerSha `
+  --previous-installer-dir $previousInstallerDir --previous-installer-sha256 $previousInstallerSha `
+  --out $setupEvidence
+```
+
+在 Linux 可运行计划检查和合成程序生命周期单测。真实 NSIS 编译、投递和 NTFS 生命周期证据需在 Windows 运行。正式桌面安装仍需确定安装器身份、WiX 或 NSIS 渠道、签名验证、覆盖安装策略和 P0-03 首次设置凭据交接。合成夹具使用独立目录中的登记材料及 SQLite 项目。 [安装准入提案](../../docs/development/P0-03-WINDOWS-INSTALL-ADMISSION-PROPOSAL.md)
+
 ## 从同一提交构建和校验
 
 从仓库根目录运行。使用 Windows x64、仓库锁定的 Node 22.19.0 和 pnpm 11.7.0，以及 Rust 1.100.0、Windows SDK、MSVC 编译工具。交互验收还需要已可用的 WebView2 Runtime。
