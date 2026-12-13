@@ -464,6 +464,16 @@ pub(super) fn parse(source: &str, warnings: &mut BTreeSet<&'static str>) -> Pars
     Ok((title, lines))
 }
 
+// XML end-of-line and attribute normalization must not rewrite native author
+// characters. Numeric references preserve these values in conforming readers.
+fn escaped_text(text: &str) -> String {
+    escape(text).replace('\r', "&#13;")
+}
+fn escaped_attribute(text: &str) -> String {
+    escaped_text(text)
+        .replace('\n', "&#10;")
+        .replace('\t', "&#9;")
+}
 fn write_para(
     output: &mut String,
     kind: &str,
@@ -475,9 +485,9 @@ fn write_para(
     }
     write!(output, "    <Paragraph Type=\"{kind}\"").map_err(|_| INVALID)?;
     if let Some(number) = number {
-        write!(output, " Number=\"{}\"", escape(number)).map_err(|_| INVALID)?;
+        write!(output, " Number=\"{}\"", escaped_attribute(number)).map_err(|_| INVALID)?;
     }
-    writeln!(output, "><Text>{}</Text></Paragraph>", escape(text)).map_err(|_| INVALID.into())
+    writeln!(output, "><Text>{}</Text></Paragraph>", escaped_text(text)).map_err(|_| INVALID.into())
 }
 
 pub(super) fn render(
