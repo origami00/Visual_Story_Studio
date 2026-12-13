@@ -204,6 +204,14 @@ fn validate_db(db: &Connection, root: &Path, id: &str, expected: u32) -> Result<
 }
 
 impl Project {
+    pub(crate) fn check_backup_destination(&self, destination: &FolderGuard) -> Result<(), String> {
+        destination.require_creation_access()?;
+        if restore::within(destination.path(), self.directory.path())? {
+            return Err("备份位置必须在原项目文件夹之外。".into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn create_backup(
         &self,
         profile: &Path,
@@ -212,10 +220,7 @@ impl Project {
     ) -> Result<BackupReport, String> {
         self.authorize(profile)?;
         self.verify()?;
-        destination.require_creation_access()?;
-        if restore::within(destination.path(), self.directory.path())? {
-            return Err("备份位置必须在原项目文件夹之外。".into());
-        }
+        self.check_backup_destination(destination)?;
         cancelled(flag)?;
         let transaction = self.db.unchecked_transaction().map_err(|_| INVALID)?;
         validate_db(

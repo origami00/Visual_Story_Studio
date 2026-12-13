@@ -332,7 +332,8 @@ pub async fn backup_configure(
                     .as_ref()
                     .ok_or("请先选择并授权自动备份目录。")?
                     .open()?;
-                directory.require_creation_access()?;
+                s.active(&project_id)?
+                    .check_backup_destination(&directory)?;
             }
             catalog.enabled = enabled;
             catalog.interval_minutes = interval_minutes;

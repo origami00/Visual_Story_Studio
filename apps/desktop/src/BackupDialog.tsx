@@ -184,6 +184,7 @@ function ProjectBackups({ project, onClose, closeNotice }: Props) {
         <section aria-label="备份清单">
           <div className="backup-heading"><h3>备份清单</h3><div className="actions">
             <button disabled={locked} onClick={() => void run('读取备份清单', refresh)}>刷新</button>
+            <button disabled={locked} onClick={() => void run('读取备份清单', refresh)}>刷新备份清单</button>
             <button disabled={locked} onClick={() => void pickedJob('verify')}>校验已有备份目录</button>
             <button className="primary" disabled={locked} onClick={() => void pickedJob('backup')}>立即备份</button>
           </div></div>
