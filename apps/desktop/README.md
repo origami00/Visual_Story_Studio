@@ -116,6 +116,8 @@ node tests/writing-smoke.mjs $exe $proof --history-performance
 cargo test --manifest-path src-tauri/Cargo.toml --locked --offline --target x86_64-pc-windows-msvc -j 1 history_scale_native -- --ignored --nocapture --test-threads=1
 ```
 
-窗口脚本使用真实 EXE、系统目录对话框与隔离 WebView2。输入事件来自 CDP，显示缩放还包含 WebView2 模拟值。测试不会读写系统剪贴板，不能替代实体中文输入法候选窗、真实剪贴板粘贴或多显示器切换测试。负载用例显式运行并保留合成夹具，可把 `VSS_HISTORY_SCALE_OUTPUT` 设为本机已有的空测试目录。不要指向创作项目。
+自动验收的 `--webview` 用例只在 `--exercise=<UUID>` 和同一随机 `VSS_CATALOG_EXERCISE` 同时匹配时启动。固定的内置检查从运行中的 WebView2 控制器取得浏览器 PID，在自己的首页读取真实 DOM、打开并关闭项目中心，核验两个原生项目列表为空。独立 Win32 检查核对控制器所属浏览器、练习目录、空登记、父进程、窗口及退出码。此用例不开放调试端口。可单独执行 `--webview-cdp` 检查本机调试通道。两者都不访问真实项目。
+
+其余窗口脚本使用真实 EXE、系统目录对话框与隔离 WebView2。输入事件来自 CDP，显示缩放还包含 WebView2 模拟值。测试不会读写系统剪贴板，不能替代实体中文输入法候选窗、真实剪贴板粘贴或多显示器切换测试。负载用例显式运行并保留合成夹具，可把 `VSS_HISTORY_SCALE_OUTPUT` 设为本机已有的空测试目录。不要指向创作项目。
 
 窗口测试以随机 UUID 隔离本机登记和 WebView2。EXE 参数后的路径指定一个已有的证据父目录。脚本在其下新建独立合成目录，只操作指定进程的系统对话框，打印证据位置并写入 `results.json`。记录退出码、已验证的内容哈希、截图与 `complete`。默认覆盖目录选择、自动保存、关窗、写锁与副本。加 `--editing` 验证组词事件、长文本、两部作品和读取失败，最后会故意损坏本次合成库的一条记录。请勿把测试目录当作创作项目。
