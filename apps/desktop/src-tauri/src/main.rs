@@ -7,6 +7,7 @@ mod chapter_store;
 mod chapters;
 mod checkpoints;
 mod copy_text;
+mod curves;
 mod exit_guard;
 mod folder;
 mod history;
@@ -74,6 +75,9 @@ fn run() -> tauri::Result<()> {
             host::structure::structure_read,
             host::structure::structure_edit,
             host::structure::structure_history,
+            host::curves::read_curves,
+            host::curves::mutate_curves,
+            host::curves::preview_curve_history,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,

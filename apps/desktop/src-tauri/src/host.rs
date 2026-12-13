@@ -1,3 +1,4 @@
+pub(crate) mod curves;
 pub(crate) mod history;
 pub(crate) mod structure;
 use std::{

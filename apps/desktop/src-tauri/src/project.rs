@@ -1,5 +1,6 @@
 //! The Development writer never opens a managed/production package and never
 //! grants access based on a path supplied by the webview.
+mod curves;
 mod history;
 pub(crate) mod structure;
 use std::{
