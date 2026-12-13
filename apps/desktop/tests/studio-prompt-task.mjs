@@ -47,7 +47,7 @@ await runStudio(async({page,open,commands,schema})=>{
   const original=window.__TAURI_INTERNALS__.invoke
   window.promptProof={mode:'reject',requests:[],replies:[],holdDirectory:true}
   window.__TAURI_INTERNALS__.invoke=async(command,args)=>{
-   if(command==='prompt_task_directory'&&window.promptProof.holdDirectory){window.promptProof.holdDirectory=false;const snapshot=await original(command,args);return new Promise(resolve=>{window.releasePromptDirectory=()=>resolve(snapshot);window.promptProof.directoryWaiting=true})}
+   if(command==='prompt_task_directory'&&window.promptProof.holdDirectory){window.promptProof.holdDirectory=false;const snapshot=await original(command,args);return new Promise(resolve=>{window.releasePromptDirectory=()=>resolve(snapshot);window.promptProof.directoryWaiting=true}).then(value=>{window.promptProof.directoryReleased=true;return value})}
    if(command!=='create_prompt_task')return original(command,args)
    window.promptProof.requests.push(JSON.parse(JSON.stringify(args.request)))
    if(window.promptProof.mode==='reject'){window.promptProof.mode='drop';throw 'PROMPT_TASK_INVALID'}
@@ -69,7 +69,8 @@ await runStudio(async({page,open,commands,schema})=>{
  await page.getByLabel('已冻结的完整提示词',{exact:true}).waitFor()
  assert.equal(await page.getByLabel('已冻结的完整提示词',{exact:true}).inputValue(),complete)
  await page.evaluate(()=>window.releasePromptDirectory())
- await page.waitForTimeout(100)
+ await page.waitForFunction(()=>window.promptProof.directoryReleased)
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
  assert.equal(await dialog().locator('aside li').count(),1,'a late pre-save directory cannot replace the committed row')
  assert.equal(await dialog().getByText('正在读取提示任务…',{exact:true}).count(),0)
  const proof=await page.evaluate(()=>window.promptProof)

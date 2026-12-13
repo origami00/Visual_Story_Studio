@@ -58,7 +58,7 @@ export function PromptTasksDialog({source,label,draft,active,api,notice,onNew,on
   onKeyDownCapture={event=>{if((event.ctrlKey||event.metaKey)&&event.code==='KeyS'){event.preventDefault();if(editing&&!event.nativeEvent.isComposing)void save()}if(event.key==='Escape'&&(event.nativeEvent.isComposing||composing.current)){event.preventDefault();event.stopPropagation()}}}>
   <header><div><h2>提示任务</h2><p>{label}</p></div><button type="button" onClick={close} disabled={pending}>关闭提示任务</button></header>
   {!active&&<p role="alert">当前文稿已切换，原文稿的草稿仍保留。请返回原文稿后保存或定位，也可先复制保留。</p>}
-  <div className="pt-layout"><aside aria-label="提示任务记录">
+  <div className="pt-layout" inert={discard}><aside aria-label="提示任务记录">
    <button type="button" disabled={!active||pending||dirty||!source.selectedText} onClick={()=>{onNew();setEditing(true);setSelected(undefined);setError('');setMessage('')}}>从本次选区新建</button>
    {!source.selectedText&&<small>回到正文选择文字后，可生成新的提示任务。</small>}
    {dirty&&<button type="button" aria-pressed={editing} onClick={()=>{setEditing(true);setDiscard(false)}}>继续编辑草稿</button>}
@@ -85,6 +85,6 @@ export function PromptTasksDialog({source,label,draft,active,api,notice,onNew,on
    </>:<p className="pt-empty">选择已冻结任务进行回顾，或从当前选区新建。</p>}
   </section></div>
   {error&&<p className="pt-error" role="alert">{error}</p>}{(message||notice)&&<p role="status">{message||notice}</p>}
-  {discard&&<section className="pt-discard" role="alertdialog" aria-label="草稿尚未保存"><strong>草稿尚未保存</strong><p>{draft?.phase==='uncertain'?'保存结果尚未确认。建议先核对重试；放弃后仍可从任务记录查找已保存内容。':'放弃将关闭本次未保存草稿，可先复制完整提示词保留。'}</p><button type="button" onClick={()=>setDiscard(false)}>继续编辑</button><button type="button" onClick={onClose}>放弃草稿并关闭</button></section>}
+  {discard&&<section className="pt-discard" role="alertdialog" aria-label="草稿尚未保存"><strong>草稿尚未保存</strong><p>{draft?.phase==='uncertain'?'保存结果尚未确认。建议先核对重试；放弃后仍可从任务记录查找已保存内容。':'放弃将关闭本次未保存草稿，可先复制完整提示词保留。'}</p><button type="button" autoFocus disabled={pending} onClick={()=>{setDiscard(false);requestAnimationFrame(()=>prompt.current?.focus())}}>继续编辑</button><button type="button" disabled={pending} onClick={()=>{if(!pending&&!composing.current)onClose()}}>放弃草稿并关闭</button></section>}
  </dialog>
 }
