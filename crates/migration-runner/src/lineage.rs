@@ -85,6 +85,8 @@ pub(crate) fn scripts() -> impl Iterator<Item = &'static Migration> {
     let scripts = MIGRATIONS.iter().chain(std::iter::once(&D09));
     #[cfg(feature = "desktop-development-006")]
     let scripts = scripts.chain(std::iter::once(&WORK_METADATA));
+    #[cfg(feature = "desktop-development-story")]
+    let scripts = scripts.chain(STORY_MIGRATIONS.iter());
     scripts
 }
 
@@ -108,6 +110,39 @@ const WORK_METADATA: Migration = Migration {
     ],
     sql: include_str!("../database/migrations/006_work_metadata.sql"),
 };
+
+// Immutable per-version script identities. These are reachable only through
+// the separately authorized Development desktop route, never stable admission.
+#[cfg(feature = "desktop-development-story")]
+pub(crate) const STORY_MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 7,
+        name: "story_events",
+        sha256: "bb854ca8ccb5d3d0a328eebc67cb5a67da2f0b90d2662686dbbd9cb26e88b574",
+        depends_on: Some(6),
+        script_resource: "database/migrations/007_story_events.sql",
+        post_checks: COMMON_CHECKS,
+        sql: include_str!("../database/migrations/007_story_events.sql"),
+    },
+    Migration {
+        version: 8,
+        name: "cast_lore",
+        sha256: "a48fd7f5b7874f5d37166245a783cd1cd7f38bcb0189464f58bec9b0d948b13d",
+        depends_on: Some(7),
+        script_resource: "database/migrations/008_cast_lore.sql",
+        post_checks: COMMON_CHECKS,
+        sql: include_str!("../database/migrations/008_cast_lore.sql"),
+    },
+    Migration {
+        version: 9,
+        name: "story_node_relations",
+        sha256: "c43910d31388897d44dfaef149bea692736a33ea2ad601005e5e04d804996cd2",
+        depends_on: Some(8),
+        script_resource: "database/migrations/009_story_node_relations.sql",
+        post_checks: COMMON_CHECKS,
+        sql: include_str!("../database/migrations/009_story_node_relations.sql"),
+    },
+];
 
 pub(crate) fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -208,6 +243,12 @@ pub(crate) fn validate_manifest() -> Result<()> {
 }
 
 pub(crate) fn validate_through(limit: i64) -> Result<()> {
+    if limit < 1 || scripts().take(limit as usize).count() != limit as usize {
+        return Err(MigrationError::new(
+            ErrorCode::MigrationGap,
+            "unsupported migration target",
+        ));
+    }
     let mut prior = None;
     for (index, migration) in scripts().take(limit as usize).enumerate() {
         if migration.version != index as i64 + 1 || migration.depends_on != prior {

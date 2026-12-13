@@ -15,8 +15,14 @@ mod shape;
     not(feature = "desktop-development-006")
 ))]
 pub const DESKTOP_MAXIMUM_SCHEMA: i64 = lineage::D09_SCHEMA;
-#[cfg(feature = "desktop-development-006")]
+#[cfg(all(
+    feature = "desktop-development-006",
+    not(feature = "desktop-development-story")
+))]
 pub const DESKTOP_MAXIMUM_SCHEMA: i64 = lineage::WORK_METADATA_SCHEMA;
+#[cfg(feature = "desktop-development-story")]
+pub const DESKTOP_MAXIMUM_SCHEMA: i64 =
+    lineage::WORK_METADATA_SCHEMA + lineage::STORY_MIGRATIONS.len() as i64;
 
 // This opt-in route does not change stable product or managed-host admission.
 #[cfg(all(any(windows, test), feature = "desktop-development-d09"))]
@@ -376,7 +382,7 @@ impl MigrationRunner {
         }
 
         #[cfg(all(any(windows, test), feature = "desktop-development-006"))]
-        let candidate = limit == lineage::WORK_METADATA_SCHEMA;
+        let candidate = (lineage::WORK_METADATA_SCHEMA..=DESKTOP_MAXIMUM_SCHEMA).contains(&limit);
         #[cfg(not(all(any(windows, test), feature = "desktop-development-006")))]
         let candidate = false;
         report.backup = Some(if candidate {
@@ -551,7 +557,7 @@ impl MigrationRunner {
             ctx.app_version.clone()
         };
         #[cfg(feature = "desktop-development-006")]
-        let app = if migration.version == lineage::WORK_METADATA_SCHEMA {
+        let app = if migration.version >= lineage::WORK_METADATA_SCHEMA {
             Version::parse(lineage::WORK_METADATA_LABEL)
                 .expect("embedded desktop candidate marker is valid")
         } else {
