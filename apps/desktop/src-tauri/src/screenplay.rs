@@ -135,9 +135,11 @@ pub(crate) fn validate(lines: &[Line]) -> Result<(), String> {
             {
                 return Err(INVALID.into());
             }
-            // D04 is not available in schema 004. Never accept a renderer's
-            // claim of a valid cast association without the real D04 service.
-            if speech.character_id.is_some() {
+            if speech
+                .character_id
+                .as_deref()
+                .is_some_and(|id| !ids::valid_id(id))
+            {
                 return Err("INVALID_CHARACTER".into());
             }
             if speech.dialogue_type.as_deref().is_some_and(|s| {
@@ -165,6 +167,51 @@ pub(crate) fn validate(lines: &[Line]) -> Result<(), String> {
     }
     Ok(())
 }
+fn character_id(line: &Line) -> Option<&str> {
+    line.speech.as_ref()?.character_id.as_deref()
+}
+
+/// Confirm D06 ownership inside the caller's read or write transaction. The
+/// preserved rows must come from a verified snapshot of this same document.
+pub(crate) fn validate_cast(
+    db: &Connection,
+    project: &str,
+    lines: &[Line],
+    preserved: &[Line],
+) -> Result<(), String> {
+    if !lines.iter().any(|line| character_id(line).is_some()) {
+        return Ok(());
+    }
+    let old: HashMap<_, _> = preserved
+        .iter()
+        .filter_map(|line| character_id(line).map(|id| (line.key.as_str(), id)))
+        .collect();
+    let mut lookup = db
+        .prepare("SELECT status<>'archived' AND deleted_at IS NULL FROM characters WHERE id=?1 AND project_id=?2")
+        .map_err(sql_error)?;
+    let mut known = HashMap::new();
+    for line in lines {
+        let Some(id) = character_id(line) else {
+            continue;
+        };
+        let available = if let Some(available) = known.get(id) {
+            *available
+        } else {
+            let available: bool = lookup
+                .query_row(params![id, project], |row| row.get(0))
+                .optional()
+                .map_err(sql_error)?
+                .ok_or("INVALID_CHARACTER")?;
+            known.insert(id, available);
+            available
+        };
+        if !available && old.get(line.key.as_str()).copied() != Some(id) {
+            return Err("INVALID_CHARACTER".into());
+        }
+    }
+    Ok(())
+}
+
 impl Snapshot {
     pub(crate) fn work(&self) -> Work {
         Work {
@@ -319,6 +366,7 @@ pub(crate) fn read_catalog_entry(
         lines.push(serde_json::from_str(&raw).map_err(|_| INVALID)?);
     }
     validate(&lines)?;
+    validate_cast(db, project, &lines, &lines)?;
     Ok(Snapshot {
         kind: "screenplay".into(),
         project_id: project.into(),
@@ -389,6 +437,9 @@ pub(crate) fn import(
     source: &crate::interchange::Parsed,
 ) -> Result<Snapshot, String> {
     validate(&source.lines)?;
+    if source.lines.iter().any(|line| character_id(line).is_some()) {
+        return Err("INVALID_CHARACTER".into());
+    }
     create_with_seed(db, project, actor, work, title, command_id, Some(source))
 }
 
@@ -499,11 +550,13 @@ pub(crate) fn replace(
     tx: &Transaction<'_>,
     before: &Snapshot,
     lines: &[Line],
+    preserved: &[Line],
     group: &str,
     now: i64,
 ) -> Result<Snapshot, String> {
     let sources = validate_sources(tx, &before.document_id, lines)?;
     let owner = node::binding(tx, &before.document_id)?;
+    validate_cast(tx, &before.project_id, lines, preserved)?;
     tx.execute(
         "DELETE FROM document_items WHERE document_id=?1",
         [&before.document_id],
@@ -564,7 +617,7 @@ pub(crate) fn save(
     }
     let now = ids::now_ms();
     let group = ids::new_id()?;
-    let after = replace(&tx, &before, &request.lines, &group, now)?;
+    let after = replace(&tx, &before, &request.lines, &before.lines, &group, now)?;
     crate::creative_recovery::retire(
         &tx,
         project,

@@ -3,6 +3,7 @@ import { Dialog } from '../UI'
 import { DocumentUtilityDialog } from '../DocumentUtilityDialog'
 import { explain } from '../native'
 import { ScreenplayStudio } from './ScreenplayStudio'
+import { useScriptCharacters } from './useScriptCharacters'
 import type { ScriptGuard } from './useScriptDraft'
 import type { ScriptSnapshot } from './session'
 import { screenplayHost, screenplayHistory, restoreScreenplay, type RestoreScript, type ScriptVersion } from './native'
@@ -10,6 +11,7 @@ const Interchange = lazy(() => import('../interchange/InterchangeWorkspace').the
 const labels:Record<string,string>={initial:'初稿',manual:'保存',pre_restore:'恢复前',post_restore:'恢复后'}
 export function NativeScreenplay({initial,closeRequest,onClose,onImported}:{initial:ScriptSnapshot;closeRequest:number;onClose:()=>void;onImported?:(snapshot:ScriptSnapshot)=>void}){
  const [current,setCurrent]=useState(initial)
+ const cast=useScriptCharacters(current.projectId)
  const [lease,setLease]=useState(0)
  const [guard,setGuard]=useState<ScriptGuard>({dirty:false,busy:false,pending:false,composing:false,revision:initial.revision})
  const [versions,setVersions]=useState<ScriptVersion[]>([])
@@ -50,9 +52,11 @@ export function NativeScreenplay({initial,closeRequest,onClose,onImported}:{init
  }
  return <>
   <div className="variant-header"><span>剧本文档 · {current.title}</span><span className="spacer"/>
+   <button type="button" disabled={cast.loading} onClick={cast.refresh}>刷新人物档案</button>
    <button disabled={unavailable} onClick={()=>setExchange(true)}>剧本格式交换</button>
    <button disabled={unavailable} onClick={()=>void openHistory()}>剧本历史</button></div>
-  <ScreenplayStudio key={lease} initial={current} host={screenplayHost} autoSaveMs={1200} onGuardChange={setGuard} closeRequest={editorClose}
+  {cast.error&&<p className="story-panel-message" role="status">人物档案暂不可用，已有台本名仍可编辑。</p>}
+  <ScreenplayStudio key={lease} initial={current} characters={cast.characters} host={screenplayHost} autoSaveMs={1200} onGuardChange={setGuard} closeRequest={editorClose}
    onClose={()=>{if(busy||pending.current||exchangeDirty)closeQueued.current=true;else onClose()}}/>
   {exchange&&<DocumentUtilityDialog label="剧本格式交换" dirty={exchangeDirty} onClose={()=>setExchange(false)}>
    <Suspense fallback={<p role="status" className="story-panel-message">正在打开剧本格式交换…</p>}>

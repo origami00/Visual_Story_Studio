@@ -128,7 +128,7 @@ export class ScriptSession {
   private readonly identity: Identity
   private readonly host: ScriptHost
   private readonly newKey: NewKey
-  private readonly characters = new Set<string>()
+  private characters = new Set<string>()
   private readonly commands = new Set<string>()
   private readonly origins = new Map<string, Origin>()
   private readonly inherited = new Set<string>()
@@ -150,10 +150,7 @@ export class ScriptSession {
         initial.kind !== 'screenplay' || !id(initial.projectId) || !id(initial.workId) || !id(initial.documentId) ||
         !Number.isSafeInteger(initial.revision) || initial.revision < 0 || !text(initial.title) ||
         !Array.isArray(characters) || typeof host?.save !== 'function' || typeof newKey !== 'function') fail('INVALID_SCRIPT')
-    for (const option of characters) {
-      if (!id(option?.id) || !text(option.name) || this.characters.has(option.id)) fail('INVALID_CHARACTER')
-      this.characters.add(option.id)
-    }
+    this.setCharacters(characters)
     validate(initial.lines)
     const { kind, projectId, workId, documentId } = initial
     this.identity = { kind, projectId, workId, documentId }
@@ -162,6 +159,16 @@ export class ScriptSession {
     this.saved = structuredClone(initial.lines)
     this.version = initial.revision
     this.remember(this.saved)
+  }
+
+  setCharacters(options: readonly CharacterOption[]) {
+    const ids = new Set<string>()
+    if (!Array.isArray(options)) fail('INVALID_CHARACTER')
+    for (const option of options) {
+      if (!id(option?.id) || !text(option.name) || ids.has(option.id)) fail('INVALID_CHARACTER')
+      ids.add(option.id)
+    }
+    this.characters = ids
   }
 
   get revision() { return this.version }
@@ -292,7 +299,13 @@ export class ScriptSession {
       validate(lines)
       const submitted = structuredClone(lines)
       let draft = this.normalize(submitted)
-      this.verify(draft)
+      try { this.verify(draft) }
+      catch (error) {
+        if (!this.unresolved || !(error instanceof ScriptSessionError) || error.code !== 'INVALID_CHARACTER') throw error
+        await this.resolve(this.unresolved, 'check')
+        draft = this.normalize(submitted)
+        this.verify(draft)
+      }
       if (this.unresolved) {
         // Never replay an abandoned draft after the author edits or undoes it.
         const retry = same(this.unresolved.lines, draft)
@@ -304,7 +317,12 @@ export class ScriptSession {
       if (same(this.saved, draft)) return
       if(this.host.stageDraft){
         this.preparingKeys=new Set(draft.map(line=>line.key))
-        try {await this.queueDraft(draft)} catch {this.abandonLines(draft);fail('CHECKPOINT_FAILED')}
+        try { await this.queueDraft(draft) }
+        catch (error) {
+          this.abandonLines(draft)
+          const reason = error instanceof Error ? error.message : error
+          fail(reason === 'INVALID_CHARACTER' ? 'INVALID_CHARACTER' : 'CHECKPOINT_FAILED')
+        }
       }
       if (this.version >= Number.MAX_SAFE_INTEGER) fail('REVISION_CONFLICT')
       const commandId = this.newKey()
@@ -340,7 +358,8 @@ export class ScriptSession {
       const reason = error instanceof Error ? error.message : error
       const conflict = reason === 'REVISION_CONFLICT' || reason === 'IDEMPOTENCY_KEY_REUSED'
       const denied = reason === 'COMMAND_PERMISSION_DENIED'
-      const refused = denied || reason === 'PROJECT_BUSY' || reason === 'MIGRATION_SQL_FAILED' ||
+      const invalidCast = reason === 'INVALID_CHARACTER'
+      const refused = denied || invalidCast || reason === 'PROJECT_BUSY' || reason === 'MIGRATION_SQL_FAILED' ||
         reason === 'COMMAND_INVALID' || reason === 'TARGET_NOT_FOUND'
       // A rejection on retry cannot establish that the first write failed.
       if (mode === 'write' && refused) this.notCommitted(request)
@@ -350,6 +369,7 @@ export class ScriptSession {
         fail(reason)
       }
       if (denied) fail('COMMAND_PERMISSION_DENIED')
+      if (invalidCast && mode === 'write') fail('INVALID_CHARACTER')
       if (mode === 'check') fail('RECEIPT_UNAVAILABLE')
       fail(this.pending ? 'COMMIT_UNKNOWN' : 'SAVE_FAILED')
     }

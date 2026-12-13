@@ -10,6 +10,8 @@ pub(crate) use history::record_change;
 pub(crate) use history::verify_snapshot;
 pub(crate) use service::{Create, create};
 pub(super) use service::{insert, prepare, sources};
+#[cfg(test)]
+pub(crate) use tests::cli_fixture;
 
 pub(super) const SETTINGS: &str = r#"{"vss_node_screenplay":1}"#;
 const LINKED: &str = "SCRIPT_LINK_INVALID";
@@ -117,7 +119,15 @@ fn link(db: &Connection, document: &str) -> Result<Link, String> {
          JOIN story_nodes n ON n.id=o.node_id JOIN story_nodes source ON source.id=v.node_id
          WHERE v.id=?1 AND v.node_id=?2 AND v.variant_type='novel' AND v.editor_type='novel'
          AND r.target_variant_id=?3 AND r.relation_type=?4 AND v.revision>=?5 AND b.revision>=?7
-         AND b.block_type='vss.plain_text.v1' AND n.work_id=source.work_id)",
+         AND b.block_type='vss.plain_text.v1' AND n.work_id=source.work_id AND b.deleted_at IS NULL
+         AND o.variant_type='novel' AND o.editor_type='novel'
+         AND EXISTS(SELECT 1 FROM content_variant_items i
+           WHERE i.variant_id=v.id AND (i.content_block_id=b.id OR
+             (i.inclusion_mode='owned' AND EXISTS(
+               SELECT 1 FROM content_block_relations c JOIN content_blocks fork ON fork.id=c.target_block_id
+               WHERE c.relation_type='copy_on_write_from' AND c.source_block_id=b.id
+                 AND c.target_block_id=i.content_block_id AND fork.owner_variant_id=v.id
+                 AND fork.origin_variant_id=v.id AND fork.block_type='vss.plain_text.v1')))))",
             params![
                 result.source_variant_id,
                 result.node_id,
@@ -252,6 +262,7 @@ pub(super) fn read(
 ) -> Result<Snapshot, String> {
     let owner = link(db, &entry.document_id)?;
     let (lines, _) = placements(db, &owner)?;
+    validate_cast(db, project, &lines, &lines)?;
     Ok(Snapshot {
         kind: "screenplay".into(),
         project_id: project.into(),
