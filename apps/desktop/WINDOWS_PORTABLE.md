@@ -1,0 +1,85 @@
+# Windows x64 Development 便携交付
+
+本工具构建与验证 `com.visualstorystudio.desktop.development` 的无签名便携 ZIP。程序包只包含 `vss-desktop-dev.exe`、`manifest.json` 与 `README.txt`。Tauri 保持便携构建配置。MSI、NSIS、注册表与正式安装的准入条件仍由 P0-03 安装提案管理。 [Windows 安装准入提案](../../docs/development/P0-03-WINDOWS-INSTALL-ADMISSION-PROPOSAL.md)
+
+## 从同一提交构建和校验
+
+从仓库根目录运行。使用 Windows x64、仓库锁定的 Node 22.19.0 和 pnpm 11.7.0，以及 Rust 1.100.0、Windows SDK、MSVC 编译工具。交互验收还需要已可用的 WebView2 Runtime。
+
+```powershell
+$source = git rev-parse HEAD
+python -B apps/desktop/tools/windows-portable.py build --commit $source --out C:\vss-candidates\vss-development.zip
+python -B apps/desktop/tools/windows-portable.py verify C:\vss-candidates\vss-development.zip --commit $source --sha256 $expectedArchiveSha256
+```
+
+`build` 使用临时 Cargo 输出目录，构建并归档同一份发布程序。输入缓存齐备时可加 `--offline`。记录命令输出中的 `archiveSha256`、完整源提交、程序 SHA-256 和迁移谱系。独立复验时从构建证据获取 `$expectedArchiveSha256`，并在正式交付之外保留这些信息。对于已经由同一构建规程标记的程序，可使用 `pack --exe <候选程序> --commit <完整源提交> --out <ZIP>` 重新归档。
+
+验证器检查 Windows x64 GUI PE、Development 标识、Windows 版本资源、嵌入的源提交和迁移谱系、ZIP 成员及各文件摘要。给定同一程序和清单，归档顺序和时间戳固定。静态验证结果与 Windows 运行证据分别记录。
+
+## 暂存、失败查验与程序回退
+
+在本机固定 NTFS 盘上使用专用的空程序目录和独立的合成项目。目录标记固定了 Development 及便携格式。工具只读写程序目录，旧程序和原始 ZIP 保留在按摘要命名的发布子目录。
+
+```powershell
+$portableRoot = 'C:\vss-candidates\portable-exercise'
+New-Item -ItemType Directory $portableRoot
+python -B apps/desktop/tools/windows-portable.py init $portableRoot
+python -B apps/desktop/tools/windows-portable.py stage $portableRoot C:\vss-candidates\vss-development.zip --sha256 $expectedArchiveSha256
+python -B apps/desktop/tools/windows-portable.py activate $portableRoot $expectedArchiveSha256
+python -B apps/desktop/tools/windows-portable.py current $portableRoot
+```
+
+`stage` 核验归档，再在独立目录写入并重读。显式 `activate` 重新核验后原子切换 `current.json`，继续跟踪上一程序目录。当前程序副本损坏时，回退会用保留的原始 ZIP 核实其谱系。若复制、校验或指针替换失败，运行 `current` 读取实际状态。保留原有目录和失败记录。没有有效活动指针时，重新选择已经核验的程序副本。
+
+`rollback <程序目录>` 只切换到已验证的同谱系前一程序。若谱系已变化，保持当前程序登记并使用项目的备份和维护流程核对数据兼容性。项目升级前备份由应用的明确确认流程产生。便携指针切换不启动程序，也不迁移或恢复项目数据库。
+
+## Windows 测试证据
+
+- 在交互式 Windows 桌面上，用 `current` 输出的实际程序路径运行 `apps/desktop/tests/writing-smoke.mjs <候选 EXE> <证据父目录> --core`。验收输出的程序 SHA-256 应与 ZIP 清单一致。另可通过 `tests/windows-candidate.mjs --desktop` 执行现有合成场景，请分别保留其编译和运行摘要。
+- 合成旧版升级使用固定 SHA 的 004 开发候选。现有 `tests/writing-smoke.mjs <新 EXE> <证据父目录> --upgrade-work <旧 EXE>` 验证暂不升级、明确备份升级、原稿和已登记身份保留。独立存放两份程序。
+- 可在任意系统运行 `python -B apps/desktop/tools/test_windows_portable.py -v`，覆盖 PE 资源、确定性归档、校验拒绝、指针写入失败、同谱系程序回退与跨谱系拒绝。此项属于静态程序和文件操作测试，Windows 运行结果另行取得。
+
+## 候选并存演练与 V0.1 证据验收
+
+准备同一迁移谱系的前一和当前两个 Development ZIP，记录各自的完整源码提交与归档 SHA-256。它们应来自不同提交，包含不同程序字节。另准备已经独立核验 SHA-256 的旧 004 Development EXE，供项目升级场景使用。Windows CI 可在固定 NTFS 临时目录运行便携演练。
+
+```powershell
+$tool = 'apps/desktop/tools/windows-candidate-verification.py'
+$evidenceDir = Join-Path $env:TEMP ('vss-candidate-evidence-' + [guid]::NewGuid().Guid)
+New-Item -ItemType Directory $evidenceDir
+$candidateArgs = @('--candidate-zip', $candidateZip, '--candidate-sha256', $candidateZipSha, '--candidate-commit', $candidateCommit)
+$previousArgs = @('--previous-zip', $previousZip, '--previous-sha256', $previousZipSha, '--previous-commit', $previousCommit)
+$portableReport = Join-Path $evidenceDir 'portable-exercise.json'
+$runtimePath = Join-Path $evidenceDir 'runtime'
+$manualReview = Join-Path $evidenceDir 'manual.json'
+python -B $tool exercise @candidateArgs @previousArgs --out $portableReport
+```
+
+演练实际保留两个副本、打开 Windows 不共享删除的指针句柄、确认失败切换保留旧程序、切换到候选、拒绝损坏的活动副本并回退到旧程序。它在各阶段核对独立合成 SQLite 项目及资源。演练只保留报告，临时项目及程序目录由工具回收。
+
+在具备 WebView2 的交互式 Windows 桌面运行下面两条命令。运行器从已验证 ZIP 取出候选 EXE，发起现有的隔离 Windows 场景，并把每次启动与 EXE SHA-256 对照。`upgrade-work` 先用经摘要验证的 004 EXE 建立合成旧项目，再用同一开发候选验证取消、备份升级、原有身份和内容保留。另外运行现有独立备份与导出验证器，核对已产生的合成证据。原有 `windows-candidate.mjs` 的 debug 构建记录可单独留存。
+
+```powershell
+python -B $tool runtime @candidateArgs --legacy-exe $legacyExe --legacy-exe-sha256 $legacyExeSha --runtime-evidence $runtimePath
+python -B $tool manual-template @candidateArgs --out $manualReview
+```
+
+人工复核使用相同已核验的候选 EXE。可沿用本页的暂存步骤，从 `current` 取得程序路径，带 `--exercise=<新生成 GUID>` 启动，使用另一处空的合成项目目录。逐项核对项目创建与重开、世界观、故事骨架、小说与剧本、正文版本。每个项目完成后，在 `manual.json` 填写 `status: "passed"`、`reviewer`、UTC `observedAt` 和合成证据文件的相对路径及 SHA-256。相对路径以 `manual.json` 的父目录为基准。保留候选身份及所有既有项目编号。
+
+```powershell
+python -B $tool verify @candidateArgs @previousArgs --exercise-report $portableReport --runtime-evidence $runtimePath --manual-review $manualReview --legacy-exe-sha256 $legacyExeSha --out (Join-Path $evidenceDir 'evidence-summary.json')
+```
+
+验收工具对缺项、跳过、候选身份或证据摘要不一致返回非零退出码。输出 `evidenceComplete` 时，工具已校验同一候选的便携演练、原生运行记录和人工提交材料。所有者依据治理流程复核证据来源及最终候选。
+
+`python -B apps/desktop/tools/test_candidate_verification.py -v` 验证本工具的证据拒绝路径。在 Windows x64 NTFS 运行时还会执行原生文件锁演练。程序包和产品运行时沿用现有依赖。
+
+## 托管 Windows 验证
+
+源分支名以 `codex/vss-windows-package-` 开头的候选 PR 会额外运行 `portable-candidate`。任务检出该 PR 的完整 head SHA，执行便携包与证据测试，再从干净源码构建无签名的 Development ZIP。在仓库根目录也可以用同一条命令复验。
+
+```powershell
+node apps/desktop/tests/windows-package.mjs (git rev-parse HEAD)
+```
+
+该流程校验归档内容、PE 资源、源码提交、迁移谱系和程序摘要。它在新的临时程序目录暂存并选择候选，从同一份解包后的 EXE 核验 CLI、隔离的原生项目中心和 WebView2 正常关闭。任务日志输出提交、ZIP SHA-256、EXE SHA-256 和数据库版本。任务不会上传程序、覆盖现有安装或发布软件。发行权限、人工验收与真实旧版升级仍按单独流程处理。
