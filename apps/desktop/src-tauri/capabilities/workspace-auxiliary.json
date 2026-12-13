@@ -1,0 +1,6 @@
+{
+  "identifier": "vss-workspace-auxiliary",
+  "description": "Auxiliary windows use source-bound workspace commands and no generic plugin permissions.",
+  "windows": ["vss-workspace-*"],
+  "permissions": []
+}

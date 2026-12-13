@@ -90,8 +90,24 @@ pub(crate) fn project_view(
     let project = &summary.id;
     let tx = db.unchecked_transaction().map_err(save::sql_error)?;
     let catalog = crate::documents::list(&tx, project)?;
-    let (scripts, manuscript_documents): (Vec<_>, Vec<_>) =
+    let (scripts, mut manuscript_documents): (Vec<_>, Vec<_>) =
         catalog.into_iter().partition(|d| d.kind == "screenplay");
+    if !manuscript_documents.is_empty() {
+        let archived = {
+            let mut query = tx
+                .prepare(
+                    "SELECT d.id FROM documents d JOIN works w ON w.id=d.work_id
+                WHERE w.project_id=?1 AND d.status='archived'",
+                )
+                .map_err(save::sql_error)?;
+            query
+                .query_map([project], |row| row.get::<_, String>(0))
+                .map_err(save::sql_error)?
+                .collect::<Result<std::collections::HashSet<_>, _>>()
+                .map_err(save::sql_error)?
+        };
+        manuscript_documents.retain(|doc| !archived.contains(&doc.document_id));
+    }
     for entry in &scripts {
         crate::screenplay::get(&tx, project, &entry.document_id)?;
     }
