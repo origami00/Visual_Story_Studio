@@ -235,7 +235,7 @@ fn insert_block(
     require_one(tx.execute("INSERT INTO content_blocks(id,origin_variant_id,owner_variant_id,block_type,content_json,created_at,updated_at) VALUES(?1,?2,?2,?3,?4,?5,?5)",params![block,variant,BLOCK,body(text),now]))?;
     Ok(block)
 }
-fn capture(
+pub(crate) fn capture(
     tx: &Transaction<'_>,
     variant: &Variant,
     transaction: &str,
@@ -264,11 +264,20 @@ pub(crate) fn history(
     id: &str,
 ) -> Result<Vec<Version>, String> {
     get(db, project, work, id)?;
-    let mut query=db.prepare("SELECT id,revision_number,revision_kind,snapshot_json,snapshot_hash FROM revisions WHERE environment_id='development' AND project_id=?1 AND subject_type='content_variant' AND subject_id=?2 ORDER BY revision_number DESC").map_err(sql_error)?;
+    let mut query=db.prepare("SELECT id,revision_number,revision_kind,snapshot_json,snapshot_hash,transaction_id FROM revisions WHERE environment_id='development' AND project_id=?1 AND subject_type='content_variant' AND subject_id=?2 ORDER BY revision_number DESC").map_err(sql_error)?;
     let mut rows = query.query(params![project, id]).map_err(sql_error)?;
     let mut result = vec![];
     while let Some(row) = rows.next().map_err(sql_error)? {
         let raw: String = row.get(3).map_err(sql_error)?;
+        if !crate::save::linked_history_transaction(
+            db,
+            project,
+            "content_variant",
+            id,
+            &row.get::<_, String>(5).map_err(sql_error)?,
+        )? {
+            return Err("HISTORY_INVALID".into());
+        }
         let hash: String = row.get(4).map_err(sql_error)?;
         let value: Value = serde_json::from_str(&raw).map_err(|_| "HISTORY_INVALID")?;
         if hash != format!("{:x}", Sha256::digest(raw.as_bytes()))
@@ -431,6 +440,30 @@ pub(crate) fn create(
     )?;
     Ok(variant)
 }
+pub(crate) fn apply(
+    tx: &Transaction<'_>,
+    before: &Variant,
+    text: &str,
+    copy_on_write: bool,
+    group: &str,
+    now: i64,
+) -> Result<Variant, String> {
+    if before.reference && !copy_on_write {
+        return Err("READ_ONLY".into());
+    }
+    if !before.reference && copy_on_write {
+        return Err(INVALID.into());
+    }
+    if before.reference {
+        let block = insert_block(tx, &before.id, text, now)?;
+        require_one(tx.execute("UPDATE content_variant_items SET content_block_id=?1,inclusion_mode='owned',revision=revision+1,updated_at=max(updated_at,?2) WHERE variant_id=?3 AND content_block_id=?4 AND inclusion_mode='reference'",params![block,now,before.id,before.block_id]))?;
+        require_one(tx.execute("INSERT INTO content_block_relations(id,source_block_id,target_block_id,relation_type,operation_group_id,created_at) VALUES(?1,?2,?3,'copy_on_write_from',?4,?5)",params![ids::new_id()?,before.block_id,block,group,now]))?;
+    } else {
+        require_one(tx.execute("UPDATE content_blocks SET content_json=?1,revision=revision+1,updated_at=max(updated_at,?2) WHERE id=?3 AND owner_variant_id=?4 AND revision=?5 AND deleted_at IS NULL",params![body(text),now,before.block_id,before.id,before.block_revision]))?;
+    }
+    require_one(tx.execute("UPDATE content_variants SET revision=revision+1,updated_at=max(updated_at,?1) WHERE id=?2 AND revision=?3 AND deleted_at IS NULL",params![now,before.id,before.revision]))?;
+    get(tx, &before.project_id, &before.work_id, &before.id)
+}
 pub(crate) fn save(
     db: &mut Connection,
     project: &str,
@@ -492,15 +525,21 @@ pub(crate) fn save(
         }
         capture(&tx, &before, command.transaction(), "pre_restore", now)?;
     }
-    if before.reference {
-        let block = insert_block(&tx, &before.id, &request.text, now)?;
-        require_one(tx.execute("UPDATE content_variant_items SET content_block_id=?1,inclusion_mode='owned',revision=revision+1,updated_at=max(updated_at,?2) WHERE variant_id=?3 AND content_block_id=?4 AND inclusion_mode='reference'",params![block,now,before.id,before.block_id]))?;
-        require_one(tx.execute("INSERT INTO content_block_relations(id,source_block_id,target_block_id,relation_type,operation_group_id,created_at) VALUES(?1,?2,?3,'copy_on_write_from',?4,?5)",params![ids::new_id()?,before.block_id,block,group,now]))?;
-    } else {
-        require_one(tx.execute("UPDATE content_blocks SET content_json=?1,revision=revision+1,updated_at=max(updated_at,?2) WHERE id=?3 AND owner_variant_id=?4 AND revision=?5 AND deleted_at IS NULL",params![body(&request.text),now,before.block_id,before.id,before.block_revision]))?;
-    }
-    require_one(tx.execute("UPDATE content_variants SET revision=revision+1,updated_at=max(updated_at,?1) WHERE id=?2 AND revision=?3 AND deleted_at IS NULL",params![now,before.id,before.revision]))?;
-    let after = get(&tx, project, &request.work_id, &before.id)?;
+    let after = apply(
+        &tx,
+        &before,
+        &request.text,
+        request.copy_on_write,
+        &group,
+        now,
+    )?;
+    crate::creative_recovery::retire(
+        &tx,
+        project,
+        actor,
+        &crate::creative_recovery::Current::Variant(before.clone()),
+        now,
+    )?;
     capture(
         &tx,
         &after,

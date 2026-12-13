@@ -10,7 +10,7 @@
 - 同键同请求重放原结果；不同请求返回 IDEMPOTENCY_KEY_REUSED。桌面适配器在回应保存成功前再次检查当前修订和完整内容，过期收据不能把后来稿件标记已保存。check 是只读确认，无法确认时不返回 null。
 - React 先等待小说保存/输入法结束再打开剧本，暂停小说命令，原生关闭请求转交剧本现有保存/放弃确认。剧本返回后按原文档 ID 重开；不在浏览器存储正文。
 
-目前剧本自动保存为已提交文档，失败或未决稿件由窗口保留；尚未接入原生未提交剧本恢复缓冲、独立剧本历史浏览/恢复 UI、文档引用写时复制、D04 人物联查和真实 Windows WebView2/关窗/IME 验收。不可把 Linux 服务验证写作 Windows 原生验收。
+阶段一剧本自动保存为已提交文档，失败或未决稿件由窗口保留；后续已接原生恢复缓冲及剧本历史，见 CREATIVE_RECOVERY.md。文档引用写时复制、D04 人物联查和真实 Windows WebView2/关窗/IME 尚未验收。不可把 Linux 服务验证写作 Windows 原生验收。
 
 Linux 验证：统一外部 `test-core`（同源 Rust 模块，真实 SQLite，排除 Tauri/Windows 句柄）；`pnpm typecheck`、`pnpm test`。夹具只使用合成数据。
 
@@ -27,6 +27,6 @@ Linux 验证：统一外部 `test-core`（同源 Rust 模块，真实 SQLite，�
 - `check_variant_save` 是只读回执检查。前端保存失联后保留同一不可变请求；改稿时先核对旧请求，确认未提交才退役，已提交则用确认后的基线保存新稿，无法确认继续保护窗口。返回保存成功前验证身份、修订、文本和 COW 归属。
 - React 工作区先保存小说，再以项目/Work/节点/Variant 身份编辑；切换和原生关窗均检查正文、未决写入、新建名称和输入法状态。明确放弃需二次确认，另存不会清除脏标记。切换重新从原生读取，避免把未决操作前的目录缓存当成磁盘现稿。
 
-尚未实现：Variant 归档/删除、容器与多块变体编辑、跨 Work 派生、文档混合呈现与引用装配 UI、未提交变体恢复缓冲。保留现有实体和文档不受影响；上述能力不以已实现宣称。Windows WebView2/真实 IME/文件句柄与原生关闭验收仍待 Windows 隔离合成项目。
+尚未实现：Variant 归档/删除、容器与多块变体编辑、跨 Work 派生、文档混合呈现与引用装配 UI。未提交变体恢复缓冲在后续恢复阶段实现，见 CREATIVE_RECOVERY.md。保留现有实体和文档不受影响；上述能力不以已实现宣称。Windows WebView2/真实 IME/文件句柄与原生关闭验收仍待 Windows 隔离合成项目。
 
 阶段二已运行：`test-core` 21/21（其中 7 项变体 SQLite 回归）；`pnpm typecheck`；`pnpm test` 181/181；`pnpm build`；专用合成宿主 TypeScript 检查与 `node tests/variants-flow.mjs` 通过。该 React 流程覆盖丢回执后改稿、CRLF、引用 COW、关闭二次确认、合成 composition 事件和重开，仅为 Linux Chromium/合成 IPC，不代表 Windows 或真实 SQLite 前端联调验收。

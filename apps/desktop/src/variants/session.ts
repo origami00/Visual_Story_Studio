@@ -1,3 +1,4 @@
+import { DraftQueue } from '../draftQueue'
 import type { Edit, Variant, VariantHost } from './native'
 
 // A lost response stays bound to one immutable request. When the desired text
@@ -6,6 +7,7 @@ export class VariantSession {
   private base:Variant
   private unresolved?:Edit
   private writing=false
+  private readonly drafts=new DraftQueue()
   constructor(initial:Variant,private host:VariantHost,private newId:()=>string) {
     if (!initial || !Number.isSafeInteger(initial.revision) || initial.revision<1 ||
         !Number.isSafeInteger(initial.blockRevision) || initial.blockRevision<1 || typeof initial.text!=='string') throw new Error('VARIANT_UNSUPPORTED')
@@ -14,6 +16,7 @@ export class VariantSession {
   get current() {return this.base}
   get pending() {return !!this.unresolved}
   get busy() {return this.writing}
+  get released(){return this.drafts.closed}
   dirty(text:string) {return this.pending || text!==this.base.text}
   private accept(value:Variant,request:Edit) {
     if (!value || value.id!==request.variantId || value.projectId!==request.projectId ||
@@ -23,8 +26,23 @@ export class VariantSession {
           (value.reference || value.blockId!==this.base.blockId || value.blockRevision!==request.expectedBlockRevision+1))) throw new Error('INVALID_RECEIPT')
     this.base=structuredClone(value)
   }
+  private queueDraft(text:string,copyOnWrite:boolean){
+    if(!this.host.stage)return Promise.resolve(false)
+    const base=this.base
+    const request:Edit={projectId:base.projectId,workId:base.workId,nodeId:base.nodeId,variantId:base.id,expectedRevision:base.revision,expectedBlockRevision:base.blockRevision,text,copyOnWrite:base.reference&&copyOnWrite,restoreRevisionId:null,commandId:this.newId()}
+    return this.drafts.stage(()=>this.host.stage!(request),()=>this.base.revision===base.revision&&this.base.blockRevision===base.blockRevision)
+  }
+  async checkpoint(text:string,copyOnWrite=false){
+    if(this.writing||this.drafts.closed||!this.host.stage)return false
+    if(this.unresolved){
+      this.writing=true
+      try{const request=this.unresolved;const saved=await this.host.check(structuredClone(request));if(saved!==null)this.accept(saved,request);this.unresolved=undefined}finally{this.writing=false}
+    }
+    return this.queueDraft(text,copyOnWrite)
+  }
+  releaseDraft(){return this.drafts.release(async()=>{await this.host.clear?.(this.base)})}
   async save(text:string,copyOnWrite=false,restoreRevisionId:string|null=null):Promise<Variant> {
-    if (this.writing) throw new Error('BUSY')
+    if (this.writing||this.drafts.closed) throw new Error('BUSY')
     this.writing=true
     try {
       const old=this.unresolved
@@ -35,6 +53,7 @@ export class VariantSession {
       }
       if (!this.unresolved) {
         if (this.base.reference && !copyOnWrite && text!==this.base.text) throw new Error('READ_ONLY')
+        if(this.host.stage)await this.queueDraft(text,copyOnWrite)
         const v=this.base
         this.unresolved={projectId:v.projectId,workId:v.workId,nodeId:v.nodeId,variantId:v.id,
           expectedRevision:v.revision,expectedBlockRevision:v.blockRevision,text,

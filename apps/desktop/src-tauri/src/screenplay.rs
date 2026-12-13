@@ -63,8 +63,8 @@ pub(crate) struct Line {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read_only: Option<bool>,
 }
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Snapshot {
     pub kind: String,
     pub project_id: String,
@@ -101,7 +101,7 @@ fn key(s: &str) -> bool {
 fn block_type(kind: &str) -> String {
     format!("vss.screenplay.{kind}.v1")
 }
-fn validate(lines: &[Line]) -> Result<(), String> {
+pub(crate) fn validate(lines: &[Line]) -> Result<(), String> {
     let mut keys = HashSet::new();
     if lines.is_empty() || lines.len() > 100_000 {
         return Err(INVALID.into());
@@ -166,7 +166,7 @@ fn validate(lines: &[Line]) -> Result<(), String> {
     Ok(())
 }
 impl Snapshot {
-    fn work(&self) -> Work {
+    pub(crate) fn work(&self) -> Work {
         Work {
             id: self.work_id.clone(),
             document_id: self.document_id.clone(),
@@ -323,11 +323,12 @@ fn insert_line(
     require_one(tx.execute("INSERT INTO document_items(id,document_id,item_type,standalone_content_block_id,sort_order,created_at,updated_at) VALUES(?1,?2,'standalone_content',?3,?4,?5,?5)",params![ids::new_id()?,document,block,index as i64,now]))?;
     Ok(block)
 }
-fn capture(
+pub(crate) fn capture(
     tx: &Transaction<'_>,
     snapshot: &Snapshot,
     transaction: &str,
     now: i64,
+    kind: &str,
 ) -> Result<(), String> {
     let parent:Option<(String,i64)>=tx.query_row("SELECT id,revision_number FROM revisions WHERE subject_type='document' AND subject_id=?1 ORDER BY revision_number DESC LIMIT 1",[&snapshot.document_id],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(sql_error)?;
     let number = parent
@@ -341,7 +342,7 @@ fn capture(
         return Err("HISTORY_INVALID".into());
     }
     let raw = serde_json::to_string(&json!({"schema":"vss.screenplay_snapshot.v1","document":snapshot,"items":placements,"sections":[],"nodeLinks":[]})).map_err(|_| INVALID)?;
-    require_one(tx.execute("INSERT INTO revisions(id,environment_id,project_id,subject_type,subject_id,revision_number,parent_revision_id,transaction_id,revision_kind,operation_summary,snapshot_scope,snapshot_json,snapshot_hash,created_at) VALUES(?1,'development',?2,'document',?3,?4,?5,?6,?10,'剧本保存','aggregate',?7,?8,?9)",params![ids::new_id()?,snapshot.project_id,snapshot.document_id,number,parent.map(|p|p.0),transaction,raw,format!("{:x}",Sha256::digest(raw.as_bytes())),now,if number==1 {"initial"} else {"manual"}]))
+    require_one(tx.execute("INSERT INTO revisions(id,environment_id,project_id,subject_type,subject_id,revision_number,parent_revision_id,transaction_id,revision_kind,operation_summary,snapshot_scope,snapshot_json,snapshot_hash,created_at) VALUES(?1,'development',?2,'document',?3,?4,?5,?6,?10,'剧本保存','aggregate',?7,?8,?9)",params![ids::new_id()?,snapshot.project_id,snapshot.document_id,number,parent.map(|p|p.0),transaction,raw,format!("{:x}",Sha256::digest(raw.as_bytes())),now,kind]))
 }
 pub(crate) fn create(
     db: &mut Connection,
@@ -392,7 +393,7 @@ pub(crate) fn create(
     };
     insert_line(&tx, &document, &line, 0, now)?;
     let snapshot = get(&tx, project, &document)?;
-    capture(&tx, &snapshot, command.transaction(), now)?;
+    capture(&tx, &snapshot, command.transaction(), now, "initial")?;
     command.commit(
         tx,
         &snapshot.work(),
@@ -405,6 +406,58 @@ pub(crate) fn create(
         },
     )?;
     Ok(snapshot)
+}
+pub(crate) fn validate_sources(
+    db: &Connection,
+    document: &str,
+    lines: &[Line],
+) -> Result<HashMap<String, String>, String> {
+    validate(lines)?;
+    let sources = blocks(db, document)?;
+    for line in lines {
+        if line
+            .source_keys
+            .as_ref()
+            .is_some_and(|keys| keys.iter().any(|k| !sources.contains_key(k)))
+        {
+            return Err("INVALID_SOURCE".into());
+        }
+    }
+    Ok(sources)
+}
+pub(crate) fn replace(
+    tx: &Transaction<'_>,
+    before: &Snapshot,
+    lines: &[Line],
+    group: &str,
+    now: i64,
+) -> Result<Snapshot, String> {
+    let sources = validate_sources(tx, &before.document_id, lines)?;
+    tx.execute(
+        "DELETE FROM document_items WHERE document_id=?1",
+        [&before.document_id],
+    )
+    .map_err(sql_error)?;
+    for (index, line) in lines.iter().enumerate() {
+        let block = insert_line(tx, &before.document_id, line, index, now)?;
+        let mut origins = HashSet::new();
+        if let Some(id) = sources.get(&line.key) {
+            origins.insert(id);
+        }
+        for key in line.source_keys.iter().flatten() {
+            origins.insert(sources.get(key).ok_or("INVALID_SOURCE")?);
+        }
+        for source in origins {
+            require_one(tx.execute("INSERT INTO content_block_relations(id,source_block_id,target_block_id,relation_type,operation_group_id,created_at) VALUES(?1,?2,?3,'transformed_from',?4,?5)",params![ids::new_id()?,source,block,group,now]))?;
+        }
+    }
+    require_one(tx.execute("UPDATE documents SET revision=revision+1,updated_at=max(updated_at,?1) WHERE id=?2 AND revision=?3 AND deleted_at IS NULL",params![now,before.document_id,before.revision]))?;
+    tx.execute(
+        "UPDATE works SET updated_at=max(updated_at,?1) WHERE id=?2",
+        params![now, before.work_id],
+    )
+    .map_err(sql_error)?;
+    get(tx, &before.project_id, &before.document_id)
 }
 pub(crate) fn save(
     db: &mut Connection,
@@ -431,44 +484,17 @@ pub(crate) fn save(
     if before.revision != request.expected_revision {
         return Err("REVISION_CONFLICT".into());
     }
-    let sources = blocks(&tx, &request.document_id)?;
-    for line in &request.lines {
-        if line
-            .source_keys
-            .as_ref()
-            .is_some_and(|keys| keys.iter().any(|k| !sources.contains_key(k)))
-        {
-            return Err("INVALID_SOURCE".into());
-        }
-    }
     let now = ids::now_ms();
     let group = ids::new_id()?;
-    tx.execute(
-        "DELETE FROM document_items WHERE document_id=?1",
-        [&request.document_id],
-    )
-    .map_err(sql_error)?;
-    for (index, line) in request.lines.iter().enumerate() {
-        let block = insert_line(&tx, &request.document_id, line, index, now)?;
-        let mut origins = HashSet::new();
-        if let Some(id) = sources.get(&line.key) {
-            origins.insert(id);
-        }
-        for key in line.source_keys.iter().flatten() {
-            origins.insert(sources.get(key).ok_or("INVALID_SOURCE")?);
-        }
-        for source in origins {
-            require_one(tx.execute("INSERT INTO content_block_relations(id,source_block_id,target_block_id,relation_type,operation_group_id,created_at) VALUES(?1,?2,?3,'transformed_from',?4,?5)",params![ids::new_id()?,source,block,group,now]))?;
-        }
-    }
-    require_one(tx.execute("UPDATE documents SET revision=revision+1,updated_at=max(updated_at,?1) WHERE id=?2 AND revision=?3 AND deleted_at IS NULL",params![now,request.document_id,request.expected_revision]))?;
-    tx.execute(
-        "UPDATE works SET updated_at=max(updated_at,?1) WHERE id=?2",
-        params![now, request.work_id],
-    )
-    .map_err(sql_error)?;
-    let after = get(&tx, project, &request.document_id)?;
-    capture(&tx, &after, command.transaction(), now)?;
+    let after = replace(&tx, &before, &request.lines, &group, now)?;
+    crate::creative_recovery::retire(
+        &tx,
+        project,
+        actor,
+        &crate::creative_recovery::Current::Screenplay(before.clone()),
+        now,
+    )?;
+    capture(&tx, &after, command.transaction(), now, "manual")?;
     let receipt = request.receipt();
     command.commit(
         tx,

@@ -39,3 +39,11 @@ it('requires explicit copy-on-write and verifies its new ownership receipt',asyn
  await expect(session.save('不可直接写引用')).rejects.toThrow('READ_ONLY');expect(requests).toHaveLength(0)
  const result=await session.save('我的副本',true);expect(result.reference).toBe(false);expect(requests[0].copyOnWrite).toBe(true)
 })
+it('stages before committing, checks a lost commit before staging changed text, and releases drafts',async()=>{
+ const order:string[]=[];let lost:Edit|undefined
+ const host:VariantHost={async stage(request){order.push('stage:'+request.text)},async clear(){order.push('clear')},async save(request){order.push('save:'+request.text);if(!lost){lost=request;throw Error('lost')}return saved(request)},async check(request){order.push('check:'+request.text);return saved(request)}}
+ let number=0;const session=new VariantSession(initial,host,()=>`command-${++number}`)
+ await expect(session.save('已提交稿')).rejects.toThrow('lost')
+ await session.checkpoint('后来改稿');expect(session.current.revision).toBe(2);expect(order).toEqual(['stage:已提交稿','save:已提交稿','check:已提交稿','stage:后来改稿'])
+ await session.releaseDraft();expect(order.at(-1)).toBe('clear');expect(await session.checkpoint('关闭后不可重建')).toBe(false)
+})

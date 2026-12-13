@@ -103,7 +103,7 @@ impl<'a> Command<'a> {
         &self.transaction
     }
 
-    pub(crate) fn replay(&self, tx: &Transaction<'_>) -> Result<Option<Value>, String> {
+    pub(crate) fn replay(&self, tx: &Connection) -> Result<Option<Value>, String> {
         self.replay_bound(tx, None)
     }
 
@@ -281,10 +281,27 @@ impl<'a> Command<'a> {
         now: i64,
         effect: Effect,
     ) -> Result<(), String> {
+        self.start_variant(&tx, variant, now)?;
+        self.finish_variant(tx, variant, now, effect)
+    }
+    pub(crate) fn start_variant(
+        &self,
+        tx: &Transaction<'_>,
+        variant: &str,
+        now: i64,
+    ) -> Result<(), String> {
         require_one(tx.execute("INSERT INTO edit_sessions(id,environment_id,project_id,editor_type,variant_id,started_at,last_activity_at)
           SELECT ?1,?2,?3,v.editor_type,v.id,?4,?4 FROM content_variants v JOIN story_nodes n ON n.id=v.node_id JOIN works w ON w.id=n.work_id
           WHERE v.id=?5 AND w.project_id=?3 AND v.deleted_at IS NULL AND n.deleted_at IS NULL AND w.deleted_at IS NULL AND w.archived_at IS NULL",
-          params![self.session,ENVIRONMENT,self.project,now,variant]))?;
+          params![self.session,ENVIRONMENT,self.project,now,variant]))
+    }
+    pub(crate) fn finish_variant(
+        self,
+        tx: Transaction<'_>,
+        variant: &str,
+        now: i64,
+        effect: Effect,
+    ) -> Result<(), String> {
         self.record_target(&tx, "content_variant", variant, now, effect, &[])?;
         tx.commit().map_err(|_| "MIGRATION_COMMIT_UNKNOWN".into())
     }
@@ -350,7 +367,7 @@ impl<'a> Command<'a> {
                 inverse.to_string(),
                 self.id,
                 now,
-                if self.kind == "checkpoint.stage" {
+                if self.kind.ends_with("checkpoint.stage") {
                     "system"
                 } else {
                     "user"
@@ -640,4 +657,14 @@ mod tests {
         assert_eq!(forward["insert"], "🙃好");
         assert_eq!(inverse["insert"], "🙂");
     }
+}
+
+pub(crate) fn linked_history_transaction(
+    db: &Connection,
+    project: &str,
+    kind: &str,
+    target: &str,
+    transaction: &str,
+) -> Result<bool, String> {
+    db.query_row("SELECT EXISTS(SELECT 1 FROM edit_operations o JOIN command_receipts r ON r.operation_id=o.id AND r.command_id=o.command_id AND r.session_id=o.session_id AND r.transaction_id=o.transaction_id AND r.operation_group_id=o.operation_group_id AND r.command_type=o.operation_type AND r.project_id=o.project_id AND r.environment_id=o.environment_id JOIN edit_sessions s ON s.id=o.session_id AND s.project_id=o.project_id AND s.environment_id=o.environment_id WHERE o.project_id=?1 AND o.environment_id='development' AND o.target_type=?2 AND o.target_id=?3 AND o.transaction_id=?4 AND s.status='closed' AND ((?2='document' AND s.document_id=?3) OR(?2='content_variant' AND s.variant_id=?3)))",params![project,kind,target,transaction],|r|r.get(0)).map_err(sql_error)
 }

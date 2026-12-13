@@ -21,36 +21,49 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
   const [versions,setVersions]=useState<Version[]>()
   const [preview,setPreview]=useState<Version>()
   const [form,setForm]=useState<{mode:Create['mode'];name:string;relation:Create['relationType']}>()
-  const [leave,setLeave]=useState<{run:()=>void;discard:boolean}>()
+  const [leave,setLeave]=useState<{run:()=>void|Promise<void>;discard:boolean}>()
   const pendingOperation=useRef<{fingerprint:string;command:string} | undefined>(undefined)
   const pendingMutation=useRef<(()=>Promise<void>) | undefined>(undefined)
   const composing=useRef(false)
+  const operationActive=useRef(false)
   const lastClose=useRef(closeRequest)
+  const touchedDraft=useRef(false)
+  const [checkpoint,setCheckpoint]=useState('')
   const selected=catalog.nodes.find(n=>n.id===nodeId)
   const current=session?.current
   const dirty=!!session?.dirty(text) || copy
   function install(v:Variant|undefined) {
-    pendingOperation.current=undefined;pendingMutation.current=undefined
+    pendingOperation.current=undefined;pendingMutation.current=undefined;touchedDraft.current=false;setCheckpoint('')
     setSession(v ? new VariantSession(v,variantNative,()=>crypto.randomUUID()) : undefined)
     setText(v?.text ?? '');setCopy(false);setVersions(undefined);setPreview(undefined);setError('')
   }
-  function guard(run:()=>void) {
-    if (busy || composing.current) {setError('请先完成输入或当前保存。');return}
-    if (dirty || form || pendingOperation.current) {setLeave({run,discard:false});return}
-    run()
+  function guard(continuation:()=>void|Promise<void>) {
+    if (busy || operationActive.current || composing.current) {setError('请先完成输入或当前保存。');return}
+    if (dirty || form || pendingOperation.current) {setLeave({run:continuation,discard:false});return}
+    void run(async()=>{await session?.releaseDraft();await continuation()})
   }
   useEffect(()=>{
     if (lastClose.current!==closeRequest) {lastClose.current=closeRequest;guard(onClose)}
   },[closeRequest])
+  useEffect(()=>{
+    if(!session||busy||composing.current||(!session.dirty(text)&&!copy&&!touchedDraft.current))return
+    let alive=true
+    const timer=window.setTimeout(()=>{void session.checkpoint(text,copy).then(staged=>{
+      if(alive&&staged){touchedDraft.current=true;setCheckpoint(session.dirty(text)||copy?'恢复草稿已暂存':'')}
+    },()=>{if(alive)setCheckpoint('恢复草稿未能暂存，请保留输入并重试保存。')})},600)
+    return()=>{alive=false;window.clearTimeout(timer)}
+  },[session,text,copy,busy])
   async function run(action:()=>Promise<void>) {
-    if (busy || composing.current) return
+    if (operationActive.current || composing.current) return
+    operationActive.current=true
     setBusy(true);setError('')
     try {await action()} catch(reason) {
+      if(session?.released)setSession(new VariantSession(session.current,variantNative,()=>crypto.randomUUID()))
       const code=reason instanceof Error?reason.message:String(reason)
       if (['REVISION_CONFLICT','COMMAND_INVALID','VARIANT_UNSUPPORTED','READ_ONLY','TARGET_NOT_FOUND','COMMAND_PERMISSION_DENIED','IDEMPOTENCY_KEY_REUSED'].includes(code)) pendingOperation.current=undefined
       if (!pendingOperation.current) pendingMutation.current=undefined
       setError(explain(reason))
-    } finally {setBusy(false)}
+    } finally {operationActive.current=false;setBusy(false)}
   }
   async function refresh(id=current?.id) {
     const next=await variantNative.list(projectId,workId);setCatalog(next)
@@ -103,11 +116,11 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
     <div className="variant-content">
       <aside>
         <label>故事节点<select value={nodeId} disabled={busy} onChange={e=>{
-          const id=e.target.value;guard(()=>void run(async()=>{const next=await variantNative.list(projectId,workId);setCatalog(next);setNode(id);const node=next.nodes.find(n=>n.id===id);install(node?.variants.find(v=>v.isPrimary) ?? node?.variants[0]);setForm(undefined)}))
+          const id=e.target.value;guard(async()=>{const next=await variantNative.list(projectId,workId);setCatalog(next);setNode(id);const node=next.nodes.find(n=>n.id===id);install(node?.variants.find(v=>v.isPrimary) ?? node?.variants[0]);setForm(undefined)})
         }}>{catalog.nodes.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select></label>
         {!catalog.nodes.length && <p>当前作品没有可写正文的故事节点。请先在故事结构中建立节点。</p>}
         <div className="variant-list">{selected?.variants.map(v=><button key={v.id} aria-pressed={current?.id===v.id} disabled={busy}
-          onClick={()=>guard(()=>void run(async()=>install(await refresh(v.id))))}>{v.name}{v.isPrimary?' · 主正文':''}{v.reference?' · 引用':''}</button>)}</div>
+          onClick={()=>guard(async()=>install(await refresh(v.id)))}>{v.name}{v.isPrimary?' · 主正文':''}{v.reference?' · 引用':''}</button>)}</div>
         <button disabled={!selected || busy || dirty || !!form} onClick={()=>setForm({mode:'blank',name:'新变体',relation:null})}>新建变体</button>
         <button disabled={!current || busy || dirty || !!form} onClick={()=>setForm({mode:'copy',name:Array.from(current!.name).slice(0,90).join('')+' · 派生',relation:'derived_from'})}>复制为派生稿</button>
         <button disabled={!current || busy || dirty || !!form} onClick={()=>setForm({mode:'reference',name:Array.from(current!.name).slice(0,90).join('')+' · 引用',relation:'references'})}>新建引用稿</button>
@@ -129,7 +142,7 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
           </div>
           {current.reference && !copy && <p className="variant-reference">此稿引用另一份正文，当前只读。
             <button disabled={busy} onClick={()=>setCopy(true)}>复制后编辑</button></p>}
-          <textarea aria-label="变体正文" value={editorText(text)} readOnly={busy || !!pendingOperation.current || (current.reference&&!copy)} spellCheck={false}
+          <textarea aria-label="变体正文" value={editorText(text)} readOnly={busy || !!form || !!pendingOperation.current || (current.reference&&!copy)} spellCheck={false}
             onCompositionStart={()=>{composing.current=true}} onCompositionEnd={()=>{composing.current=false}}
             onChange={e=>{const value=e.currentTarget.value;setText(before=>applyEditorChange(before,value))}}/>
           {versions && <div className="variant-history"><h3>正文历史</h3>{versions.map(v=><button key={v.id} disabled={busy} onClick={()=>setPreview(v)}>第 {v.number} 次记录 · {historyLabels[v.kind] ?? '历史记录'}</button>)}
@@ -145,12 +158,12 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
       </main>
     </div>
     {error && <p className="variant-error" role="alert">{error}{pendingMutation.current && <button disabled={busy} onClick={()=>void run(pendingMutation.current!)}>重试未确认操作</button>}</p>}
-    <footer><span>{busy?'正在处理…':session?.pending?'保存结果尚待确认':dirty?'有未保存改动':'已保存'}</span></footer>
+    <footer><span>{busy?'正在处理…':session?.pending?'保存结果尚待确认':dirty?'有未保存改动':'已保存'}</span><span>{checkpoint}</span></footer>
     {leave && <Dialog title="保留未保存变体" busy={busy} close={()=>setLeave(undefined)}>
       <p>{leave.discard?'确认放弃窗口中的未保存输入？未决写入可能已提交，重开时仍以磁盘记录为准。':'正文或新建名称还没有保存。请先保存、取消本次操作，或明确放弃。'}</p>
       <button disabled={busy} onClick={()=>setLeave(undefined)}>继续编辑</button>
-      {leave.discard ? <button disabled={busy || composing.current} onClick={()=>{const action=leave.run;setLeave(undefined);setForm(undefined);action()}}>确认放弃并继续</button> : <>
-        <button disabled={busy || !!form || !!pendingOperation.current} onClick={()=>void run(async()=>{await save();const action=leave.run;setLeave(undefined);action()})}>保存并继续</button>
+      {leave.discard ? <button disabled={busy || composing.current} onClick={()=>{const action=leave.run;void run(async()=>{await session?.releaseDraft();setLeave(undefined);setForm(undefined);await action()})}}>确认放弃并继续</button> : <>
+        <button disabled={busy || !!form || !!pendingOperation.current} onClick={()=>void run(async()=>{await save();await session?.releaseDraft();const action=leave.run;setLeave(undefined);await action()})}>保存并继续</button>
         <button disabled={busy} onClick={()=>setLeave({...leave,discard:true})}>放弃修改…</button>
       </>}
     </Dialog>}

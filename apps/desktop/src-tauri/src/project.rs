@@ -68,6 +68,41 @@ pub struct ProjectView {
     pub works: Vec<Work>,
     pub scripts: Vec<crate::documents::Entry>,
     pub drafts: Vec<crate::checkpoints::Draft>,
+    #[serde(rename = "creativeDrafts")]
+    pub creative_drafts: Vec<crate::creative_recovery::Draft>,
+}
+
+/// One read transaction projects the catalog, both editors and recovery slots.
+/// The caller supplies the native binding (or a test-only synthetic summary).
+pub(crate) fn project_view(
+    db: &Connection,
+    summary: Summary,
+    actor: &str,
+) -> Result<ProjectView, String> {
+    let project = &summary.id;
+    let tx = db.unchecked_transaction().map_err(save::sql_error)?;
+    let catalog = crate::documents::list(&tx, project)?;
+    let scripts: Vec<_> = catalog
+        .into_iter()
+        .filter(|d| d.kind == "screenplay")
+        .collect();
+    for entry in &scripts {
+        crate::screenplay::get(&tx, project, &entry.document_id)?;
+    }
+    let works = manuscripts::list(&tx, project)?;
+    let mut drafts = Vec::new();
+    for work in &works {
+        drafts.extend(crate::checkpoints::pending(&tx, project, actor, work)?);
+    }
+    let creative_drafts = crate::creative_recovery::pending(&tx, project, actor)?;
+    tx.commit().map_err(save::sql_error)?;
+    Ok(ProjectView {
+        summary,
+        works,
+        scripts,
+        drafts,
+        creative_drafts,
+    })
 }
 
 pub struct Project {
@@ -319,32 +354,9 @@ impl Project {
 
     pub fn view(&self) -> Result<ProjectView, String> {
         self.verify()?;
-        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
-        let catalog = crate::documents::list(&tx, self.id())?;
-        let scripts: Vec<_> = catalog
-            .into_iter()
-            .filter(|d| d.kind == "screenplay")
-            .collect();
-        for entry in &scripts {
-            crate::screenplay::get(&tx, self.id(), &entry.document_id)?;
-        }
-        let works = manuscripts::list(&tx, self.id())?;
-        let mut drafts = Vec::new();
-        for work in &works {
-            drafts.extend(crate::checkpoints::pending(
-                &tx,
-                self.id(),
-                &self.binding.actor,
-                work,
-            )?);
-        }
-        tx.commit().map_err(save::sql_error)?;
-        Ok(ProjectView {
-            summary: Summary::from(&self.binding),
-            works,
-            scripts,
-            drafts,
-        })
+        let view = project_view(&self.db, Summary::from(&self.binding), &self.binding.actor)?;
+        self.verify()?;
+        Ok(view)
     }
 
     pub(crate) fn current_work(&self, doc: &str) -> Result<Work, String> {
@@ -555,6 +567,68 @@ impl Project {
         self.verify()?;
         let result =
             crate::variants::primary(&mut self.db, &self.binding.id, &self.binding.actor, request)?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        Ok(result)
+    }
+}
+
+impl Project {
+    pub(crate) fn creative_drafts(&self) -> Result<Vec<crate::creative_recovery::Draft>, String> {
+        self.verify()?;
+        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let result = crate::creative_recovery::pending(&tx, self.id(), &self.binding.actor)?;
+        tx.commit().map_err(save::sql_error)?;
+        Ok(result)
+    }
+    pub(crate) fn stage_creative(
+        &mut self,
+        request: &crate::creative_recovery::Stage,
+    ) -> Result<(), String> {
+        self.verify()?;
+        crate::creative_recovery::stage(
+            &mut self.db,
+            &self.binding.id,
+            &self.binding.actor,
+            request,
+        )?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN".into())
+    }
+    pub(crate) fn resolve_creative(
+        &mut self,
+        request: &crate::creative_recovery::Resolve,
+    ) -> Result<ProjectView, String> {
+        self.verify()?;
+        crate::creative_recovery::resolve(
+            &mut self.db,
+            &self.binding.id,
+            &self.binding.actor,
+            request,
+        )?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        self.view()
+    }
+    pub(crate) fn script_history(
+        &self,
+        work: &str,
+        document: &str,
+    ) -> Result<Vec<crate::screenplay_history::Version>, String> {
+        self.verify()?;
+        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let result = crate::screenplay_history::list(&tx, self.id(), work, document)?;
+        tx.commit().map_err(save::sql_error)?;
+        Ok(result)
+    }
+    pub(crate) fn restore_script(
+        &mut self,
+        request: &crate::screenplay_history::Restore,
+    ) -> Result<crate::screenplay::Snapshot, String> {
+        self.verify()?;
+        let result = crate::screenplay_history::restore(
+            &mut self.db,
+            &self.binding.id,
+            &self.binding.actor,
+            request,
+        )?;
         self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
         Ok(result)
     }

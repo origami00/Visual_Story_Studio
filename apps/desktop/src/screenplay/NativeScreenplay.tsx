@@ -1,0 +1,58 @@
+import { useEffect, useRef, useState } from 'react'
+import { Dialog } from '../UI'
+import { explain } from '../native'
+import { ScreenplayStudio } from './ScreenplayStudio'
+import type { ScriptGuard } from './useScriptDraft'
+import type { ScriptSnapshot } from './session'
+import { screenplayHost, screenplayHistory, restoreScreenplay, type RestoreScript, type ScriptVersion } from './native'
+const labels:Record<string,string>={initial:'初稿',manual:'保存',pre_restore:'恢复前',post_restore:'恢复后'}
+export function NativeScreenplay({initial,closeRequest,onClose}:{initial:ScriptSnapshot;closeRequest:number;onClose:()=>void}){
+ const [current,setCurrent]=useState(initial)
+ const [lease,setLease]=useState(0)
+ const [guard,setGuard]=useState<ScriptGuard>({dirty:false,busy:false,pending:false,composing:false,revision:initial.revision})
+ const [versions,setVersions]=useState<ScriptVersion[]>([])
+ const [selected,select]=useState<ScriptVersion>()
+ const [show,setShow]=useState(false)
+ const [busy,setBusy]=useState(false)
+ const [error,setError]=useState('')
+ const pending=useRef<RestoreScript|undefined>(undefined)
+ const closeQueued=useRef(false)
+ const lastClose=useRef(closeRequest)
+ const [editorClose,requestEditorClose]=useState(0)
+ useEffect(()=>{
+  if(lastClose.current!==closeRequest){lastClose.current=closeRequest;closeQueued.current=true}
+  if(closeQueued.current&&!busy&&!pending.current){closeQueued.current=false;setShow(false);requestEditorClose(n=>n+1)}
+ },[closeRequest,busy])
+ async function openHistory(){
+  if(guard.dirty||guard.busy||guard.pending||guard.composing||busy)return
+  setShow(true);setBusy(true);setError('')
+  try{const rows=await screenplayHistory(current.projectId,current.workId,current.documentId);setVersions(rows);select(rows[0])}catch(reason){setError(explain(reason))}finally{setBusy(false)}
+ }
+ async function restore(){
+  if(!selected||busy)return
+  const request=pending.current??{projectId:current.projectId,workId:current.workId,documentId:current.documentId,expectedRevision:guard.revision,versionId:selected.id,commandId:crypto.randomUUID()}
+  pending.current=request;setBusy(true);setError('')
+  try{
+   const restored=await restoreScreenplay(request)
+   if(restored.kind!=='screenplay'||restored.projectId!==request.projectId||restored.workId!==request.workId||restored.documentId!==request.documentId||restored.revision!==request.expectedRevision+1)throw Error('INVALID_RECEIPT')
+   pending.current=undefined;setCurrent(restored);setLease(v=>v+1);setGuard({dirty:false,busy:false,pending:false,composing:false,revision:restored.revision});setShow(false)
+  }catch(reason){
+   const code=reason instanceof Error?reason.message:String(reason)
+   if(['REVISION_CONFLICT','COMMAND_PERMISSION_DENIED','COMMAND_INVALID','HISTORY_NOT_FOUND','HISTORY_INVALID','TARGET_NOT_FOUND'].includes(code))pending.current=undefined
+   setError(explain(reason))
+  }finally{setBusy(false)}
+ }
+ return <>
+  <div className="variant-header"><span>剧本文档 · {current.title}</span><span className="spacer"/>
+   <button disabled={guard.dirty||guard.busy||guard.pending||guard.composing||busy} onClick={()=>void openHistory()}>剧本历史</button></div>
+  <ScreenplayStudio key={lease} initial={current} host={screenplayHost} autoSaveMs={1200} onGuardChange={setGuard} closeRequest={editorClose}
+   onClose={()=>{if(busy||pending.current)closeQueued.current=true;else onClose()}}/>
+  {show&&<Dialog title="剧本历史" busy={busy||!!pending.current} error={error} close={()=>{if(!pending.current)setShow(false)}}>
+   <div className="variant-history">{versions.map(version=><button key={version.id} disabled={busy||!!pending.current} aria-pressed={selected?.id===version.id} onClick={()=>select(version)}>第 {version.number} 次记录 · {labels[version.kind]??'历史记录'}</button>)}</div>
+   {selected&&<><pre className="creative-recovery-preview">{selected.snapshot.lines.map(line=>line.text).join('\n\n')||'（空白剧本）'}</pre>
+    <p>将恢复整个剧本的元素和顺序，追加恢复前后记录，保留当前稿件和后续历史。</p>
+    <div className="actions"><button disabled={busy||!!pending.current} onClick={()=>setShow(false)}>返回剧本</button><button disabled={busy} className="primary" onClick={()=>void restore()}>{pending.current?'重试未确认恢复':'追加恢复此剧本'}</button></div>
+   </>}
+  </Dialog>}
+ </>
+}

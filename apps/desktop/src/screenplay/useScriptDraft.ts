@@ -164,6 +164,20 @@ export function useScriptDraft(session: ScriptSession, original: Elements) {
     }
   }, [composing, history, session])
 
+  const [checkpoint,reportCheckpoint]=useState('')
+  const [checkpointVersion,bumpCheckpoint]=useState(0)
+  const touchedDraft=useRef(false)
+  useEffect(()=>{
+    if(ime||saving||(!session.isDirty(frame.lines)&&!touchedDraft.current))return
+    const submitted=frame.lines
+    const timer=window.setTimeout(()=>{
+      void session.checkpoint(submitted).then(staged=>{
+        if(!alive.current||current.current.lines!==submitted)return
+        if(staged){bumpCheckpoint(v=>v+1);touchedDraft.current=true;reportCheckpoint(session.isDirty(submitted)?'恢复草稿已暂存':'')}
+      },()=>{if(alive.current&&current.current.lines===submitted)reportCheckpoint('恢复草稿未能暂存，请保留输入并重试保存。')})
+    },600)
+    return()=>window.clearTimeout(timer)
+  },[frame.lines,ime,saving,session])
   const dirty = session.isDirty(frame.lines)
   const guard: ScriptGuard = {
     dirty, composing: ime, busy: saving, pending: session.pending, revision: session.revision,
@@ -179,7 +193,7 @@ export function useScriptDraft(session: ScriptSession, original: Elements) {
     return () => window.removeEventListener('beforeunload', protect)
   }, [composing, session])
 
-  return { frame, focus, history, guard, failure, message, notify, composing,
+  return { frame, focus, history, guard, failure, message, checkpoint, checkpointVersion, notify, composing,
     input, select, jump, restoreFocus, structural, changeDetails, reorder, append, step, save,
     startComposition, endComposition }
 }

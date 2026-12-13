@@ -1,3 +1,4 @@
+import { creativeNative } from '../creativeRecovery'
 import { invoke } from '@tauri-apps/api/core'
 export interface Variant {
   id:string;nodeId:string;workId:string;projectId:string;name:string;revision:number;nodeRevision:number;
@@ -19,8 +20,10 @@ export interface Primary {
   projectId:string;workId:string;nodeId:string;variantId:string;expectedRevision:number;expectedNodeRevision:number;
   previousPrimaryId:string|null;expectedPreviousRevision:number|null;commandId:string
 }
-export interface VariantHost {save(request:Edit):Promise<Variant>;check(request:Edit):Promise<Variant|null>}
+export interface VariantHost {save(request:Edit):Promise<Variant>;check(request:Edit):Promise<Variant|null>;stage?(request:Edit):Promise<void>;clear?(current:Variant):Promise<void>}
 export const variantNative = {
+  stage:(request:Edit)=>creativeNative.stage(request.projectId,{kind:'variant',workId:request.workId,nodeId:request.nodeId,variantId:request.variantId,expectedRevision:request.expectedRevision,expectedBlockRevision:request.expectedBlockRevision,text:request.text,copyOnWrite:request.copyOnWrite},request.commandId),
+  clear:(current:Variant)=>creativeNative.clear(current.projectId,'content_variant',current.id,current.revision),
   list:(projectId:string,workId:string)=>invoke<Catalog>('list_variants',{projectId,workId}),
   create:(request:Create)=>invoke<Variant>('create_variant',{request}),
   save:(request:Edit)=>invoke<Variant>('save_variant',{request}),

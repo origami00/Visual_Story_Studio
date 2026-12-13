@@ -19,7 +19,7 @@ pub(crate) fn migrate_and_connect(root: &Path, path: &Path, project: &str) -> Co
     connect(path)
 }
 
-pub(crate) fn migrated_memory() -> Connection {
+pub(crate) fn migrated_memory() -> (Connection, String) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("data/project.sqlite3");
     std::fs::create_dir(temp.path().join("data")).unwrap();
@@ -35,7 +35,7 @@ pub(crate) fn migrated_memory() -> Connection {
         "PRAGMA foreign_keys=ON;PRAGMA recursive_triggers=ON;PRAGMA trusted_schema=OFF;",
     )
     .unwrap();
-    db
+    (db, seed)
 }
 
 fn connect(path: &Path) -> Connection {
@@ -61,6 +61,15 @@ fn invoke(
         "open_recent" => &args["id"],
         "character_commit"
         | "worldbook_commit"
+        | "stage_creative_draft"
+        | "resolve_creative_draft"
+        | "restore_screenplay"
+        | "save_screenplay"
+        | "check_screenplay_save"
+        | "save_variant"
+        | "create_variant"
+        | "check_variant_save"
+        | "set_primary_variant"
         | "stage_checkpoint"
         | "save_document"
         | "mutate_timeline_graph"
@@ -71,18 +80,91 @@ fn invoke(
         return Err("TARGET_NOT_FOUND".into());
     }
     let document = args["documentId"].as_str().unwrap_or_default();
+    let work_id = args["workId"].as_str().unwrap_or_default();
+    let view = |db: &Connection| -> Result<Value, String> {
+        let summary = crate::project::Summary {
+            id: project.to_owned(),
+            title: "合成事件项目".into(),
+            path: "Synthetic".into(),
+        };
+        Ok(json!(crate::project::project_view(db, summary, actor)?))
+    };
+    macro_rules! decode {
+        () => {
+            &serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?
+        };
+    }
     match cmd {
-        "open_recent" | "refresh_project" => {
-            let works = manuscripts::list(db, project)?;
-            let mut drafts = vec![];
-            for w in &works {
-                drafts.extend(checkpoints::pending(db, project, actor, w)?)
-            }
-            let mut project = summary;
-            project["works"] = json!(works);
-            project["drafts"] = json!(drafts);
-            Ok(project)
+        "open_recent" | "refresh_project" => view(db),
+        "open_screenplay" => Ok(json!(crate::screenplay::get(db, project, document)?)),
+        "create_screenplay" => Ok(json!(crate::screenplay::create(
+            db,
+            project,
+            actor,
+            work_id,
+            args["title"].as_str().ok_or("COMMAND_INVALID")?,
+            args["commandId"].as_str().ok_or("COMMAND_INVALID")?
+        )?)),
+        "save_screenplay" => {
+            let input: &crate::screenplay::Request = decode!();
+            crate::screenplay::save(db, project, actor, input)?;
+            Ok(json!(
+                crate::screenplay::check(db, project, actor, input)?
+                    .ok_or("MIGRATION_COMMIT_UNKNOWN")?
+            ))
         }
+        "check_screenplay_save" => Ok(json!(crate::screenplay::check(
+            db,
+            project,
+            actor,
+            decode!()
+        )?)),
+        "screenplay_history" => Ok(json!(crate::screenplay_history::list(
+            db, project, work_id, document
+        )?)),
+        "restore_screenplay" => Ok(json!(crate::screenplay_history::restore(
+            db,
+            project,
+            actor,
+            decode!()
+        )?)),
+        "list_creative_drafts" => Ok(json!(crate::creative_recovery::pending(
+            db, project, actor
+        )?)),
+        "stage_creative_draft" => {
+            crate::creative_recovery::stage(db, project, actor, decode!())?;
+            Ok(Value::Null)
+        }
+        "resolve_creative_draft" => {
+            crate::creative_recovery::resolve(db, project, actor, decode!())?;
+            view(db)
+        }
+        "list_variants" => Ok(json!(crate::variants::list(db, project, work_id)?)),
+        "variant_history" => Ok(json!(crate::variants::history(
+            db,
+            project,
+            work_id,
+            args["variantId"].as_str().ok_or("COMMAND_INVALID")?
+        )?)),
+        "create_variant" => Ok(json!(crate::variants::create(
+            db,
+            project,
+            actor,
+            decode!()
+        )?)),
+        "save_variant" => Ok(json!(crate::variants::save(db, project, actor, decode!())?)),
+        "check_variant_save" => Ok(json!(crate::variants::check(
+            db,
+            project,
+            actor,
+            decode!()
+        )?)),
+        "set_primary_variant" => Ok(json!(crate::variants::primary(
+            db,
+            project,
+            actor,
+            decode!()
+        )?)),
         "undo_candidate" => {
             let work = manuscripts::get(db, project, document)?;
             Ok(json!(structure_undo::candidate(db, project, &work)?))

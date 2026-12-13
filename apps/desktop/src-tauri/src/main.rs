@@ -17,6 +17,7 @@ mod chapters;
 mod characters;
 mod checkpoints;
 mod copy_text;
+mod creative_recovery;
 mod documents;
 mod events;
 #[cfg(windows)]
@@ -35,6 +36,7 @@ mod project;
 mod project_tests;
 mod save;
 mod screenplay;
+mod screenplay_history;
 mod snapshots;
 mod structure_undo;
 #[cfg(test)]
@@ -125,6 +127,11 @@ fn run() -> tauri::Result<()> {
             host::timelines::mutate_timeline_graph,
             host::events::read_event_graph,
             host::events::mutate_event_graph,
+            host::list_creative_drafts,
+            host::stage_creative_draft,
+            host::resolve_creative_draft,
+            host::screenplay_history,
+            host::restore_screenplay,
             host::list_variants,
             host::variant_history,
             host::create_variant,

@@ -3,14 +3,8 @@ fn id() -> String {
     ids::new_id().unwrap()
 }
 fn fixture() -> (Connection, String, String, Work) {
-    let mut db = crate::studio_tests::migrated_memory();
-    let project = id();
+    let (mut db, project) = crate::studio_tests::migrated_memory();
     let actor = id();
-    db.execute(
-        "INSERT INTO projects(id,name,created_at,updated_at) VALUES(?1,'合成项目',1,1)",
-        [&project],
-    )
-    .unwrap();
     let work = crate::save::create_work(&mut db, &project, &actor, "合成小说", &id()).unwrap();
     (db, project, actor, work)
 }

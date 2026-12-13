@@ -268,7 +268,8 @@ impl Project {
         }
         let work = current.read_work(&tx, project)?;
         if matches!(change, Change::Archive(true))
-            && !checkpoints::pending(&tx, project, actor, &work)?.is_empty()
+            && (!checkpoints::pending(&tx, project, actor, &work)?.is_empty()
+                || crate::creative_recovery::has_work_drafts(&tx, project, work_id)?)
         {
             return Err("请先处理这部作品待恢复的草稿，再归档。".into());
         }

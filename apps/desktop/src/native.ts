@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import type { CreativeDraft } from './creativeRecovery'
 import { measuredInvoke, type RecoveryDraft } from './historyApi'
 
 export interface ProjectSummary {
@@ -38,6 +39,7 @@ export interface Project extends ProjectSummary {
   works: Work[]
   scripts?: {documentId:string;workId:string;title:string;kind:'screenplay'}[]
   drafts?: RecoveryDraft[]
+  creativeDrafts?: CreativeDraft[]
 }
 export interface UpgradeInfo {
   token: string; title: string; path: string; from: number; to: number; bytes: number
@@ -54,6 +56,9 @@ export interface Choice { selection: string; name: string; path: string }
 
 const explanations: Record<string, string> = {
   WORK_UPDATED_CONFLICT: '作品信息已变更，请重新载入作品中心后再试。',
+  RECOVERY_INVALID: '恢复缓冲完整性校验失败，原记录已保留。请备份完整项目目录。',
+  RECOVERY_PENDING: '请先处理此目标已有的恢复草稿，再继续编辑。',
+  RECOVERY_NOT_FOUND: '这份恢复草稿已处理或不可用，请重新打开项目核对。',
   VARIANT_UNSUPPORTED: '当前正文变体包含无法完整读取的结构，已停止写入。请保留原项目。',
   READ_ONLY: '此稿是只读引用，请先选择复制后编辑。',
   INVALID_RECEIPT: '保存回执与当前变体不匹配，请保留输入并重试。',
