@@ -436,12 +436,15 @@ pub(crate) async fn workspace_open_slots(
     app: AppHandle,
     desktop: State<'_, Desktop>,
     windows: State<'_, WorkspaceWindows>,
-    project_id: String,
-    specs: Vec<Spec>,
-    replace: bool,
-    light: bool,
+    request: OpenSlots,
 ) -> Result<(), String> {
     owner(&window)?;
+    let OpenSlots {
+        project_id,
+        specs,
+        replace,
+        light,
+    } = request;
     if specs.is_empty()
         || specs.len() > MAX_SLOTS
         || specs
@@ -534,6 +537,15 @@ pub(crate) async fn workspace_open_slots(
         let _ = last.set_focus();
     }
     Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct OpenSlots {
+    project_id: String,
+    specs: Vec<Spec>,
+    replace: bool,
+    light: bool,
 }
 
 #[tauri::command]

@@ -20,7 +20,7 @@ export function isAuxiliaryWindow() {
 
 export const windowsApi = {
   open: (projectId:string,specs:Spec[],replace:boolean,light:boolean) =>
-    invoke<void>('workspace_open_slots',{projectId,specs,replace,light}),
+    invoke<void>('workspace_open_slots',{request:{projectId,specs,replace,light}}),
   list: (projectId:string) => invoke<Spec[]>('workspace_list_slots',{projectId}),
   reveal: (projectId:string) => invoke<void>('workspace_reveal_slots',{projectId}),
   read: () => invoke<Pane>('workspace_read_slot'),
