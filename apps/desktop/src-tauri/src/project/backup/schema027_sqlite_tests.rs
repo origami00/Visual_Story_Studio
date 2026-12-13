@@ -103,7 +103,7 @@ fn sqlite_snapshot_and_exclusive_restore_keep_cross_domain_rows_from_one_read_tr
     project_workspaces::commit(&mut source, &project, &actor, &from_value(json!({
         "projectId":project,"documentId":doc,"expectedSnapshot":prior_workspace,"commandId":id(),
         "edit":{"kind":"create","name":"备份试验","description":"合成布局",
-                "preset":{"name":"单窗","profile":"single","geometry":{"tree":{"id":"editor","kind":"script"}}}}
+                "preset":{"name":"单窗","profile":"single","geometry":{"tree":{"id":"script","kind":"script"}}}}
     })).unwrap()).unwrap();
     let mut picker = Picker::default();
     let asset_source = picker.choose().unwrap();

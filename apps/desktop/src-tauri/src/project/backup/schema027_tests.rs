@@ -97,7 +97,7 @@ fn restores_schema027_cross_domain_snapshot_without_adopting_the_copy() {
                 json!({"kind":"create","name":"海湾校稿","description":"对照两个作品",
                       "preset":{"name":"双窗","profile":"adaptive","geometry":{
                          "tree":{"id":"split","axis":"x","ratio":0.42,"first":{"id":"ref","kind":"preview"},
-                                 "second":{"id":"editor","kind":"script"}},
+                                 "second":{"id":"script","kind":"script"}},
                          "slots":[{"role":"navigator","target":{"workId":next.id,
                                    "documentId":next.document_id,"chapterId":next.chapters[0].id}}]
                       }}})
@@ -113,7 +113,7 @@ fn restores_schema027_cross_domain_snapshot_without_adopting_the_copy() {
                 &original,
                 &add_layout_command,
                 json!({"kind":"add","id":workspace_id,"preset":{"name":"单窗","profile":"single",
-                       "geometry":{"tree":{"id":"editor","kind":"script"}}}})
+                       "geometry":{"tree":{"id":"script","kind":"script"}}}})
             ))
             .unwrap()
     );
