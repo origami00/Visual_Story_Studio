@@ -11,6 +11,7 @@ compile_error!(
 mod annotations;
 mod asset_library;
 mod binding;
+mod boards;
 mod bootstrap;
 mod chapter_cut;
 mod chapter_store;
@@ -98,6 +99,8 @@ fn run() -> tauri::Result<()> {
         .manage(host::export::Jobs::default())
         .on_window_event(exit_guard::on_window_event)
         .invoke_handler(tauri::generate_handler![
+            host::boards::read_visual_boards,
+            host::boards::save_visual_board,
             host::asset_library::read_asset_library,
             host::asset_library::list_asset_recovery_candidates,
             host::asset_library::select_asset_recovery_candidate,

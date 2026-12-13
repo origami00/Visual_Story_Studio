@@ -83,6 +83,7 @@ fn invoke(
         | "set_primary_variant"
         | "stage_checkpoint"
         | "save_document"
+        | "save_visual_board"
         | "mutate_character_arcs"
         | "mutate_curves"
         | "mutate_timeline_graph"
@@ -265,6 +266,8 @@ fn invoke(
             )?))
         }
         "read_character_arcs" => Ok(json!(crate::character_arcs::read(db, project, work_id)?)),
+        "read_visual_boards" => Ok(json!(crate::boards::read(db, project, work_id)?)),
+        "save_visual_board" => Ok(json!(crate::boards::save(db, project, actor,decode!())?)),
         "mutate_character_arcs" => Ok(json!(crate::character_arcs::mutate(db, actor, decode!())?)),
         "read_curves" => Ok(json!(crate::curves::read(db, project, document, work_id)?)),
         "mutate_curves" => Ok(json!(crate::curves::mutate(

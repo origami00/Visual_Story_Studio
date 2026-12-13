@@ -5,6 +5,7 @@ mod annotations;
 mod asset_library;
 #[cfg(windows)]
 pub(crate) mod backup;
+mod boards;
 mod character_arcs;
 mod characters;
 mod curves;

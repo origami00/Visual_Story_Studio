@@ -10,9 +10,12 @@ import assert from 'node:assert/strict'
 
 const root=fileURLToPath(new URL('../',import.meta.url))
 const edge='C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
-function startService() {
+export function chromiumExecutable() {
+  return process.env.CHROMIUM_PATH || process.env.VSS_EDGE_PATH || (existsSync(edge) ? edge : undefined)
+}
+export function startService(testName='studio_tests::chromium_transport') {
   const child=spawn('cargo',['test','--locked','--manifest-path','src-tauri/Cargo.toml',
-    'studio_tests::chromium_transport','--','--ignored','--nocapture','--exact'],{cwd:root,stdio:['pipe','pipe','inherit']})
+    testName,'--','--ignored','--nocapture','--exact'],{cwd:root,stdio:['pipe','pipe','inherit']})
   const requests=new Map()
   let next=1
   let ready
@@ -85,8 +88,7 @@ export async function runStudio(test) {
       server:{host:'127.0.0.1',port:0,hmr:false,watch:null}})
     await server.listen()
     const url='http://127.0.0.1:'+server.httpServer.address().port+'/'
-    browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||
-      process.env.VSS_EDGE_PATH||(existsSync(edge)?edge:undefined)})
+    browser=await chromium.launch({headless:true,executablePath:chromiumExecutable()})
     const page=await browser.newPage({viewport:{width:1216,height:764}})
     page.setDefaultTimeout(8000)
     page.on('pageerror',err=>errors.push(err.message))

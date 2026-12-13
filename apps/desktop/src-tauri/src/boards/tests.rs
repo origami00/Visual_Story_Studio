@@ -1,0 +1,274 @@
+use super::*;
+use crate::{bootstrap, manuscripts::Work};
+use rusqlite::OpenFlags;
+use serde_json::Value;
+use std::io::{self, BufRead, Write};
+
+fn id() -> String {
+    ids::new_id().unwrap()
+}
+struct Fixture {
+    root: tempfile::TempDir,
+    db: Connection,
+    project: String,
+    actor: String,
+    work: Work,
+    node: String,
+    asset: String,
+    version: String,
+}
+impl Fixture {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("boards.sqlite");
+        let project = id();
+        let actor = id();
+        bootstrap::initialize(root.path(), &path, &project, "合成分镜").unwrap();
+        let mut db = crate::studio_tests::migrate_and_connect(root.path(), &path, &project);
+        for (table, ddl) in [
+            (
+                "asset_library_items",
+                include_str!(
+                    "../../../../../crates/migration-runner/database/migrations/016_asset_library.sql"
+                ),
+            ),
+            (
+                "visual_boards",
+                include_str!(
+                    "../../../../../crates/migration-runner/database/migrations/018_visual_boards.sql"
+                ),
+            ),
+        ] {
+            let exists = db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?)",
+                    [table],
+                    |r| r.get::<_, bool>(0),
+                )
+                .unwrap();
+            if !exists {
+                db.execute_batch(ddl).unwrap()
+            }
+        }
+        let work = crate::save::create_work(&mut db, &project, &actor, "合成山行", &id()).unwrap();
+        let template = id();
+        let level = id();
+        let node = id();
+        let asset = id();
+        let version = id();
+        db.execute("INSERT INTO structure_templates(id,project_id,name,created_at,updated_at) VALUES(?,?,'合成模板',1,1)",params![template,project]).unwrap();
+        db.execute("INSERT INTO structure_levels(id,template_id,level_index,level_name,created_at,updated_at) VALUES(?,?,0,'场',1,1)",params![level,template]).unwrap();
+        db.execute(
+            "UPDATE works SET structure_template_id=? WHERE id=?",
+            params![template, work.id],
+        )
+        .unwrap();
+        db.execute("INSERT INTO story_nodes(id,work_id,template_id,level_id,title,created_at,updated_at) VALUES(?,?,?,?,'抵达山顶',1,1)",params![node,work.id,template,level]).unwrap();
+        db.execute("INSERT INTO assets(id,project_id,asset_type,file_name,relative_path,mime_type,file_size,hash,availability_status,created_at,updated_at)
+            VALUES(?,?,'image','山色.png','assets/fixture.png','image/png',68,?,'available',1,1)",params![asset,project,"1".repeat(64)]).unwrap();
+        db.execute("INSERT INTO asset_library_items(asset_id,project_id,title,created_at,updated_at) VALUES(?,?,'山色',1,1)",params![asset,project]).unwrap();
+        db.execute("INSERT INTO asset_library_versions(id,asset_id,project_id,file_asset_id,version_no,source_name,width,height,created_at)
+            VALUES(?,?,?,?,1,'山色.png',1,1,1)",params![version,asset,project,asset]).unwrap();
+        Self {
+            root,
+            db,
+            project,
+            actor,
+            work,
+            node,
+            asset,
+            version,
+        }
+    }
+    fn reopen(&mut self) {
+        self.db = Connection::open_with_flags(
+            self.root.path().join("boards.sqlite"),
+            OpenFlags::SQLITE_OPEN_READ_WRITE,
+        )
+        .unwrap();
+        self.db
+            .execute_batch(
+                "PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA recursive_triggers=ON",
+            )
+            .unwrap()
+    }
+    fn request(&self) -> Request {
+        let card = |i: i32| Card {
+            id: id(),
+            x: i * 220,
+            y: 20,
+            width: 200,
+            height: 146,
+            display: Display {
+                kind: "shot".into(),
+                title: format!("分镜 {}", i + 1),
+                description: String::new(),
+            },
+            node_id: Some(self.node.clone()),
+            asset_id: Some(self.asset.clone()),
+            version_id: Some(self.version.clone()),
+        };
+        let cards = vec![card(0), card(1)];
+        let link = |a: usize, b: usize| Edge {
+            id: id(),
+            source_id: cards[a].id.clone(),
+            target_id: cards[b].id.clone(),
+            connection_type: "cut".into(),
+            label: "切换".into(),
+        };
+        Request {
+            project_id: self.project.clone(),
+            document_id: self.work.document_id.clone(),
+            work_id: self.work.id.clone(),
+            command_id: id(),
+            expected_revision: 0,
+            board: Board {
+                id: id(),
+                title: "山路".into(),
+                board_type: "storyboard".into(),
+                work_id: Some(self.work.id.clone()),
+                view: View {
+                    x: 12,
+                    y: -50,
+                    zoom: 75,
+                },
+                connections: vec![link(0, 1), link(1, 0)],
+                cards,
+            },
+        }
+    }
+    fn save(&mut self, r: &Request) -> Result<Graph, String> {
+        save(&mut self.db, &self.project, &self.actor, r)
+    }
+}
+
+#[test]
+fn reopens_ordered_pins_and_cycles_and_replays_the_latest_snapshot() {
+    let mut f = Fixture::new();
+    let original = f.request();
+    let first = f.save(&original).unwrap();
+    assert_eq!(f.save(&original).unwrap(), first);
+    let mut changed = f.request();
+    changed.board = original.board.clone();
+    assert_eq!(f.save(&changed).unwrap_err(), "REVISION_CONFLICT");
+    changed.expected_revision = 1;
+    changed.board.cards.reverse();
+    changed.board.cards[0].x = 944;
+    let after = f.save(&changed).unwrap();
+    f.reopen();
+    assert_eq!(read(&f.db, &f.project, &f.work.id).unwrap(), after);
+    assert_eq!(f.save(&original).unwrap(), after);
+    assert_eq!(after.boards[0].cards, changed.board.cards);
+    assert_eq!(after.boards[0].connections.len(), 2);
+    changed.board.title = "改写密封命令".into();
+    assert_eq!(f.save(&changed).unwrap_err(), "IDEMPOTENCY_KEY_REUSED");
+    let count:i64=f.db.query_row("SELECT count(*) FROM command_receipts r JOIN edit_operations o ON o.id=r.operation_id AND o.transaction_id=r.transaction_id
+        JOIN edit_sessions s ON s.id=r.session_id AND s.id=o.session_id WHERE r.command_type='visual_board.save' AND o.target_id=? AND s.document_id=? AND s.status='closed'",
+        params![original.board.id,original.document_id],|r|r.get(0)).unwrap();
+    assert_eq!(count, 2);
+    assert!(
+        !f.db
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+    assert_eq!(f.db.query_row("SELECT (SELECT count(*) FROM story_node_relations)+(SELECT count(*) FROM event_relations)",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+}
+#[test]
+fn rejects_foreign_work_or_image_and_rolls_back_failed_receipts() {
+    let mut f = Fixture::new();
+    let other = crate::save::create_work(&mut f.db, &f.project, &f.actor, "乙", &id()).unwrap();
+    let mut r = f.request();
+    r.document_id = other.document_id.clone();
+    assert_eq!(f.save(&r).unwrap_err(), SCOPE);
+    r.work_id = other.id.clone();
+    r.board.work_id = Some(other.id.clone());
+    assert_eq!(f.save(&r).unwrap_err(), SCOPE);
+    let mut r = f.request();
+    r.board.cards[0].version_id = Some(id());
+    assert_eq!(f.save(&r).unwrap_err(), SCOPE);
+    let mut r = f.request();
+    r.board.connections[0].target_id = r.board.connections[0].source_id.clone();
+    assert_eq!(f.save(&r).unwrap_err(), INVALID);
+    let mut r = f.request();
+    r.board.work_id = None;
+    for c in &mut r.board.cards {
+        c.node_id = None
+    }
+    f.db.execute_batch("CREATE TEMP TRIGGER fail_board BEFORE INSERT ON edit_operations BEGIN SELECT RAISE(ABORT,'synthetic'); END;").unwrap();
+    assert!(f.save(&r).is_err());
+    assert!(
+        read(&f.db, &f.project, &f.work.id)
+            .unwrap()
+            .boards
+            .is_empty()
+    );
+    f.db.execute_batch("DROP TRIGGER fail_board").unwrap();
+    f.save(&r).unwrap();
+    assert_eq!(
+        read(&f.db, &f.project, &other.id).unwrap().boards[0].id,
+        r.board.id
+    );
+    let mut moved = f.request();
+    moved.expected_revision = 1;
+    moved.board.id = r.board.id;
+    assert_eq!(f.save(&moved).unwrap_err(), SCOPE);
+    assert!(
+        f.db.execute(
+            "UPDATE board_items SET asset_version_id=? WHERE id=?",
+            params![id(), r.board.cards[0].id]
+        )
+        .is_err()
+    );
+    assert!(
+        f.db.execute(
+            "UPDATE board_items SET work_id=?,node_id=? WHERE id=?",
+            params![f.work.id, f.node, r.board.cards[0].id]
+        )
+        .is_err()
+    );
+}
+#[test]
+#[ignore = "test-only stdin transport for boards-flow.mjs"]
+fn chromium_transport() {
+    let mut f = Fixture::new();
+    let reply = |v: Value| {
+        println!("VSS_TEST {v}");
+        io::stdout().flush().unwrap()
+    };
+    reply(
+        json!({"ready":true,"projectId":f.project,"workId":f.work.id,"documentId":f.work.document_id}),
+    );
+    for line in io::stdin().lock().lines() {
+        let msg: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        let args = &msg["args"];
+        let result = match msg["command"].as_str() {
+            Some("read_visual_boards")
+                if args["projectId"] == f.project && args["workId"] == f.work.id =>
+            {
+                f.reopen();
+                read(&f.db, &f.project, &f.work.id).map(|g| json!(g))
+            }
+            Some("save_visual_board") => {
+                let r: Request = serde_json::from_value(args["request"].clone()).unwrap();
+                f.save(&r).map(|g| json!(g))
+            }
+            Some("preview_asset_image")
+                if args["projectId"] == f.project
+                    && args["assetId"] == f.asset
+                    && args["versionId"] == f.version =>
+            {
+                Ok(
+                    json!({"assetId":f.asset,"versionId":f.version,"mimeType":"image/png","width":1,"height":1,
+                    "bytesBase64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="}),
+                )
+            }
+            _ => Err(SCOPE.into()),
+        };
+        reply(match result {
+            Ok(value) => json!({"id":msg["id"],"value":value}),
+            Err(error) => json!({"id":msg["id"],"error":error}),
+        });
+    }
+}

@@ -1,5 +1,6 @@
 pub(crate) mod asset_library;
 pub(crate) mod backup;
+pub(crate) mod boards;
 pub(crate) mod character_arcs;
 pub(crate) mod characters;
 pub(crate) mod curves;
