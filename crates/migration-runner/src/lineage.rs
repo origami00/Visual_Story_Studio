@@ -142,6 +142,33 @@ pub(crate) const STORY_MIGRATIONS: &[Migration] = &[
         post_checks: COMMON_CHECKS,
         sql: include_str!("../database/migrations/009_story_node_relations.sql"),
     },
+    Migration {
+        version: 10,
+        name: "worldbook",
+        sha256: "486b502ee8172c55650dd93842158e0517a51bb06ec0b9b0eb6b1da49ffae559",
+        depends_on: Some(9),
+        script_resource: "database/migrations/010_worldbook.sql",
+        post_checks: COMMON_CHECKS,
+        sql: include_str!("../database/migrations/010_worldbook.sql"),
+    },
+    Migration {
+        version: 11,
+        name: "timelines",
+        sha256: "d1a60ef1cb4c2106a8a579d9416d5a30855b712025180eeb0956785b14cd5499",
+        depends_on: Some(10),
+        script_resource: "database/migrations/011_timelines.sql",
+        post_checks: COMMON_CHECKS,
+        sql: include_str!("../database/migrations/011_timelines.sql"),
+    },
+    Migration {
+        version: 12,
+        name: "setting_rules",
+        sha256: "1961358dc3c87ce236494712a51cb3df06400cdfd35cce5ca98216a7e033bf6d",
+        depends_on: Some(11),
+        script_resource: "database/migrations/012_setting_rules.sql",
+        post_checks: COMMON_CHECKS,
+        sql: include_str!("../database/migrations/012_setting_rules.sql"),
+    },
 ];
 
 pub(crate) fn sha256(bytes: &[u8]) -> String {

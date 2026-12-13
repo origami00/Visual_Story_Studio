@@ -13,6 +13,7 @@ interface Props {
   project: Project
   work: Work
   currentId: string
+  initialNodeId?: string
   onOpenChapter: (workId:string, chapterId:string) => void
   onClose: () => void
 }
@@ -22,7 +23,7 @@ type Panel = {kind:'template'|'history'} | {kind:'create';parentId:string|null;l
 export function StructureWorkspace(props:Props) {
   return <Workspace key={JSON.stringify([props.project.id,props.work.id])} {...props}/>
 }
-function Workspace({ project, work, currentId, onClose, onOpenChapter }: Props) {
+function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNodeId }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const choices = useRef<HTMLDivElement>(null)
@@ -76,7 +77,13 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter }: Props) 
     setError('')
     setView(undefined)
     void structures.read(project.id,work.id).then(
-      data => { if (current) { setView(data); setSelection(data.selectedId) } },
+      data => { if (current) {
+        setView(data)
+        setSelection(initialNodeId ?? data.selectedId)
+        if (initialNodeId && !data.nodes.some(n=>n.id===initialNodeId && !n.archived)) {
+          setError('关联节点已不可用，请核对故事骨架。')
+        }
+      } },
       cause => { if (current) setError(explain(cause)) },
     )
     return () => { current = false }

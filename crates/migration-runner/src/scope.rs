@@ -243,6 +243,7 @@ fn verify_story_subjects(
     for (introduced, table, kind) in [
         (7, "story_events", "story_event"),
         (8, "characters", "character"),
+        (10, "lore_entities", "lore_entity"),
     ] {
         if version < introduced {
             continue;

@@ -10,12 +10,12 @@ export function EventWorkspace(props: EventWorkspaceProps) {
   return <Workspace key={JSON.stringify([props.projectId, props.documentId])} {...props}/>
 }
 
-function Workspace({projectId, documentId, works, onDirtyChange, onClose}: EventWorkspaceProps) {
+function Workspace({projectId, documentId, works, onDirtyChange, onClose, initialEventId}: EventWorkspaceProps) {
   const [graph, setGraph] = useState<EventGraph | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
-  const [selectedId, setSelectedId] = useState('')
+  const [selectedId, setSelectedId] = useState(initialEventId ?? '')
   const [workId, setWorkId] = useState('')
   const [query, setQuery] = useState('')
   const [editor, setEditor] = useState<EditAction | null>(null)
@@ -25,11 +25,16 @@ function Workspace({projectId, documentId, works, onDirtyChange, onClose}: Event
     setLoading(true)
     setLoadError(false)
     readEventGraph(projectId).then(snapshot => {
-      if (active) setGraph(snapshot)
+      if (active) {
+        setGraph(snapshot)
+        if (initialEventId && !snapshot.events.some(e=>e.id===initialEventId)) {
+          setNotice('关联事件已不可用，请核对事件目录。')
+        }
+      }
     }).catch(() => { if (active) setLoadError(true) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [attempt, projectId])
+  }, [attempt, projectId, initialEventId])
 
   const events = useMemo(() => new Map(graph?.events.map(e => [e.id, e])), [graph])
   const filtered = useMemo(() => {

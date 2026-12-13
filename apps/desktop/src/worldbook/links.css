@@ -1,0 +1,41 @@
+.wb-links {
+  flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain;
+  color: var(--ink); background: var(--canvas); overflow-wrap: anywhere;
+  container: wb-links / inline-size;
+}
+.wb-links :is(.wbl-head, .wbl-controls, .wbl-edge) {
+  display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
+}
+.wb-links .wbl-head { padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel) }
+.wb-links .wbl-head strong { flex: 1; color: var(--strong); min-width: min(115px, 100%) }
+.wb-links :is(.wbl-head, .wbl-controls) button {
+  padding: 4px 8px; border: 1px solid var(--rule); font-size: 12px; color: var(--ink); background: var(--bar);
+}
+.wb-links .wbl-controls { justify-content: end }
+.wb-links .wbl-controls button:last-child { background: var(--blue); color: #fff; border-color: var(--blue) }
+.wb-links .wbl-controls button:last-child:enabled:hover { background: var(--select) }
+.wb-links .wbl-edit {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px;
+  padding: 12px; background: var(--panel); border-block-end: 1px solid var(--line);
+}
+.wb-links .wbl-edit label { display: grid; gap: 3px; color: var(--soft); font-size: 12px; min-width: 0 }
+.wb-links .wbl-edit :is(label:first-child, label:last-of-type, .wbl-controls, [role=alert]) { grid-column: 1 / -1 }
+.wb-links .wbl-edit :is(input, select, textarea) {
+  width: 100%; padding: 5px 7px; border-radius: 3px; color: var(--ink); background: var(--input);
+  border: 1px solid var(--line); font-size: 13px;
+}
+.wb-links .wbl-edit textarea { resize: vertical; line-height: 1.5 }
+.wb-links .wbl-edit textarea:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px }
+.wb-links .wbl-edit [role=alert] { color: var(--negative) }
+.wb-links h3 { margin: 0; padding: 8px 12px; font-size: 12px; font-weight: 600; background: var(--bar) }
+.wb-links h3 small { margin-inline-start: 5px; font-family: var(--mono) }
+.wb-links > :is(article, p) { padding: 10px 12px; border-block-end: 1px solid var(--rule) }
+.wb-links .wbl-edge > * { min-width: 0 }
+.wb-links .wbl-edge button { padding: 3px 4px; white-space: normal; text-align: start; color: var(--ring) }
+.wb-links .wbl-edge span { display: inline-flex; align-items: center; gap: 4px; color: var(--orange); font-size: 12px }
+.wb-links article p { margin-top: 5px; white-space: pre-wrap; user-select: text; color: var(--copy) }
+.wb-links > p { color: var(--soft); font-size: 12px }
+@container wb-links (max-width: 395px) {
+  .wb-links .wbl-head strong { flex-basis: 100% }
+  .wb-links .wbl-edit { grid-template-columns: minmax(0, 1fr) }
+}

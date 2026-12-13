@@ -2,10 +2,13 @@
 //! grants access based on a path supplied by the webview.
 #[cfg(windows)]
 pub(crate) mod backup;
+mod characters;
 mod events;
 mod history;
 pub(crate) mod structure;
+mod timelines;
 pub(crate) mod works;
+mod worldbook;
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},

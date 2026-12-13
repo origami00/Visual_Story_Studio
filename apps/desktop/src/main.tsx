@@ -37,6 +37,7 @@ function Studio() {
   const [chapterForm, setForm] = useState<{kind:ChapterDialogKind;id:string;offset:number}>()
   const [structure, setStructure] = useState<StructuralChange>()
   const [planning, showStory] = useState(false)
+  const [nodeTarget, targetNode] = useState<string>()
   const [historyVisible, showHistory] = useState(false)
   const [historyIntent, requestHistory] = useState<'toggle'|'show'|'name'>()
   const draft = project?.drafts?.[0]
@@ -68,6 +69,7 @@ function Studio() {
   }
   function closeStory() {
     showStory(false)
+    targetNode(undefined)
     writer.markPlanningDialog(false)
     activateEditor()
   }
@@ -203,7 +205,10 @@ function Studio() {
   ]
   const story:Action[]=[
     {label:'故事骨架',icon:'layers',execute:openStory,disabled:!work},
+    {label:storyTools.cast,icon:'people',execute:()=>void writer.enterStory('cast')},
+    {label:storyTools.lore,icon:'world',execute:()=>void writer.enterStory('lore')},
     {label:storyTools.events,icon:'graph',execute:()=>void writer.enterStory('events')},
+    {label:storyTools.timelines,icon:'clockLine',execute:()=>void writer.enterStory('timelines')},
   ]
   const view:Action[]=[
     {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work},
@@ -323,7 +328,7 @@ function Studio() {
         </EditorActivation.Provider>
       </div>}
     </div>
-    {planning && project && work && chapter && <StructureWorkspace project={project} work={work} currentId={chapter.id}
+    {planning && project && work && chapter && <StructureWorkspace project={project} work={work} currentId={chapter.id} initialNodeId={nodeTarget}
       onClose={closeStory} onOpenChapter={(workId,id) => {
         if (workId !== work.id) return
         void writer.selectChapter(id,closeStory)
@@ -354,7 +359,17 @@ function Studio() {
       onOpen={id=>void writer.open(()=>native.recent(id))} opening={!!busy} openError={error}/>}
     {writer.upgrade && <UpgradeDialog writer={writer} info={writer.upgrade}/>}
     {project && work && writer.storyTool && <StoryWorkspace tool={writer.storyTool} project={project} work={work}
-      onClose={writer.closeStory} notice={writer.message}/>}
+      onClose={writer.closeStory} notice={error||writer.message}
+      onNavigate={(next,nodeId)=>void writer.select(next.id,()=>{
+        writer.closeStory()
+        browse(false)
+        search(false)
+        if (nodeId) {
+          writer.markPlanningDialog(true)
+          targetNode(nodeId)
+          showStory(true)
+        } else activateEditor()
+      })}/>}
     {project && writer.backups && <BackupDialog project={project} onClose={writer.closeBackups} closeNotice={writer.message}/>}
     {draft && recoveryWork && recoveryChapter && <RecoveryDialog draft={draft} work={recoveryWork}
       chapter={recoveryChapter} busy={!!busy} onResolve={writer.resolveDraft} onLater={leaveProject}/>}

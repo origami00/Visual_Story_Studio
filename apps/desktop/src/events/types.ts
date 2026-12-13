@@ -53,6 +53,7 @@ export interface EventRequest {
 }
 
 export interface EventWorkspaceProps {
+  initialEventId?: string
   projectId: string
   documentId: string
   works: Pick<Work, 'id' | 'title'>[]
