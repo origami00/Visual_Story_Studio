@@ -45,7 +45,7 @@ pub(crate) struct Captured {
 impl Captured {
     pub(crate) fn page(&self, offset: usize) -> Result<Page, String> {
         check(&self.cancelled)?;
-        if offset > self.hits.len() || offset % PAGE != 0 {
+        if offset > self.hits.len() || !offset.is_multiple_of(PAGE) {
             return Err(INVALID.into());
         }
         let end = (offset + PAGE).min(self.hits.len());

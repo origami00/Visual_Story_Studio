@@ -375,33 +375,33 @@ pub(super) fn read_budget(
             context: String::new(),
         });
     }
-    if let Some(world) = &source.context.world_id {
-        if key.kind != Kind::World {
-            edges.push(Edge {
-                id: format!("world:{world}"),
-                key: Key {
-                    kind: Kind::World,
-                    id: world.clone(),
-                    occurrence: None,
-                },
-                relation: "关联世界".into(),
-                context: String::new(),
-            });
-        }
+    if let Some(world) = &source.context.world_id
+        && key.kind != Kind::World
+    {
+        edges.push(Edge {
+            id: format!("world:{world}"),
+            key: Key {
+                kind: Kind::World,
+                id: world.clone(),
+                occurrence: None,
+            },
+            relation: "关联世界".into(),
+            context: String::new(),
+        });
     }
-    if let Some(work) = &source.context.work_id {
-        if key.kind != Kind::Work {
-            edges.push(Edge {
-                id: format!("work:{work}"),
-                key: Key {
-                    kind: Kind::Work,
-                    id: work.clone(),
-                    occurrence: None,
-                },
-                relation: "所属或使用作品".into(),
-                context: String::new(),
-            });
-        }
+    if let Some(work) = &source.context.work_id
+        && key.kind != Kind::Work
+    {
+        edges.push(Edge {
+            id: format!("work:{work}"),
+            key: Key {
+                kind: Kind::Work,
+                id: work.clone(),
+                occurrence: None,
+            },
+            relation: "所属或使用作品".into(),
+            context: String::new(),
+        });
     }
     let mut seen = HashSet::new();
     let mut result = vec![];

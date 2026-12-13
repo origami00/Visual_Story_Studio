@@ -138,10 +138,10 @@ pub(super) fn expand(
             if visited.contains(&signature) {
                 continue;
             }
-            if query.filter_work_id.is_some() || query.world_id.is_some() {
-                if !records::allows(db, query, &reference.target)? {
-                    continue;
-                }
+            if (query.filter_work_id.is_some() || query.world_id.is_some())
+                && !records::allows(db, query, &reference.target)?
+            {
+                continue;
             }
             if bytes > MAX_BYTES {
                 limited = true;

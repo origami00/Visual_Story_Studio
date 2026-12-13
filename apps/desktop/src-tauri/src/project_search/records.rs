@@ -125,7 +125,7 @@ pub(super) fn decode(row: &Row<'_>, payload: Payload) -> Result<Record, String> 
             *text = view(text).into_owned();
         }
     }
-    if record.fields.get("functions").is_some() {
+    if record.fields.contains_key("functions") {
         json_budget(record.fields["functions"].as_bytes())?;
         let values: Vec<String> =
             serde_json::from_str(&record.fields["functions"]).map_err(|_| INVALID)?;
@@ -170,23 +170,21 @@ pub(super) fn decode(row: &Row<'_>, payload: Payload) -> Result<Record, String> 
                     .fields
                     .insert("text".into(), view(&text).into_owned());
                 for key in ["scene", "speech"] {
-                    if let Some(value) = map.remove(key) {
-                        // Stored keys/IDs never become searchable prose. Only the
-                        // screenplay's authored descriptive string fields enter.
-                        if let Value::Object(values) = value {
-                            for (name, value) in values {
-                                if name != "characterId" && name != "character_id" {
-                                    leaves(
-                                        &mut record.fields,
-                                        &format!("{key}/{}", escaped(&name)),
-                                        value,
-                                    )?;
-                                }
+                    if let Some(Value::Object(values)) = map.remove(key) {
+                        // Only authored descriptive fields, never stored IDs.
+                        for (name, value) in values {
+                            if name != "characterId" && name != "character_id" {
+                                leaves(
+                                    &mut record.fields,
+                                    &format!("{key}/{}", escaped(&name)),
+                                    value,
+                                )?;
                             }
                         }
                     }
                 }
             }
+
             Payload::Node => {
                 if let Some(value) = map.remove("attributes") {
                     leaves(&mut record.fields, "attributes", value)?;
@@ -313,7 +311,7 @@ pub(super) fn filtered(
         return Err(INVALID.into());
     }
     for spec in providers::specs(providers::comments(db)?)
-        .into_iter()
+        .iter()
         .filter(|s| s.kind == key.kind && s.occurrence == key.occurrence.is_some())
     {
         let mut q = db.prepare_cached(&spec.lookup).map_err(sql_error)?;
@@ -335,7 +333,7 @@ pub(super) fn filtered(
 /// unused body/metadata projections rather than decoding them a second time.
 pub(super) fn allows(db: &Connection, query: &Query, target: &Target) -> Result<bool, String> {
     for spec in providers::specs(providers::comments(db)?)
-        .into_iter()
+        .iter()
         .filter(|s| s.kind == target.kind && s.occurrence == target.occurrence.is_some())
     {
         let mut statement = db.prepare_cached(&spec.membership).map_err(sql_error)?;

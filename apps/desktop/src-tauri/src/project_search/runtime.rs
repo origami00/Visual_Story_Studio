@@ -46,12 +46,14 @@ pub(crate) struct Ticket {
 }
 impl Drop for Ticket {
     fn drop(&mut self) {
-        if let Ok(mut state) = self.state.0.lock() {
-            if let Some(job) = state.jobs.remove(&self.id) {
-                if self.cancel_on_drop {
-                    job.flag.store(true, Ordering::Release);
-                }
-            }
+        let Ok(mut state) = self.state.0.lock() else {
+            return;
+        };
+        let Some(job) = state.jobs.remove(&self.id) else {
+            return;
+        };
+        if self.cancel_on_drop {
+            job.flag.store(true, Ordering::Release);
         }
     }
 }
@@ -61,11 +63,13 @@ pub(crate) struct ConnectionGuard {
 }
 impl Drop for ConnectionGuard {
     fn drop(&mut self) {
-        if let Ok(mut state) = self.state.0.lock() {
-            if let Some(job) = state.jobs.get_mut(&self.id) {
-                job.interrupt = None;
-            }
-        }
+        let Ok(mut state) = self.state.0.lock() else {
+            return;
+        };
+        let Some(job) = state.jobs.get_mut(&self.id) else {
+            return;
+        };
+        job.interrupt = None;
     }
 }
 impl SearchState {

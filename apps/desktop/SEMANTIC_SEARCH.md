@@ -34,6 +34,7 @@ Only synthetic SQLite projects and Linux Chromium. Commits: `5c5f6fc` initial pa
 - `node tests/semantic-sqlite.mjs` through actual Rust and temporary SQLite: three groups passed — alias/Work path plus seed/step/final opens; two-step World evidence and full-path filter; changed edge rejection, fresh original return and close release.
 - `node tests/search-sqlite.mjs`: four literal-search regression groups passed, including an asynchronously checked fresh return revision after body modification.
 - A direct run of the long-line / oversize / 500-page fixture using Python `resource.getrusage(RUSAGE_CHILDREN)` observed peak RSS 88,388 KiB (about 86 MiB), 6.82 seconds, test passed. This includes synthetic setup and input buffers; it is not a claimed universal process memory ceiling.
+- Strict `cargo clippy --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --tests -- -D warnings` passed after mechanical style cleanup; affected cancellation tests 2/2 and structure/variant/screenplay/annotation read test 1/1 passed again.
 - #21's unchanged 242 frontend unit tests and independent seven event-lifecycle tests remain evidence at their recorded head. No unrelated full suite was repeated.
 
 Windows compilation/WebView, actual file picker/binding lifecycle, controller navigation barriers and the combined shell remain controller validation. No push, PR or production data use.
