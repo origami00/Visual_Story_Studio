@@ -9,6 +9,7 @@ import { CommandList, Dialog, Help, Menu, type Action } from './UI'
 import { Empty, Library, NewProject, NewWork } from './Library'
 import { Writing, saveLabels } from './Writing'
 import { EditorActivation } from './Desk'
+import { useAnnotations } from './reader/useAnnotations'
 import { useWritingStats } from './writingStats/useWritingStats'
 import { readWritingActivity } from './writingStats/activity'
 import { WorkSearchDialog } from './WorkSearchDialog'
@@ -35,11 +36,12 @@ function Studio() {
   const [structure, setStructure] = useState<StructuralChange>()
   const [historyVisible, showHistory] = useState(false)
   const [historyIntent, requestHistory] = useState<'toggle'|'show'|'name'>()
+  const annotations = useAnnotations(writer, enterChapter, writer.markHistoryDialog)
   const writingStats = useWritingStats(writer, writer.markHistoryDialog, readWritingActivity)
   const draft = project?.drafts?.[0]
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = writingStats.visible || workSearch || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft
+  const modal = annotations.visible || writingStats.visible || workSearch || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft
   function historyAction(intent:'toggle'|'name') {
     if (!work || busy || writer.composing.current ||
         (popup !== 'commands' && (modal || document.querySelector('dialog[open]')))) return
@@ -183,6 +185,7 @@ function Studio() {
   const view:Action[]=[
     {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work},
     {label:'在正文中查找',icon:'search',key:'Ctrl F',execute:()=>findInText(true),disabled:!work},
+    {label:'书签与批注',icon:'tag',execute:()=>requestAnimationFrame(annotations.open),disabled:!work||overview},
     {label:'写作统计',icon:'book',execute:()=>requestAnimationFrame(writingStats.open),disabled:!work},
     {label:'跨章节查找与替换',icon:'search',execute:openWorkSearch,disabled:!work},
     {label:'增大字号',icon:'plus',key:'Ctrl +',execute:()=>set({font:limit(prefs.font+1,14,30)}),disabled:!work||prefs.font>=30,separate:true},
@@ -290,7 +293,7 @@ function Studio() {
         <EditorActivation.Provider value={activation.sequence}>
           <Writing chapterAction={chapterAction} visitChapter={visitChapter} moveChapter={moveChapter} writer={writer} prefs={prefs} set={set} create={create} focus={focus} blocked={modal||!!busy||find}
             history={{intent:historyIntent, handled:()=>requestHistory(undefined), reportVisible:showHistory}}
-            reset={reset} find={find} search={findInText} onFocus={focusWriting} choose={visit} overview={overview}/>
+            onAnnotations={annotations.open} reset={reset} find={find} search={findInText} onFocus={focusWriting} choose={visit} overview={overview}/>
         </EditorActivation.Provider>}
     </div>
     {error && !modal && <div role="alert" className="notice error">
@@ -315,6 +318,7 @@ function Studio() {
       <span className="scope">vss　·　版本历史开发版</span>
     </footer>
 
+    {annotations.dialog}
     {writingStats.dialog}
     {workSearch && work && <WorkSearchDialog work={work} onClose={closeWorkSearch}
       onLocate={locateWorkHit} onReplace={writer.replaceChapters}/>}
