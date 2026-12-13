@@ -1,3 +1,5 @@
+mod assembly;
+
 use super::*;
 use crate::boards::tests::Fixture;
 use serde_json::Value;

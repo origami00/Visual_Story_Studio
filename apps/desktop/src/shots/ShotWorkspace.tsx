@@ -108,7 +108,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
       if(!live.current)return
       setGraph(next);setPending(null);setDraft(null)
       const id=req.action.kind==='putShot'?req.action.shot.id:
-        req.action.kind==='assembleBoardShots'?req.action.cards[0]?.shotId:req.action.id
+        req.action.kind==='assembleBoardShots'?(req.action.cards[0]?.shotId??''):req.action.id
       setSelected(next.shots.some(s=>s.id===id)?id:next.shots[Math.min(Math.max(0,index),next.shots.length-1)]?.id??'')
       setNotice('已保存到作品')
     }catch(error){
@@ -248,9 +248,11 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
       onPending={setAssemblyPending} onClose={()=>setAssembly(false)}
       onReload={()=>{setAssembly(false);void reload(false)}}
       onSaved={(updated,ids)=>{
+        const createdIds=new Set(ids)
+        const saved=updated.shots.filter(shot=>createdIds.has(shot.id))
         setAssembly(false);setGraph(updated);setFilters(emptyFilters)
-        select(ids.find(id=>updated.shots.some(shot=>shot.id===id))??updated.shots[0]?.id??'')
-        setNotice('已保存 '+ids.length+' 条镜头草稿')
+        select(saved[0]?.id??updated.shots[0]?.id??'')
+        setNotice(saved.length===ids.length?'已保存 '+ids.length+' 条镜头草稿':'已核对原提交并读取最新镜头表。')
       }}/>}
     {subtitles && graph && <ShotSubtitles projectId={projectId} workId={workId} shotRevision={graph.revision}
       onPublishing={setPublishing} onClose={()=>{if(!publishing)setSubtitles(false)}}

@@ -25,11 +25,15 @@ export function newShot():Shot {
   return {id:crypto.randomUUID(),title:'',sourceType:'original',nodeId:null,sourceBoardId:null,sourceItemId:null,durationMs:null,
     productionStatus:'draft',brief:{shotSize:'',cameraAngle:'',movement:'',lens:'',visual:'',dialogue:'',sound:'',notes:''},pins:[]}
 }
+export function sourceVersion(source:Source,assets:Version[]):Version|undefined {
+  return assets.find(asset=>asset.assetId===source.assetId && asset.versionId===source.versionId)
+}
 export function fromSource(source:Source,assets:Version[]):Shot {
   const shot=newShot()
-  const image=assets.find(a=>a.assetId===source.assetId && a.versionId===source.versionId && a.availability==='available')
+  const image=sourceVersion(source,assets)
   return {...shot,title:source.title,sourceType:'board',sourceBoardId:source.boardId,sourceItemId:source.itemId,nodeId:source.nodeId,
-    brief:{...shot.brief,visual:source.description},pins:image?[{assetId:image.assetId,versionId:image.versionId,usageRole:'画面参考'}]:[]}
+    brief:{...shot.brief,visual:source.description},pins:image?.availability==='available'
+      ?[{assetId:image.assetId,versionId:image.versionId,usageRole:'画面参考'}]:[]}
 }
 export function durationText(ms:number|null):string {
   if(ms===null)return ''

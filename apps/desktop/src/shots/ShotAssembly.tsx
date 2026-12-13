@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {Dialog} from '../UI'
-import {availabilityName,fromSource,mutateShots,readShots,type ShotGraph,type ShotRequest,type Source} from './model'
+import {availabilityName,mutateShots,readShots,sourceVersion,type ShotGraph,type ShotRequest,type Source} from './model'
 
 interface Props {
   projectId:string;workId:string;documentId:string;initialBoardId?:string;
@@ -19,7 +19,7 @@ function previewCards(graph:ShotGraph,sources:Source[]):CardPreview[] {
     }
   }
   return sources.map(source=>{
-    const image=graph.assets.find(asset=>source.assetId===asset.assetId && source.versionId===asset.versionId)
+    const image=sourceVersion(source,graph.assets)
     const node=graph.nodes.find(entry=>entry.id===source.nodeId)
     const visual=source.description
     const problem=source.nodeId && !node?'关联作品节点已停用或超出当前作品。':
@@ -109,7 +109,7 @@ export function ShotAssembly({projectId,workId,documentId,initialBoardId,onClose
       action:{kind:'assembleBoardShots' as const,boardId:board[0].boardId,boardRevision:board[0].boardRevision,
         cards:batch.map(row=>({
           cardId:row.source.itemId,sourceFingerprint:row.source.fingerprint,
-          shotId:fromSource(row.source,graph.assets).id,allowDuplicate:row.existing>0,
+          shotId:crypto.randomUUID(),allowDuplicate:row.existing>0,
         }))},
     }:null
     if(!request || request.action.kind!=='assembleBoardShots')return
@@ -146,11 +146,11 @@ export function ShotAssembly({projectId,workId,documentId,initialBoardId,onClose
         onChange={event=>{setBoardId(event.currentTarget.value);setSelected(new Set());setFailed('')}}>
         {[...boards].map(([id,sources])=><option key={id} value={id}>{sources[0].boardTitle}</option>)}
       </select></label>
-      <p>选取的卡片按故事板原顺序追加为镜头草稿。时长待定，已有镜头保留。</p>
+      <p>选取的卡片按故事板原顺序追加为镜头草稿。时长待定，已有镜头保留。固定图片在保存时核验。</p>
       <div className="sh-assembly-select">
         <span role="status">已选 {batch.length} 张分镜</span>
-        <button type="button" disabled={!editable || !rows.some(row=>!row.existing&&!row.problem)}
-          onClick={()=>setSelected(new Set(rows.filter(row=>!row.existing&&!row.problem).map(row=>row.source.itemId)))}>
+        <button type="button" disabled={!editable || !rows.some(row=>!row.existing&&!row.problem&&!selected.has(row.source.itemId))}
+          onClick={()=>setSelected(current=>new Set([...current,...rows.filter(row=>!row.existing&&!row.problem).map(row=>row.source.itemId)]))}>
           选择全部未建镜分镜
         </button>
       </div>
