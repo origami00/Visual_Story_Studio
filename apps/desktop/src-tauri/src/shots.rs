@@ -325,7 +325,7 @@ pub(crate) fn mutate<VersionPin>(
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sql_error)?;
-    let graph = store::load_with_reviews(&tx, p, &r.work_id)?;
+    let mut graph = store::load(&tx, p, &r.work_id)?;
     let context:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM documents WHERE id=? AND work_id=? AND deleted_at IS NULL AND status<>'archived')",
         params![r.document_id,r.work_id],|r|r.get(0)).map_err(sql_error)?;
     if !context {
@@ -339,6 +339,7 @@ pub(crate) fn mutate<VersionPin>(
         {
             return Err("HISTORY_INVALID".into());
         }
+        store::fill_reviews(&tx, p, &r.work_id, &mut graph)?;
         tx.commit().map_err(sql_error)?;
         return Ok(graph);
     }
@@ -374,10 +375,9 @@ pub(crate) fn mutate<VersionPin>(
             let shot = old.ok_or(SCOPE)?;
             if shot.production_status == *production_status
                 && (production_status != "approved"
-                    || graph
-                        .review_evidence
+                    || review_evidence::for_shots(&tx, p, &r.work_id, &[shot], graph.revision)?
                         .iter()
-                        .any(|record| record.shot_id == *id && record.applies))
+                        .any(|record| record.applies))
             {
                 return Err(INVALID.into());
             }
@@ -451,7 +451,7 @@ pub(crate) fn mutate<VersionPin>(
     }
     require_one(tx.execute("UPDATE works SET shot_list_revision=shot_list_revision+1,updated_at=max(updated_at,?1) WHERE id=?2 AND project_id=?3 AND shot_list_revision=?4",
         params![now,r.work_id,p,r.expected_revision]))?;
-    let after = store::load_with_reviews(&tx, p, &r.work_id)?;
+    let mut after = store::load(&tx, p, &r.work_id)?;
     let refresh_evidence = match &r.action {
         Action::Review {
             production_status, ..
@@ -462,6 +462,9 @@ pub(crate) fn mutate<VersionPin>(
         }
         _ => false,
     };
+    if !refresh_evidence {
+        store::fill_reviews(&tx, p, &r.work_id, &mut after)?;
+    }
     let mut forward = json!({"action":r.action,"revision":after.revision});
     if let Some(source) = source_effect {
         forward["source"] = source;

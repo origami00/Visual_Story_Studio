@@ -83,16 +83,24 @@ pub(super) fn load_with_reviews(
     work: &str,
 ) -> Result<Graph, String> {
     let mut graph = load(db, project, work)?;
-    for shot in graph
+    fill_reviews(db, project, work, &mut graph)?;
+    Ok(graph)
+}
+
+pub(super) fn fill_reviews(
+    db: &Connection,
+    project: &str,
+    work: &str,
+    graph: &mut Graph,
+) -> Result<(), String> {
+    let approved: Vec<_> = graph
         .shots
         .iter()
         .filter(|shot| shot.production_status == "approved")
-    {
-        if let Some(record) = review_evidence::latest(db, project, work, shot, graph.revision)? {
-            graph.review_evidence.push(record);
-        }
-    }
-    Ok(graph)
+        .collect();
+    graph.review_evidence =
+        review_evidence::for_shots(db, project, work, &approved, graph.revision)?;
+    Ok(())
 }
 
 pub(super) fn put(
