@@ -28,6 +28,7 @@ export interface StructureView {
   workId:string; revision:number; documentId:string; documentRevision:number
   selectedId:string|null; templateId:string|null; templates:Template[]; nodes:StoryNode[]; links:BodyLink[]
   history:{id:string;revision:number;name:string;nodeId:string|null;createdAt:number}[]
+  linkVariants?: {id:string;nodeId:string;name:string;primary:boolean}[]
   sceneAvailable?:boolean
 }
 export type Action =
@@ -42,8 +43,9 @@ export type Action =
   | { kind:'unlink'; linkId:string }
 
 export const structures = {
-  read: (projectId:string, workId:string) => invoke<StructureView>('structure_read',{projectId,workId}),
-  edit: (projectId:string, workId:string, expectedRevision:number, commandId:string, action:Action) =>
-    invoke<StructureView>('structure_edit',{projectId,request:{workId,expectedRevision,commandId,action}}),
-  history: (projectId:string, workId:string, id:string) => invoke<StructureView>('structure_history',{projectId,workId,id}),
+  read: (projectId:string, workId:string, documentId:string) => invoke<StructureView>('structure_read',{projectId,workId,documentId}),
+  edit: (projectId:string, workId:string, documentId:string, expectedRevision:number, commandId:string, action:Action) =>
+    invoke<StructureView>('structure_edit',{projectId,request:{workId,documentId,expectedRevision,commandId,action}}),
+  history: (projectId:string, workId:string, documentId:string, id:string) =>
+    invoke<StructureView>('structure_history',{projectId,workId,documentId,id}),
 }

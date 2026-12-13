@@ -113,7 +113,7 @@ pub(crate) fn read_document(
     db.query_row(
         "SELECT d.id,w.id,w.name,d.title,d.revision FROM documents d JOIN works w ON w.id=d.work_id
          JOIN projects p ON p.id=w.project_id WHERE p.id=?1 AND d.id=?2 AND p.deleted_at IS NULL
-         AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL",
+         AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL AND d.status<>'archived'",
         params![project, document],
         read_row,
     )
@@ -136,7 +136,7 @@ pub(crate) fn documents(db: &Connection, project: &str) -> Result<Vec<Document>,
     let mut stmt=db.prepare_cached(
         "SELECT d.id,w.id,w.name,d.title,d.revision FROM documents d JOIN works w ON w.id=d.work_id
          JOIN projects p ON p.id=w.project_id WHERE p.id=?1 AND p.deleted_at IS NULL
-         AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL
+         AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL AND d.status<>'archived'
          ORDER BY w.name,d.title,d.id LIMIT 2001",
     ).map_err(save::sql_error)?;
     let docs = stmt
@@ -148,6 +148,14 @@ pub(crate) fn documents(db: &Connection, project: &str) -> Result<Vec<Document>,
         return Err("RESULT_LIMIT".into());
     }
     Ok(docs)
+}
+
+fn has_document_draft(db: &Connection, project: &str, document: &str) -> Result<bool, String> {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM save_checkpoints WHERE project_id=?1 AND environment_id='development'
+         AND entity_type='document' AND entity_id=?2 AND status='available')",
+        params![project,document], |row| row.get(0),
+    ).map_err(save::sql_error)
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -270,13 +278,17 @@ fn retain_legacy_revision(
     project: &str,
     current: &Document,
 ) -> Result<Option<String>, String> {
-    let legacy:bool=db.query_row("SELECT EXISTS(
+    let legacy: bool = db
+        .query_row(
+            "SELECT EXISTS(
         SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id
-        WHERE d.id=?1 AND w.id=?2 AND w.project_id=?3 AND w.work_type='novel'
+        WHERE d.id=?1 AND w.id=?2 AND w.project_id=?3 AND d.document_type IN ('notes','novel')
           AND d.editor_type='novel' AND d.format='prose' AND d.assembly_mode='custom'
-          AND NOT EXISTS(SELECT 1 FROM document_sections s WHERE s.document_id=d.id)
-          AND NOT EXISTS(SELECT 1 FROM documents other WHERE other.work_id=w.id AND other.deleted_at IS NULL AND other.id<>d.id))",
-        params![current.id,current.work_id,project],|r|r.get(0)).map_err(save::sql_error)?;
+          AND NOT EXISTS(SELECT 1 FROM document_sections s WHERE s.document_id=d.id))",
+            params![current.id, current.work_id, project],
+            |r| r.get(0),
+        )
+        .map_err(save::sql_error)?;
     if !legacy {
         return Ok(None);
     }
@@ -334,7 +346,10 @@ pub(crate) fn operate(
         tx.commit().map_err(save::sql_error)?;
         return Ok(None);
     }
-    if current.revision != request.expected_revision || current.title == request.title {
+    if current.revision != request.expected_revision
+        || current.title == request.title
+        || has_document_draft(&tx, project, &current.id)?
+    {
         return Err(CONFLICT.into());
     }
     let legacy_block = retain_legacy_revision(&tx, project, &current)?;
@@ -342,7 +357,7 @@ pub(crate) fn operate(
     let next = request.expected_revision + 1;
     save::require_one(tx.execute(
         "UPDATE documents SET title=?1,revision=?2,updated_at=max(updated_at,?3)
-         WHERE id=?4 AND work_id=?5 AND revision=?6 AND deleted_at IS NULL",
+         WHERE id=?4 AND work_id=?5 AND revision=?6 AND deleted_at IS NULL AND status<>'archived'",
         params![
             request.title,
             next,

@@ -9,10 +9,14 @@ pub(crate) async fn structure_read(
     store: State<'_, Desktop>,
     project_id: String,
     work_id: String,
+    document_id: Option<String>,
 ) -> Result<StructureView, String> {
     owner(&window)?;
     store
-        .run(move |s| s.active(&project_id)?.structure_read(&work_id))
+        .run(move |s| {
+            s.active(&project_id)?
+                .structure_read(&work_id, document_id.as_deref())
+        })
         .await
 }
 
@@ -35,10 +39,14 @@ pub(crate) async fn structure_history(
     store: State<'_, Desktop>,
     project_id: String,
     work_id: String,
+    document_id: Option<String>,
     id: String,
 ) -> Result<StructureView, String> {
     owner(&window)?;
     store
-        .run(move |s| s.active(&project_id)?.structure_history(&work_id, &id))
+        .run(move |s| {
+            s.active(&project_id)?
+                .structure_history(&work_id, document_id.as_deref(), &id)
+        })
         .await
 }

@@ -235,6 +235,39 @@ fn insert_block(
     require_one(tx.execute("INSERT INTO content_blocks(id,origin_variant_id,owner_variant_id,block_type,content_json,created_at,updated_at) VALUES(?1,?2,?2,?3,?4,?5,?5)",params![block,variant,BLOCK,body(text),now]))?;
     Ok(block)
 }
+
+fn insert_item(
+    tx: &Transaction<'_>,
+    variant: &str,
+    block: &str,
+    mode: &str,
+    now: i64,
+) -> Result<(), String> {
+    require_one(tx.execute(
+        "INSERT INTO content_variant_items(id,variant_id,content_block_id,sort_order,inclusion_mode,created_at,updated_at)
+         VALUES(?1,?2,?3,0,?4,?5,?5)", params![ids::new_id()?,variant,block,mode,now],
+    ))
+}
+
+// The D02 link command owns the transaction and the explicit decision to
+// create a blank primary draft. Its draft owns a separate block like any
+// other blank variant, and the linked standalone chapter keeps its block.
+pub(crate) fn insert_linked_primary(
+    tx: &Transaction<'_>,
+    node: &str,
+    now: i64,
+) -> Result<String, String> {
+    let id = ids::new_id()?;
+    require_one(tx.execute(
+        "INSERT INTO content_variants(id,node_id,name,variant_type,editor_type,status,
+            is_primary,settings_json,created_at,updated_at)
+         VALUES(?1,?2,'正文','novel','novel','draft',1,'{}',?3,?3)",
+        params![id, node, now],
+    ))?;
+    let block = insert_block(tx, &id, "", now)?;
+    insert_item(tx, &id, &block, "owned", now)?;
+    Ok(id)
+}
 pub(crate) fn capture(
     tx: &Transaction<'_>,
     variant: &Variant,
@@ -417,7 +450,17 @@ pub(crate) fn create(
             now,
         )?
     };
-    require_one(tx.execute("INSERT INTO content_variant_items(id,variant_id,content_block_id,sort_order,inclusion_mode,created_at,updated_at) VALUES(?1,?2,?3,0,?4,?5,?5)",params![ids::new_id()?,id,block,if request.mode=="reference" {"reference"} else {"owned"},now]))?;
+    insert_item(
+        &tx,
+        &id,
+        &block,
+        if request.mode == "reference" {
+            "reference"
+        } else {
+            "owned"
+        },
+        now,
+    )?;
     if let Some(source) = &source {
         require_one(tx.execute("INSERT INTO variant_relations(id,source_variant_id,target_variant_id,relation_type,created_at) VALUES(?1,?2,?3,?4,?5)",params![ids::new_id()?,source.id,id,relation,now]))?;
         if request.mode == "copy" {
