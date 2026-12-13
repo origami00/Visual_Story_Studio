@@ -837,3 +837,26 @@ fn semantic_scope_distinguishes_canonical_character_from_work_presentation() {
         resolve(&f.db, &data, &hit.id).unwrap();
     }
 }
+
+#[test]
+fn project_close_invalidates_cached_content_and_inflight_publish() {
+    let f = Fixture::new();
+    let state = runtime::SearchState::default();
+    let data = f.search("合成", vec![Kind::Work]);
+    let ticket = state.begin(&f.project, &data.query.request_id).unwrap();
+    let page = state.publish(&ticket, data).unwrap();
+    drop(ticket);
+    let lease = state.get(&f.project, &page.snapshot_id).unwrap();
+    let reader = state.reader(&lease, &f.db).unwrap();
+    let pending = f.search("合成", vec![Kind::Work]);
+    let ticket = state.begin(&f.project, &pending.query.request_id).unwrap();
+    state.clear().unwrap();
+    assert_eq!(state.cached(), 0);
+    assert!(lease.cancelled.load(Ordering::Acquire));
+    assert!(lease.page(0).is_err());
+    assert!(state.get(&f.project, &page.snapshot_id).is_err());
+    assert!(ticket.flag.load(Ordering::Acquire));
+    assert_eq!(state.publish(&ticket, pending).unwrap_err(), CANCELLED);
+    drop(reader);
+    drop(ticket);
+}

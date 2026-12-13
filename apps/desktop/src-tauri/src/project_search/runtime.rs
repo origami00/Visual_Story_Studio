@@ -73,6 +73,20 @@ impl Drop for ConnectionGuard {
     }
 }
 impl SearchState {
+    pub(crate) fn clear(&self) -> Result<(), String> {
+        let mut inner = self.0.lock().map_err(|_| lock_error())?;
+        for entry in &inner.cache {
+            entry.data.cancelled.store(true, Ordering::Release);
+        }
+        inner.cache.clear();
+        for job in inner.jobs.values() {
+            job.flag.store(true, Ordering::Release);
+            if let Some(handle) = &job.interrupt {
+                handle.interrupt();
+            }
+        }
+        Ok(())
+    }
     pub(crate) fn begin(&self, project: &str, id: &str) -> Result<Ticket, String> {
         if !ids::valid_id(project) || !ids::valid_id(id) {
             return Err(INVALID.into());

@@ -9,10 +9,10 @@ pub(crate) mod diagnostics;
 pub(crate) mod events;
 pub(crate) mod export;
 pub(crate) mod history;
-pub(crate) mod project_search;
 pub(crate) mod management;
 pub(crate) mod maps;
 pub(crate) mod presentations;
+pub(crate) mod project_search;
 pub(crate) mod shots;
 pub(crate) mod structure;
 pub(crate) mod timelines;
@@ -220,40 +220,69 @@ pub async fn release_directory(store: State<'_, Desktop>, selection: String) -> 
 #[tauri::command]
 pub async fn create_project(
     store: State<'_, Desktop>,
+    search: State<'_, crate::project_search::runtime::SearchState>,
     name: String,
     selection: String,
 ) -> Result<ProjectView, String> {
-    store.run(move |s| s.create(&name, &selection)).await
+    search.clear()?;
+    let state = search.inner().clone();
+    store
+        .run(move |s| {
+            let result = s.create(&name, &selection);
+            state.clear()?;
+            result
+        })
+        .await
 }
 
 #[tauri::command]
 pub async fn open_project(
     window: Window,
     store: State<'_, Desktop>,
+    search: State<'_, crate::project_search::runtime::SearchState>,
 ) -> Result<Option<ProjectView>, String> {
     let Some(path) = choose(&window, "打开 vss 项目文件夹").await? else {
         return Ok(None);
     };
-    store.run(move |s| s.open(&path, None).map(Some)).await
+    search.clear()?;
+    let state = search.inner().clone();
+    store
+        .run(move |s| {
+            let result = s.open(&path, None).map(Some);
+            state.clear()?;
+            result
+        })
+        .await
 }
 
 #[tauri::command]
 pub async fn open_recent(
     window: Window,
     store: State<'_, Desktop>,
+    search: State<'_, crate::project_search::runtime::SearchState>,
     id: String,
 ) -> Result<ProjectView, String> {
     owner(&window)?;
+    search.clear()?;
+    let state = search.inner().clone();
     store
         .run(move |s| {
             let binding = Binding::read(s.profile.path(), &id)?;
-            s.open(&binding.path, Some(&id))
+            let result = s.open(&binding.path, Some(&id));
+            state.clear()?;
+            result
         })
         .await
 }
 
 #[tauri::command]
-pub async fn close_project(store: State<'_, Desktop>, project_id: String) -> Result<(), String> {
+pub async fn close_project(
+    store: State<'_, Desktop>,
+    search: State<'_, crate::project_search::runtime::SearchState>,
+    project_id: String,
+) -> Result<(), String> {
+    search.clear()?;
+    let state = search.inner().clone();
     store
         .with_lock(move |s| {
             if !s.active.as_ref().is_some_and(|p| p.id() == project_id) {
@@ -261,6 +290,7 @@ pub async fn close_project(store: State<'_, Desktop>, project_id: String) -> Res
             }
             s.active = None;
             s.export = None;
+            state.clear()?;
             Ok(())
         })
         .await
