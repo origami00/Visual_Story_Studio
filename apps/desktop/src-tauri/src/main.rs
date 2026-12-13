@@ -168,6 +168,8 @@ fn run() -> tauri::Result<()> {
                 host::boards::publish_board_handoff,
                 host::shots::read_shot_list,
                 host::shots::mutate_shot_list,
+                host::shots::preview_edit_exchange,
+                host::shots::publish_edit_exchange,
                 host::asset_library::read_asset_library,
                 host::asset_library::asset_link_targets,
                 host::asset_library::list_asset_recovery_candidates,

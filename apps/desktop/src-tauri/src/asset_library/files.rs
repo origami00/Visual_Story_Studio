@@ -264,6 +264,12 @@ pub(super) fn verify(root: &FolderGuard, physical: &Physical) -> Result<(), Stri
     verify_pinned(root, physical).map(drop)
 }
 
+pub(super) fn verify_presence(root: &FolderGuard, physical: &Physical) -> Result<(), String> {
+    let (_file, parent) = recorded(root, physical)?;
+    parent.verify()?;
+    root.verify()
+}
+
 pub(super) fn preview_bytes(
     root: &FolderGuard,
     physical: &Physical,

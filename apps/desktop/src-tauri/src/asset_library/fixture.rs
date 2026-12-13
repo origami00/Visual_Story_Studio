@@ -122,7 +122,7 @@ impl Picker {
 }
 
 #[cfg(not(windows))]
-fn checked(root: &Path, file: &Physical) -> Result<Vec<u8>, String> {
+fn fixture_path(file: &Physical) -> Result<&str, String> {
     require(
         ids::valid_id(&file.id)
             && file.sha256.len() == 64
@@ -137,7 +137,12 @@ fn checked(root: &Path, file: &Physical) -> Result<Vec<u8>, String> {
                 }),
         INVALID,
     )?;
-    let bytes = std::fs::read(root.join(&file.relative)).map_err(|_| INVALID)?;
+    Ok(&file.relative)
+}
+
+#[cfg(not(windows))]
+fn checked(root: &Path, file: &Physical) -> Result<Vec<u8>, String> {
+    let bytes = std::fs::read(root.join(fixture_path(file)?)).map_err(|_| INVALID)?;
     require(
         bytes.len() as i64 == file.size && format!("{:x}", Sha256::digest(&bytes)) == file.sha256,
         CHANGED,
@@ -333,5 +338,36 @@ pub(crate) fn copy_attachment(
             copy.write_all(&verified).map_err(|_| UNAVAILABLE)?;
             copy.sync_all().map_err(|_| UNAVAILABLE.into())
         })
+    }
+}
+
+pub(crate) fn inspect_edit_media(
+    root: &Path,
+    physical: &Physical,
+    full: bool,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        super::inspect_edit_media(&crate::folder::FolderGuard::open(root)?, physical, full)
+    }
+    #[cfg(not(windows))]
+    {
+        let path = fixture_path(physical)?;
+        let metadata = std::fs::symlink_metadata(root.join(path)).map_err(|reason| {
+            if reason.kind() == std::io::ErrorKind::NotFound {
+                MISSING
+            } else {
+                UNAVAILABLE
+            }
+        })?;
+        require(
+            metadata.is_file() && !metadata.file_type().is_symlink(),
+            UNAVAILABLE,
+        )?;
+        require(
+            Some(metadata.len()) == u64::try_from(physical.size).ok(),
+            CHANGED,
+        )?;
+        if full { verify(root, physical) } else { Ok(()) }
     }
 }

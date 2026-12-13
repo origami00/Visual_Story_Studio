@@ -502,3 +502,35 @@ pub(crate) fn pin_version(
     let (_, physical) = storage::resolve(db, project, asset, Some(version))?;
     pin_file(root, &physical)
 }
+
+pub(crate) fn edit_media(
+    db: &Connection,
+    project: &str,
+    asset: &str,
+    version: &str,
+) -> Result<Physical, String> {
+    storage::resolve(db, project, asset, Some(version)).map(|(_, file)| file)
+}
+
+impl Physical {
+    pub(crate) fn edit_media_identity(&self) -> Result<(u64, &str), String> {
+        let size = u64::try_from(self.size)
+            .ok()
+            .filter(|size| *size <= MAX_BYTES)
+            .ok_or(INVALID)?;
+        Ok((size, &self.sha256))
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn inspect_edit_media(
+    root: &crate::folder::FolderGuard,
+    physical: &Physical,
+    full: bool,
+) -> Result<(), String> {
+    if full {
+        files::verify(root, physical)
+    } else {
+        files::verify_presence(root, physical)
+    }
+}
