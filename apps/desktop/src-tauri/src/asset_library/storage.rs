@@ -150,13 +150,15 @@ pub(super) fn add(
     now: i64,
     file: impl Fn(&Physical, bool) -> Result<(), String>,
 ) -> Result<(String, String, bool), String> {
+    let destination = format!("assets/{}", input.deposit_name());
     if let Some(asset) = requested {
         let (_, original) = resolve(db, project, asset, None)?;
         require(original.kind == input.media.kind, "ASSET_TYPE_MISMATCH")?;
+        file(&original, false)?;
         let same=db.query_row(&format!("SELECT f.id,f.relative_path,{KIND},f.mime_type,f.file_size,f.hash,v.id FROM asset_library_versions v
             JOIN assets f ON f.id=v.file_asset_id AND f.project_id=v.project_id
-            WHERE v.project_id=?1 AND v.asset_id=?2 AND f.hash=?3 AND f.file_size=?4 AND f.deleted_at IS NULL
-            ORDER BY v.version_no DESC LIMIT 1"),params![project,asset,input.sha256,input.size as i64],
+            WHERE v.project_id=?1 AND v.asset_id=?2 AND f.hash=?3 AND f.file_size=?4 AND f.deleted_at IS NULL AND (?5=0 OR f.relative_path=?6)
+            ORDER BY v.version_no DESC LIMIT 1"),params![project,asset,input.sha256,input.size as i64,input.recovered,destination],
             |r| Ok((physical(r)?,r.get::<_,String>(6)?))).optional().map_err(save::sql_error)?;
         if let Some((physical, version)) = same {
             file(&physical, false)?;
@@ -165,8 +167,9 @@ pub(super) fn add(
     }
     let reusable = existing(db, project, input)?
         .into_iter()
-        .find(|(physical, _, _)| file(physical, false).is_ok());
+        .find(|(physical, _, _)| !input.recovered || physical.relative == destination);
     let physical_id = if let Some((physical, asset, version)) = reusable {
+        file(&physical, false)?;
         if requested.is_none() {
             return Ok((asset, version, false));
         }
@@ -174,7 +177,7 @@ pub(super) fn add(
     } else {
         let physical = Physical {
             id: command.into(),
-            relative: format!("assets/{command}.{}", input.media.extension),
+            relative: destination,
             kind: input.media.kind.into(),
             mime: input.media.mime.into(),
             size: input.size as i64,

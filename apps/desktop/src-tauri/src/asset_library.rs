@@ -8,6 +8,10 @@ use serde_json::{Value, json};
 
 #[cfg(windows)]
 mod files;
+#[cfg(windows)]
+mod recovery;
+#[cfg(windows)]
+pub(crate) use recovery::{RecoveryList, list_candidates, select_candidate};
 mod media;
 mod storage;
 #[cfg(windows)]
@@ -27,11 +31,19 @@ const INVALID: &str = "COMMAND_INVALID";
 const MAX_BYTES: u64 = 9_007_199_254_740_991;
 
 struct Input {
+    // An explicitly selected project deposit must be registered at its own path.
+    recovered: bool,
     name: String,
     size: u64,
     sha256: String,
     media: media::Media,
     dimensions: Option<(u32, u32)>,
+}
+
+impl Input {
+    fn deposit_name(&self) -> String {
+        format!("vss-{}.{}", self.sha256, self.media.extension)
+    }
 }
 
 pub(crate) struct Physical {
@@ -175,12 +187,14 @@ pub(crate) fn import_selected(
     validate_request(&request.document_id, request.expected_revision)?;
     storage::check_document(db, &request.project_id, &request.document_id)?;
     let input = selected.inspect()?;
+    // Deny changes to the verified physical file until its D10 receipt commits.
+    let pins = std::cell::RefCell::new(Vec::new());
     import(db, actor, request, &input, |file, create| {
         if create {
-            selected.copy_to(root, file)
-        } else {
-            files::verify(root, file)
+            selected.copy_to(root, file)?;
         }
+        pins.borrow_mut().push(files::verify_pinned(root, file)?);
+        Ok(())
     })
 }
 

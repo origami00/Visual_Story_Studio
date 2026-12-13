@@ -33,7 +33,23 @@ const previews=[]
 let nextFile=null, failRead=false, lose=false, replayed=false, tokens=0, released=0
 const snapshot=()=>structuredClone(library)
 function select(name,bytes,mime='image/png',type='image'){nextFile={name,bytes,mime,type}}
+const orphan=Buffer.from('synthetic interrupted deposit')
+const orphanHash=createHash('sha256').update(orphan).digest('hex')
+const orphanName='vss-'+orphanHash+'.bin'
+let offline=false, sqlFailure=false, failedImport=null
 function invoke(command,payload) {
+  if(command==='list_asset_recovery_candidates'){
+    assert.deepEqual(payload,{projectId:'synthetic-project'})
+    return {candidates:offline?[{key:orphanName,size:orphan.length,mimeType:'application/octet-stream',sha256:orphanHash}]:[],rejected:1}
+  }
+  if(command==='select_asset_recovery_candidate'){
+    assert.deepEqual(payload,{projectId:'synthetic-project',key:orphanName})
+    assert.equal(offline,true)
+    const file={name:orphanName,bytes:orphan,mime:'application/octet-stream',type:'attachment'}
+    const token='grant-'+ ++tokens
+    grants.set(token,file)
+    return {token,name:file.name,size:file.bytes.length}
+  }
   if(command==='read_asset_library'){
     assert.deepEqual(payload,{projectId:'synthetic-project'})
     if(failRead)throw Error('READ_FAILED')
@@ -59,6 +75,10 @@ function invoke(command,payload) {
       bytesBase64:files.get(version.id).toString('base64')}
   }
   const req=payload.request
+  if(command==='import_asset' && sqlFailure){
+    sqlFailure=false;failedImport=structuredClone(req);throw Error('MIGRATION_SQL_FAILED')
+  }
+  if(command==='import_asset' && failedImport){assert.deepEqual(req,failedImport);failedImport=null;offline=false}
   assert.equal(req.projectId,'synthetic-project');assert.equal(req.documentId,'d')
   const known=receipts.get(req.commandId)
   if(known){
@@ -246,6 +266,24 @@ try{
   await assetInfo.getByText('窄屏修改',{exact:true}).waitFor()
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0])
+  offline=true
+  await button('找回未登记素材').click()
+  const recovery=page.getByRole('dialog',{name:'找回未登记素材'})
+  await recovery.getByText(orphanHash,{exact:true}).waitFor()
+  await recovery.getByText(/1 项未能通过/).waitFor()
+  const beforeRecovery=library.revision
+  await recovery.getByRole('button',{name:'选择此副本'}).click()
+  await page.getByRole('dialog',{name:'导入素材'}).waitFor()
+  assert.equal(library.revision,beforeRecovery)
+  sqlFailure=true
+  await button('导入文件').click()
+  await button('核对并重试').waitFor()
+  assert.equal(library.revision,beforeRecovery)
+  await finish('核对并重试')
+  assert.equal(library.revision,beforeRecovery+1)
+  await button('找回未登记素材').click()
+  await recovery.getByText('没有可登记的项目副本。').waitFor()
+  await recovery.getByRole('button',{name:'关闭'}).click()
   assert.equal(grants.size,0);assert.equal(released,tokens);assert.deepEqual(errors,[])
   console.log('PASS asset album: cancel and release, raster decode, duplicate bytes, same-name variants, immutable versions, uncertain import retry, metadata conflict, typed links, integrity, inert attachment and narrow reopen')
 }finally{

@@ -169,3 +169,32 @@ pub(crate) async fn preview_asset_image(
         })
         .await
 }
+
+#[tauri::command]
+pub(crate) async fn list_asset_recovery_candidates(
+    window: Window,
+    store: State<'_, Desktop>,
+    project_id: String,
+) -> Result<crate::asset_library::RecoveryList, String> {
+    owner(&window)?;
+    store
+        .run(move |s| s.active(&project_id)?.asset_recovery_candidates())
+        .await
+}
+#[tauri::command]
+pub(crate) async fn select_asset_recovery_candidate(
+    window: Window,
+    store: State<'_, Desktop>,
+    selections: State<'_, AssetSelections>,
+    project_id: String,
+    key: String,
+) -> Result<Picked, String> {
+    owner(&window)?;
+    let selections = selections.inner().clone();
+    store
+        .run(move |s| {
+            let source = s.active(&project_id)?.select_recoverable_asset(&key)?;
+            selections.insert(project_id, source)
+        })
+        .await
+}

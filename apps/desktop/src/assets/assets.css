@@ -60,3 +60,8 @@
   .asset-shell .asset-empty { padding:12px }
   .asset-large-preview { height: 140px }
 }
+
+.asset-recovery-list { padding: 0; list-style: none; max-height: 45vh; overflow: auto }
+.asset-recovery-list li { display: grid; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line) }
+.asset-recovery-list code { overflow-wrap: anywhere }
+.asset-recovery-list button { justify-self: start }

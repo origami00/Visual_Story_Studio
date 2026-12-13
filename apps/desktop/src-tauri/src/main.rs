@@ -99,6 +99,8 @@ fn run() -> tauri::Result<()> {
         .on_window_event(exit_guard::on_window_event)
         .invoke_handler(tauri::generate_handler![
             host::asset_library::read_asset_library,
+            host::asset_library::list_asset_recovery_candidates,
+            host::asset_library::select_asset_recovery_candidate,
             host::asset_library::pick_asset_file,
             host::asset_library::release_asset_file,
             host::asset_library::import_asset,

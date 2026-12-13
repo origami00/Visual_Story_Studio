@@ -58,3 +58,14 @@ impl Project {
         asset_library::verify_image(&self.db, &self.directory, self.id(), asset_id, version_id)
     }
 }
+
+impl Project {
+    pub(crate) fn asset_recovery_candidates(&self) -> Result<asset_library::RecoveryList, String> {
+        self.verify()?;
+        asset_library::list_candidates(&self.db, &self.directory, self.id())
+    }
+    pub(crate) fn select_recoverable_asset(&self, key: &str) -> Result<Selected, String> {
+        self.verify()?;
+        asset_library::select_candidate(&self.db, &self.directory, self.id(), key)
+    }
+}

@@ -61,6 +61,7 @@ fn seed(db: &Connection) {
 fn input(bytes: &[u8]) -> Input {
     let media = media::identify(bytes);
     Input {
+        recovered: false,
         name: "同名输入.bin".into(),
         size: bytes.len() as u64,
         sha256: format!("{:x}", Sha256::digest(bytes)),
@@ -275,4 +276,160 @@ fn archived_document_and_retargeted_receipts_cannot_authorize_asset_writes() {
     );
     assert_eq!(read(&db, PROJECT).unwrap().revision, 1);
     assert_eq!(stored.borrow().len(), 1);
+}
+
+#[test]
+fn interrupted_deposit_can_be_registered_by_a_fresh_command_after_reopening() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("synthetic.sqlite");
+    fixture()
+        .execute("VACUUM INTO ?1", [path.to_str().unwrap()])
+        .unwrap();
+    let mut db = Connection::open(&path).unwrap();
+    let original = importing(0, None);
+    let bytes = b"synthetic offline receipt failure";
+    let given = input(bytes);
+    let relative = format!("assets/{}", given.deposit_name());
+    let physical = temp.path().join(&relative);
+    std::fs::create_dir(temp.path().join("assets")).unwrap();
+    let deposit = |p: &Physical, create: bool| {
+        use std::io::Write;
+        require(p.relative == relative, INVALID)?;
+        if create {
+            match std::fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&physical)
+            {
+                Ok(mut out) => out.write_all(bytes).unwrap(),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => panic!("{e}"),
+            }
+        }
+        require(
+            digest(&std::fs::read(&physical).unwrap()) == p.sha256,
+            CHANGED,
+        )
+    };
+    db.execute_batch("CREATE TRIGGER fail_once BEFORE INSERT ON command_receipts BEGIN SELECT RAISE(ABORT,'synthetic'); END").unwrap();
+    assert!(import(&mut db, ACTOR, &original, &given, deposit).is_err());
+    drop(db);
+    let mut db = Connection::open(path).unwrap();
+    assert_eq!(read(&db, PROJECT).unwrap().revision, 0);
+    assert_eq!(std::fs::read(&physical).unwrap(), bytes);
+    db.execute_batch("DROP TRIGGER fail_once; PRAGMA foreign_keys=ON")
+        .unwrap();
+    let new = importing(0, None);
+    let receipt = import(&mut db, ACTOR, &new, &given, deposit).unwrap();
+    assert_ne!(new.command_id, original.command_id);
+    assert_eq!(
+        receipt.selected_asset_id.as_deref(),
+        Some(new.command_id.as_str())
+    );
+    assert_eq!(
+        import(&mut db, ACTOR, &new, &given, deposit)
+            .unwrap()
+            .revision,
+        1
+    );
+    assert_eq!(
+        std::fs::read_dir(temp.path().join("assets"))
+            .unwrap()
+            .count(),
+        1
+    );
+    std::fs::write(&physical, b"changed source held for investigation").unwrap();
+    let other = importing(1, None);
+    assert_eq!(
+        import(&mut db, ACTOR, &other, &given, deposit)
+            .err()
+            .as_deref(),
+        Some(CHANGED)
+    );
+    assert_eq!(read(&db, PROJECT).unwrap().revision, 1);
+    assert_eq!(
+        std::fs::read(&physical).unwrap(),
+        b"changed source held for investigation"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn offline_native_selection_revalidates_unregistered_content_and_retains_foreign_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let root_path = temp.path().join("project");
+    let assets = root_path.join("assets");
+    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::create_dir(root_path.join("data")).unwrap();
+    let root = crate::folder::FolderGuard::open(&root_path).unwrap();
+    let mut db = fixture();
+    let bytes = b"retained after original source disappeared";
+    let given = input(bytes);
+    let key = given.deposit_name();
+    let path = assets.join(&key);
+    std::fs::write(&path, bytes).unwrap();
+    std::fs::write(assets.join("personal.bin"), bytes).unwrap();
+    let wrong = assets.join(format!("vss-{}.bin", "f".repeat(64)));
+    std::fs::write(&wrong, b"unrelated bytes").unwrap();
+    let list = serde_json::to_value(list_candidates(&db, &root, PROJECT).unwrap()).unwrap();
+    assert_eq!(list["candidates"].as_array().unwrap().len(), 1);
+    assert_eq!(list["candidates"][0]["key"], key);
+    assert_eq!(list["rejected"], 1);
+    assert!(select_candidate(&db, &root, PROJECT, "../personal.bin").is_err());
+    std::fs::write(&path, b"changed since enumeration").unwrap();
+    assert!(select_candidate(&db, &root, PROJECT, &key).is_err());
+    std::fs::write(&path, bytes).unwrap();
+    let selected = select_candidate(&db, &root, PROJECT, &key).unwrap();
+    assert!(std::fs::write(&path, b"changed while selected").is_err());
+    let request = importing(0, None);
+    let result = import_selected(&mut db, &root, ACTOR, &request, &selected).unwrap();
+    assert_eq!(result.revision, 1);
+    drop(selected);
+    assert!(select_candidate(&db, &root, PROJECT, &key).is_err());
+    assert_eq!(std::fs::read(assets.join("personal.bin")).unwrap(), bytes);
+    assert_eq!(std::fs::read(wrong).unwrap(), b"unrelated bytes");
+}
+
+#[test]
+fn an_explicit_recovery_records_the_selected_deposit_even_with_a_matching_legacy_file() {
+    let mut db = fixture();
+    let stored = RefCell::new(BTreeMap::new());
+    let bytes = b"duplicate historical representation";
+    // 005 rows can predate both the library and the new deposit naming convention.
+    let old = ids::new_id().unwrap();
+    let path = format!("assets/{old}.bin");
+    let hash = digest(bytes);
+    db.execute("INSERT INTO assets(id,project_id,asset_type,file_name,relative_path,mime_type,file_size,hash,created_at,updated_at)
+        VALUES(?1,?2,'attachment','old.bin',?3,'application/octet-stream',?4,?5,1,1)",params![old,PROJECT,path,bytes.len(),hash]).unwrap();
+    db.execute("INSERT INTO asset_library_items(asset_id,project_id,title,created_at,updated_at) VALUES(?1,?2,'old',1,1)",params![old,PROJECT]).unwrap();
+    db.execute("INSERT INTO asset_library_versions(id,asset_id,project_id,file_asset_id,version_no,source_name,created_at)
+        VALUES(?1,?1,?2,?1,1,'old.bin',1)",params![old,PROJECT]).unwrap();
+    stored.borrow_mut().insert(path.clone(), bytes.to_vec());
+    let mut given = input(bytes);
+    given.recovered = true;
+    let selected = format!("assets/{}", given.deposit_name());
+    stored.borrow_mut().insert(selected.clone(), bytes.to_vec());
+    let saved = import(
+        &mut db,
+        ACTOR,
+        &importing(0, Some(old.clone())),
+        &given,
+        |p, c| files(&stored, p, c, bytes),
+    )
+    .unwrap();
+    assert_eq!(saved.versions.len(), 2);
+    assert_eq!(
+        storage::resolve(&db, PROJECT, &old, None)
+            .unwrap()
+            .1
+            .relative,
+        selected
+    );
+    assert_eq!(
+        storage::resolve(&db, PROJECT, &old, Some(&old))
+            .unwrap()
+            .1
+            .relative,
+        path
+    );
 }

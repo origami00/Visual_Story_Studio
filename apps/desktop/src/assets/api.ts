@@ -92,3 +92,10 @@ export const importAsset = (request: AssetImportRequest) =>
   invoke<ImportedAssets>('import_asset', {request})
 export const mutateAssetLibrary = (request: AssetMutation) =>
   invoke<AssetLibrary>('mutate_asset_library', {request})
+
+export interface RecoveryCandidate { key:string; size:number; mimeType:string; sha256:string }
+export interface RecoveryList { candidates:RecoveryCandidate[]; rejected:number }
+export const listAssetRecovery = (projectId:string) =>
+  invoke<RecoveryList>('list_asset_recovery_candidates',{projectId})
+export const selectAssetRecovery = (projectId:string,key:string) =>
+  invoke<AssetFileChoice>('select_asset_recovery_candidate',{projectId,key})

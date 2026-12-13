@@ -53,6 +53,7 @@ impl Picker {
             let media = media::identify(image);
             let dimensions = media::dimensions(media.mime, image);
             let input = Input {
+                recovered: false,
                 name: NAME.to_owned(),
                 size: image.len() as u64,
                 sha256: format!("{:x}", Sha256::digest(image)),
@@ -62,7 +63,7 @@ impl Picker {
             import(db, actor, request, &input, |file, create| {
                 if create {
                     require(
-                        file.relative == format!("assets/{}.png", request.command_id),
+                        file.relative == format!("assets/vss-{}.png", file.sha256),
                         INVALID,
                     )?;
                     std::fs::create_dir_all(root.join("assets")).unwrap();
@@ -79,7 +80,7 @@ impl Picker {
 #[cfg(not(windows))]
 fn checked(root: &Path, file: &Physical) -> Result<Vec<u8>, String> {
     require(
-        ids::valid_id(&file.id) && file.relative == format!("assets/{}.png", file.id),
+        ids::valid_id(&file.id) && file.relative == format!("assets/vss-{}.png", file.sha256),
         INVALID,
     )?;
     let bytes = std::fs::read(root.join(&file.relative)).map_err(|_| INVALID)?;
