@@ -94,15 +94,22 @@ fn archive_and_restore_keep_manuscript_and_named_history_across_reopen() {
             .save_chapter(doc, chapter, 3, "归档时写入", &command())
             .is_err()
     );
-    let lifecycle: String = project.db.query_row(
-        "SELECT lifecycle_state FROM revision_subjects WHERE subject_type='work' AND subject_id=?1",
-        [&work.id],
-        |row| row.get(0),
-    ).unwrap();
-    assert_eq!(lifecycle, "active");
+    let lifecycle = |project: &Project| {
+        project
+            .db
+            .query_row(
+                "SELECT lifecycle_state FROM revision_subjects
+             WHERE subject_type='work' AND subject_id=?1",
+                [&work.id],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(lifecycle(&project), "archived");
     drop(project);
 
     let mut project = fixture.reopen();
+    assert_eq!(lifecycle(&project), "archived");
     assert!(project.view().unwrap().works.is_empty());
     assert_eq!(
         project.list_works("新名称").unwrap(),
@@ -112,6 +119,7 @@ fn archive_and_restore_keep_manuscript_and_named_history_across_reopen() {
         .set_work_archived(&work.id, archived.updated_at, false, &command())
         .unwrap();
     assert_eq!(restored.archived_at, None);
+    assert_eq!(lifecycle(&project), "active");
     assert_eq!(restored.document_id.as_deref(), Some(doc.as_str()));
     let reopened = project.current_work(doc).unwrap();
     assert_eq!(reopened.id, work.id);
