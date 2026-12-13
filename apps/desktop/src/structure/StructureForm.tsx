@@ -58,11 +58,11 @@ export function StructureForm({ title, submit, onSubmit, onDismiss, children, pr
       <fieldset disabled={busy || discard} className="structure-fields"
         onClick={e => { if ((e.target as HTMLElement).closest('button[type=button]')) setDirty(true) }}>{children}</fieldset>
       {error && <p role="alert" className="structure-error">{error}</p>}
-      {discard ? <div role="alert" className="structure-discard">
+      {discard ? <div key="discard" role="alert" className="structure-discard">
         <span>关闭后将丢弃本次修改。</span>
-        <button type="button" onClick={() => setDiscard(false)}>继续编辑</button>
+        <button type="button" onClick={e => { e.preventDefault(); setDiscard(false) }}>继续编辑</button>
         <button type="button" onClick={onDismiss}>丢弃修改</button>
-      </div> : <div className="structure-actions">
+      </div> : <div key="actions" className="structure-actions">
         <button type="button" disabled={busy} onClick={dismiss}>取消</button>
         <button type="submit" className={danger ? 'danger' : 'primary'} disabled={busy}>{busy ? '正在保存…' : submit}</button>
       </div>}

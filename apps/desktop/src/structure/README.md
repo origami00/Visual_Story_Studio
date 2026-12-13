@@ -50,3 +50,11 @@ This prevents unchecked or invented cross-domain references.
 Linux verification uses synthetic Chromium UI fixtures and real temporary SQLite
 domain tests, without Tauri/Windows handle substitution. Actual Windows Tauri IPC,
 NTFS handles, native close events and packaged-app restart remain Windows checks.
+
+`VSS_STORY_BROWSER=/usr/bin/chromium node tests/story-workspace-flow.mjs` bundles
+the real Studio and its frontend invoke adapters with a synthetic IPC responder.
+It checks flush-before-open, node form Escape/IME guards, explicit discard
+continuation without accidental submit, failed-request retry IDs, scene draft
+closure/mode guards, reopen, and release of the simulated window-close guard.
+`VSS_SCENE_BROWSER=/usr/bin/chromium node tests/scenes-flow.mjs` covers the board's
+independent scene/clue interaction fixtures. Neither is a native IPC acceptance.
