@@ -34,6 +34,7 @@ mod host;
 mod ids;
 mod manuscripts;
 mod maps;
+mod narrative_diagnostics;
 #[cfg(windows)]
 mod picker;
 mod presentations;
@@ -170,6 +171,8 @@ fn run() -> tauri::Result<()> {
             host::list_annotations,
             host::change_annotation,
             host::curves::read_curves,
+            host::narrative_diagnostics::read_narrative_diagnostics,
+            host::narrative_diagnostics::recheck_narrative_diagnostic,
             host::curves::mutate_curves,
             host::curves::preview_curve_history,
             host::maps::image_map_directory,

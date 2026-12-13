@@ -10,6 +10,7 @@ pub(crate) mod export;
 pub(crate) mod history;
 pub(crate) mod management;
 pub(crate) mod maps;
+mod narrative_diagnostics;
 pub(crate) mod presentations;
 pub(crate) mod structure;
 pub(crate) mod timelines;

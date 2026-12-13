@@ -365,3 +365,13 @@ pub(crate) fn mutate(
     )?;
     Ok(updated)
 }
+
+/// Reuse the domain's provenance validation in a caller-owned read transaction.
+pub(crate) fn diagnostic_view(
+    db: &Connection,
+    project: &str,
+    document: &str,
+    work: &str,
+) -> Result<CurveView, String> {
+    store::load(db, project, document, work)
+}

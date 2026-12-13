@@ -69,7 +69,7 @@ fn templates(db: &Connection, project: &str) -> Result<Vec<Template>, String> {
     Ok(result)
 }
 
-fn nodes(db: &Connection, work: &Work, template: &Option<String>) -> Result<Vec<Node>, String> {
+fn nodes(db: &Connection, work_id: &str, template: &Option<String>) -> Result<Vec<Node>, String> {
     let mut query = db.prepare(
         "SELECT n.id,n.level_id,n.parent_id,n.title,coalesce(n.summary,''),coalesce(n.description,''),
                 n.sort_order,n.deleted_at IS NOT NULL,n.revision,n.metadata_json,v.id,
@@ -79,7 +79,7 @@ fn nodes(db: &Connection, work: &Work, template: &Option<String>) -> Result<Vec<
             AND v.is_primary=1 AND v.deleted_at IS NULL
          WHERE n.work_id=?1 ORDER BY n.parent_id,n.sort_order,n.id"
     ).map_err(sql)?;
-    let mut rows = query.query(params![work.id, template]).map_err(sql)?;
+    let mut rows = query.query(params![work_id, template]).map_err(sql)?;
     let mut result = Vec::new();
     while let Some(row) = rows.next().map_err(sql)? {
         let raw: String = row.get(9).map_err(sql)?;
@@ -123,29 +123,38 @@ fn nodes(db: &Connection, work: &Work, template: &Option<String>) -> Result<Vec<
     Ok(result)
 }
 
-pub(super) fn view(db: &Connection, project: &str, work: &Work) -> Result<StructureView, String> {
-    let (template_id, revision): (Option<String>, i64) = db
-        .query_row(
-            "SELECT w.structure_template_id,w.revision FROM works w
+fn scope(
+    db: &Connection,
+    project: &str,
+    work_id: &str,
+    document: &str,
+    document_revision: i64,
+) -> Result<(Option<String>, i64), String> {
+    db.query_row(
+        "SELECT w.structure_template_id,w.revision FROM works w
          JOIN projects p ON p.id=w.project_id AND p.deleted_at IS NULL
          JOIN documents d ON d.work_id=w.id AND d.deleted_at IS NULL
          JOIN revision_subjects s ON s.subject_type='work' AND s.subject_id=w.id
             AND s.project_id=p.id AND s.lifecycle_state=CASE WHEN w.archived_at IS NULL
                 THEN 'active' ELSE 'archived' END
          WHERE p.id=?1 AND w.id=?2 AND w.deleted_at IS NULL AND d.id=?3 AND d.revision=?4",
-            params![project, work.id, work.document_id, work.revision],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()
-        .map_err(sql)?
-        .ok_or(TARGET)?;
+        params![project, work_id, document, document_revision],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+    .map_err(sql)?
+    .ok_or(TARGET.into())
+}
+
+pub(super) fn view(db: &Connection, project: &str, work: &Work) -> Result<StructureView, String> {
+    let (template_id, revision) = scope(db, project, &work.id, &work.document_id, work.revision)?;
     let scene_available = scenes::available(db)?;
     let view = StructureView {
         work_id: work.id.clone(),
         revision,
         document_id: work.document_id.clone(),
         document_revision: work.revision,
-        nodes: nodes(db, work, &template_id)?,
+        nodes: nodes(db, &work.id, &template_id)?,
         template_id,
         templates: templates(db, project)?,
         links: links::read(db, project, work)?,
@@ -390,4 +399,39 @@ pub(super) fn apply(
     }
     result.selected_id = selected;
     Ok(result)
+}
+
+/// D02 facts do not need a unique prose document. Keep the existing node,
+/// template, clue-edge and tree validators, without reading D03 placements.
+pub(super) fn diagnostic_view(
+    db: &Connection,
+    project: &str,
+    document: &str,
+    work: &str,
+) -> Result<Value, String> {
+    let document_revision:i64=db.query_row("SELECT revision FROM documents WHERE id=?1 AND work_id=?2 AND deleted_at IS NULL AND status<>'archived'",params![document,work],|r|r.get(0)).map_err(sql)?;
+    let (template_id, revision) = scope(db, project, work, document, document_revision)?;
+    let scene_available = scenes::available(db)?;
+    let view = StructureView {
+        work_id: work.into(),
+        revision,
+        document_id: document.into(),
+        document_revision,
+        template_id: template_id.clone(),
+        templates: templates(db, project)?,
+        nodes: nodes(db, work, &template_id)?,
+        links: vec![],
+        history: vec![],
+        selected_id: None,
+        scene_available,
+        relations: if scene_available {
+            scenes::relations(db, work)?
+        } else {
+            vec![]
+        },
+    };
+    tree::validate(&view)?;
+    Ok(
+        json!({"revision":view.revision,"templateId":view.template_id,"templates":view.templates,"nodes":view.nodes,"sceneAvailable":view.scene_available,"relations":view.relations}),
+    )
 }

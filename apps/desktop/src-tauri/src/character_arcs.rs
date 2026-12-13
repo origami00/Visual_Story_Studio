@@ -194,3 +194,8 @@ fn text(value: &str, max: usize) -> bool {
 fn name(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && !value.chars().any(char::is_control) && text(value, max)
 }
+
+/// A read-only projection within the diagnostic service's consistent snapshot.
+pub(crate) fn diagnostic_view(db: &Connection, project: &str, work: &str) -> Result<Graph, String> {
+    storage::graph(db, project, work)
+}
