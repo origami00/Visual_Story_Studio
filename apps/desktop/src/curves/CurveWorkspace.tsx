@@ -5,6 +5,7 @@ import { CurveEvidence, type OpenCurveEvidence, type CurveOrigin } from './Curve
 import { DefinitionForm,SeriesForm } from './CurveForms'
 import { curveNumber,orderedCurveParents } from './geometry'
 import { CurveHistory } from './CurveHistory'
+import { CurveComparison } from './CurveComparison'
 import '../structure/structure.css'
 import './curves.css'
 
@@ -26,9 +27,10 @@ function Workspace({projectId,documentId,workId,onClose,onDirtyChange,onOpenNode
   const retry=useRef<{signature:string;key:string}|undefined>(undefined),title=useId()
   const [view,setView]=useState<CurveView>(),[load,reload]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState('')
   const [parentId,setParent]=useState(''),[definitionId,setDefinition]=useState(''),[seriesId,setSeries]=useState(''),[comparisonId,setComparison]=useState('')
-  const [form,setForm]=useState<'definition'|'editDefinition'|'series'|'history'>(),[drafts,setDrafts]=useState<Record<string,Draft>>({})
+  const [form,setForm]=useState<'definition'|'editDefinition'|'series'|'history'|'comparison'>(),[drafts,setDrafts]=useState<Record<string,Draft>>({}),[focusedNode,setFocusedNode]=useState<string>()
   const [sourceChoice,setSource]=useState<Record<string,string>>({}),[discard,setDiscard]=useState(false),[ime,setIme]=useState(false)
-  const dirty=Object.keys(drafts).length>0,protectedInput=busy||dirty||ime||!!form&&form!=='history'
+  const [comparisonScope,setComparisonScope]=useState<{parentId:string;seriesId:string;nodeId?:string}>(),[focusRequest,setFocusRequest]=useState(0)
+  const dirty=Object.keys(drafts).length>0,protectedInput=busy||dirty||ime||!!form&&form!=='history'&&form!=='comparison'
   const changeCallback=useRef(onDirtyChange)
   useLayoutEffect(()=>{changeCallback.current=onDirtyChange},[onDirtyChange])
   useLayoutEffect(()=>{changeCallback.current(protectedInput)},[protectedInput])
@@ -40,12 +42,12 @@ function Workspace({projectId,documentId,workId,onClose,onDirtyChange,onOpenNode
     let current=true;setView(undefined);setError('')
     void curveApi.read(projectId,documentId,workId).then(data=>{
       if(current){checkScope(data)
-        const point=initialPointId?data.points.find(p=>p.id===initialPointId):undefined
-        if(initialPointId&&!point)throw new Error('关联采样已不可用，请重新核对曲线。')
-        const wantedSeries=initialSeriesId??point?.seriesId
+        const point=!focusedNode&&initialPointId?data.points.find(p=>p.id===initialPointId):undefined
+        if(!focusedNode&&initialPointId&&!point)throw new Error('关联采样已不可用，请重新核对曲线。')
+        const wantedSeries=focusedNode?seriesId:initialSeriesId??point?.seriesId
         const selected=wantedSeries?data.series.find(s=>s.id===wantedSeries):undefined
         if(wantedSeries&&!selected||point&&selected&&point.seriesId!==selected.id)throw new Error('关联系列已不可用，请重新核对曲线。')
-        const nodeId=initialNodeId??point?.nodeId
+        const nodeId=focusedNode??initialNodeId??point?.nodeId
         if(nodeId&&(!data.nodes.some(n=>n.id===nodeId&&!n.archived)||selected&&nodeId!==selected.parentNodeId&&!data.analysis.find(a=>a.seriesId===selected.id)?.samples.some(n=>n.nodeId===nodeId)))throw new Error('关联节点已不在这条曲线的采样范围。')
         if(selected){setParent(selected.parentNodeId);setDefinition(selected.definitionId);setSeries(selected.id)}
         setView(data)
@@ -54,9 +56,9 @@ function Workspace({projectId,documentId,workId,onClose,onDirtyChange,onOpenNode
     return()=>{current=false}
   },[projectId,documentId,workId,load])
   useEffect(()=>{
-    if(!view)return;const point=initialPointId?view.points.find(p=>p.id===initialPointId):undefined;const node=initialNodeId??point?.nodeId
+    if(!view)return;const point=initialPointId?view.points.find(p=>p.id===initialPointId):undefined;const node=focusedNode??initialNodeId??point?.nodeId
     if(node){const row=dialog.current?.querySelector<HTMLElement>('[data-node-id="'+CSS.escape(node)+'"]');row?.scrollIntoView({block:'center'});row?.focus({preventScroll:true})}
-  },[view,initialNodeId,initialPointId])
+  },[view,initialNodeId,initialPointId,focusedNode,form])
   const parents=useMemo(()=>view?orderedCurveParents(view.nodes):[],[view])
   const parent=parents.find(n=>n.id===parentId)??parents[0]
   const definitions=view?.definitions.filter(d=>!d.templateId||d.templateId===view.templateId)??[]
@@ -124,6 +126,7 @@ function Workspace({projectId,documentId,workId,onClose,onDirtyChange,onOpenNode
     }}>
     <header className="curve-header"><div><h2 id={title} tabIndex={-1} ref={heading}>故事曲线</h2><p>{view?.workTitle??'正在读取作品'} · 按真实骨架层级采样</p></div>
       <button type="button" disabled={busy||dirty||!view||!!form} onClick={()=>setForm('history')}>曲线历史</button>
+      <button type="button" disabled={protectedInput||!view||!selected||!!form} onClick={()=>{if(parent&&selected){setComparisonScope({parentId:parent.id,seriesId:selected.id,nodeId:focusedNode??initialNodeId});setForm('comparison')}}}>跨指标对读</button>
       <button type="button" disabled={busy||!!form||ime} onClick={close}>关闭</button>
     </header>
     {discard&&<div role="alert" className="curve-alert" key="discard"><span>关闭将丢弃本次未保存的评分，已保存曲线保留。</span>
@@ -133,7 +136,7 @@ function Workspace({projectId,documentId,workId,onClose,onDirtyChange,onOpenNode
     {!view&&!error&&<p className="curve-empty" role="status">正在读取曲线与真实故事节点…</p>}
     {view&&<>
       <div className="curve-selectors">
-        <label>父级故事节点<select aria-label="父级故事节点" value={parent?.id??''} disabled={protectedInput} onChange={e=>{setParent(e.target.value);setSeries('');setComparison('');setSource({})}}>
+        <label>父级故事节点<select aria-label="父级故事节点" value={parent?.id??''} disabled={protectedInput} onChange={e=>{setParent(e.target.value);setSeries('');setComparison('');setSource({});setFocusedNode(undefined)}}>
           {!parents.length&&<option value="">尚无可采样的容器节点</option>}
           {parents.map(n=><option key={n.id} value={n.id}>{'· '.repeat(Math.min(n.levelIndex-1,10))}{n.levelName} · {n.title}</option>)}
         </select></label>
@@ -153,13 +156,13 @@ function Workspace({projectId,documentId,workId,onClose,onDirtyChange,onOpenNode
             <option value="">不对比</option>{series.filter(s=>s.id!==selected.id).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
           </select></label>}</div>
           {selected&&analysis?<>
-            <CurveEvidence key={selected.id} view={view} onReload={()=>reload(n=>n+1)} origin={evidenceOrigin?.seriesId===selected.id?evidenceOrigin:undefined} onOpen={onEvidence} locked={protectedInput} initialNodeId={initialNodeId} definition={definition} series={selected} analysis={analysis} compare={compare} comparison={comparison}/>
+            <CurveEvidence key={`${selected.id}:${focusRequest}`} view={view} onReload={()=>reload(n=>n+1)} origin={evidenceOrigin?.seriesId===selected.id?evidenceOrigin:undefined} onOpen={onEvidence} locked={protectedInput} initialNodeId={focusedNode??initialNodeId} focusNodeId={focusedNode} definition={definition} series={selected} analysis={analysis} compare={compare} comparison={comparison}/>
             <dl className="curve-stats"><div><dt>可信采样</dt><dd>{analysis.scored} / {analysis.total}</dd></div><div><dt>未评分</dt><dd>{analysis.missing}</dd></div>
               <div><dt>过期派生</dt><dd>{analysis.stale}</dd></div><div><dt>算术均值</dt><dd>{curveNumber(analysis.mean)}</dd></div><div><dt>范围</dt><dd>{curveNumber(analysis.minimum)}—{curveNumber(analysis.maximum)}</dd></div>
               <div><dt>首末可信变化</dt><dd>{curveNumber(analysis.delta)}</dd></div></dl>
             <section aria-label="节点评分" className="curve-samples"><div className="curve-section-title"><h3>直接子节点评分</h3><span>保存为人工评分；自动候选独立保留。</span></div>
               {!analysis.samples.length?<p className="curve-empty">这个父节点尚无活动子节点。</p>:<div className="curve-table-scroll"><table><thead><tr><th>节点</th><th>人工评分</th><th>权重</th><th>锁定</th><th>转折</th><th>自动候选</th><th>批注</th><th/></tr></thead><tbody>
-                {analysis.samples.map(sample=>{const draft=drafts[sample.nodeId]??draftFor(sample);const point=sample.point;return <tr key={sample.nodeId} tabIndex={-1} data-node-id={sample.nodeId} data-located={initialNodeId===sample.nodeId||!!initialPointId&&point?.id===initialPointId}>
+                {analysis.samples.map(sample=>{const draft=drafts[sample.nodeId]??draftFor(sample);const point=sample.point;return <tr key={sample.nodeId} tabIndex={-1} data-node-id={sample.nodeId} data-located={(focusedNode??initialNodeId)===sample.nodeId||!focusedNode&&!!initialPointId&&point?.id===initialPointId}>
                   <th scope="row"><strong>{sample.title}</strong><small>{point?(point.sourceType==='derived'?'自动派生':point.sourceType==='imported'?'导入评分':'人工评分'):'未评分'}{!sample.trusted&&point?' · 已过期':''}</small></th>
                   <td><input aria-label={'评分：'+sample.title} type="number" step="any" min={definition.scaleMin} max={definition.scaleMax} value={draft.value} disabled={busy||discard} onChange={e=>change(sample,{value:e.target.value})}/></td>
                   <td><input aria-label={'权重：'+sample.title} type="number" step="any" min="0" value={draft.weight} disabled={busy||discard} onChange={e=>change(sample,{weight:e.target.value})}/></td>
@@ -187,6 +190,7 @@ function Workspace({projectId,documentId,workId,onClose,onDirtyChange,onOpenNode
       {(form==='definition'||form==='editDefinition')&&<DefinitionForm templateId={view.templateId} definition={form==='editDefinition'?definition:undefined} commit={commit} close={()=>setForm(undefined)}/>}
       {form==='series'&&parent&&definition&&<SeriesForm parent={parent} definition={definition} commit={commit} close={()=>setForm(undefined)}/>}
       {form==='history'&&<CurveHistory projectId={projectId} documentId={documentId} workId={workId} view={view} close={()=>setForm(undefined)}/>}
+      {form==='comparison'&&comparisonScope&&<CurveComparison view={view} {...comparisonScope} onCurrent={setView} close={()=>setForm(undefined)} onLocate={(id,nodeId)=>{const target=view.series.find(s=>s.id===id);if(!target)return;setParent(target.parentNodeId);setDefinition(target.definitionId);setSeries(id);setFocusedNode(nodeId);setFocusRequest(n=>n+1);setForm(undefined)}}/>}
     </>}
   </dialog>
 }

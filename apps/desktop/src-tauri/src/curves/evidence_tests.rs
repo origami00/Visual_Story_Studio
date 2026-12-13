@@ -27,7 +27,7 @@ fn curve(db: &Connection, p: &str, a: &str, w: &Work, action: Value) -> Value {
     json!(mutate(db, p, a, &r, || Ok(())).unwrap())
 }
 
-fn seed(db: &mut Connection, p: &str, a: &str, w: &Work) {
+pub(super) fn seed(db: &mut Connection, p: &str, a: &str, w: &Work) {
     let t = skeleton(
         db,
         p,

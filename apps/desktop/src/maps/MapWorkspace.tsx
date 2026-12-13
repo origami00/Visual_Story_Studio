@@ -3,7 +3,7 @@ import { Icon } from '../Icons'
 import { readAssetLibrary, type AssetLibrary } from '../assets/api'
 import {MarkerLinks,MarkerLinkForm} from './MarkerLinks'
 import { MapCanvas } from './MapCanvas'
-import { ImagePicker, MarkerForm, MetadataFields } from './MapForms'
+import { ImagePicker, MarkerForm, MetadataFields, type CoordinateInput } from './MapForms'
 import { Replacement } from './Replacement'
 import {
   geometryNames,mapFailure,mapNative,useMapImage,type Geometry,type ImageKey,type Layer,
@@ -57,6 +57,8 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange,
   const [markerId,setMarker]=useState(origin?.markerId??'')
   const [showArchive,showArchived]=useState(false)
   const [draft,setDraft]=useState<Draft>()
+  const [coordinates,setCoordinates]=useState<CoordinateInput>(['',''])
+  const coordinatesPending=draft?.kind==='marker'&&coordinates.some(value=>value!=='')
   const [startSnapshot,pin]=useState('')
   const [busy,markBusy]=useState(false)
   const saving=useRef(false)
@@ -93,14 +95,14 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange,
 
   function begin(form:Draft) {
     if (!data||!writable||saving.current||draft) return
-    setError('');pin(data.snapshot);setDraft(form)
+    setCoordinates(['','']);setError('');pin(data.snapshot);setDraft(form)
   }
   function cancel() {
     if(saving.current) return
     setError('');setDraft(undefined)
   }
   async function commit(edit:MapEdit) {
-    if (!writable || !data || saving.current || stale) return
+    if (!writable || !data || saving.current || stale || coordinatesPending) return
     const key=JSON.stringify([documentId,workId,data.snapshot,edit])
     if (request.current?.key!==key) request.current={key,id:crypto.randomUUID()}
     const commandId=request.current.id
@@ -131,7 +133,7 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange,
     begin({kind:'marker',markerId:null,fields:{geometryKind,layerId:activeLayer.id,vertices:[],name:'',note:'',loreEntityId:null}})
   }
   function addPoint(vertex:Vertex) {
-    if (draft?.kind!=='marker'||locked) return
+    if (draft?.kind!=='marker'||locked||coordinatesPending) return
     const {fields}=draft
     const vertices=fields.geometryKind==='point'?[vertex]:[...fields.vertices,vertex]
     if (vertices.length<=512) setDraft({...draft,fields:{...fields,vertices}})
@@ -200,7 +202,7 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange,
           </div>
           <MapCanvas label={map.name+' 图面'} image={mapImage.image} unavailable={mapImage.error} retryImage={mapImage.retry}
             markers={visibleMarkers} selected={markerId} pending={draft?.kind==='marker'?draft.fields:undefined}
-            onPoint={draft?.kind==='marker'&&!locked?addPoint:undefined}/>
+            onPoint={draft?.kind==='marker'&&!locked&&!coordinatesPending?addPoint:undefined}/>
           <div className="map-draw-tools" role="group" aria-label="新增标注">
             {(['point','line','area'] as const).map(kind=><button key={kind} type="button"
               aria-pressed={draft?.kind==='marker'&&draft.fields.geometryKind===kind}
@@ -212,7 +214,7 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange,
         <aside className="map-side" aria-label="图层与标注">
           {draft?.kind==='link' ? <MarkerLinkForm projectId={projectId} documentId={documentId}
             marker={draft.marker} old={draft.old} locked={locked} busy={busy} cancel={cancel}
-            submit={edit=>void commit(edit)}/> : draft?.kind==='marker' ? <MarkerForm layers={layers} lore={data.lore} worlds={data.worlds}
+            submit={edit=>void commit(edit)}/> : draft?.kind==='marker' ? <MarkerForm input={coordinates} onInput={setCoordinates} layers={layers} lore={data.lore} worlds={data.worlds}
             fields={draft.fields} disabled={locked} onChange={fields=>setDraft({...draft,fields})}
             onSave={()=>void commit({kind:'saveMarker',mapId:map.id,markerId:draft.markerId,fields:draft.fields})} onCancel={cancel} canCancel={!busy}/> : <>
             <section className="map-layer-list">
