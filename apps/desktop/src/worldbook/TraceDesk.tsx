@@ -174,7 +174,7 @@ export function TraceDesk({initial,projectId,documentId,onOpen,onJump,canJump}:P
         {trace.versions.length===0 && <p>没有留存可核对的历史材料。</p>}
         {trace.versions.slice().reverse().map(v=><article key={v.id} tabIndex={-1} data-version-id={v.id}
           ref={v.id===place.versionId?selectedVersion:undefined}>
-          <h4>{commands[v.source] ?? v.source}{v.revision!==null && ' · '+(v.source==='event_graph.edit'?'事件图版本 ':'版本 ')+v.revision}</h4>
+          <h4>{v.verified ? commands[v.source] ?? v.source : v.source==='sealed' ? '待核对的封存记录' : '待核对的操作记录'}{v.verified && v.revision!==null && ' · '+(v.source==='event_graph.edit'?'事件图版本 ':'版本 ')+v.revision}</h4>
           <small>{new Date(v.createdAt).toLocaleString()} · {v.verified ? (v.source==='sealed'?'快照校验通过':'事务回执已核对') : '未能核对来源'}</small>
           {v.verified && v.fields && fields(v.fields)}
           {v.source==='sealed' && v.proposalId && <button type="button" disabled={checking} onClick={()=>void verify(next=>{
