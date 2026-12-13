@@ -234,7 +234,7 @@ fn rejects_foreign_work_or_image_and_rolls_back_failed_receipts() {
 fn chromium_transport() {
     let mut f = Fixture::new();
     let reply = |v: Value| {
-        println!("VSS_BOARD {v}");
+        println!("VSS_TEST {v}");
         io::stdout().flush().unwrap()
     };
     reply(
