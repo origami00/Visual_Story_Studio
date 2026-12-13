@@ -1,7 +1,7 @@
 import {editorText} from '../lineEndings'
 import {sameScope,type PromptScope,type PromptSelection,type PromptTask,type PromptDirectory,type CreatePromptRequest,type PromptApi} from './types'
 export const selectionLimit=20_000,promptLimit=40_000,typeLimit=100
-export function scalars(value:string){return Array.from(value).length}
+export function scalars(value:string){let count=0;for(const _ of value)count++;return count}
 export function scalarBoundary(value:string,index:number){
  return index>=0&&index<=value.length&&!(index>0&&index<value.length&&/[\uD800-\uDBFF]/.test(value[index-1])&&/[\uDC00-\uDFFF]/.test(value[index]))
 }

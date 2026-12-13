@@ -20,7 +20,8 @@ await runStudio(async({page,open,commands,schema})=>{
  await choose()
  // The protected source opener must refuse an active composition.
  await prose().dispatchEvent('compositionstart',{data:'灯'})
- await menu('文稿','生成提示任务')
+ await button('文稿').click()
+ assert.equal(await button('文稿').getAttribute('aria-expanded'),'false')
  assert.equal(await dialog().count(),0)
  await prose().dispatchEvent('compositionend',{data:'灯'})
  await choose();await show('create')
@@ -39,6 +40,9 @@ await runStudio(async({page,open,commands,schema})=>{
  assert.equal(await page.evaluate(()=>window.synthetic.closed),false)
  await page.getByLabel('完整提示词',{exact:true}).press('Escape')
  await page.getByRole('alertdialog',{name:'草稿尚未保存'}).waitFor()
+ await page.keyboard.press('ControlOrMeta+s')
+ assert.equal(commands.filter(command=>command==='create_prompt_task').length,0,'discard confirmation cannot save through the dialog shortcut')
+ assert.equal(await page.getByRole('alertdialog',{name:'草稿尚未保存'}).count(),1)
  await button('继续编辑').click()
  assert.equal(await page.getByLabel('完整提示词',{exact:true}).inputValue(),complete)
  // Use a test-only outer transport wrapper. The actual successful command
@@ -91,6 +95,7 @@ await runStudio(async({page,open,commands,schema})=>{
  await page.getByLabel('当前作品',{exact:true}).selectOption(other)
  await show();await dialog().getByText('当前文稿还没有提示任务。',{exact:true}).waitFor();await close()
  await page.getByLabel('当前作品',{exact:true}).selectOption(origin)
+ await page.waitForFunction(body=>document.querySelector('textarea.prose')?.value===body,body.replace(/\r\n?/g,'\n'))
  await open() // Native fixture drops/reopens the same SQLite file.
  await show()
  await dialog().getByRole('button').filter({hasText:'视角检查'}).click()
