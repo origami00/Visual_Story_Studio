@@ -446,7 +446,7 @@ export function useWriter() {
     if (quitConfirmed.current) return
     if (transition.current) { queuedExit.current = true; return }
     if (pendingHistory.current) {
-      setMessage('请先完成版本操作或关闭对话框，再退出。')
+      setMessage('请先完成当前操作或关闭对话框，再退出。')
       return
     }
     // A clean manuscript says nothing about an edited title in a modal. Keep

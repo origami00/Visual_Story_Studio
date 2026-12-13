@@ -378,6 +378,18 @@ fn walk(
                     cursor.text.as_deref().ok_or(INVALID)?,
                 )?;
             }
+            if verify.is_some() && relevant {
+                // Mutable deltas must describe the canonical minimal splice.
+                // Otherwise widening both directions over unchanged text would
+                // preserve every body digest but falsely inflate writing totals.
+                if let (Some(first_a), Some(first_b)) =
+                    (a.insert.chars().next(), b.insert.chars().next())
+                    && (first_a == first_b
+                        || a.insert.chars().next_back() == b.insert.chars().next_back())
+                {
+                    return Err(INVALID.into());
+                }
+            }
             cursor.undo_text(&mut state.chapters[at], &a, &b, requested)?;
             if requested {
                 return if visible {
@@ -708,6 +720,36 @@ mod activity_tests {
         .unwrap();
         db.execute("DELETE FROM command_receipts WHERE rowid=1", [])
             .unwrap();
+        assert!(activity(&db, &project, &actor, &work, &query).is_err());
+    }
+    #[test]
+    fn widening_a_valid_splice_cannot_inflate_saved_writing_totals() {
+        let (db, project, actor, mut work, mut query) = fixture();
+        let before = "甲 \n𠮷";
+        let after = "甲 \n新😀";
+        append(&db, &project, &actor, &mut work, before, false);
+        append(&db, &project, &actor, &mut work, after, false);
+        query.expected_revision = work.revision;
+        let (a, b): (String, String) = db
+            .query_row(
+                "SELECT operation_data_json,inverse_data_json FROM edit_operations WHERE rowid=2",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        let mut a: Value = serde_json::from_str(&a).unwrap();
+        let mut b: Value = serde_json::from_str(&b).unwrap();
+        a["offset_bytes"] = json!(0);
+        a["delete_bytes"] = json!(before.len());
+        a["insert"] = json!(after);
+        b["offset_bytes"] = json!(0);
+        b["delete_bytes"] = json!(after.len());
+        b["insert"] = json!(before);
+        db.execute(
+            "UPDATE edit_operations SET operation_data_json=?1,inverse_data_json=?2 WHERE rowid=2",
+            params![a.to_string(), b.to_string()],
+        )
+        .unwrap();
         assert!(activity(&db, &project, &actor, &work, &query).is_err());
     }
 }
