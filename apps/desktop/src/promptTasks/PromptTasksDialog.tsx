@@ -32,7 +32,7 @@ export function PromptTasksDialog({source,label,draft,active,api,notice,onNew,on
  useEffect(()=>{if(draft&&!draft.saved){setEditing(true);setDiscard(false)}},[draft])
  function close(){if(composing.current||pending)return;if(dirty){setDiscard(true);return}onClose()}
  async function save(){
-  if(!draft||!active||pending||composing.current)return
+  if(!draft||!active||pending||discard||composing.current)return
   const invalid=validateFields(draft.taskType,draft.promptText);if(invalid){setError(invalid);return}
   ++epoch.current;setLoading(false);setBusy(true);setError('');setMessage('')
   const saving=draft.save(api);refresh()
@@ -68,9 +68,9 @@ export function PromptTasksDialog({source,label,draft,active,api,notice,onNew,on
   </aside><section className="pt-content" aria-label={editing?'编辑提示任务':'只读提示任务回顾'}>
    {editing&&draft?<>
     <h3>编辑本次提示任务</h3><p>保存后将冻结完整提示词与选区快照。请先核对，再保存。</p>
-    <label>任务类型<input value={draft.taskType} readOnly={!draft.editable||!active} disabled={pending} onChange={event=>update('taskType',event.target.value)}/></label>
+    <label>任务类型<input aria-label="任务类型" value={draft.taskType} readOnly={!draft.editable||!active} disabled={pending} onChange={event=>update('taskType',event.target.value)}/></label>
     <details><summary>本次选区快照 · {source.chapterTitle} · 修订 {source.expectedRevision}</summary><pre>{source.selectedText}</pre></details>
-    <label>完整提示词<textarea ref={prompt} value={draft.promptText} readOnly={!draft.editable||!active} disabled={pending} onChange={event=>update('promptText',event.target.value)} spellCheck={false}/></label>
+    <label>完整提示词<textarea aria-label="完整提示词" ref={prompt} value={draft.promptText} readOnly={!draft.editable||!active} disabled={pending} onChange={event=>update('promptText',event.target.value)} spellCheck={false}/></label>
     <small>{scalars(draft.promptText).toLocaleString('zh-CN')} / 40,000 字符</small>
     {draft.phase==='uncertain'&&<p role="status">上次保存结果尚未确认。本次内容已保留，核对重试时将使用相同请求。</p>}
     <div className="pt-actions"><button type="button" disabled={!active||pending} onClick={()=>void save()}>{draft.phase==='uncertain'?'核对并重试保存':'保存并冻结'}</button><button type="button" onClick={()=>void copy()} disabled={!text}>复制完整提示词</button></div>
@@ -78,7 +78,7 @@ export function PromptTasksDialog({source,label,draft,active,api,notice,onNew,on
     <h3>{task.taskType}</h3><p>{date(task.createdAt)} · <strong>{sourceStates[task.sourceState]}</strong></p>
     <p>已保存的提示词只读；正文变化不会改写这份记录。</p>
     <details><summary>生成时的选区 · {task.chapterTitle} · 修订 {task.sourceRevision}</summary><pre>{task.selectedText}</pre></details>
-    <label>已冻结的完整提示词<textarea ref={prompt} value={task.promptText} readOnly spellCheck={false}/></label>
+    <label>已冻结的完整提示词<textarea aria-label="已冻结的完整提示词" ref={prompt} value={task.promptText} readOnly spellCheck={false}/></label>
     <div className="pt-actions"><button type="button" onClick={()=>void copy()}>复制完整提示词</button><button type="button" disabled={!active||pending||dirty||task.sourceState!=='unchanged'} onClick={()=>void locate()}>定位原选区</button></div>
     {task.sourceState!=='unchanged'&&<p>可查看生成时的选区。当前源文已变化或不可用，已停止自动定位。</p>}
     {dirty&&<p>草稿仍保留；请先保存或放弃草稿，再定位记录。</p>}
