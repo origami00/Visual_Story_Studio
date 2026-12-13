@@ -1,9 +1,9 @@
-import {lazy,Suspense,useEffect,useRef,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {variantNative} from './native'
 import {ancestorForCompare,buildLineage,LineageError,relationLabels,type Lineage,type LineageEntry} from './lineage'
 import './lineage.css'
 import {VariantOrigin} from './VariantOrigin'
-const Compare=lazy(()=>import('../HistoryCompare').then(m=>({default:m.HistoryCompare})))
+import {DeferredComparison as Compare} from '../DeferredComparison'
 export function VariantLineage({openedAt,title,projectId,workId,nodeId,variantId,dirty,closeRequest,onClose}:{openedAt:number;title:string;projectId:string;workId:string;nodeId:string;variantId:string;dirty:boolean;closeRequest:number;onClose:(external:boolean)=>void}){
   const [snapshot,setSnapshot]=useState<Lineage>(),[selected,select]=useState(''),[error,setError]=useState(''),[attempt,retry]=useState(0),[loading,setLoading]=useState(true)
   const [exact,setExact]=useState(false)
@@ -40,7 +40,7 @@ export function VariantLineage({openedAt,title,projectId,workId,nodeId,variantId
       <div aria-label="所选端点关系">{related.map((r,i)=><p key={i}>{snapshot.entries.get(r.sourceVariantId)!.name} → {relationLabels[r.relationType]} → {snapshot.entries.get(r.targetVariantId)!.name}</p>)}</div>
       {source&&<div className="origin-modes"><button aria-pressed={!exact} onClick={()=>setExact(false)}>比较当前已保存稿</button><button aria-pressed={exact} onClick={()=>setExact(true)}>定位精确派生来源</button></div>}
       {source&&exact&&<VariantOrigin key={selected+':'+attempt} lineage={snapshot} sourceId={selected}/>}
-      {source&&!exact&&<Suspense fallback={<p role="status">正在准备差异对照…</p>}><Compare key={selected+':'+attempt} left={source.text} right={snapshot.current.variant.text} leftLabel={`来源已保存稿：${source.name}`} rightLabel={`当前已保存稿：${snapshot.current.name}`}/></Suspense>}
+      {source&&!exact&&<Compare key={selected+':'+attempt} left={source.text} right={snapshot.current.variant.text} leftLabel={`来源已保存稿：${source.name}`} rightLabel={`当前已保存稿：${snapshot.current.name}`}/>}
     </>}
   </section>
 }

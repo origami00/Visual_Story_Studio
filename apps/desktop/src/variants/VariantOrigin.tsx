@@ -1,8 +1,8 @@
-import {lazy,Suspense,useEffect,useState} from 'react'
+import {useEffect,useState} from 'react'
 import {checkedOrigin,originCandidates,originNative,originRequest,type OriginInspection} from './origins'
 import {relationLabels,type Lineage} from './lineage'
-const Compare=lazy(()=>import('../HistoryCompare').then(m=>({default:m.HistoryCompare})))
-const reasons={missingEvidence:'此派生没有可核验的精确来源证据。旧记录不会按时间或同名猜测来源。',invalidEvidence:'来源证据不完整、已损坏或归属不一致，精确来源不可用。',budgetExceeded:'来源核验超过读取预算，精确来源不可用；没有截断正文。'}
+import {DeferredComparison as Compare} from '../DeferredComparison'
+const reasons={missingEvidence:'所选派生或通往当前稿的路径缺少可核验证据。旧记录不会按时间或同名猜测来源。',invalidEvidence:'来源证据不完整、已损坏或归属不一致，精确来源不可用。',budgetExceeded:'来源核验超过读取预算，精确来源不可用；没有截断正文。'}
 export function VariantOrigin({lineage,sourceId}:{lineage:Lineage;sourceId:string}){
   const candidates=originCandidates(lineage,sourceId)
   const [choice,choose]=useState(candidates.length===1?0:-1),[attempt,retry]=useState(0),[result,setResult]=useState<OriginInspection>(),[error,setError]=useState(''),[loading,setLoading]=useState(false)
@@ -32,7 +32,7 @@ export function VariantOrigin({lineage,sourceId}:{lineage:Lineage;sourceId:strin
     {proof&&<>
       <p className="origin-verified">已核验：派生到「{proof.derivedName}」时的来源 · 历史第 {proof.source.number} 条 · 来源修订 {proof.source.snapshot.revision} / 正文 {proof.source.snapshot.blockRevision}</p>
       <details><summary>核验依据</summary><dl><dt>来源变体</dt><dd>{proof.source.snapshot.id}</dd><dt>来源历史</dt><dd>{proof.source.id}</dd><dt>来源正文块</dt><dd>{proof.source.snapshot.blockId}</dd><dt>派生初稿历史</dt><dd>{proof.initialHistoryId}</dd><dt>命令回执</dt><dd>{proof.commandId}</dd><dt>来源快照 SHA-256</dt><dd>{proof.sourceSnapshotHash}</dd><dt>来源正文 SHA-256</dt><dd>{proof.sourceTextHash}</dd></dl></details>
-      <Suspense fallback={<p role="status">正在准备差异对照…</p>}><Compare left={proof.source.snapshot.text} right={proof.current.text} leftLabel={`派生时来源：${proof.source.snapshot.name}`} rightLabel={`当前已保存稿：${proof.current.name}`}/></Suspense>
+      <Compare left={proof.source.snapshot.text} right={proof.current.text} leftLabel={`派生时来源：${proof.source.snapshot.name}`} rightLabel={`当前已保存稿：${proof.current.name}`}/>
     </>}
   </section>
 }

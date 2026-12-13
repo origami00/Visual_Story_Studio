@@ -90,10 +90,10 @@ fn exact_cross_chapter_forks_keep_each_recorded_source_after_edits_and_read_only
             .unwrap();
     assert_eq!(old, after);
     // Original command still replays its own receipt after source/target edits.
-    assert_eq!(
-        create(&mut f.db, &f.project, &f.actor, &b_request).unwrap(),
-        b
-    );
+    assert!(same_state(
+        &create(&mut f.db, &f.project, &f.actor, &b_request).unwrap(),
+        &b
+    ));
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("synthetic-origins.sqlite3");
     f.db.backup(
@@ -197,6 +197,8 @@ fn tampered_receipts_snapshots_relationships_and_document_binding_never_expose_a
         "relation",
         "block-relation",
         "group",
+        "source-node",
+        "source-block-counter",
         "source-snapshot",
         "target-snapshot",
         "session-editor",
@@ -247,6 +249,22 @@ fn tampered_receipts_snapshots_relationships_and_document_binding_never_expose_a
             }
             "group" => {
                 db.execute("UPDATE content_block_relations SET operation_group_id=?1 WHERE target_block_id=?2",params![id(),b.block_id]).unwrap();
+            }
+            "source-node" => {
+                let moved = id();
+                db.execute("INSERT INTO story_nodes(id,work_id,template_id,level_id,title,sort_order,created_at,updated_at) SELECT ?1,work_id,template_id,level_id,'错绑节点',sort_order+1,1,1 FROM story_nodes WHERE id=?2",params![moved,f.node]).unwrap();
+                db.execute(
+                    "UPDATE content_variants SET node_id=?1 WHERE id=?2",
+                    params![moved, a.id],
+                )
+                .unwrap();
+            }
+            "source-block-counter" => {
+                db.execute(
+                    "UPDATE content_blocks SET revision=1 WHERE id=?1",
+                    [&a.block_id],
+                )
+                .unwrap();
             }
             "source-snapshot" | "target-snapshot" => {
                 let history_id = if *case == "source-snapshot" {
@@ -401,4 +419,111 @@ fn chromium_transport() {
         let d = s.create(&adapted, Some(&c), "copy", Some("translated_from"), "翻译D");
         let _d = s.save(&d, "D磁盘终稿\r\n🎬");
     });
+}
+
+fn promote(f: &mut Fixture, variant_id: &str) -> (Primary, Variant) {
+    let current = get(&f.db, &f.project, &f.work, variant_id).unwrap();
+    let old:Option<String>=f.db.query_row("SELECT id FROM content_variants WHERE node_id=?1 AND is_primary=1 AND deleted_at IS NULL",[&current.node_id],|r|r.get(0)).optional().unwrap();
+    let previous = old
+        .as_deref()
+        .map(|id| get(&f.db, &f.project, &f.work, id).unwrap());
+    let request = Primary {
+        project_id: f.project.clone(),
+        work_id: f.work.clone(),
+        node_id: current.node_id,
+        variant_id: current.id,
+        expected_revision: current.revision,
+        expected_node_revision: current.node_revision,
+        previous_primary_id: old,
+        expected_previous_revision: previous.map(|v| v.revision),
+        command_id: id(),
+    };
+    let after = primary(&mut f.db, &f.project, &f.actor, &request).unwrap();
+    (request, after)
+}
+#[test]
+fn demoted_source_head_and_legacy_primary_evidence_remain_exact_after_roles_return() {
+    let mut f = fixture();
+    let a = source(&mut f, "退位前后的正文\r\n🌊");
+    let n = f.node.clone();
+    let (_, b) = copy(&mut f, &a, &n, "derived_from");
+    promote(&mut f, &a.id);
+    let (switch, _) = promote(&mut f, &b.id);
+    let demoted = get(&f.db, &f.project, &f.work, &a.id).unwrap();
+    assert!(!demoted.is_primary);
+    let (_, child) = copy(&mut f, &demoted, &n, "copied_from");
+    let request = inspection(&child, &demoted, &child, "copied_from");
+    let first = available(inspect(&f.db, &f.project, &request).unwrap());
+    assert!(!first.source.snapshot.is_primary);
+    assert_eq!(first.source.snapshot.revision, demoted.revision);
+    promote(&mut f, &a.id);
+    let returned = available(inspect(&f.db, &f.project, &request).unwrap());
+    assert_eq!(returned.source.id, first.source.id);
+    assert!(!returned.source.snapshot.is_primary);
+    // Only disposable fixture bytes are projected to the pre-fix shape. The
+    // recorded origin's source ID/hash/parent/transaction are never rewritten.
+    f.db.execute_batch("DROP TRIGGER trg_command_receipt_immutable_update;")
+        .unwrap();
+    f.db.execute("DELETE FROM edit_operations WHERE operation_type='variant.demote' AND transaction_id=(SELECT transaction_id FROM command_receipts WHERE command_id=?1)",[&switch.command_id]).unwrap();
+    f.db.execute("UPDATE command_receipts SET result_json=json_remove(result_json,'$.demotion') WHERE command_id=?1",[&switch.command_id]).unwrap();
+    let legacy = available(inspect(&f.db, &f.project, &request).unwrap());
+    assert_eq!(legacy.source.id, first.source.id);
+    assert_eq!(legacy.source_snapshot_hash, first.source_snapshot_hash);
+}
+#[test]
+fn a_real_origin_cannot_be_attached_to_an_unrelated_current_draft_by_forging_a_middle_edge() {
+    let mut f = fixture();
+    let a = source(&mut f, "真实A");
+    let n = f.node.clone();
+    let (_, b) = copy(&mut f, &a, &n, "derived_from");
+    let x = source(&mut f, "无关X");
+    let (_, d) = copy(&mut f, &x, &n, "copied_from");
+    f.db.execute("INSERT INTO variant_relations(id,source_variant_id,target_variant_id,relation_type,created_at) VALUES(?1,?2,?3,'derived_from',1)",params![id(),b.id,d.id]).unwrap();
+    unavailable(
+        inspect(&f.db, &f.project, &inspection(&d, &a, &b, "derived_from")).unwrap(),
+        "invalidEvidence",
+    );
+    // Removing the real physical edge also fails, although the forged path remains.
+    f.db.execute(
+        "DELETE FROM variant_relations WHERE source_variant_id=?1 AND target_variant_id=?2",
+        params![x.id, d.id],
+    )
+    .unwrap();
+    unavailable(
+        inspect(&f.db, &f.project, &inspection(&d, &a, &b, "derived_from")).unwrap(),
+        "invalidEvidence",
+    );
+}
+
+#[test]
+fn exact_origin_walk_has_a_total_read_budget_and_a_bounded_verified_chain() {
+    let mut budget = Budget(8);
+    assert!(budget.consume(8).is_ok());
+    assert_eq!(budget.consume(1).unwrap_err(), BUDGET);
+    let mut f = fixture();
+    let a = source(&mut f, "有界链\r\n🌊");
+    let n = f.node.clone();
+    let (_, first) = copy(&mut f, &a, &n, "derived_from");
+    let mut current = first.clone();
+    for _ in 0..MAX_CHAIN {
+        current = copy(&mut f, &current, &n, "copied_from").1;
+    }
+    available(
+        inspect(
+            &f.db,
+            &f.project,
+            &inspection(&current, &a, &first, "derived_from"),
+        )
+        .unwrap(),
+    );
+    current = copy(&mut f, &current, &n, "copied_from").1;
+    unavailable(
+        inspect(
+            &f.db,
+            &f.project,
+            &inspection(&current, &a, &first, "derived_from"),
+        )
+        .unwrap(),
+        "budgetExceeded",
+    );
 }

@@ -1,9 +1,11 @@
 //! Optional, backward-compatible evidence in existing immutable D03/D10 receipts.
 //! No body is duplicated in the seal. Missing evidence never blocks a derivation.
 use super::*;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::HashSet;
 const INVALID_ORIGIN: &str = "VARIANT_ORIGIN_INVALID";
 const BUDGET: &str = "VARIANT_ORIGIN_BUDGET";
+const MISSING: &str = "VARIANT_ORIGIN_MISSING";
+const MAX_CHAIN: usize = 64;
 const RECORD_BYTES: usize = 64 * 1024 * 1024;
 const TEXT_BYTES: usize = 12 * 1024 * 1024;
 const RELATIONS: &[&str] = &["derived_from", "copied_from", "translated_from"];
@@ -111,6 +113,24 @@ pub(crate) enum Inspection {
     Verified { proof: Box<Verified> },
     Unavailable { reason: &'static str },
 }
+struct Budget(usize);
+impl Budget {
+    fn fresh() -> Self {
+        Self(RECORD_BYTES)
+    }
+    fn consume(&mut self, bytes: usize) -> Result<(), String> {
+        self.0 = self.0.checked_sub(bytes).ok_or(BUDGET)?;
+        Ok(())
+    }
+}
+struct Edge {
+    source: Version,
+    derived_name: String,
+    command_id: String,
+    source_snapshot_hash: String,
+    source_text_hash: String,
+    initial_history_id: String,
+}
 fn digest(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
 }
@@ -143,13 +163,12 @@ fn point(
     variant: &str,
     id: &str,
     linked: bool,
+    budget: &mut Budget,
 ) -> Result<(Point, Snapshot), String> {
     let (number,parent,transaction,kind,raw,hash):(i64,Option<String>,String,String,String,String)=db.query_row(
       "SELECT revision_number,parent_revision_id,transaction_id,revision_kind,snapshot_json,snapshot_hash FROM revisions WHERE id=?1 AND environment_id='development' AND project_id=?2 AND subject_type='content_variant' AND subject_id=?3 AND snapshot_scope='aggregate' AND snapshot_schema_version=1 AND integrity_status='verified'",
       params![id,project,variant],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).map_err(sql_error)?;
-    if raw.len() > RECORD_BYTES {
-        return Err(BUDGET.into());
-    }
+    budget.consume(raw.len())?;
     if !ids::valid_id(id) || !ids::valid_id(&transaction) || number < 1 || hash != digest(&raw) {
         return Err(INVALID_ORIGIN.into());
     }
@@ -206,8 +225,14 @@ fn point(
     ))
 }
 pub(super) fn source_point(db: &Connection, v: &Variant) -> Result<Point, String> {
+    head_point(db, v, &mut Budget::fresh())
+}
+fn head_point(db: &Connection, v: &Variant, budget: &mut Budget) -> Result<Point, String> {
+    if v.text.len() > TEXT_BYTES {
+        return Err(BUDGET.into());
+    }
     let id:String=db.query_row("SELECT id FROM revisions WHERE environment_id='development' AND project_id=?1 AND subject_type='content_variant' AND subject_id=?2 ORDER BY revision_number DESC LIMIT 1",params![v.project_id,v.id],|r|r.get(0)).map_err(sql_error)?;
-    let (point, snapshot) = point(db, &v.project_id, &v.work_id, &v.id, &id, true)?;
+    let (point, snapshot) = point(db, &v.project_id, &v.work_id, &v.id, &id, true, budget)?;
     if !same_state(v, &snapshot.variant) {
         return Err(INVALID_ORIGIN.into());
     }
@@ -235,6 +260,7 @@ pub(super) fn seal(
         &target.id,
         &id,
         false,
+        &mut Budget::fresh(),
     )
     .ok()?;
     if snapshot.variant != *target || source.text_hash != target_point.text_hash {
@@ -250,53 +276,16 @@ pub(super) fn seal(
         block_relation_id: block_relation_id.into(),
     })
 }
-fn reachable(db: &Connection, work: &str, source: &str, target: &str) -> Result<bool, String> {
-    let mut query=db.prepare("SELECT r.source_variant_id,r.target_variant_id FROM variant_relations r JOIN content_variants a ON a.id=r.source_variant_id JOIN story_nodes n ON n.id=a.node_id JOIN content_variants b ON b.id=r.target_variant_id JOIN story_nodes m ON m.id=b.node_id WHERE n.work_id=?1 AND m.work_id=?1 AND r.relation_type IN('derived_from','copied_from','translated_from') LIMIT 8193").map_err(sql_error)?;
-    let rows = query
-        .query_map([work], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        })
-        .map_err(sql_error)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(sql_error)?;
-    if rows.len() > 8192 {
-        return Err(BUDGET.into());
-    }
-    let mut children: HashMap<String, Vec<String>> = HashMap::new();
-    for (a, b) in rows {
-        children.entry(a).or_default().push(b)
-    }
-    let mut seen = HashSet::new();
-    let mut pending = VecDeque::from([source.to_owned()]);
-    while let Some(id) = pending.pop_front() {
-        if !seen.insert(id.clone()) {
-            continue;
-        }
-        if seen.len() > 2048 {
-            return Err(BUDGET.into());
-        }
-        if id == target {
-            return Ok(true);
-        }
-        if let Some(next) = children.get(&id) {
-            pending.extend(next.iter().cloned())
-        }
-    }
-    Ok(false)
-}
-fn verified(
+fn edge(
     db: &Connection,
     project: &str,
     request: &Request,
-    current: Variant,
-) -> Result<Inspection, String> {
+    budget: &mut Budget,
+) -> Result<Edge, String> {
     let derived = get(db, project, &request.work_id, &request.derived_variant_id)?;
     let source = get(db, project, &request.work_id, &request.source_variant_id)?;
-    if source.text.len() > TEXT_BYTES || current.text.len() > TEXT_BYTES {
+    if source.text.len() > TEXT_BYTES || derived.text.len() > TEXT_BYTES {
         return Err(BUDGET.into());
-    }
-    if !reachable(db, &request.work_id, &derived.id, &current.id)? {
-        return Err(INVALID_ORIGIN.into());
     }
     let relation:String=db.query_row("SELECT id FROM variant_relations WHERE source_variant_id=?1 AND target_variant_id=?2 AND relation_type=?3",params![source.id,derived.id,request.relation_type],|r|r.get(0)).map_err(sql_error)?;
     let mut query=db.prepare("SELECT r.result_json,o.operation_data_json,r.command_id,r.transaction_id,r.operation_group_id FROM command_receipts r JOIN edit_operations o ON o.id=r.operation_id AND o.environment_id=r.environment_id AND o.project_id=r.project_id WHERE r.environment_id='development' AND r.project_id=?1 AND r.command_type='variant.create' AND o.target_type='content_variant' AND o.target_id=?2 LIMIT 2").map_err(sql_error)?;
@@ -317,11 +306,10 @@ fn verified(
         return Err(INVALID_ORIGIN.into());
     }
     let (raw, operation, command_id, transaction, group) = &records[0];
+    budget.consume(raw.len().saturating_add(operation.len()))?;
     let reply: Receipt = strict(raw)?;
     let Some(seal) = reply.origin else {
-        return Ok(Inspection::Unavailable {
-            reason: "missingEvidence",
-        });
+        return Err(MISSING.into());
     };
     let operation: Operation = strict(operation)?;
     if reply.variant_id != derived.id
@@ -331,9 +319,9 @@ fn verified(
         || seal.request.project_id != project
         || seal.request.work_id != request.work_id
         || seal.request.node_id != derived.node_id
-        || seal.request.source_variant_id.as_deref() != Some(&source.id)
+        || seal.request.source_variant_id.as_deref() != Some(source.id.as_str())
         || seal.request.mode != "copy"
-        || seal.request.relation_type.as_deref() != Some(&request.relation_type)
+        || seal.request.relation_type.as_deref() != Some(request.relation_type.as_str())
         || seal.request.command_id != *command_id
     {
         return Err(INVALID_ORIGIN.into());
@@ -356,6 +344,7 @@ fn verified(
         &source.id,
         &seal.source.history_id,
         true,
+        budget,
     )?;
     let (target_point, target_snapshot) = point(
         db,
@@ -364,6 +353,7 @@ fn verified(
         &derived.id,
         &seal.target.history_id,
         true,
+        budget,
     )?;
     if source_point != seal.source
         || target_point != seal.target
@@ -402,14 +392,98 @@ fn verified(
         return Err(INVALID_ORIGIN.into());
     }
     for snapshot in [&source_snapshot, &target_snapshot] {
-        let physical:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM content_blocks b JOIN content_variants v ON v.id=b.owner_variant_id JOIN story_nodes n ON n.id=v.node_id JOIN works w ON w.id=n.work_id WHERE b.id=?1 AND b.origin_variant_id=?2 AND b.owner_variant_id=?3 AND b.block_type=?4 AND n.work_id=?5 AND w.project_id=?6)",params![snapshot.block.id,snapshot.block.origin_variant_id,snapshot.block.owner_variant_id,BLOCK,request.work_id,project],|r|r.get(0)).map_err(sql_error)?;
+        let physical:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM content_blocks b JOIN content_variants v ON v.id=b.owner_variant_id JOIN story_nodes n ON n.id=v.node_id JOIN works w ON w.id=n.work_id WHERE b.id=?1 AND b.origin_variant_id=?2 AND b.owner_variant_id=?3 AND b.block_type=?4 AND n.work_id=?5 AND w.project_id=?6 AND b.revision>=?7)",params![snapshot.block.id,snapshot.block.origin_variant_id,snapshot.block.owner_variant_id,BLOCK,request.work_id,project,snapshot.block.revision],|r|r.get(0)).map_err(sql_error)?;
         if !physical {
             return Err(INVALID_ORIGIN.into());
         }
     }
-    let current_point = self::source_point(db, &current)?;
-    if source_snapshot
-        .variant
+    Ok(Edge {
+        source: Version {
+            id: source_point.history_id,
+            number: source_point.number,
+            kind: source_point.kind,
+            snapshot: source_snapshot.variant,
+        },
+        derived_name: target_snapshot.variant.name,
+        command_id: command_id.clone(),
+        source_snapshot_hash: source_point.snapshot_hash,
+        source_text_hash: source_point.text_hash,
+        initial_history_id: target_point.history_id,
+    })
+}
+fn parent_request(
+    db: &Connection,
+    project: &str,
+    request: &Request,
+    child: &str,
+    budget: &mut Budget,
+) -> Result<Request, String> {
+    let mut query=db.prepare("SELECT r.result_json FROM command_receipts r JOIN edit_operations o ON o.id=r.operation_id AND o.project_id=r.project_id AND o.environment_id=r.environment_id WHERE r.environment_id='development' AND r.project_id=?1 AND r.command_type='variant.create' AND o.target_type='content_variant' AND o.target_id=?2 LIMIT 2").map_err(sql_error)?;
+    let rows = query
+        .query_map(params![project, child], |r| r.get::<_, String>(0))
+        .map_err(sql_error)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(sql_error)?;
+    if rows.len() != 1 {
+        return Err(INVALID_ORIGIN.into());
+    }
+    budget.consume(rows[0].len())?;
+    let reply: Receipt = strict(&rows[0])?;
+    let seal = if let Some(seal) = reply.origin {
+        seal
+    } else {
+        let has_parent:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM variant_relations r JOIN content_variants v ON v.id=r.target_variant_id JOIN story_nodes n ON n.id=v.node_id WHERE r.target_variant_id=?1 AND n.work_id=?2 AND r.relation_type IN('derived_from','copied_from','translated_from'))",params![child,request.work_id],|r|r.get(0)).map_err(sql_error)?;
+        return Err(if has_parent { MISSING } else { INVALID_ORIGIN }.into());
+    };
+    if reply.variant_id != child
+        || seal.schema != "vss.variant_origin.v1"
+        || seal.request.mode != "copy"
+    {
+        return Err(INVALID_ORIGIN.into());
+    }
+    let source = seal.request.source_variant_id.ok_or(INVALID_ORIGIN)?;
+    let relation = seal.request.relation_type.ok_or(INVALID_ORIGIN)?;
+    if !RELATIONS.contains(&relation.as_str()) {
+        return Err(INVALID_ORIGIN.into());
+    }
+    Ok(Request {
+        source_variant_id: source,
+        derived_variant_id: child.into(),
+        relation_type: relation,
+        ..request.clone()
+    })
+}
+fn verified(
+    db: &Connection,
+    project: &str,
+    request: &Request,
+    current: Variant,
+) -> Result<Inspection, String> {
+    if current.text.len() > TEXT_BYTES {
+        return Err(BUDGET.into());
+    }
+    let mut budget = Budget::fresh();
+    let selected = edge(db, project, request, &mut budget)?;
+    // Follow the child's immutable creation request, not a mutable graph edge.
+    // Each intervening copy must independently prove its own source. A valid
+    // A -> B receipt cannot be attached to an unrelated D by forging B -> D.
+    let mut cursor = current.id.clone();
+    let mut seen = HashSet::new();
+    while cursor != request.derived_variant_id {
+        if !seen.insert(cursor.clone()) {
+            return Err(INVALID_ORIGIN.into());
+        }
+        if seen.len() > MAX_CHAIN {
+            return Err(BUDGET.into());
+        }
+        let hop = parent_request(db, project, request, &cursor, &mut budget)?;
+        let _proven = edge(db, project, &hop, &mut budget)?;
+        cursor = hop.source_variant_id;
+    }
+    let current_point = head_point(db, &current, &mut budget)?;
+    if selected
+        .source
+        .snapshot
         .text
         .len()
         .saturating_add(current.text.len())
@@ -419,20 +493,15 @@ fn verified(
     }
     Ok(Inspection::Verified {
         proof: Box::new(Verified {
-            source: Version {
-                id: source_point.history_id,
-                number: source_point.number,
-                kind: source_point.kind,
-                snapshot: source_snapshot.variant,
-            },
+            source: selected.source,
             current,
-            derived_variant_id: derived.id,
-            derived_name: derived.name,
+            derived_variant_id: request.derived_variant_id.clone(),
+            derived_name: selected.derived_name,
             relation_type: request.relation_type.clone(),
-            command_id: command_id.clone(),
-            source_snapshot_hash: source_point.snapshot_hash,
-            source_text_hash: source_point.text_hash,
-            initial_history_id: target_point.history_id,
+            command_id: selected.command_id,
+            source_snapshot_hash: selected.source_snapshot_hash,
+            source_text_hash: selected.source_text_hash,
+            initial_history_id: selected.initial_history_id,
             current_history_id: current_point.history_id,
         }),
     })
@@ -468,6 +537,8 @@ pub(crate) fn inspect(
         Err(error) => Ok(Inspection::Unavailable {
             reason: if error == BUDGET {
                 "budgetExceeded"
+            } else if error == MISSING {
+                "missingEvidence"
             } else {
                 "invalidEvidence"
             },

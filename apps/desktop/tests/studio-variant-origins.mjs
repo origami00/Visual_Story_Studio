@@ -26,7 +26,7 @@ await runStudio(async({page,open,commands})=>{
   await left.waitFor();assert.match(await left.innerText(),/原稿后来保存/);assert.ok(!(await left.innerText()).includes('再次保存'))
   assert.notEqual(await origin.locator('dd').nth(1).innerText(),sourceHistory)
   await click('返回变体编辑');await page.getByLabel('故事节点').selectOption({label:'跨章派生'});await choose('缺证派生','原稿后来保存\n🌊新开篇')
-  await click('派生谱系与对照');await click('定位精确派生来源');await page.getByText(/精确来源不可用：此派生没有/).waitFor();assert.equal(await page.getByTestId('history-compare').count(),0)
+  await click('派生谱系与对照');await click('定位精确派生来源');await page.getByText(/精确来源不可用：所选派生或通往当前稿/).waitFor();assert.equal(await page.getByTestId('history-compare').count(),0)
   await click('返回变体编辑');await choose('翻译D','D用户保存终稿\n🎬🌊');await click('返回作品');assert.equal(await page.locator('textarea.prose').inputValue(),'独立文稿不得被来源对照替换。')
   await open();await click('文稿');await page.getByRole('menuitem',{name:'正文变体',exact:true}).click();await page.getByLabel('故事节点').selectOption({label:'跨章派生'});await choose('翻译D','D用户保存终稿\n🎬🌊')
   await exactA();await left.waitFor();assert.match(await left.innerText(),/派生前原稿/);assert.equal(await origin.locator('dd').nth(1).innerText(),sourceHistory)
