@@ -45,7 +45,7 @@ fn fixture() -> Connection {
         ),
     ] {
         if migration.contains("vss_migration_context") {
-            db.execute_batch("CREATE TEMP TABLE IF NOT EXISTS vss_migration_context(environment_id TEXT); INSERT INTO vss_migration_context VALUES('development');").unwrap();
+            db.execute_batch("CREATE TEMP TABLE vss_migration_context(singleton INTEGER PRIMARY KEY CHECK(singleton=1), environment_id TEXT NOT NULL); INSERT INTO vss_migration_context VALUES(1,'development');").unwrap();
         }
         db.execute_batch(migration).unwrap();
     }
