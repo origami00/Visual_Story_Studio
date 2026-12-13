@@ -78,7 +78,10 @@ fn archive_and_restore_keep_manuscript_and_named_history_across_reopen() {
         .unwrap();
     assert_eq!(renamed.title, "新名称");
     assert_eq!(renamed.description, " 介绍\r\n ");
-    assert_eq!(project.list_works("介绍").unwrap(), [renamed.clone()]);
+    assert_eq!(
+        project.list_works("介绍").unwrap(),
+        std::slice::from_ref(&renamed)
+    );
     assert!(project.list_works("旧名称").unwrap().is_empty());
     let archived = project
         .set_work_archived(&work.id, renamed.updated_at, true, &command())
@@ -101,7 +104,10 @@ fn archive_and_restore_keep_manuscript_and_named_history_across_reopen() {
 
     let mut project = fixture.reopen();
     assert!(project.view().unwrap().works.is_empty());
-    assert_eq!(project.list_works("新名称").unwrap(), [archived.clone()]);
+    assert_eq!(
+        project.list_works("新名称").unwrap(),
+        std::slice::from_ref(&archived)
+    );
     let restored = project
         .set_work_archived(&work.id, archived.updated_at, false, &command())
         .unwrap();
