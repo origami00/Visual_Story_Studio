@@ -71,3 +71,7 @@
 .asset-playback-controls input { flex: 1 1 55px; min-width: 50px }
 .asset-playback-controls span, .asset-playback p { font-size: 12px }
 .asset-playback p { margin: 0; color: var(--negative); overflow-wrap: anywhere }
+.asset-target-picker{display:grid;gap:10px;min-width:0}
+.asset-target-proof{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.asset-target-picker select{max-width:100%;min-width:0}
+.asset-ref-row .ev-text-action{display:block;font-size:12px;margin-top:4px}

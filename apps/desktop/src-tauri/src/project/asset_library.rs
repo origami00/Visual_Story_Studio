@@ -9,6 +9,14 @@ impl Project {
         asset_library::read(&self.db, self.id())
     }
 
+    pub(crate) fn asset_link_targets(
+        &self,
+        request: &asset_library::TargetQuery,
+    ) -> Result<asset_library::TargetMatches, String> {
+        self.verify()?;
+        asset_library::search_targets(&self.db, self.id(), request)
+    }
+
     pub(crate) fn import_asset(
         &mut self,
         request: &ImportRequest,

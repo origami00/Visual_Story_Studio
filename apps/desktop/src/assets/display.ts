@@ -1,11 +1,11 @@
-import type { AssetEntry, AssetTarget, Availability } from './api'
+import type { AssetEntry, AssetReference, Availability } from './api'
 import type { IconName } from '../Icons'
 
 export const typeNames: Record<string,string> = {image:'图片',video:'视频',audio:'音频',attachment:'附件'}
 export const statusNames: Record<Availability,string> = {
   available:'可用', missing:'文件缺失', hash_mismatch:'内容不匹配', unverified:'待核验',
 }
-export const targetNames: Record<AssetTarget['targetType'],string> = {work:'作品', document:'文档'}
+export const targetNames: Record<AssetReference['targetType'],string> = {work:'作品',document:'文档',storyNode:'故事节点',storyEvent:'故事事件',character:'人物',loreEntity:'设定',boardItem:'分镜卡片'}
 export function typeName(asset:AssetEntry) {
   return Object.hasOwn(typeNames,asset.assetType) ? typeNames[asset.assetType] : '附件'
 }

@@ -2,11 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../Icons'
 import { importAsset, mutateAssetLibrary, readAssetLibrary, type AssetAction, type AssetFileChoice, type AssetImportRequest,
   type AssetLibrary, type AssetMutation, type AssetWorkspaceProps, type ImportedAssets } from './api'
-import { sizeLabel, statusNames, targetNames } from './display'
+import { ReferenceFields } from './ReferenceFields'
+import { sizeLabel, statusNames } from './display'
 
 export type AssetEdit = AssetAction | {kind:'import'; choice:AssetFileChoice; assetId:string|null}
 type Job = {method:'import';request:AssetImportRequest} | {method:'mutate';request:AssetMutation}
 interface Props extends Omit<AssetWorkspaceProps,'onClose'> {
+  chosenVersion?:string
   initial:AssetEdit
   library:AssetLibrary
   dismiss:()=>void
@@ -24,12 +26,12 @@ const messages:Record<string,string> = {
   MIGRATION_SQL_FAILED:'项目写入失败。请检查目录权限和磁盘空间。',
   ASSET_SELECTION_INVALID:'文件选择已失效。请重新选择。',
   ASSET_TOKEN_INVALID:'文件选择已失效。请重新选择。',
-  ASSET_SCOPE_INVALID:'该目标或版本不属于当前项目。',
+  ASSET_SCOPE_INVALID:'引用对象或素材版本已变化。请重新核对目标与版本。',
   ASSET_DUPLICATE:'项目中已经存在相同的引用。',
   ASSET_IO:'无法读取或写入文件。请核对文件与项目目录。',
   IDEMPOTENCY_KEY_REUSED:'保存标识发生冲突，请保留输入并核对项目。',
 }
-export function AssetEditor({initial,library,projectId,documentId,workId,dismiss,saved,refresh,onDirtyChange}:Props) {
+export function AssetEditor({initial,chosenVersion,library,projectId,documentId,workId,dismiss,saved,refresh,onDirtyChange}:Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [draft,setDraft] = useState(initial)
   const revision = useRef(library.revision)
@@ -145,20 +147,9 @@ export function AssetEditor({initial,library,projectId,documentId,workId,dismiss
             <label>资产标题<input aria-label="资产标题" value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label>
             <label>资料说明<textarea aria-label="资料说明" rows={4} value={draft.description} onChange={e=>setDraft({...draft,description:e.target.value})}/></label>
           </>}
-          {draft.kind==='addReference' && <>
-            <label>引用类型<select aria-label="引用类型" value={draft.reference.targetType} onChange={e=>{
-              const targetType = e.target.value as 'document'|'work'
-              const preferred = targetType==='work' ? workId : documentId
-              const choices=library.targets.filter(t=>t.targetType===targetType)
-              const targetId=choices.find(t=>t.id===preferred)?.id ?? choices[0]?.id ?? ''
-              setDraft({...draft,reference:{...draft.reference,targetType,targetId}})
-            }}>{Object.entries(targetNames).map(([key,label])=><option value={key} key={key}>{label}</option>)}</select></label>
-            <label>引用目标<select aria-label="引用目标" value={draft.reference.targetId}
-              onChange={e=>setDraft({...draft,reference:{...draft.reference,targetId:e.target.value}})}>
-              {library.targets.filter(t=>t.targetType===draft.reference.targetType).map(t=><option value={t.id} key={t.id}>{t.title}</option>)}</select></label>
-            <label>引用用途<input aria-label="引用用途" value={draft.reference.usageRole}
-              onChange={e=>setDraft({...draft,reference:{...draft.reference,usageRole:e.target.value}})}/></label>
-          </>}
+          {draft.kind==='addReference' && <ReferenceFields projectId={projectId} documentId={documentId}
+            workId={workId} chosenVersion={chosenVersion} reference={draft.reference} library={library}
+            onChange={reference=>setDraft({kind:'addReference',reference})}/>}
           {draft.kind==='removeReference' && <p>解除「{target?.title ?? '引用目标'}」对「{currentAsset?.title}」的引用。项目中的文件及版本将保留。</p>}
           {draft.kind==='verifyAsset' && <p>核验「{currentAsset?.title}」{version && ' v'+version.version} 的项目文件与 SHA-256。</p>}
         </fieldset>

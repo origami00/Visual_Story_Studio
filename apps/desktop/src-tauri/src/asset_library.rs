@@ -20,6 +20,9 @@ pub(crate) use retrieval::Receipt as AttachmentReceipt;
 mod storage;
 #[cfg(windows)]
 pub(crate) use files::{AssetPin, Selected};
+pub(crate) use storage::typed::{
+    Matches as TargetMatches, Query as TargetQuery, search as search_targets,
+};
 #[cfg(test)]
 pub(crate) mod fixture;
 #[cfg(all(test, windows))]
@@ -115,6 +118,10 @@ struct Reference {
     target_type: String,
     target_id: String,
     usage_role: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target_revision: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize)]

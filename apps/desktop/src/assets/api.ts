@@ -31,6 +31,11 @@ export interface AssetVersion {
   current: boolean
   createdAt: number
 }
+export type StoryTargetKind = 'storyNode'|'storyEvent'|'character'|'loreEntity'|'boardItem'
+export interface StoryTarget {id:string;title:string;revision:number}
+export function searchAssetTargets(request:{projectId:string;documentId:string;targetType:StoryTargetKind;query:string;afterId?:string}){
+  return invoke<{items:StoryTarget[];nextAfterId:string|null}>('asset_link_targets',{request})
+}
 export interface AssetTarget {
   id: string
   title: string
@@ -39,7 +44,11 @@ export interface AssetTarget {
 export interface AssetReference {
   id: string
   assetId: string
-  targetType: AssetTarget['targetType']
+  targetType: AssetTarget['targetType']|StoryTargetKind
+  versionId?:string|null
+  targetRevision?:number|null
+  targetTitle?:string|null
+  currentRevision?:number|null
   targetId: string
   usageRole: string
 }

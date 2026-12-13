@@ -10,40 +10,10 @@ const FOREIGN: &str = "11111111-2222-4333-8444-000000002005";
 const FOREIGN_WORK: &str = "11111111-2222-4333-8444-000000002006";
 
 fn fixture() -> Connection {
-    let db = Connection::open_in_memory().unwrap();
-    db.execute_batch(
-        "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;
-        CREATE TEMP TABLE vss_migration_context(singleton INTEGER PRIMARY KEY,environment_id TEXT);
-        INSERT INTO vss_migration_context VALUES(1,'development');",
-    )
-    .unwrap();
-    for migration in [
-        include_str!(
-            "../../../../../crates/migration-runner/database/schema_vss_p0_baseline_retrieved_20261115.sql"
-        ),
-        include_str!(
-            "../../../../../crates/migration-runner/database/migrations/002_d10_history.sql"
-        ),
-        include_str!(
-            "../../../../../crates/migration-runner/database/migrations/003_command_receipts.sql"
-        ),
-        include_str!(
-            "../../../../../crates/migration-runner/database/migrations/004_document_work_scope.sql"
-        ),
-        include_str!(
-            "../../../../../crates/migration-runner/database/migrations/005_d09_assets.sql"
-        ),
-        include_str!(
-            "../../../../../crates/migration-runner/database/migrations/006_work_metadata.sql"
-        ),
-    ] {
-        db.execute_batch(migration).unwrap();
-    }
+    // Use a real current desktop schema. Older 016-only fixtures do not have
+    // the project-scoped targets needed to exercise cross-domain references.
+    let (db, _) = crate::studio_tests::migrated_memory();
     seed(&db);
-    db.execute_batch(include_str!(
-        "../../../../../crates/migration-runner/database/migrations/016_asset_library.sql"
-    ))
-    .unwrap();
     db
 }
 
@@ -625,4 +595,208 @@ fn audio_preview_checks_sealed_version_revision_and_recorded_bytes() {
             .as_deref(),
         Some(CHANGED)
     );
+}
+
+#[test]
+fn typed_story_references_pin_identity_and_survive_a_later_asset_version() {
+    let mut db = fixture();
+    let [
+        template,
+        level,
+        node,
+        event,
+        character,
+        lore,
+        board,
+        item,
+        other,
+    ]: [String; 9] = std::array::from_fn(|_| ids::new_id().unwrap());
+    db.execute("INSERT INTO structure_templates(id,project_id,name,created_at,updated_at) VALUES(?1,?2,'分册',1,1)",params![template,PROJECT]).unwrap();
+    db.execute("INSERT INTO structure_levels(id,template_id,level_index,level_name,created_at,updated_at) VALUES(?1,?2,0,'场',1,1)",params![level,template]).unwrap();
+    db.execute("INSERT INTO story_nodes(id,work_id,template_id,level_id,title,created_at,updated_at) VALUES(?1,?2,?3,?4,'初遇',1,1)",params![node,WORK,template,level]).unwrap();
+    db.execute("INSERT INTO story_events(id,project_id,title,event_category,created_at,updated_at) VALUES(?1,?2,'风暴','气象',1,1)",params![event,PROJECT]).unwrap();
+    db.execute("INSERT INTO characters(id,project_id,name,character_type,created_at,updated_at) VALUES(?1,?2,'飞鸟','伙伴',1,1),(?3,?4,'飞鸟','伙伴',1,1)",params![character,PROJECT,other,FOREIGN]).unwrap();
+    db.execute("INSERT INTO lore_entities(id,project_id,entity_type,name,created_at,updated_at) VALUES(?1,?2,'地点','小镇',1,1)",params![lore,PROJECT]).unwrap();
+    db.execute("INSERT INTO visual_boards(id,project_id,title,board_type,settings_json,created_at,updated_at) VALUES(?1,?2,'日落','storyboard','{}',1,1)",params![board,PROJECT]).unwrap();
+    db.execute(r#"INSERT INTO board_items(id,project_id,board_id,x,y,width,height,z_index,display_json,created_at,updated_at)
+        VALUES(?1,?2,?3,0,0,170,120,0,'{"title":"近景"}',1,1)"#,params![item,PROJECT,board]).unwrap();
+    let original = import(
+        &mut db,
+        ACTOR,
+        &importing(0, None),
+        &input(b"v1"),
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    let asset = original.selected_asset_id.unwrap();
+    let version = original.selected_version_id.unwrap();
+    let link = |kind: &str, id: &str, rev: i64| {
+        json!({"kind":"addReference","reference":{
+        "id":ids::new_id().unwrap(),"assetId":asset,"versionId":version,
+        "targetType":kind,"targetId":id,"targetRevision":rev,"usageRole":"剧照"}})
+    };
+    for invalid in [
+        link("character", &other, 1),
+        link("character", &character, 2),
+        link("storyEvent", &character, 1),
+        link("bogus", &node, 1),
+    ] {
+        assert!(mutate(&mut db, ACTOR, &editing(1, invalid), |_| Ok(())).is_err());
+    }
+    let stale = editing(1, link("character", &character, 1));
+    assert_eq!(
+        mutate(&mut db, ACTOR, &stale, |_| Err(CHANGED.into()))
+            .err()
+            .as_deref(),
+        Some(CHANGED)
+    );
+    assert_eq!(read(&db, PROJECT).unwrap().revision, 1);
+    let mut revision = 1;
+    for (kind, id, title) in [
+        ("storyNode", &node, "初遇"),
+        ("storyEvent", &event, "风暴"),
+        ("character", &character, "飞鸟"),
+        ("loreEntity", &lore, "小镇"),
+        ("boardItem", &item, "近景"),
+    ] {
+        let q = TargetQuery {
+            project_id: PROJECT.into(),
+            document_id: DOCUMENT.into(),
+            target_type: kind.into(),
+            query: title.into(),
+            after_id: None,
+        };
+        let targets = search_targets(&db, PROJECT, &q).unwrap();
+        assert_eq!(targets.items.len(), 1);
+        assert_eq!(&targets.items[0].id, id);
+        assert!(search_targets(&db, FOREIGN, &q).is_err());
+        let request = editing(revision, link(kind, id, 1));
+        let saved = mutate(&mut db, ACTOR, &request, |file| {
+            assert_eq!(file.sha256, digest(b"v1"));
+            Ok(())
+        })
+        .unwrap();
+        revision += 1;
+        assert_eq!(saved.revision, revision);
+        let row = saved
+            .references
+            .iter()
+            .find(|r| r["targetId"] == *id)
+            .unwrap();
+        assert_eq!(row["targetType"], kind);
+        assert!(row["targetTitle"].as_str().unwrap().contains(title));
+        assert_eq!(row["versionId"], version);
+        assert_eq!(row["currentRevision"], 1);
+        assert_eq!(
+            mutate(&mut db, ACTOR, &request, |_| panic!(
+                "receipt replay must not repin"
+            ))
+            .unwrap()
+            .revision,
+            revision
+        );
+        assert_eq!(
+            mutate(
+                &mut db,
+                ACTOR,
+                &editing(revision, link(kind, id, 1)),
+                |_| Ok(())
+            )
+            .err()
+            .as_deref(),
+            Some(DUPLICATE)
+        );
+    }
+    db.execute(
+        "UPDATE characters SET name='远行者',revision=2 WHERE id=?1",
+        [&character],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE story_events SET status='archived' WHERE id=?1",
+        [&event],
+    )
+    .unwrap();
+    let newer = import(
+        &mut db,
+        ACTOR,
+        &importing(revision, Some(asset.clone())),
+        &input(b"v2"),
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    assert_ne!(newer.selected_version_id.as_ref(), Some(&version));
+    assert!(newer.references.iter().all(|r| r["versionId"] == version));
+    let changed = newer
+        .references
+        .iter()
+        .find(|r| r["targetId"] == character)
+        .unwrap();
+    assert_eq!(changed["targetRevision"], 1);
+    assert_eq!(changed["currentRevision"], 2);
+    assert_eq!(changed["targetTitle"], "远行者");
+    let archived = newer
+        .references
+        .iter()
+        .find(|r| r["targetId"] == event)
+        .unwrap();
+    assert!(archived["targetTitle"].is_null());
+    let removed = mutate(
+        &mut db,
+        ACTOR,
+        &editing(
+            newer.revision,
+            json!({"kind":"removeReference","id":archived["id"]}),
+        ),
+        |_| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(removed.references.len(), 4);
+    assert_eq!(removed.versions.len(), 2);
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM asset_story_event_links WHERE deleted_at IS NOT NULL",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn target_search_pages_by_stable_identity_and_never_interpolates_user_input() {
+    let db = fixture();
+    for _ in 0..42 {
+        db.execute("INSERT INTO characters(id,project_id,name,character_type,created_at,updated_at) VALUES(?1,?2,'同名','配角',1,1)",params![ids::new_id().unwrap(),PROJECT]).unwrap();
+    }
+    let mut request = TargetQuery {
+        project_id: PROJECT.into(),
+        document_id: DOCUMENT.into(),
+        target_type: "character".into(),
+        query: "同名".into(),
+        after_id: None,
+    };
+    let first = search_targets(&db, PROJECT, &request).unwrap();
+    assert_eq!(first.items.len(), 40);
+    request.after_id = first.next_after_id;
+    let last = search_targets(&db, PROJECT, &request).unwrap();
+    assert_eq!(last.items.len(), 2);
+    assert!(last.next_after_id.is_none());
+    assert!(last.items[0].id > first.items[39].id);
+    request.after_id = None;
+    request.query = first.items[0].id.clone();
+    assert_eq!(
+        search_targets(&db, PROJECT, &request).unwrap().items.len(),
+        1
+    );
+    request.query = "%'; SELECT 1 --".into();
+    assert!(
+        search_targets(&db, PROJECT, &request)
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    request.target_type = "character; SELECT 1".into();
+    assert!(search_targets(&db, PROJECT, &request).is_err());
 }

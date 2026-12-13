@@ -76,6 +76,7 @@ pub(crate) fn invoke(
         | "preview_asset_playback"
         | "copy_asset_attachment"
         | "mutate_asset_library"
+        | "asset_link_targets"
         | "image_map_preview"
         | "atlas_generate_preview"
         | "atlas_commit"
@@ -336,6 +337,11 @@ pub(crate) fn invoke(
                 change
             )?))
         }
+        "asset_link_targets" => Ok(json!(asset_library::search_targets(
+            db,
+            project,
+            decode!()
+        )?)),
         "read_asset_library" => Ok(json!(asset_library::read(db, project)?)),
         "pick_asset_file" => picker.choose(),
         "import_asset" => Ok(json!(picker.import(db, root, actor, decode!())?)),

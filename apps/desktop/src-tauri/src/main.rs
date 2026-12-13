@@ -134,6 +134,7 @@ fn run() -> tauri::Result<()> {
                 host::shots::read_shot_list,
                 host::shots::mutate_shot_list,
                 host::asset_library::read_asset_library,
+                host::asset_library::asset_link_targets,
                 host::asset_library::list_asset_recovery_candidates,
                 host::asset_library::select_asset_recovery_candidate,
                 host::asset_library::pick_asset_file,
