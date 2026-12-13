@@ -332,6 +332,26 @@ export function useWriter() {
       return true
     }, after)
   }
+  function openAuxiliary(action:()=>Promise<void>) {
+    return run('正在保存并打开辅助窗口', async () => {
+      if (!session.current || !await flush(true)) return false
+      await action()
+      return true
+    })
+  }
+  function selectWorkspaceTarget(projectId:string, workId:string, documentId:string, chapterId:string,
+    validate:()=>Promise<boolean>, after:()=>void) {
+    return run('正在定位辅助窗口中的章节', async () => {
+      const current = session.current
+      if (current?.project.id !== projectId || !await flush(true)) return false
+      const next = current.project.works.find(item=>item.id===workId && item.documentId===documentId)
+      if (!next?.chapters.some(item=>item.id===chapterId && !item.archived))
+        throw new Error('辅助窗口中的章节已不可用。')
+      if (!await validate()) return false
+      if (current.work?.documentId!==documentId || current.chapterId!==chapterId) choose(current.project,next,chapterId)
+      return true
+    }, after)
+  }
   function openPlanning(after:()=>void) {
     return run('正在保存正文并打开故事规划', async () => {
       if (!session.current?.work || !await flush(true)) return false
@@ -346,6 +366,17 @@ export function useWriter() {
       if (current.chapterId !== id) choose(current.project, current.work, id)
       return true
     }, after)
+  }
+  function selectLinkedChapter(projectId:string,workId:string,documentId:string,chapterId:string,after:()=>void) {
+    return run('正在打开关联章节',async()=>{
+      const current=session.current
+      if (current?.project.id!==projectId || current.work?.id!==workId || !await flush(true)) return false
+      const next=current.project.works.find(doc=>doc.id===workId && doc.documentId===documentId)
+      if (!next?.chapters.some(chapter=>chapter.id===chapterId && !chapter.archived))
+        throw new Error('关联的小说文稿或章节已不可用。')
+      if (current.work.documentId!==documentId || current.chapterId!==chapterId) choose(current.project,next,chapterId)
+      return true
+    },after)
   }
   function editChapter(id:string, action:ChapterAction, after:()=>void) {
     return run('正在保存章节', async () => {
@@ -618,14 +649,14 @@ export function useWriter() {
 
   return {
     storyTool, enterStory, closeStory,
-    enterOverview, prepareBackups, closeBackups, backups, applyUpgrade, dismissUpgrade, upgrade, reloadProject,
+    enterOverview, openAuxiliary, selectWorkspaceTarget, prepareBackups, closeBackups, backups, applyUpgrade, dismissUpgrade, upgrade, reloadProject,
     prepareExport, finishExport, exporting,
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit, externalClose,
     openDocument: (action:()=>Promise<void>) => run('正在打开文档',async()=>{ if (!await flush(true)) return false; await action(); return true }),
     checkpoint, historyRefresh, resolveCreative, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
     undo: saving.status === 'clean' && reversible?.view===view && reversible.revision===work?.revision ? reversible.action : undefined,
     markHistoryDialog: (open:boolean) => { pendingHistory.current = open },
-    open, run, select, selectChapter, editChapter, replaceChapters, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary, openPlanning,
+    open, run, select, selectChapter, selectLinkedChapter, editChapter, replaceChapters, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary, openPlanning,
     markPlanningDialog: (open:boolean) => { pendingPlanning.current = open },
     markChapterName: (pending:boolean) => { pendingChapterName.current = pending },
     clearError: () => setError(''), fail: setError, notice: setMessage,

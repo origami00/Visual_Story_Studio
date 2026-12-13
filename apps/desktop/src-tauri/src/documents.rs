@@ -11,12 +11,14 @@ pub(crate) struct Entry {
     pub work_id: String,
     pub title: String,
     pub kind: String,
+    #[serde(skip)]
+    pub(crate) archived: bool,
 }
 pub(crate) fn list(db: &Connection, project: &str) -> Result<Vec<Entry>, String> {
     if !ids::valid_id(project) {
         return Err(UNSUPPORTED.into());
     }
-    let mut query = db.prepare("SELECT w.id,d.id,d.title,d.document_type,d.format,d.editor_type,d.assembly_mode,d.revision
+    let mut query = db.prepare("SELECT w.id,d.id,d.title,d.document_type,d.format,d.editor_type,d.assembly_mode,d.revision,d.status='archived'
         FROM works w LEFT JOIN documents d ON d.work_id=w.id AND d.deleted_at IS NULL
         WHERE w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL ORDER BY d.created_at,d.id").map_err(sql_error)?;
     let mut rows = query.query(params![project]).map_err(sql_error)?;
@@ -53,6 +55,7 @@ pub(crate) fn list(db: &Connection, project: &str) -> Result<Vec<Entry>, String>
             work_id: work,
             title,
             kind: kind.into(),
+            archived: row.get(8).map_err(sql_error)?,
         });
     }
     Ok(result)

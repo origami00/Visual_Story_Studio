@@ -73,8 +73,7 @@ fn nodes(db: &Connection, work: &Work, template: &Option<String>) -> Result<Vec<
     let mut query = db.prepare(
         "SELECT n.id,n.level_id,n.parent_id,n.title,coalesce(n.summary,''),coalesce(n.description,''),
                 n.sort_order,n.deleted_at IS NOT NULL,n.revision,n.metadata_json,v.id,
-                (n.template_id IS ?2 AND (v.id IS NULL OR
-                  (v.variant_type='novel' AND v.editor_type='novel' AND v.status='draft'))) IS TRUE,n.status
+                n.template_id IS ?2,n.status
          FROM story_nodes n LEFT JOIN content_variants v ON v.node_id=n.id
             AND v.is_primary=1 AND v.deleted_at IS NULL
          WHERE n.work_id=?1 ORDER BY n.parent_id,n.sort_order,n.id"
@@ -123,7 +122,12 @@ fn nodes(db: &Connection, work: &Work, template: &Option<String>) -> Result<Vec<
     Ok(result)
 }
 
-pub(super) fn view(db: &Connection, project: &str, work: &Work) -> Result<StructureView, String> {
+pub(super) fn view(
+    db: &Connection,
+    project: &str,
+    work: &Work,
+    aggregate: bool,
+) -> Result<StructureView, String> {
     let (template_id, revision): (Option<String>, i64) = db
         .query_row(
             "SELECT w.structure_template_id,w.revision FROM works w
@@ -148,9 +152,18 @@ pub(super) fn view(db: &Connection, project: &str, work: &Work) -> Result<Struct
         nodes: nodes(db, work, &template_id)?,
         template_id,
         templates: templates(db, project)?,
-        links: links::read(db, project, work)?,
+        links: if aggregate {
+            links::aggregate(db, project, work)?
+        } else {
+            links::read(db, project, work)?
+        },
         history: vec![],
         selected_id: None,
+        link_variants: if aggregate {
+            links::choices(db, &work.id)?
+        } else {
+            vec![]
+        },
         scene_available,
         relations: if scene_available {
             scenes::relations(db, &work.id)?
@@ -348,7 +361,7 @@ pub(super) fn apply(
            AND structure_template_id IS ?6 AND deleted_at IS NULL",
         params![template,now,project,work.id,view.revision,view.template_id],
     ))?;
-    let mut result = self::view(tx, project, work)?;
+    let mut result = self::view(tx, project, work, true)?;
     if result.revision != view.revision + 1 || result.template_id != template {
         return Err(CONFLICT.into());
     }
@@ -369,11 +382,21 @@ pub(super) fn apply(
             chapter_id,
             ..
         } => {
-            let (last, rest) = result.links.split_last().ok_or(CONFLICT)?;
-            if rest != view.links.as_slice()
-                || &last.node_id != node_id
-                || &last.document_id != document_id
-                || &last.chapter_id != chapter_id
+            let before: HashSet<_> = view.links.iter().map(|link| &link.id).collect();
+            let mut inserted = result
+                .links
+                .iter()
+                .filter(|link| !before.contains(&link.id));
+            let new = inserted.next().ok_or(CONFLICT)?;
+            if inserted.next().is_some()
+                || result
+                    .links
+                    .iter()
+                    .filter(|link| link.id != new.id)
+                    .ne(view.links.iter())
+                || &new.node_id != node_id
+                || &new.document_id != document_id
+                || &new.chapter_id != chapter_id
             {
                 return Err(CONFLICT.into());
             }

@@ -21,7 +21,8 @@ export interface StoryStructure {
 }
 
 /** Use a host-selected level, never a level name, terminal flag, chapter or body block as a scene id. */
-export function fromStructure(projectId: string, view: StoryStructure, levelId: string): SceneBoardData {
+export function fromStructure(projectId: string, view: StoryStructure, levelId: string,
+  documentIds: ReadonlySet<string> = new Set([view.documentId])): SceneBoardData {
   const { workId, templateId, revision, documentRevision, documentId } = view
   if (![revision, documentRevision].every(n => Number.isSafeInteger(n) && n > 0) || !documentId.trim())
     throw new Error('故事结构的版本信息不完整。')
@@ -52,7 +53,7 @@ export function fromStructure(projectId: string, view: StoryStructure, levelId: 
   validateChapterLinks(view.links)
   const chapterLinks = view.links.filter(link => {
     const target = byId.get(link.nodeId)
-    if (!target || link.documentId !== documentId) throw new Error('章节关联与当前故事不符。')
+    if (!target || !documentIds.has(link.documentId)) throw new Error('章节关联与当前故事不符。')
     return !target.archived && target.levelId === levelId
   })
   const board: SceneBoardData = {
@@ -65,8 +66,9 @@ export function fromStructure(projectId: string, view: StoryStructure, levelId: 
 }
 
 /** Convert against the latest live view. The caller supplies the native command id and handles retries. */
-export function toStructureMove(projectId: string, view: StoryStructure, levelId: string, change: SceneMove) {
-  const board = fromStructure(projectId, view, levelId)
+export function toStructureMove(projectId: string, view: StoryStructure, levelId: string, change: SceneMove,
+  documentIds?: ReadonlySet<string>) {
+  const board = fromStructure(projectId, view, levelId, documentIds)
   if (change.kind !== 'move' || change.projectId !== projectId || change.workId !== board.workId ||
       change.templateId !== board.templateId || change.snapshot !== board.snapshot)
     throw new Error('作品或章节版本已变化，请重新查看场序。')

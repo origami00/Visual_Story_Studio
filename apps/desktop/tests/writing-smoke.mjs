@@ -24,7 +24,7 @@ const controllerMode = mode === 'webview'
 const webviewMode = controllerMode || mode === 'webview-cdp'
 const exportMode = ['export','export-scale','export-pdf'].includes(mode)
 assert.ok(exportMode || webviewMode || ['backup','upgrade-work','core','editing','chapters','chapter-failure','chapter-legacy','chapter-layout',
-  'history','history-structure','history-recovery','history-performance','history-guards'].includes(mode),'Unknown mode')
+  'history','history-structure','history-recovery','history-performance','history-guards','workspace-windows'].includes(mode),'Unknown mode')
 const root = resolve(process.argv[3] || tmpdir(), 'vss-writing-' + exercise)
 const location = join(root,'中文测试 01')
 const existing = join(root,'已有内容')
@@ -662,9 +662,10 @@ try {
   if (mode==='history-recovery') await (await import('./history-recovery.mjs')).run(ctx)
   if (mode==='history-performance') await (await import('./history-performance.mjs')).run(ctx)
   if (mode==='history-guards') await (await import('./history-guards.mjs')).run(ctx,resolve(process.argv[5]||''))
+  if (mode==='workspace-windows') await (await import('./workspace-windows-flow.mjs')).run(ctx)
   if (exportMode) await (await import('./export-flow.mjs')).run(ctx)
   const expected={webview:1,'webview-cdp':1,export:2,'export-scale':2,'export-pdf':1,backup:3,'upgrade-work':3,'chapter-failure':2,'chapter-legacy':5,'chapter-layout':2,
-    history:3,'history-structure':2,'history-recovery':7,'history-performance':2,'history-guards':3}
+    history:3,'history-structure':2,'history-recovery':7,'history-performance':2,'history-guards':3,'workspace-windows':3}
   assert.equal(evidence.exits.length,expected[mode]??3)
   assert.ok(receipts.length>0)
   assert.equal(crashes.length,mode==='history-recovery'?3:0)

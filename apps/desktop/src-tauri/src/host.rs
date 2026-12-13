@@ -15,6 +15,7 @@ pub(crate) mod presentations;
 pub(crate) mod shots;
 pub(crate) mod structure;
 pub(crate) mod timelines;
+pub(crate) mod workspace_windows;
 pub(crate) mod worldbook;
 use std::{
     fs,
@@ -31,7 +32,7 @@ use crate::{
     picker,
     project::{Project, ProjectView, Summary},
 };
-use tauri::{State, Window};
+use tauri::{Manager, State, Window};
 
 pub struct Store {
     profile: FolderGuard,
@@ -252,17 +253,28 @@ pub async fn open_recent(
 }
 
 #[tauri::command]
-pub async fn close_project(store: State<'_, Desktop>, project_id: String) -> Result<(), String> {
-    store
+pub async fn close_project(
+    window: Window,
+    store: State<'_, Desktop>,
+    windows: State<'_, workspace_windows::WorkspaceWindows>,
+    project_id: String,
+) -> Result<(), String> {
+    owner(&window)?;
+    let windows = windows.inner().clone();
+    let app = window.app_handle().clone();
+    let detached = store
         .with_lock(move |s| {
             if !s.active.as_ref().is_some_and(|p| p.id() == project_id) {
                 return Err("当前项目已变化。".into());
             }
+            let detached = windows.detach_project(&project_id);
             s.active = None;
             s.export = None;
-            Ok(())
+            Ok(detached)
         })
-        .await
+        .await?;
+    workspace_windows::close_detached(&app, &detached);
+    Ok(())
 }
 
 #[tauri::command]

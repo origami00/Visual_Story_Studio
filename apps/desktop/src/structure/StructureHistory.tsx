@@ -19,12 +19,12 @@ export function StructureHistory({ projectId, view, close }: {projectId:string; 
     let current = true
     setSnapshot(undefined)
     setError('')
-    if (selected) void structures.history(projectId,view.workId,selected).then(
+    if (selected) void structures.history(projectId,view.workId,view.documentId,selected).then(
       value => { if (current) setSnapshot(value) },
       cause => { if (current) setError(explain(cause)) },
     )
     return () => { current = false }
-  }, [projectId,view.workId,selected,attempt])
+  }, [projectId,view.workId,view.documentId,selected,attempt])
   return <dialog ref={dialog} className="structure-form" aria-labelledby={id}
     onCancel={e => { e.preventDefault(); close() }}>
     <h3 id={id}>结构历史</h3>
