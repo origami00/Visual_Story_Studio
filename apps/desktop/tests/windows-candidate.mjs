@@ -1,0 +1,80 @@
+// Windows x64 development verification only. No installation, repository writes,
+// owner project paths, or use of the normal desktop profile.
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { desktopSchema } from './development-lineage.mjs'
+
+const mode=process.argv[2]??'--check'
+assert.ok(['--check','--desktop'].includes(mode) && process.argv.length<=3,
+  'Use node tests/windows-candidate.mjs [--check|--desktop]')
+assert.equal(process.platform,'win32','Run on Windows, never a substitute desktop.')
+assert.equal(process.arch,'x64')
+assert.equal(process.versions.node,'22.19.0')
+const root=fileURLToPath(new URL('../',import.meta.url))
+const target='x86_64-pc-windows-msvc'
+const cargoDir=join(root,'src-tauri','target')
+const env={...process.env,CARGO_TARGET_DIR:cargoDir,RUSTUP_TOOLCHAIN:'1.100.0-'+target,
+  CARGO_PROFILE_DEV_DEBUG:'0',CARGO_PROFILE_TEST_DEBUG:'0',CARGO_INCREMENTAL:'0'}
+const evidence=mkdtempSync(join(tmpdir(),'vss-candidate-'))
+const result={schema:desktopSchema,mode,platform:target,complete:false,checks:[]}
+let step=0
+function record() {
+  const name=String(++step).padStart(3,'0')+'.json'
+  writeFileSync(join(evidence,name),JSON.stringify(result,null,2),{flag:'wx'})
+}
+function run(program,args,read=false) {
+  const label=[program,...args].join(' ')
+  console.log('>',label)
+  const started=Date.now()
+  const child=spawnSync(program,args,{cwd:root,env,stdio:read?['ignore','pipe','inherit']:'inherit',
+    encoding:'utf8',windowsHide:true})
+  result.checks.push({command:label,status:child.status,durationMs:Date.now()-started})
+  record()
+  if(child.error)throw child.error
+  assert.equal(child.status,0,label)
+  return child.stdout?.trim()
+}
+console.log('Windows evidence',evidence)
+const pnpm=(args,read)=>run('cmd.exe',['/d','/c','pnpm.cmd',...args],read)
+assert.equal(pnpm(['--version'],true),'11.7.0')
+assert.match(run('rustc',['--version'],true),/^rustc 1\.100\.0 /u)
+pnpm(['install','--frozen-lockfile'])
+pnpm(['typecheck'])
+pnpm(['test'])
+pnpm(['build'])
+const manifest=['--manifest-path','src-tauri/Cargo.toml']
+const build=[...manifest,'--locked','--target',target,'-j','2']
+run('cargo',['fmt',...manifest,'--','--check'])
+run('cargo',['clippy',...build,'--all-targets','--no-deps','--','-D','warnings'])
+run('cargo',['test',...build])
+run('cargo',['build',...build])
+const exe=join(cargoDir,target,'debug','vss-desktop-dev.exe')
+result.exeSha256=createHash('sha256').update(readFileSync(exe)).digest('hex')
+console.log('Development EXE SHA-256',result.exeSha256)
+run('cargo',['test','--manifest-path','../../crates/migration-runner/Cargo.toml','--locked','--target',
+  target,'--features','desktop-development-story','desktop_development::'])
+run('node',['tests/studio-sqlite.mjs'])
+if(mode==='--desktop') {
+  // Requires an interactive Windows desktop, WebView2, Python and a fixed NTFS drive.
+  for(const scenario of ['core','editing','chapters','chapter-failure','chapter-layout',
+    'history-structure','history-recovery','backup']) {
+    const before=new Set(readdirSync(evidence))
+    run('node',['tests/writing-smoke.mjs',exe,evidence,'--'+scenario])
+    const newRuns=readdirSync(evidence).filter(n=>!before.has(n)&&/^vss-writing-[0-9a-f-]{36}$/u.test(n))
+    assert.equal(newRuns.length,1)
+    const folder=join(evidence,newRuns[0])
+    const report=JSON.parse(readFileSync(join(folder,'results.json'),'utf8'))
+    assert.equal(report.complete,true)
+    assert.equal(report.mode,scenario)
+    assert.equal(report.exeSha256,result.exeSha256)
+    if(scenario==='backup')run('python',['-X','utf8','-I','-B','tests/verify-backup.py',folder])
+  }
+}
+result.complete=true
+record()
+console.log('Passed',mode,'schema',desktopSchema,'evidence',evidence)
