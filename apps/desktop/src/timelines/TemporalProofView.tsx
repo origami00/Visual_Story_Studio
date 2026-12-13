@@ -50,7 +50,7 @@ export function TemporalProofView(props:Props){
   return <div className="tl-proof" aria-label="时序证据">
     {error&&<p role="alert">{error} <button type="button" onClick={()=>retry(x=>x+1)}>重读证据</button></p>}
     {!data&&!error&&<p role="status">正在读取同一项目快照…</p>}
-    {data&&<Evidence key={lineId} data={data} lineId={lineId} follow={follow} pending={pending}
+    {data&&<Evidence data={data} lineId={lineId} follow={follow} pending={pending}
       cancelNavigation={cancelNavigation} onEdit={props.onEdit} eventsEnabled={!!props.onOpenEvent} nodesEnabled={!!props.onOpenNode}/>}
   </div>
 }
