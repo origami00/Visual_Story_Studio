@@ -9,6 +9,7 @@ compile_error!(
 );
 
 mod annotations;
+mod asset_library;
 mod binding;
 mod bootstrap;
 mod chapter_cut;
@@ -31,6 +32,7 @@ mod history;
 mod host;
 mod ids;
 mod manuscripts;
+mod maps;
 #[cfg(windows)]
 mod picker;
 mod project;
@@ -91,10 +93,19 @@ fn run() -> tauri::Result<()> {
     let managed_backups = backups.clone();
     let result = tauri::Builder::default()
         .manage(guard)
+        .manage(host::asset_library::AssetSelections::default())
         .manage(backups.clone())
         .manage(host::export::Jobs::default())
         .on_window_event(exit_guard::on_window_event)
         .invoke_handler(tauri::generate_handler![
+            host::asset_library::read_asset_library,
+            host::asset_library::list_asset_recovery_candidates,
+            host::asset_library::select_asset_recovery_candidate,
+            host::asset_library::pick_asset_file,
+            host::asset_library::release_asset_file,
+            host::asset_library::import_asset,
+            host::asset_library::mutate_asset_library,
+            host::asset_library::preview_asset_image,
             host::list_projects,
             host::diagnostics::list_registered_projects,
             host::diagnostics::diagnose_project,
@@ -157,6 +168,9 @@ fn run() -> tauri::Result<()> {
             host::curves::read_curves,
             host::curves::mutate_curves,
             host::curves::preview_curve_history,
+            host::maps::image_map_directory,
+            host::maps::image_map_preview,
+            host::maps::image_map_commit,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,

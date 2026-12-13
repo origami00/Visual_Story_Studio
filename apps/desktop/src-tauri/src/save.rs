@@ -139,7 +139,7 @@ impl<'a> Command<'a> {
                             AND o.target_type=?7
                             AND o.target_id=COALESCE(?8,json_extract(r.result_json,'$.recordId'),json_extract(r.result_json,'$.id'))
                             AND EXISTS(SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id
-                              WHERE d.id=?6 AND w.project_id=r.project_id AND d.deleted_at IS NULL
+                              WHERE d.id=?6 AND w.project_id=r.project_id AND d.deleted_at IS NULL AND d.status<>'archived'
                                 AND w.deleted_at IS NULL AND w.archived_at IS NULL))
                           OR (?6 IS NULL AND (?4 IS NULL OR (o.target_type=?4 AND o.target_id=?5))
                             AND ((o.target_type='document' AND s.document_id=o.target_id AND s.variant_id IS NULL

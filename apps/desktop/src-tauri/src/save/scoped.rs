@@ -21,7 +21,7 @@ impl Command<'_> {
                 (id,environment_id,project_id,editor_type,document_id,started_at,last_activity_at)
              SELECT ?1,?2,?3,d.editor_type,d.id,?4,?4
              FROM documents d JOIN works w ON w.id=d.work_id JOIN projects p ON p.id=w.project_id
-             WHERE d.id=?5 AND p.id=?3 AND p.deleted_at IS NULL AND d.deleted_at IS NULL
+             WHERE d.id=?5 AND p.id=?3 AND p.deleted_at IS NULL AND d.deleted_at IS NULL AND d.status<>'archived'
                AND w.deleted_at IS NULL AND w.archived_at IS NULL",
                 params![self.session, ENVIRONMENT, self.project, now, document_id],
             )

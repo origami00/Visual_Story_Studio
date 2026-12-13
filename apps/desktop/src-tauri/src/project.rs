@@ -2,6 +2,8 @@
 //! grants access based on a path supplied by the webview.
 mod annotations;
 #[cfg(windows)]
+mod asset_library;
+#[cfg(windows)]
 pub(crate) mod backup;
 mod character_arcs;
 mod characters;
@@ -9,6 +11,8 @@ mod curves;
 mod events;
 mod export;
 mod history;
+#[cfg(windows)]
+mod maps;
 pub(crate) mod replace;
 pub(crate) mod structure;
 mod timelines;

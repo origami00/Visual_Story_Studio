@@ -2,7 +2,7 @@
 
 P0-06-MANAGEMENT · status review. The native action is available from the
 Development desktop confirmation dialog. Ordinary open verifies the existing
-database and requests explicit confirmation for 004 or 005.
+database. The current desktop route requests confirmation for verified versions from 004 up to, but excluding, the supported maximum.
 
 - The source must be a closed, registered desktop Development project. Native
   binding, Project ID, marker, pinned directory/database identity, existing lock,
@@ -77,3 +77,13 @@ uses synthetic fixtures and covers the SQL path with `cargo test --locked
 file identity, NTFS, WebView2 and recovery interruption checks are documented in
 the [desktop validation instructions](../../../README.md). Real power loss is
 outside these exercises.
+
+## Desktop development story lineage
+
+The desktop build selects `desktop-development-story`. This feature is separate from the fixed 005 and 006 capabilities described above. The stable gate remains at 004. The ordered SQL resources and checksums in `crates/migration-runner/src/lineage.rs` determine the desktop ceiling. The independent oracle in `apps/desktop/tests/development-lineage.json` must match every entry.
+
+Versions 007–015 add event, cast, relationship, world, timeline, rule, annotation, arc and curve data. Versions 016 and 017 append immutable asset versions and version-pinned image maps. No prior script is edited. Map geometry uses the registered asset and version pair. A later asset version must not change an existing map. Failed image publication or registration preserves the source. A verified content-addressed deposit requires explicit registration after interruption. Unregistered assets or mismatched bytes block a complete backup.
+
+A failed migration may leave the last validated intermediate version. Preserve the entire original package, the lock, pending files, journals, pre-step backups and registration. Diagnose on synthetic data or an explicitly authorized copy. Never use a lower-version binary to open the upgraded database, edit the migration ledger or roll SQL back by hand. A clean intermediate state can be offered for a newly confirmed upgrade. An ambiguous state requires inspection before any write.
+
+Run `cargo test --locked --features desktop-development-story` from the independent runner. From the repository root, run `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` and the relevant desktop browser flows. Use a separate Cargo target directory per checkout, because the desktop runner manifest references the shared migration sources outside its own directory.

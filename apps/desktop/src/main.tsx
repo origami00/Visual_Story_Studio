@@ -301,6 +301,10 @@ function Studio() {
     {label:storyTools.curves,icon:'curve',execute:()=>void writer.enterStory('curves')},
     {label:storyTools.timelines,icon:'clockLine',execute:()=>void writer.enterStory('timelines')},
   ]
+  const visual:Action[]=[
+    {label:storyTools.assets,icon:'image',execute:()=>void writer.enterStory('assets')},
+    {label:storyTools.maps,icon:'map',execute:()=>void writer.enterStory('maps')},
+  ]
   const view:Action[]=[
     {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work},
     {label:'在正文中查找',icon:'search',key:'Ctrl F',execute:()=>findInText(true),disabled:!work},
@@ -317,7 +321,7 @@ function Studio() {
     {label:'搜索命令',icon:'search',key:'F3',execute:()=>open('commands')},
     {label:'操作与快捷键',icon:'keyboard',key:'F1',execute:()=>open('help')},
   ]
-  const commandList:Action[]=[...file,...(work?[...chapterActions,...documents,...story]:[]),...view,help[1]]
+  const commandList:Action[]=[...file,...(work?[...chapterActions,...documents,...story,...visual]:[]),...view,help[1]]
   useEffect(()=>{
     // Native dialogs and menus can stop bubbling. A browser reload may not
     // discard the manuscript or a pending version name in any of them.
@@ -402,6 +406,7 @@ function Studio() {
       {work && <Menu title="章节" commands={chapterActions} busy={!!busy}/>}
       {work && <Menu title="文稿" commands={documents} busy={!!busy}/>}
       {work && <Menu title="故事" commands={story} busy={!!busy}/>}
+      {work && <Menu title="视觉" commands={visual} busy={!!busy}/>}
       <Menu title="视图" commands={view} busy={!!busy}/>
       <Menu title="帮助" commands={help} busy={!!busy}/>
       {project && <nav aria-label="工作区">

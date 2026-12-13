@@ -3,7 +3,7 @@ mod changes;
 mod read;
 mod rules;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod types;
 
 pub(crate) use types::{CommitResult, Data, Request};
