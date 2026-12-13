@@ -131,7 +131,7 @@ def source_metadata(root, expected_commit):
     current = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     require(is_hex(current, 40) and current == expected_commit, "The requested source SHA must match the checkout.")
     config = strict_json(read_regular(root / "apps/desktop/src-tauri/tauri.conf.json", MAX_JSON))
-    require(config.get("identifier") == APP_ID and config.get("productName") == "vss Development"
+    require(config.get("identifier") == APP_ID and config.get("productName") == "Visual Story Studio"
             and config.get("bundle", {}).get("active") is False, "Unexpected Tauri packaging identity.")
     version = config.get("version")
     version_tuple(version)

@@ -60,6 +60,43 @@ same parent and same definition, keeping units and narrative positions aligned.
 An authored lock does not assert quality. Direction and key turning-point marks
 describe the author's metric; the interface does not infer narrative merit.
 
+## Cross-metric reading and historical recheck
+
+“跨指标对读” opens a read-only comparison from the current parent. Authors can
+choose up to four series of that same parent, including different definitions.
+Each chart keeps its original scale; the shared cursor uses actual StoryNode IDs,
+not titles, ordinal matching or normalized scores. Missing and stale derived
+samples leave gaps. The current and historical axes each retain their own saved
+ordering, with added/removed/archived slots explained separately.
+
+The panel rereads `read_curves` and uses the existing sealed
+`preview_curve_history` projection. Historical trust describes that snapshot,
+not current source validity. The active document may be another valid manuscript
+of the same Work: a snapshot's original Document ID does not become the active
+writing context. No new host registration, DDL, snapshot fields or write command
+is introduced.
+
+Per-node comparison shows values, weights, locks, annotations, turning flags,
+authored/imported/derived source and automatic candidate validity. Source revision,
+definition revision and structure mismatches are explained only when visible in
+the native projection; otherwise the native validation failure remains explicit.
+The client never upgrades trust or recalculates an automatic value. A stale
+candidate does not invalidate a manual effective value. Full saved numeric values
+and point IDs/revisions remain available in each sample's details.
+
+A numeric difference is shown only for the same series and node with two trusted
+effective values and an identical definition and revision. Any definition revision
+change suppresses subtraction, even if its numeric range happens to match. Values
+of different metrics are never combined or ranked. “复核当前记录” explicitly refreshes
+the read version. Before returning to current scoring/evidence the service is read
+again; a revision change keeps the panel open for review. Missing historical-only
+nodes cannot silently redirect to another sample. The existing mutation authority
+handles all subsequent author edits, and the normal dirty/IME guard protects entry.
+On a reread, an unavailable cursor ID remains selected and explained until the
+author explicitly chooses another node or a historical source. Vanished series
+are identified rather than replaced by equal names. Switching historical options
+cannot expand the visible selection past the four-series view limit.
+
 ## Migration and validation boundary
 
 015 is additive and depends on the approved Work/node scope. The coordinator owns
@@ -76,6 +113,26 @@ Cloud checks use pinned dependencies and synthetic data only:
 - `VSS_CURVE_BROWSER=/usr/bin/chromium node tests/curves-flow.mjs`: real component
   and frontend invoke adapter with a synthetic IPC responder, including editing,
   same-key retry, IME/close guards, comparison, candidates, history and reopen.
+- `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml curves::comparison_tests -- --test-threads=1`:
+  real SQLite writers/history, separate units, stale candidates versus authored
+  values, absent scores, unchanged manuscript and scope rejection.
+- `pnpm --dir apps/desktop exec vitest run src/curves/comparison.test.ts src/curves/geometry.test.ts --maxWorkers=1 --no-file-parallelism`:
+  ID joins, same-name nodes, scale/version fences, gaps and explicit trust reasons.
+- `CHROMIUM_PATH=/usr/bin/chromium node apps/desktop/tests/studio-curve-comparison.mjs`:
+  independent real Rust/SQLite transport, multi-metric and historical reading,
+  precise scoring/evidence return, external-write refusal, definition change,
+  dirty/IME guards and actual SQLite reopen in a secondary manuscript; real D02
+  source archive with a same-name sibling, retained unavailable cursor, historical
+  value review and explicit selection of the new current sibling.
 
 The browser responder is not native Tauri. Windows IPC, NTFS folder handles,
 packaged restart, installation and actual OS close events require Windows checks.
+
+2026-12-13 comparison validation: 2 new real SQLite tests passed (the isolated
+transport is ignored in the default unit run); 16 comparison/geometry Vitest tests
+passed with one worker. Real Chromium + Rust/SQLite schema 28 passed four groups,
+35 UI requests, including exact keyboard focus, a second manuscript and an actual
+D02 source archive with an active same-name sibling. Offline frozen installation,
+TypeScript, Vite build and Linux `cargo clippy --tests -- -D warnings` passed.
+The final browser run reused the freshly compiled isolated Rust test service.
+No full product suite, Windows native IPC or physical IME validation was claimed.

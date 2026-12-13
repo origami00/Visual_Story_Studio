@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Icon } from './Icons'
 import { HISTORY_PAGE_UNITS as pageSize, type DiffPart, type DiffResult, type DiffRow } from './historyDiff'
+import {PlainComparison, type CompareProps} from './PlainComparison'
 import './history-compare.css'
 
 type Side = 'left' | 'right'
-type CompareProps = { left: string; right: string; leftLabel: string; rightLabel: string }
 type Piece = { left: string; right: string; change?: number }
 type PageRow = { source: number; kind: DiffRow['kind']; pieces: Piece[] }
 type Page = PageRow[]
@@ -352,9 +352,9 @@ export function HistoryCompare({ left, right, leftLabel, rightLabel }: ComparePr
   return <section className="history-compare" data-testid="history-compare" aria-label="正文差异对照" aria-busy={!value}>
     {value && !('error' in value) ?
       <CompareReader result={value} leftLabel={leftLabel} rightLabel={rightLabel} synced={synced} setSynced={setSynced} /> :
-      <div className="hc-message">{value && 'error' in value ?
-        <><p role="alert">{value.error || '暂时无法比较这两个版本。'}</p>
-          <button type="button" onClick={() => retry(n => n + 1)}>重新比较</button></> :
-        <p role="status">正在比较正文…</p>}</div>}
+      value && 'error' in value ?
+        <PlainComparison left={left} right={right} leftLabel={leftLabel} rightLabel={rightLabel}
+          reason={value.error || '暂时无法比较这两个版本。'} retry={() => retry(n => n+1)}/> :
+        <div className="hc-message"><p role="status">正在比较正文…</p></div>}
   </section>
 }

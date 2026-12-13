@@ -31,7 +31,7 @@ export function TimelineFields({draft, set, graph, existing}: {
     .map(t => ({id:t.id,label:[t.localTimeLabel || precisions[t.precision],coordinates(t),calendarName(graph,t.calendarId)].filter(Boolean).join(' · ')}))
 
   switch (draft.kind) {
-    case 'putCalendar': return <CalendarDefinitionFields calendar={draft.calendar} worlds={graph.worlds}
+    case 'putCalendar': return <CalendarDefinitionFields calendar={draft.calendar} calendars={graph.calendars??[]} worlds={graph.worlds}
       used={graph.eventTimes.some(t=>t.calendarId===draft.calendar.id)} set={calendar=>set({kind:'putCalendar',calendar})}/>
     case 'putTemporalRule': {
       const r=draft.rule,patch=(v:Partial<typeof r>)=>set({...draft,rule:{...r,...v}})
