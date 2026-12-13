@@ -19,6 +19,7 @@ type Draft =
 const paint:Record<FeatureType,{stroke:string;fill:string}>={
   continent:{stroke:'#e6cd92',fill:'#bc9b4960'},island:{stroke:'#ffd895',fill:'#dd9b4658'},
   shoreline:{stroke:'#efe9d1',fill:'#ffffff00'},lake:{stroke:'#95ddfb',fill:'#2c9ed36f'},
+  terrain:{stroke:'#bbde92',fill:'#88b66b55'},boundary:{stroke:'#e3adef',fill:'#ffffff00'},
   river:{stroke:'#69d8ff',fill:'#ffffff00'},road:{stroke:'#fda59e',fill:'#ffffff00'},
 }
 
