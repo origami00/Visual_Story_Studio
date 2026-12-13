@@ -33,5 +33,13 @@ exchange({...request,command:{type:'status',path:'任意目录'}},2,invalid)
 exchange(request,2,invalid,['--unknown'])
 exchange(JSON.stringify(request)+' '.repeat(64*1024),2,invalid)
 exchange(JSON.stringify(request)+'\n'+JSON.stringify(request),2,invalid)
+const scope={projectId:randomUUID(),workId:randomUUID(),nodeId:randomUUID(),documentId:randomUUID()}
+const inspect={...request,command:{type:'inspectStoryNode',...scope}}
+const inspectNodes={...request,command:{type:'listStoryNodes',projectId:scope.projectId,workId:scope.workId}}
+for(const field of ['sql','path','actorId','includeBody','includeLogs']) {
+  exchange({...inspect,command:{...inspect.command,[field]:'untrusted'}},2,invalid)
+}
+exchange({...inspect,command:{...inspect.command,nodeId:'C:/outside-project'}},2,invalid)
+for(const input of [inspect,inspectNodes]) exchange(input,4,{ok:false,code:'PROFILE_UNAVAILABLE'})
 assert.equal(hash(),process.argv[3])
-console.log('Passed native CLI pipes, exact status, environment and request bounds')
+console.log('Passed native CLI pipes, exact status, environment, request bounds and inspect profile denial')

@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { exchangeCli } from './cli-desktop-process.mjs'
+
+// Run through writing-smoke in an isolated Windows Development exercise.
+export async function run(ctx) {
+  const original=['第一稿旧灯下雨','第二稿旧灯独立']
+  const written=['第一稿新灯下雨','第二稿远灯独立']
+  await ctx.launch()
+  await ctx.createProject()
+  await ctx.draft().fill(original[0])
+  await ctx.closeWindow()
+
+  const [siblingId,chapterId,blockId]=Array.from({length:3},()=>randomUUID())
+  const fixture=JSON.parse(await ctx.inspectDatabase([
+    'import json,pathlib,sqlite3,sys',
+    "db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=rw',uri=True)",
+    'db.execute("PRAGMA foreign_keys=ON")',
+    'db.execute("PRAGMA recursive_triggers=ON")',
+    'db.execute("BEGIN IMMEDIATE")',
+    'row=db.execute("""SELECT w.project_id,w.id,d.id,d.revision,i.id FROM works w',
+    'JOIN documents d ON d.work_id=w.id JOIN document_items i ON i.document_id=d.id""").fetchone()',
+    'p,w,d,r,i=row',
+    `other,chapter,block,body=json.loads(${JSON.stringify(JSON.stringify([siblingId,chapterId,blockId,original[1]]))})`,
+    'db.execute("INSERT INTO documents(id,work_id,title,document_type,created_at,updated_at) VALUES(?,?,\'对照文稿\',\'novel\',1,1)",(other,w))',
+    'db.execute("INSERT INTO content_blocks(id,origin_document_id,owner_document_id,block_type,content_json,created_at,updated_at) VALUES(?,?,?,\'vss.plain_text.v1\',?,1,1)",(block,other,other,json.dumps(dict(text=body))))',
+    'db.execute("INSERT INTO document_items(id,document_id,item_type,standalone_content_block_id,created_at,updated_at) VALUES(?,?,\'standalone_content\',?,1,1)",(chapter,other,block))',
+    'assert not db.execute("PRAGMA foreign_key_check").fetchall()',
+    'db.commit()',
+    'print(json.dumps(dict(project=p,work=w,documents=[d,other],revisions=[r,1],chapters=[i,chapter])))',
+  ]))
+
+  const expect=async(command, prompts, code=0)=>{
+    const result=await exchangeCli(ctx,command,prompts,{excluded:original})
+    assert.equal(result.code,code)
+    return result.body
+  }
+  const currentText=async()=>JSON.parse(await ctx.inspectDatabase([
+    'import json,pathlib,sqlite3,sys',
+    "db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=ro',uri=True)",
+    'rows=db.execute("""SELECT d.title,d.revision,b.content_json FROM documents d JOIN document_items i ON i.document_id=d.id JOIN content_blocks b ON b.id=i.standalone_content_block_id ORDER BY CASE d.title WHEN \'正文\' THEN 0 ELSE 1 END""").fetchall()',
+    'groups=db.execute("""SELECT count(*),count(DISTINCT o.transaction_id),count(DISTINCT o.operation_group_id) FROM edit_operations o',
+    'JOIN command_receipts c ON c.operation_id=o.id WHERE json_extract(c.result_json,\'$.batch.origin\')=\'desktop_cli\'""").fetchone()',
+    'assert not db.execute("PRAGMA foreign_key_check").fetchall()',
+    'print(json.dumps(dict(texts=[json.loads(row[2])["text"] for row in rows],revisions=[row[1] for row in rows],groups=groups)))',
+  ]))
+  await ctx.launch()
+  const draft={
+    projectId:fixture.project,batchId:randomUUID(),
+    items:fixture.documents.map((documentId,index)=>({
+      documentId,chapterId:fixture.chapters[index],expectedRevision:fixture.revisions[index],commandId:randomUUID(),
+      find:'旧灯',replace:index?'远灯':'新灯',
+    })),
+  }
+  const closeProject=async()=>{
+    await ctx.button('文件').click()
+    await ctx.page.getByRole('menuitem',{name:'关闭项目',exact:true}).click()
+    await ctx.page.getByRole('button',{name:/^新建项目/}).first().waitFor()
+  }
+  // Start with the editor holding the exact project, then release it while the library stays visible.
+  await ctx.openProject()
+  assert.deepEqual(await expect({type:'batchPreview',draft},[],4),{ok:false,code:'PROJECT_BUSY'})
+  await closeProject()
+  const preview=await expect({type:'batchPreview',draft},[{projectId:fixture.project,text:'生成章节批量替换预览'}])
+  assert.equal(preview.ok,true)
+  assert.deepEqual(preview.result.snapshots.map(item=>item.workId),[fixture.work,fixture.work])
+  assert.notEqual(preview.result.snapshots[0].blockId,preview.result.snapshots[1].blockId)
+  assert.match(preview.result.fingerprint,/^[0-9a-f]{64}$/u)
+  const selection={plan:preview.result,selectedCommandIds:draft.items.map(item=>item.commandId)}
+  const apply={type:'batchApply',selection}
+  const recover={type:'batchRecover',selection}
+  const review=(index,choice='approve',plan=selection.plan)=>({
+    projectId:fixture.project,workId:fixture.work,docId:fixture.documents[index],choice,
+    text:(index===0?'文档：正文':'文档：对照文稿'),fingerprint:plan.fingerprint,
+  })
+  const recall={projectId:fixture.project,text:'允许读取这批已选章节改写的封存收据',fingerprint:selection.plan.fingerprint}
+  assert.deepEqual(await expect(apply,[review(0),review(1,'cancel')],3),{ok:false,code:'COMMAND_PERMISSION_DENIED'})
+  assert.deepEqual(await currentText(),{texts:original,revisions:fixture.revisions,groups:[0,0,0]})
+  assert.equal((await expect(recover,[recall])).result.outcome,'notCommitted')
+  const committed=await expect(apply,[review(0),review(1)])
+  assert.equal(committed.result.outcome,'committed')
+  assert.deepEqual(await currentText(),{texts:written,revisions:fixture.revisions.map(revision=>revision+1),groups:[2,1,2]})
+  const recovered=await expect(recover,[recall])
+  assert.equal(recovered.result.outcome,'replayed')
+  assert.deepEqual(recovered.result.receipts.map(row=>row.resultJson),committed.result.receipts.map(row=>row.resultJson))
+  assert.deepEqual(await currentText(),{texts:written,revisions:fixture.revisions.map(revision=>revision+1),groups:[2,1,2]})
+
+  const staleDraft={...draft,batchId:randomUUID(),items:draft.items.map(item=>({
+    ...item,commandId:randomUUID(),expectedRevision:item.expectedRevision+1,find:item.replace,replace:'岸灯',
+  }))}
+  const stalePreview=await expect({type:'batchPreview',draft:staleDraft},[{projectId:fixture.project,text:'生成章节批量替换预览'}])
+  await ctx.openProject()
+  const selector=ctx.page.getByLabel('当前作品',{exact:true})
+  for(let index=0;index<2;index++){
+    await selector.selectOption(fixture.documents[index])
+    await ctx.page.waitForFunction(
+      text=>document.querySelector('textarea.prose')?.value===text,
+      written[index],
+    )
+  }
+  await selector.selectOption(fixture.documents[0])
+  await ctx.page.waitForFunction(text=>document.querySelector('textarea.prose')?.value===text,written[0])
+  const edited=written[0]+'。'
+  await ctx.draft().fill(edited)
+  await closeProject()
+  const staleApply={type:'batchApply',selection:{plan:stalePreview.result,
+    selectedCommandIds:staleDraft.items.map(item=>item.commandId)}}
+  const stalePrompts=[0,1].map(index=>review(index,'approve',stalePreview.result))
+  assert.deepEqual(await expect(staleApply,stalePrompts,5),{ok:false,code:'REVISION_CONFLICT'})
+  assert.deepEqual(await currentText(),{texts:[edited,written[1]],
+    revisions:[fixture.revisions[0]+2,fixture.revisions[1]+1],groups:[2,1,2]})
+  await ctx.pass('Native CLI cancelled and atomically edited two reopened prose documents of one Work, recovered sealed receipts, and rejected a stale plan')
+  await ctx.closeWindow()
+}

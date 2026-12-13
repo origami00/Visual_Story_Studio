@@ -229,6 +229,20 @@ fn target_work(
     manuscripts::get(db, project, document)
 }
 
+pub(crate) fn consent_target(
+    db: &Connection,
+    project: &str,
+    document: &str,
+    chapter: &str,
+) -> Result<(super::Document, String), String> {
+    let tx = db.unchecked_transaction().map_err(save::sql_error)?;
+    let metadata = super::read_document(&tx, project, document)?;
+    let work = manuscripts::get(&tx, project, document)?;
+    let chapter_title = save::selected(&work, Some(chapter))?.title.clone();
+    tx.commit().map_err(save::sql_error)?;
+    Ok((metadata, chapter_title))
+}
+
 pub(crate) fn chapter_targets(
     db: &Connection,
     project: &str,
