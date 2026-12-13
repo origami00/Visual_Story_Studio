@@ -7,6 +7,7 @@ param(
     [string]$Folder,
     [string]$Title,
     [ValidateRange(1,65535)][int]$DebugPort,
+    [ValidateRange(1,2147483647)][int]$WebviewProcess,
     [long]$ExpectedWindow,
     [long]$ExpectedStartTicks,
     [ValidateRange(1,300)][int]$TimeoutSeconds = 40
@@ -46,15 +47,22 @@ function Get-ExerciseProfile {
 }
 
 function Get-WebviewProof([string]$Root, [string]$NativeWebview) {
-    $listener = @(Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort $DebugPort -State Listen)
-    if ($listener.Count -ne 1 -or $listener[0].OwningProcess -le 0) {
-        Stop-DialogTest 'expected unique loopback listener'
+    if ($WebviewProcess) {
+        $webPid = $WebviewProcess
+    } else {
+        $listener = @(Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort $DebugPort -State Listen)
+        if ($listener.Count -ne 1 -or $listener[0].OwningProcess -le 0) {
+            Stop-DialogTest 'expected unique loopback listener'
+        }
+        $webPid = $listener[0].OwningProcess
     }
-    $webPid = $listener[0].OwningProcess
     $web = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$webPid"
     if (!$web -or $web.Name -ne 'msedgewebview2.exe' -or
         $web.CommandLine -notmatch '(?:^|\s)"?--webview-exe-name=vss-desktop-dev\.exe"?(?:\s|$)') {
         Stop-DialogTest 'loopback listener is not the embedded WebView2 browser'
+    }
+    if ($WebviewProcess -and $web.CommandLine -match '(?:^|\s)"?--remote-debugging-(?:port|pipe)(?:=|\s|$)') {
+        Stop-DialogTest 'the controller exercise must not expose a debugger'
     }
     $pattern = '(?:^|\s)(?:"--user-data-dir=([^"]+)"|--user-data-dir="([^"]+)"|--user-data-dir=([^\s"]+))(?=\s|$)'
     $dir = [regex]::Match($web.CommandLine, $pattern, [Text.RegularExpressions.RegexOptions]::IgnoreCase)
@@ -73,6 +81,7 @@ function Get-WebviewProof([string]$Root, [string]$NativeWebview) {
             break
         }
     }
+    if ($WebviewProcess -and $source -ne 'exercise-profile') { Stop-DialogTest 'controller must use its isolated exercise profile' }
     if (!$source) { Stop-DialogTest 'WebView2 user data are outside exercise directories' }
     return ("WEBVIEW {0} {1} {2}" -f $webPid, $DebugPort, $source)
 }
@@ -80,7 +89,7 @@ function Get-WebviewProof([string]$Root, [string]$NativeWebview) {
 try {
     $expectedClose = $PSBoundParameters.ContainsKey('ExpectedWindow') -or $PSBoundParameters.ContainsKey('ExpectedStartTicks')
     if (($expectedClose -and ($Action -ne 'close' -or $ExpectedWindow -le 0 -or $ExpectedStartTicks -le 0)) -or
-        ($DebugPort -and $Action -ne 'identify')) {
+        (($DebugPort -or $WebviewProcess) -and $Action -ne 'identify') -or ($DebugPort -and $WebviewProcess)) {
         Stop-DialogTest 'unexpected native identity arguments'
     }
     if ($Action -eq 'folder') {
@@ -205,7 +214,7 @@ public static class VssDialog {
 }
 '@
     $stage = 'main window'
-    $webviewSmoke = $DebugPort -or $expectedClose
+    $webviewSmoke = $DebugPort -or $WebviewProcess -or $expectedClose
     $mainTitle = 'vss  ·  写作工作台  ·  创作工作区开发版'
     do {
         $app.Refresh()
@@ -226,7 +235,7 @@ public static class VssDialog {
 
     if ($Action -eq 'identify') {
         if ($app.HasExited) { Stop-DialogTest 'unexpected exit' }
-        if ($DebugPort) {
+        if ($DebugPort -or $WebviewProcess) {
             $stage = 'isolated WebView2'
             $profile = Get-ExerciseProfile
             Write-Output (Get-WebviewProof $root $profile)
