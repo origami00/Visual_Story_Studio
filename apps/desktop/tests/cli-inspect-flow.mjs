@@ -54,7 +54,7 @@ export async function run(ctx) {
     assert.match(stdout,/^\{[^\r\n]*\}\r?\n$/u)
     assert.ok(Buffer.byteLength(stdout)<=96*1024)
     assert.ok(!stdout.includes(secret))
-    assert.ok(!stdout.includes(ctx.location))
+    assert.ok(!stdout.includes(JSON.stringify(ctx.location).slice(1,-1)))
     return {code,body:JSON.parse(stdout)}
   }
 
@@ -69,7 +69,7 @@ export async function run(ctx) {
     'db.execute("BEGIN IMMEDIATE")',
     `p,w,n,t,l,e,link,r=json.loads(${JSON.stringify(JSON.stringify([scope.projectId,scope.workId,nodeId,template,level,event,link,reveal]))})`,
     'db.execute("INSERT INTO structure_templates(id,project_id,name,created_at,updated_at) VALUES(?,?,\'模板\',1,1)",(t,p))',
-    'db.execute("INSERT INTO structure_levels(id,template_id,level_index,level_name,created_at,updated_at) VALUES(?,?,0,\'场\',1,1)",(l,t))',
+    'db.execute("INSERT INTO structure_levels(id,template_id,level_index,level_name,node_type,allow_children,created_at,updated_at) VALUES(?,?,1,\'场\',\'terminal\',0,1,1)",(l,t))',
     'db.execute("UPDATE works SET structure_template_id=? WHERE id=?",(t,w))',
     'db.execute("INSERT INTO story_nodes(id,work_id,template_id,level_id,title,created_at,updated_at) VALUES(?,?,?,?,\'灯塔\',1,1)",(n,w,t,l))',
     'db.execute("INSERT INTO story_events(id,project_id,title,event_category,created_at,updated_at) VALUES(?,?,\'亮灯\',\'signal\',1,1)",(e,p))',

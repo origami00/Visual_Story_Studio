@@ -38,8 +38,8 @@ impl Fixture {
             VALUES(?1,?2,'模板',1,1)",
             params![template, project],
         );
-        insert(&db, "INSERT INTO structure_levels(id,template_id,level_index,level_name,created_at,updated_at)
-            VALUES(?1,?2,0,'场',1,1)", params![level, template]);
+        insert(&db, "INSERT INTO structure_levels(id,template_id,level_index,level_name,node_type,allow_children,created_at,updated_at)
+            VALUES(?1,?2,1,'场','terminal',0,1,1)", params![level, template]);
         insert(
             &db,
             "UPDATE works SET structure_template_id=?1 WHERE id=?2",

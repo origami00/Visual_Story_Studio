@@ -10,6 +10,8 @@ pub(super) const NODES: &str = "
  SELECT json_object('id',n.id,'parentId',n.parent_id,'levelId',n.level_id,'title',substr(n.title,1,120),
     'order',n.sort_order,'revision',n.revision)
  FROM story_nodes n JOIN works w ON w.id=n.work_id AND w.structure_template_id=n.template_id
+ JOIN structure_templates t ON t.id=n.template_id AND t.project_id=w.project_id AND t.status='active'
+    AND t.deleted_at IS NULL
  WHERE w.project_id=?1 AND w.id=?2 AND n.deleted_at IS NULL AND n.status<>'archived'
     AND (?3 IS NULL OR n.id>?3) ORDER BY n.id LIMIT ?4";
 
@@ -17,6 +19,8 @@ pub(super) const NODE: &str = "
  SELECT json_object('id',n.id,'parentId',n.parent_id,'levelId',n.level_id,'title',substr(n.title,1,120),
     'order',n.sort_order,'revision',n.revision)
  FROM story_nodes n JOIN works w ON w.id=n.work_id AND w.structure_template_id=n.template_id
+ JOIN structure_templates t ON t.id=n.template_id AND t.project_id=w.project_id AND t.status='active'
+    AND t.deleted_at IS NULL
  WHERE w.project_id=?1 AND w.id=?2 AND n.id=?3 AND n.deleted_at IS NULL AND n.status<>'archived'";
 
 pub(super) const DOCUMENT: &str = "
