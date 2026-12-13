@@ -97,3 +97,54 @@ WHEN OLD.id IS NOT NEW.id
 BEGIN
     SELECT RAISE(ABORT, 'character relation facts are immutable');
 END;
+
+CREATE TRIGGER trg_character_register_subject
+AFTER INSERT ON characters
+BEGIN
+    INSERT INTO revision_subjects(subject_type, subject_id, project_id, lifecycle_state, registered_at, updated_at)
+    VALUES('character', NEW.id, NEW.project_id, CASE
+        WHEN NEW.deleted_at IS NOT NULL THEN 'deleted'
+        WHEN NEW.status = 'archived' THEN 'archived' ELSE 'active' END, NEW.created_at, NEW.updated_at);
+END;
+
+CREATE TRIGGER trg_character_subject_state
+AFTER UPDATE OF status, deleted_at, updated_at ON characters
+BEGIN
+    UPDATE revision_subjects SET lifecycle_state=CASE
+        WHEN NEW.deleted_at IS NOT NULL THEN 'deleted'
+        WHEN NEW.status = 'archived' THEN 'archived' ELSE 'active' END, updated_at=NEW.updated_at
+    WHERE subject_type='character' AND subject_id=NEW.id AND project_id=NEW.project_id;
+END;
+
+CREATE TRIGGER trg_character_keep_identity
+BEFORE UPDATE OF id, project_id ON characters
+WHEN NEW.id IS NOT OLD.id OR NEW.project_id IS NOT OLD.project_id
+BEGIN
+    SELECT RAISE(ABORT, 'canonical character identity is immutable');
+END;
+
+CREATE TRIGGER trg_character_keep_history
+BEFORE DELETE ON characters
+BEGIN
+    SELECT RAISE(ABORT, 'canonical character history must be preserved');
+END;
+
+CREATE TRIGGER trg_character_work_link_keep_identity
+BEFORE UPDATE OF id, project_id, character_id, work_id ON character_work_links
+WHEN NEW.id IS NOT OLD.id OR NEW.project_id IS NOT OLD.project_id
+  OR NEW.character_id IS NOT OLD.character_id OR NEW.work_id IS NOT OLD.work_id
+BEGIN
+    SELECT RAISE(ABORT, 'character appearance identity is immutable');
+END;
+
+CREATE TRIGGER trg_character_work_link_keep_history
+BEFORE DELETE ON character_work_links
+BEGIN
+    SELECT RAISE(ABORT, 'character appearance history must be preserved');
+END;
+
+CREATE TRIGGER trg_character_relation_keep_history
+BEFORE DELETE ON character_relations
+BEGIN
+    SELECT RAISE(ABORT, 'character relation history must be preserved');
+END;
