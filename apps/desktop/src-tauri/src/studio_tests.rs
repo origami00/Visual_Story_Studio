@@ -99,6 +99,8 @@ pub(crate) fn invoke(
         | "save_document"
         | "mutate_shot_list"
         | "save_visual_board"
+        | "preview_board_handoff"
+        | "publish_board_handoff"
         | "mutate_story_usage"
         | "mutate_character_arcs"
         | "mutate_curves"
@@ -419,6 +421,48 @@ pub(crate) fn invoke(
             decode!(),
             |tx, a, v| fixture::pin_version(tx, root, project, a, v)
         )?)),
+        "preview_board_handoff" | "publish_board_handoff" => {
+            use crate::boards::handoff;
+            let req: &handoff::Request = decode!();
+            let rendered = handoff::render(db, project, req, |tx, asset, version| {
+                fixture::handoff_image(tx, root, project, asset, version)
+            })?;
+            if cmd == "preview_board_handoff" {
+                return Ok(json!(rendered.preview));
+            }
+            let seal = args["seal"].as_str().ok_or("COMMAND_INVALID")?;
+            let folder = root.join("synthetic-board-delivery");
+            std::fs::create_dir_all(&folder).map_err(|_| "BOARD_HANDOFF_IO")?;
+            #[cfg(windows)]
+            let name = rendered.publish(&crate::folder::FolderGuard::open(&folder)?, seal)?;
+            #[cfg(not(windows))]
+            let name = {
+                let (name, bytes) = rendered.into_publication(seal)?;
+                let mut file =
+                    tempfile::NamedTempFile::new_in(&folder).map_err(|_| "BOARD_HANDOFF_IO")?;
+                file.write_all(&bytes).map_err(|_| "BOARD_HANDOFF_IO")?;
+                file.as_file().sync_all().map_err(|_| "BOARD_HANDOFF_IO")?;
+                file.persist_noclobber(folder.join(&name))
+                    .map_err(|_| "BOARD_HANDOFF_IO")?;
+                name
+            };
+            Ok(json!(name))
+        }
+        "reopen_board_handoff_fixture" => {
+            let name = args["name"].as_str().ok_or("COMMAND_INVALID")?;
+            let digest = name
+                .strip_prefix("storyboard-")
+                .and_then(|value| value.strip_suffix(".html"))
+                .filter(|value| {
+                    value.len() == 20 && value.bytes().all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f'))
+                })
+                .ok_or("COMMAND_INVALID")?;
+            let file = root
+                .join("synthetic-board-delivery")
+                .join(format!("storyboard-{digest}.html"));
+            let content = std::fs::read_to_string(file).map_err(|_| "BOARD_HANDOFF_IO")?;
+            Ok(json!(content))
+        }
         "read_visual_boards" => Ok(json!(crate::boards::read(db, project, work_id)?)),
         "save_visual_board" => Ok(json!(crate::boards::save(
             db,

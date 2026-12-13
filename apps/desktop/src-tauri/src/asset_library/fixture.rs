@@ -190,6 +190,41 @@ pub(crate) fn image(
     }
 }
 
+pub(crate) fn handoff_image(
+    db: &Connection,
+    root: &Path,
+    project: &str,
+    asset: &str,
+    version: &str,
+) -> Result<Preview, String> {
+    #[cfg(windows)]
+    {
+        preview_handoff(
+            db,
+            &crate::folder::FolderGuard::open(root)?,
+            project,
+            asset,
+            version,
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        let (version_id, file) = storage::resolve(db, project, asset, Some(version))?;
+        let bytes = checked(root, &file)?;
+        require(media::static_image(&file.mime, &bytes), PREVIEW_INVALID)?;
+        let (width, height) = media::dimensions(&file.mime, &bytes).ok_or(PREVIEW_INVALID)?;
+        let shared = media::handoff::pixels(&file.mime, &bytes)?;
+        Ok(Preview {
+            asset_id: asset.into(),
+            version_id,
+            mime_type: file.mime,
+            width,
+            height,
+            bytes_base64: media::encode(&shared),
+        })
+    }
+}
+
 #[cfg(windows)]
 pub(crate) fn pin_image(
     db: &Connection,

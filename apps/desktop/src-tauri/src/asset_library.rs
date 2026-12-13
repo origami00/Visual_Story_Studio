@@ -75,6 +75,12 @@ pub(crate) struct Preview {
     height: u32,
 }
 
+impl Preview {
+    pub(crate) fn raster_for_handoff(&self) -> (&str, &str) {
+        (&self.mime_type, &self.bytes_base64)
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Graph {
@@ -379,6 +385,27 @@ pub(crate) fn preview(
         version_id,
         mime_type: physical.mime,
         bytes_base64: media::encode(&image.bytes),
+        width: image.width,
+        height: image.height,
+    })
+}
+
+#[cfg(windows)]
+pub(crate) fn preview_handoff(
+    db: &Connection,
+    root: &crate::folder::FolderGuard,
+    project: &str,
+    asset: &str,
+    version: &str,
+) -> Result<Preview, String> {
+    let (version_id, physical) = storage::resolve(db, project, asset, Some(version))?;
+    let image = files::image(root, &physical)?;
+    let shared = media::handoff::pixels(&physical.mime, &image.bytes)?;
+    Ok(Preview {
+        asset_id: asset.into(),
+        version_id,
+        mime_type: physical.mime,
+        bytes_base64: media::encode(&shared),
         width: image.width,
         height: image.height,
     })
