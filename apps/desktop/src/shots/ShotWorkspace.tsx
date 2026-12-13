@@ -15,6 +15,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   const [graph,setGraph]=useState<ShotGraph|null>(null)
   const [selected,setSelected]=useState('')
   const [review,setReview]=useState(false)
+  const [refreshFrame,setRefreshFrame]=useState(0)
   const [draft,setDraft]=useState<Shot|null>(null)
   const [seconds,setSeconds]=useState('')
   const [readAttempt,setReadAttempt]=useState(0)
@@ -84,7 +85,9 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
       if(!live.current)return
       const code=String(error)
       if(code.includes('REVISION_CONFLICT')){setPending(null);setConflict(true);setError('镜头表已有新版本。请读取最新内容，或将本稿保留为新镜头。')}
-      else if(['COMMAND_INVALID','SHOT_SCOPE_INVALID','SHOT_BRIEF_INCOMPLETE','IDEMPOTENCY_KEY_REUSED','PROJECT_BUSY','MIGRATION_SQL_FAILED',
+      else if(['ASSET_FILE_CHANGED','ASSET_FILE_MISSING','ASSET_SCOPE_INVALID','ASSET_NOT_AVAILABLE','ASSET_PREVIEW_UNSUPPORTED'].some(c=>code.includes(c))){
+        setPending(null);setRefreshFrame(value=>value+1);setError('固定素材版本未通过校验。请核对源文件和镜头绑定。')
+      }else if(['COMMAND_INVALID','SHOT_SCOPE_INVALID','SHOT_BRIEF_INCOMPLETE','IDEMPOTENCY_KEY_REUSED','PROJECT_BUSY','MIGRATION_SQL_FAILED',
         'SHOT_DATA_INVALID','COMMAND_PERMISSION_DENIED','HISTORY_INVALID','TARGET_NOT_FOUND'].some(c=>code.includes(c))){
         setPending(null);setError(code.includes('PROJECT_BUSY')?'项目忙，请稍后再试。':'保存被拒绝，请核对镜头来源、素材版本和制作字段。')
       }else{setPending(req);setError('保存结果未知，请核对原提交。')}
@@ -165,7 +168,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
         <div><small>已验收</small><strong>{graph.shots.filter(s=>s.productionStatus==='approved').length}</strong></div>
         <button type="button" disabled={uiDisabled || !graph.shots.length} onClick={()=>setReview(value=>!value)}>{review?'返回镜头表':'镜头审片'}</button>
         <button disabled={uiDisabled || review || !graph.shots.length} onClick={()=>void exportSheet()}><Icon name="download" size={14}/>导出交付单</button></div>
-      {review?<ShotReview projectId={projectId} graph={graph} initialId={selected} locked={locked}
+      {review?<ShotReview projectId={projectId} graph={graph} initialId={selected} locked={locked} frameRevision={refreshFrame}
         onLocate={id=>{select(id);setReview(false)}}
         onStatus={(shot,productionStatus,pin)=>void submit({kind:'reviewShot',id:shot.id,productionStatus,pin})}/>:
       <div className="sh-body"><section className="sh-list" aria-label="镜头顺序"><div className="sh-head"><h3><Icon name="film" size={16}/>拍摄镜头</h3>

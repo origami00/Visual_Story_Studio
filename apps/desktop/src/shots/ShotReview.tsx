@@ -3,8 +3,8 @@ import {ReviewMedia,type FrameState} from './ReviewMedia'
 import {availabilityName,issues,schedule,sourceName,statusLabels,timecode,type Pin,type Shot,type ShotGraph} from './model'
 import {cursorAt,parseReviewTime,playableEnd,reviewPins,type ReviewCursor} from './review'
 
-export function ShotReview({projectId,graph,initialId,locked,onLocate,onStatus}:{
-  projectId:string;graph:ShotGraph;initialId:string;locked:boolean
+export function ShotReview({projectId,graph,initialId,locked,frameRevision,onLocate,onStatus}:{
+  projectId:string;graph:ShotGraph;initialId:string;locked:boolean;frameRevision:number
   onLocate:(id:string)=>void;onStatus:(shot:Shot,status:'approved'|'filmed',pin:Pin|null)=>void
 }) {
   const rows=useMemo(()=>schedule(graph.shots),[graph.shots])
@@ -25,7 +25,7 @@ export function ShotReview({projectId,graph,initialId,locked,onLocate,onStatus}:
   const entry=entries[selectedPin]
   const canPreview=!!entry?.version&&entry.kind!=='unsupported'&&
     (entry.version.availability==='available'||entry.version.availability==='unverified')
-  const frameKey=JSON.stringify([row?.shot.id,entry?.pin.assetId,entry?.pin.versionId,attempt])
+  const frameKey=JSON.stringify([row?.shot.id,entry?.pin.assetId,entry?.pin.versionId,attempt,frameRevision])
   const state=canPreview?(media?.key===frameKey?media.state:'loading'):'unavailable'
   const end=playableEnd(rows)
   const absolute=row?.start==null?null:row.start+cursor.offset
