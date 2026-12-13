@@ -50,13 +50,13 @@ pub(super) fn load(db: &Connection, project: &str, work: &str) -> Result<Graph, 
             })
         },
     )?;
-    let mut sources=rows(db,"SELECT b.id,b.title,c.id,json_extract(c.display_json,'$.title'),json_extract(c.display_json,'$.description'),
+    let mut sources=rows(db,"SELECT b.id,b.title,b.board_type,b.revision,c.id,json_extract(c.display_json,'$.title'),json_extract(c.display_json,'$.description'),
         c.node_id,c.asset_id,c.asset_version_id,(b.status='active' AND c.deleted_at IS NULL AND json_extract(c.display_json,'$.kind')='shot') AS selectable
         FROM visual_boards b JOIN board_items c ON c.board_id=b.id AND c.project_id=b.project_id
         WHERE b.project_id=?1 AND (b.work_id IS NULL OR b.work_id=?2) AND
         (selectable OR c.id IN (SELECT source_item_id FROM production_shots WHERE work_id=?2 AND deleted_at IS NULL AND source_item_id IS NOT NULL))
         ORDER BY b.title,b.id,c.z_index",params![project,work],|r|Ok(Source{
-            board_id:r.get(0)?,board_title:r.get(1)?,item_id:r.get(2)?,title:r.get(3)?,description:r.get(4)?,node_id:r.get(5)?,asset_id:r.get(6)?,version_id:r.get(7)?,active:r.get(8)?,fingerprint:String::new()
+            board_id:r.get(0)?,board_title:r.get(1)?,board_type:r.get(2)?,board_revision:r.get(3)?,item_id:r.get(4)?,title:r.get(5)?,description:r.get(6)?,node_id:r.get(7)?,asset_id:r.get(8)?,version_id:r.get(9)?,active:r.get(10)?,fingerprint:String::new()
         }))?;
     for source in &mut sources {
         source.fingerprint = source_review::fingerprint(source);

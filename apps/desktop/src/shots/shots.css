@@ -96,3 +96,14 @@
 .sh-subtitle-file { overflow-wrap: anywhere }
 .sh-subtitle-clock { font-variant-numeric: tabular-nums }
 .sh-subtitle-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem }
+
+.sh-import { flex-wrap: wrap }
+.sh-assembly-select,.sh-assembly-cards label { display:flex;flex-wrap:wrap;align-items:center;gap:8px }
+.sh-assembly-select { justify-content:space-between }
+.sh-assembly-cards { max-height:350px;overflow:auto;padding-inline-start:20px;margin:8px 0 }
+.sh-assembly-cards li { padding:7px 5px;border-top:1px solid var(--rule);overflow-wrap:anywhere }
+.sh-assembly-cards li[data-failed=true] { border-color:var(--orange) }
+.sh-assembly-cards dl { display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 7px;margin:4px 0 }
+.sh-assembly-cards dd { margin:0 }
+.sh-assembly-visual { white-space:pre-wrap }
+.sh-assembly-problem { color:var(--orange) }

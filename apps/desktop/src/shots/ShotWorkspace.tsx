@@ -2,6 +2,7 @@ import {useEffect,useLayoutEffect,useMemo,useRef,useState,type KeyboardEvent} fr
 import {Icon} from '../Icons'
 import {native} from '../native'
 import {ShotEditor} from './ShotEditor'
+import {ShotAssembly} from './ShotAssembly'
 import {EditExchange,type EditExchangeContext} from './EditExchange'
 import {ShotReview} from './ShotReview'
 import {ShotSourceReview,type ShotSourceContext} from './ShotSourceReview'
@@ -24,6 +25,8 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   const [exchange,setExchange]=useState<EditExchangeContext|null>(null)
   const [sourceReview,setSourceReview]=useState<ShotSourceContext|null>(null)
   const [preflight,setPreflight]=useState(false)
+  const [assembly,setAssembly]=useState(false)
+  const [assemblyPending,setAssemblyPending]=useState(false)
   const [subtitles,setSubtitles]=useState(false)
   const [filters,setFilters]=useState(emptyFilters)
   const [sourcePending,setSourcePending]=useState(false)
@@ -48,8 +51,8 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   const shot=draft??stored
   const secondsShown=draft?seconds:durationText(stored?.durationMs??null)
   const changed=!!draft && (!stored || JSON.stringify(draft)!==JSON.stringify(stored) || seconds!==durationText(stored.durationMs))
-  const guarded=changed || composing || busy || !!pending || !!confirm || publishing || sourcePending
-  const locked=busy || !!pending || conflict || !!confirm || !!exchange || !!sourceReview || preflight || subtitles
+  const guarded=changed || composing || busy || !!pending || !!confirm || publishing || sourcePending || assemblyPending
+  const locked=busy || !!pending || conflict || !!confirm || !!exchange || !!sourceReview || preflight || subtitles || assembly
   const scheduleRows=useMemo(()=>graph?productionQueue(graph):[],[graph])
   const visible=useMemo(()=>graph?visibleQueue(graph,scheduleRows,filters):[],[graph,scheduleRows,filters])
   const filtered=hasFilters(filters)
@@ -87,11 +90,12 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
     requestAnimationFrame(()=>shotList.current?.querySelector<HTMLButtonElement>(`[data-shot-id="${CSS.escape(id)}"]`)?.focus())
   }
   function close(){
-    if(busy || composing || pending || publishing || sourcePending)return
+    if(busy || composing || pending || publishing || sourcePending || assemblyPending)return
     if(sourceReview){setSourceReview(null);return}
     if(exchange){setExchange(null);return}
     if(preflight){setPreflight(false);return}
     if(subtitles){setSubtitles(false);return}
+    if(assembly){setAssembly(false);return}
     if(changed || conflict){setConfirm('close');return}
     onClose()
   }
@@ -103,7 +107,8 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
       const next=await mutateShots(req)
       if(!live.current)return
       setGraph(next);setPending(null);setDraft(null)
-      const id=req.action.kind==='putShot'?req.action.shot.id:req.action.id
+      const id=req.action.kind==='putShot'?req.action.shot.id:
+        req.action.kind==='assembleBoardShots'?req.action.cards[0]?.shotId:req.action.id
       setSelected(next.shots.some(s=>s.id===id)?id:next.shots[Math.min(Math.max(0,index),next.shots.length-1)]?.id??'')
       setNotice('已保存到作品')
     }catch(error){
@@ -207,7 +212,9 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
         {!!availableSources.length && <div className="sh-import"><select aria-label="选择故事板分镜" disabled={uiDisabled} value={source?.itemId??''}
           onChange={e=>setOrigin(e.target.value)}>{!source && <option value="">选择故事板分镜</option>}
           {availableSources.map(s=><option key={s.itemId} value={s.itemId}>{s.boardTitle} / {s.title}</option>)}</select>
-          <button disabled={uiDisabled || !source} onClick={()=>{if(source)begin(fromSource(source,graph.assets))}}>从分镜建镜</button></div>}
+          <button disabled={uiDisabled || !source} onClick={()=>{if(source)begin(fromSource(source,graph.assets))}}>从分镜建镜</button>
+          {availableSources.some(item=>item.boardType==='storyboard') &&
+            <button type="button" disabled={uiDisabled} onClick={()=>setAssembly(true)}>批量从分镜建镜</button>}</div>}
         {visible.length?<ol ref={shotList}>{visible.map(({shot:s,start,index:position,issues:todos})=><li key={s.id}>
           <button data-shot-id={s.id} disabled={uiDisabled} aria-pressed={selected===s.id} aria-label={'选择镜头 · '+s.title} onClick={()=>select(s.id)}
             onKeyDown={e=>{if(!e.altKey || !['ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();if(s.id===selected)shift(e.key==='ArrowUp'?-1:1)}}>
@@ -237,6 +244,14 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
     </>}
     {exchange&&<EditExchange context={exchange} onPublishing={setPublishing} onClose={()=>{if(!publishing)setExchange(null)}}
       onReload={()=>{setExchange(null);void reload(false)}}/>}
+    {assembly && <ShotAssembly projectId={projectId} workId={workId} documentId={documentId} initialBoardId={source?.boardId}
+      onPending={setAssemblyPending} onClose={()=>setAssembly(false)}
+      onReload={()=>{setAssembly(false);void reload(false)}}
+      onSaved={(updated,ids)=>{
+        setAssembly(false);setGraph(updated);setFilters(emptyFilters)
+        select(ids.find(id=>updated.shots.some(shot=>shot.id===id))??updated.shots[0]?.id??'')
+        setNotice('已保存 '+ids.length+' 条镜头草稿')
+      }}/>}
     {subtitles && graph && <ShotSubtitles projectId={projectId} workId={workId} shotRevision={graph.revision}
       onPublishing={setPublishing} onClose={()=>{if(!publishing)setSubtitles(false)}}
       onReload={()=>{setSubtitles(false);void reload(false)}}/>}
