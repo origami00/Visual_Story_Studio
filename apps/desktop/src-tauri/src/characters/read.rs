@@ -116,6 +116,28 @@ pub(super) fn projection(db: &Connection, project: &str) -> Result<Data, String>
         project,
         named,
     )?;
+    let schema: i64 = db
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(sql_error)?;
+    let references = if schema >= 10 {
+        list(db,
+            "SELECT u.id,u.project_id,u.character_id,l.id,l.name,u.usage_role,u.alias,u.context_note,
+                    l.status='archived' OR l.deleted_at IS NOT NULL
+             FROM lore_character_usages u JOIN lore_entities l ON l.id=u.lore_entity_id AND l.project_id=u.project_id
+             WHERE u.project_id=?1 ORDER BY u.created_at,u.id",
+            project, |row| {
+                let context = [row.get::<_,String>(5)?,row.get(6)?,row.get(7)?]
+                    .into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" · ");
+                Ok(Reference {
+                    id: row.get(0)?, project_id: row.get(1)?,character_id: row.get(2)?,
+                    reference_type: "lore",target_id: row.get(3)?,work_id: None,label:row.get(4)?,
+                    context,archived:row.get(8)?,
+                })
+            },
+        )?
+    } else {
+        Vec::new()
+    };
     let mut data = Data {
         project_id: project.to_owned(),
         snapshot: String::new(),
@@ -124,7 +146,7 @@ pub(super) fn projection(db: &Connection, project: &str) -> Result<Data, String>
         links,
         relations,
         events,
-        references: [],
+        references,
         changes: [],
     };
     let bytes = serde_json::to_vec(&data).map_err(|_| "MIGRATION_SQL_FAILED")?;

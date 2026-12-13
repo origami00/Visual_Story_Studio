@@ -190,6 +190,16 @@ fn world_hierarchy_and_typed_character_usage_survive_reopen() {
     let wire = serde_json::to_vec(&command).unwrap();
     let applied = execute(&fixture, &mut db, command).unwrap();
     assert_eq!(applied.data.usages[0].target_id, person);
+    let cast =
+        serde_json::to_value(crate::characters::load(&db, &fixture.project).unwrap()).unwrap();
+    assert_eq!(cast["references"][0]["characterId"], person);
+    assert_eq!(cast["references"][0]["id"], applied.receipt.record_id);
+    assert_eq!(
+        cast["references"][0]["targetId"],
+        canonical.receipt.record_id
+    );
+    assert_eq!(cast["references"][0]["type"], "lore");
+
     assert_eq!(
         applied.data.entities[0].fields.world_id.as_ref(),
         Some(&root.receipt.record_id)

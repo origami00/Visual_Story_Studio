@@ -210,6 +210,21 @@ pub(super) struct NamedRecord {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub(super) struct Reference {
+    pub id: String,
+    pub project_id: String,
+    pub character_id: String,
+    #[serde(rename = "type")]
+    pub reference_type: &'static str,
+    pub target_id: String,
+    pub work_id: Option<String>,
+    pub label: String,
+    pub context: String,
+    pub archived: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Data {
     pub(super) project_id: String,
     pub(super) snapshot: String,
@@ -218,6 +233,6 @@ pub(crate) struct Data {
     pub(super) links: Vec<WorkLink>,
     pub(super) relations: Vec<Relation>,
     pub(super) events: Vec<NamedRecord>,
-    pub(super) references: [(); 0],
+    pub(super) references: Vec<Reference>,
     pub(super) changes: [(); 0],
 }
