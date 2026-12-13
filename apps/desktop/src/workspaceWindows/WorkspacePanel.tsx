@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from '../UI'
 import { Icon } from '../Icons'
 import { explain } from '../native'
@@ -13,6 +13,9 @@ export function WorkspacePanel({projectId,target,light,writer,onClose}:{
   const [slots,setSlots] = useState<Spec[]>([])
   const [saved,setSaved] = useState<Spec[]>([])
   const [ready,setReady] = useState(false)
+  const [pending,setPending] = useState(true)
+  const request=useRef(0)
+  const busy=!!writer.busy || pending
   const [layoutError,layoutProblem] = useState('')
   const [error,problem] = useState('')
   const [message,notice] = useState('')
@@ -20,17 +23,24 @@ export function WorkspacePanel({projectId,target,light,writer,onClose}:{
     workId:work.id,documentId:work.documentId,chapterId:chapter.id,
   }))) ?? [],[writer.project?.works])
   useEffect(()=>{
-    let live = true
+    const token=++request.current
     layoutProblem('')
+    setPending(true)
+    setReady(false)
+    setSaved([])
+    problem('')
+    notice('')
     try { setSaved(readWindowLayout(projectId,undefined,known)) }
     catch (error) { layoutProblem(explain(error)) }
-    void windowsApi.list(projectId).then(value=>{if (live) {setSlots(value);setReady(true)}},
-      error=>{if (live) problem(explain(error))})
-    return ()=>{live=false}
+    void windowsApi.list(projectId).then(value=>{
+      if (request.current===token) {setSlots(value);setReady(true)}
+    },error=>{if (request.current===token) problem(explain(error))})
+      .finally(()=>{if (request.current===token) setPending(false)})
+    return ()=>{++request.current}
   },[projectId,known])
 
   async function open(next:Spec[],replace:boolean) {
-    if (!ready || writer.busy) return
+    if (!ready || busy) return
     problem('')
     notice('')
     const opened = await writer.openAuxiliary(async()=> {
@@ -43,41 +53,50 @@ export function WorkspacePanel({projectId,target,light,writer,onClose}:{
     })
     if (opened) onClose()
   }
-  async function save() {
-    if (!ready || layoutError || writer.busy) return
+  async function inspect(action:'refresh'|'reveal'|'save') {
+    if (busy || (action==='save' && (!ready || layoutError))) return
+    const token=++request.current
+    setPending(true)
     problem('')
+    notice('')
     try {
-      const current = await windowsApi.list(projectId)
-      if (!current.length) {setSlots(current);problem('请先打开一个辅助窗口。');return}
-      writeWindowLayout(projectId,current,undefined,known)
+      if (action==='reveal') await windowsApi.reveal(projectId)
+      if (request.current!==token) return
+      const current=await windowsApi.list(projectId)
+      if (request.current!==token) return
       setSlots(current)
+      setReady(true)
+      if (action==='refresh') return
+      if (!current.length) {problem('请先打开一个辅助窗口。');return}
+      if (action==='reveal') {
+        notice('辅助窗口已移回可见屏幕。')
+        return
+      }
+      writeWindowLayout(projectId,current,undefined,known)
       setSaved(current)
       notice('辅助窗口布局已保存。')
-    } catch(error) { problem(explain(error)) }
+    } catch(error) {
+      if (request.current===token) {setReady(false);problem(explain(error))}
+    } finally {
+      if (request.current===token) setPending(false)
+    }
   }
-  async function reveal() {
-    problem('')
-    try {
-      await windowsApi.reveal(projectId)
-      notice('辅助窗口已移回可见屏幕。')
-    } catch(error) { problem(explain(error)) }
-  }
-  return <Dialog title="辅助窗口" busy={!!writer.busy} error={error || writer.error || layoutError} close={onClose}>
+  return <Dialog title="辅助窗口" busy={busy} error={error || writer.error || layoutError} close={onClose}>
     <div className="workspace-actions">
       {(['reference','navigator'] as Role[]).map(role=><button key={role}
-        disabled={!ready || !!writer.busy || slots.length>=3} onClick={()=>void open([{role,target}],false)}>
+        disabled={!ready || busy || slots.length>=3} onClick={()=>void open([{role,target}],false)}>
         <Icon name={role==='reference'?'book':'layers'} size={16}/>{roles[role]}
       </button>)}
     </div>
     <p className="form-hint">辅助窗口显示已保存的内容，可独立选章并定位主窗口。</p>
     <div className="workspace-layout">
-      <span>当前打开 {slots.length} 个窗口</span>
-      <button disabled={!ready || !!writer.busy} onClick={()=>void windowsApi.list(projectId).then(setSlots,error=>problem(explain(error)))}>刷新</button>
-      <button disabled={!slots.length || !!writer.busy} onClick={()=>void reveal()}>将窗口移回屏幕</button>
-      <button disabled={!ready || !!writer.busy || !!layoutError} onClick={()=>void save()}>记住当前布局</button>
-      <button disabled={!saved.length || !!writer.busy || !!layoutError} onClick={()=>void open(saved,true)}>恢复已记住的布局</button>
+      <span>{pending?'正在核对窗口…':ready?'当前打开 '+slots.length+' 个窗口':'窗口位置待核对'}</span>
+      <button disabled={busy} onClick={()=>void inspect('refresh')}>刷新</button>
+      <button disabled={(ready && !slots.length) || busy} onClick={()=>void inspect('reveal')}>将窗口移回屏幕</button>
+      <button disabled={!ready || busy || !!layoutError} onClick={()=>void inspect('save')}>记住当前布局</button>
+      <button disabled={!ready || !saved.length || busy || !!layoutError} onClick={()=>void open(saved,true)}>恢复已记住的布局</button>
     </div>
     {message && <p role="status" className="form-hint">{message}</p>}
-    <div className="actions"><button data-initial disabled={!!writer.busy} onClick={onClose}>关闭</button></div>
+    <div className="actions"><button data-initial disabled={busy} onClick={onClose}>关闭</button></div>
   </Dialog>
 }
