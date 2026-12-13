@@ -1,6 +1,6 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import type { Chapter, Work } from './native'
-import { countWorkSearch, createWorkSearch, isWorkSearchCurrent, previewWorkReplacement, resolveSearchHit, searchWorkPage } from './workSearch'
+import { countWorkSearch, createWorkSearch, createWorkSearchSession, isWorkSearchCurrent, previewWorkReplacement, resolveSearchHit, searchWorkPage } from './workSearch'
 
 function chapter(id: string, text: string, archived = false): Chapter {
   return {id, title: '同名章节', text, archived, updatedAt: 1}
@@ -78,4 +78,66 @@ it('caps page/query/context and refuses forged coordinates', () => {
   const hit = searchWorkPage(snapshot).hits[0]
   expect(() => resolveSearchHit(work, snapshot, {...hit, start: 1})).toThrow('位置无效')
   expect(() => resolveSearchHit(work, snapshot, {...hit, rawEnd: 100_000})).toThrow('位置无效')
+})
+
+it('seeks later pages only within the current counted snapshot and preserves ordered raw coordinates', () => {
+  const work = book([
+    chapter('intro', '远山'.repeat(100)),
+    chapter('first', '𠮷\r\n甲😀𠮷\r甲'),
+    chapter('archived', '𠮷\n甲', true),
+    chapter('middle', '空行\r\n'.repeat(100)),
+    chapter('last', '𠮷\n甲\r\n𠮷\r\n甲\n尾声'),
+  ])
+  const visited: string[] = []
+  const base = createWorkSearch(work, '𠮷\n甲')
+  const snapshot = {...base, chapters: base.chapters.map(chapter => ({
+    id: chapter.id, title: chapter.title,
+    get text() {
+      visited.push(chapter.id)
+      return chapter.text
+    },
+  }))}
+  const session = createWorkSearchSession(snapshot)
+  const first = session.page({limit: 1})
+  expect(first).toEqual(searchWorkPage(base, {limit: 1}))
+  expect(first.nextOffset).toBe(1)
+  expect(session.count()).toEqual({total: 4, chapters: [
+    {chapterId: 'first', count: 2}, {chapterId: 'last', count: 2},
+  ]})
+  visited.length = 0
+  const expected = searchWorkPage(snapshot, {offset: 2, limit: 1})
+  expect([...new Set(visited)]).toEqual(['intro', 'first', 'middle', 'last'])
+  visited.length = 0
+  expect(session.page({offset: 2, limit: 1})).toEqual(expected)
+  expect([...new Set(visited)]).toEqual(['last'])
+  expect(session.page({offset: 3, limit: 1}).nextOffset).toBeNull()
+  expect(session.page({offset: 4, limit: 1}).hits).toEqual([])
+  for (const offset of [0, 1, 2, 3, 4, 9]) {
+    const options = {offset, limit: 2, context: 3}
+    expect(session.page(options)).toEqual(searchWorkPage(base, options))
+  }
+  const local = session.page({offset: 3}).hits[0]
+  expect(resolveSearchHit(work, base, local)).toEqual({chapterId: 'last', start: 5, end: 9})
+  expect(() => resolveSearchHit({...work, revision: 3}, base, local)).toThrow('已变化')
+})
+
+it('discards counted chapter positions when the search worker receives a new snapshot', async () => {
+  const replies: unknown[] = []
+  vi.stubGlobal('postMessage', (reply: unknown) => replies.push(reply))
+  vi.stubGlobal('onmessage', undefined)
+  try {
+    await import('./workSearch.worker')
+    const {onmessage: receive} = globalThis as unknown as {onmessage: (event: {data: object}) => void}
+    const first = createWorkSearch(book([chapter('a', '甲'), chapter('b', '甲'), chapter('c', '甲')]), '甲')
+    receive({data: {kind: 'snapshot', requestId: 'first', snapshot: first}})
+    receive({data: {kind: 'count', requestId: 'first-count'}})
+    const second = createWorkSearch({...book([chapter('other', '乙乙乙')]), documentId: 'new-document'}, '乙')
+    const options = {offset: 2, limit: 1}
+    receive({data: {kind: 'snapshot', requestId: 'second', snapshot: second, options}})
+    expect(replies.at(-1)).toEqual({requestId: 'second', page: searchWorkPage(second, options)})
+    receive({data: {kind: 'count', requestId: 'second-count'}})
+    expect(replies.at(-1)).toEqual({requestId: 'second-count', count: countWorkSearch(second)})
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
