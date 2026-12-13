@@ -5,7 +5,7 @@
 #[cfg(windows)]
 pub(crate) mod development;
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read};
 use std::path::{Component, Path};
 use std::time::Duration;
@@ -84,6 +84,21 @@ pub(crate) fn context(
             }
         }
     }
+    reject_sidecars(db_path)?;
+    Ok(MigrationContext {
+        environment,
+        environment_id: environment.id().into(),
+        project_id: project_id.into(),
+        project_root: root.into(),
+        database_path: db_path.into(),
+        expected_application_id: capability.application_id,
+        minimum_app_versions: std::array::from_fn(|_| app_version.clone()),
+        app_version,
+        journal_policy: JournalPolicy::Preserve,
+    })
+}
+
+fn reject_sidecars(db_path: &Path) -> Result<(), String> {
     for suffix in ["-wal", "-shm", "-journal"] {
         let mut sidecar = db_path.as_os_str().to_owned();
         sidecar.push(suffix);
@@ -97,17 +112,43 @@ pub(crate) fn context(
             }
         }
     }
-    Ok(MigrationContext {
-        environment,
-        environment_id: environment.id().into(),
-        project_id: project_id.into(),
-        project_root: root.into(),
-        database_path: db_path.into(),
-        expected_application_id: capability.application_id,
-        minimum_app_versions: std::array::from_fn(|_| app_version.clone()),
-        app_version,
-        journal_policy: JournalPolicy::Preserve,
-    })
+    Ok(())
+}
+
+fn read_schema_header(mut database: &File, application_id: i32) -> Result<i64, String> {
+    let mut header = [0; 72];
+    database
+        .read_exact(&mut header)
+        .map_err(|_| "无法读取项目数据库文件头。")?;
+    if &header[..16] != b"SQLite format 3\0"
+        || header[18..20] != [1, 1]
+        || header[68..72] != application_id.to_be_bytes()
+    {
+        return Err("需要使用回滚日志模式的开发环境项目数据库。".into());
+    }
+    Ok(i64::from(i32::from_be_bytes([
+        header[60], header[61], header[62], header[63],
+    ])))
+}
+
+/// Recheck the pinned database while the caller holds the migration lock, before
+/// the first read-write SQLite connection can touch a newer database or journal.
+pub(crate) fn verify_before_write(
+    path: &Path,
+    database: &File,
+    supported_schema: i64,
+) -> Result<(), String> {
+    reject_sidecars(path)?;
+    let schema = read_schema_header(database, Environment::Development.product_application_id())?;
+    if schema > supported_schema {
+        return Err(format!(
+            "项目数据库版本 {schema:03} 高于此程序支持的 {supported_schema:03}，请使用兼容版本打开。"
+        ));
+    }
+    if schema != supported_schema {
+        return Err("项目数据库版本已变化，请重新打开并核对版本。".into());
+    }
+    Ok(())
 }
 
 fn seed(ctx: &MigrationContext, title: &str) -> rusqlite::Result<()> {
@@ -210,16 +251,8 @@ pub fn verify(root: &Path, db_path: &Path, project_id: &str) -> Result<(), Strin
             return Err("项目数据库或迁移锁文件缺失或异常。".into());
         }
     }
-    let mut header = [0; 72];
-    fs::File::open(db_path)
-        .and_then(|mut file| file.read_exact(&mut header))
-        .map_err(|_| "无法读取项目数据库文件头。")?;
-    if &header[..16] != b"SQLite format 3\0"
-        || header[18..20] != [1, 1]
-        || header[68..72] != ctx.expected_application_id.to_be_bytes()
-    {
-        return Err("需要使用回滚日志模式的开发环境项目数据库。".into());
-    }
+    let file = File::open(db_path).map_err(|_| "无法读取项目数据库文件头。")?;
+    read_schema_header(&file, ctx.expected_application_id)?;
     let report = MigrationRunner::default()
         .verify(&ctx)
         .map_err(migration_error)?;
@@ -232,6 +265,26 @@ pub fn verify(root: &Path, db_path: &Path, project_id: &str) -> Result<(), Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn before_write_rejects_changed_schema_and_preserves_a_recovery_sidecar() {
+        let folder = tempfile::tempdir().unwrap();
+        let database = folder.path().join("test.sqlite3");
+        initialize(folder.path(), &database, "synthetic", "测试").unwrap();
+        let open = || File::open(&database).unwrap();
+        verify_before_write(&database, &open(), SCHEMA).unwrap();
+        let original = fs::read(&database).unwrap();
+        assert!(verify_before_write(&database, &open(), SCHEMA - 1)
+            .unwrap_err()
+            .contains("高于此程序"));
+        let sidecar = folder.path().join("test.sqlite3-journal");
+        fs::write(&sidecar, b"synthetic preserved evidence").unwrap();
+        assert!(verify_before_write(&database, &open(), SCHEMA)
+            .unwrap_err()
+            .contains("数据库可能需要恢复"));
+        assert_eq!(fs::read(sidecar).unwrap(), b"synthetic preserved evidence");
+        assert_eq!(fs::read(database).unwrap(), original);
+    }
 
     #[test]
     fn new_database_has_verified_lineage_and_reopens_without_upgrading() {
