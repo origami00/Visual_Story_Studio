@@ -38,6 +38,7 @@ export interface Work {
 export interface Project extends ProjectSummary {
   works: Work[]
   scripts?: {documentId:string;workId:string;title:string;kind:'screenplay'}[]
+  manuscriptDocuments?: {documentId:string;workId:string;title:string;kind:'novel'}[]
   drafts?: RecoveryDraft[]
   creativeDrafts?: CreativeDraft[]
 }

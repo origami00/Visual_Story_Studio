@@ -347,6 +347,17 @@ export function useWriter() {
       return true
     }, after)
   }
+  function selectLinkedChapter(projectId:string,workId:string,documentId:string,chapterId:string,after:()=>void) {
+    return run('正在打开关联章节',async()=>{
+      const current=session.current
+      if (current?.project.id!==projectId || current.work?.id!==workId || !await flush(true)) return false
+      const next=current.project.works.find(doc=>doc.id===workId && doc.documentId===documentId)
+      if (!next?.chapters.some(chapter=>chapter.id===chapterId && !chapter.archived))
+        throw new Error('关联的小说文稿或章节已不可用。')
+      if (current.work.documentId!==documentId || current.chapterId!==chapterId) choose(current.project,next,chapterId)
+      return true
+    },after)
+  }
   function editChapter(id:string, action:ChapterAction, after:()=>void) {
     return run('正在保存章节', async () => {
       const current = session.current
@@ -625,7 +636,7 @@ export function useWriter() {
     checkpoint, historyRefresh, resolveCreative, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
     undo: saving.status === 'clean' && reversible?.view===view && reversible.revision===work?.revision ? reversible.action : undefined,
     markHistoryDialog: (open:boolean) => { pendingHistory.current = open },
-    open, run, select, selectChapter, editChapter, replaceChapters, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary, openPlanning,
+    open, run, select, selectChapter, selectLinkedChapter, editChapter, replaceChapters, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary, openPlanning,
     markPlanningDialog: (open:boolean) => { pendingPlanning.current = open },
     markChapterName: (pending:boolean) => { pendingChapterName.current = pending },
     clearError: () => setError(''), fail: setError, notice: setMessage,

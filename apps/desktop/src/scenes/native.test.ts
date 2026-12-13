@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { fromNativeStructure, toNativeSceneAction } from './native'
 import { clueCommand, validateClues } from './clues'
 import { editScene } from './draft'
+import { indexScenes } from './catalog'
 import type { StructureView } from '../structure/structureApi'
 
 function fixture():StructureView {
@@ -49,4 +50,18 @@ it('preserves a structure-only board before migration and rejects stale or forei
   expect(()=>toNativeSceneAction('foreign',view,'scene',command)).toThrow()
   expect(()=>toNativeSceneAction('p',{...view,revision:9},'scene',command)).toThrow()
   expect(()=>toNativeSceneAction('p',{...view,sceneAvailable:false},'scene',command)).toThrow()
+})
+
+it('keeps links in both novel documents while requiring the selected document for scene commands',()=>{
+  const view=fixture()
+  view.links.push({id:'link-2',nodeId:'source',documentId:'sibling',chapterId:'chapter-2',variantId:'branch',
+    chapterTitle:'乙稿的章节',chapterArchived:false})
+  const board=fromNativeStructure('p',view,'scene','作品',[{documentId:'sibling',title:'乙稿'}])
+  expect(board.documents.map(item=>[item.id,item.name])).toEqual([['doc','作品 · 正文'],['sibling','乙稿']])
+  const scene=board.nodes.find(item=>item.id==='source')!
+  expect(indexScenes(board).filter([scene],'乙稿','')).toEqual([scene])
+  expect(board.chapterLinks?.map(link=>link.documentId)).toEqual(['doc','sibling'])
+  const request=editScene(board,scene.id,{...scene,summary:'共享场序'})
+  expect(toNativeSceneAction('p',view,'scene',request)).toMatchObject({change:{fields:{documentIds:['doc','sibling']}}})
+  expect(()=>toNativeSceneAction('p',{...view,documentId:'sibling'},'scene',request)).toThrow()
 })

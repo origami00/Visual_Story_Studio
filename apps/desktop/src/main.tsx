@@ -62,6 +62,7 @@ function Studio() {
   const [createdScripts, setCreatedScripts] = useState<NonNullable<typeof project>['scripts']>([])
   const scripts = [...(project?.scripts ?? []),...(createdScripts ?? []).filter(d=>project?.works.some(w=>w.id===d.workId) && !project?.scripts?.some(s=>s.documentId===d.documentId))]
   const workScripts = scripts.filter(item=>item.workId===work?.id)
+  const workManuscripts = (project?.manuscriptDocuments ?? []).filter(item=>item.workId===work?.id)
   writer.externalClose.current = (script || variantPanel) ? () => { quitFromScript.current = true; requestScriptClose(n=>n+1) } : null
   function editScript(documentId?:string) {
     if (!project || busy || writer.composing.current) return
@@ -253,6 +254,10 @@ function Studio() {
   useEffect(()=>{ if(!blockedExit) askDiscard(false) },[blockedExit])
 
   const documents: Action[] = [
+    ...(workManuscripts.length>1 ? workManuscripts.map((item,index)=>({
+      label:'小说文稿 · '+item.title+(workManuscripts.some((x,i)=>i!==index && x.title===item.title)?' · '+(index+1):''),
+      icon:'document' as const, checked:item.documentId===work?.documentId, execute:()=>visit(item.documentId),
+    })) : []),
     {label:'正文变体',icon:'layers',execute:editVariants},
     {label:'新建剧本',icon:'filePlus',execute:()=>editScript()},
     ...workScripts.map((item,index)=>({
@@ -449,9 +454,8 @@ function Studio() {
       </div>}
     </div>
     {planning && project && work && chapter && <StructureWorkspace project={project} work={work} currentId={chapter.id} initialNodeId={nodeTarget}
-      onClose={closeStory} onOpenChapter={(workId,id) => {
-        if (workId !== work.id) return
-        void writer.selectChapter(id,closeStory)
+      onClose={closeStory} onOpenChapter={(documentId,id) => {
+        void writer.selectLinkedChapter(project.id,work.id,documentId,id,closeStory)
       }}/>}
     {error && !modal && <div role="alert" className="notice error">
       <Icon name="warning"/><span>{error}</span><button aria-label="关闭错误提示" onClick={writer.clearError}><Icon name="close"/></button>

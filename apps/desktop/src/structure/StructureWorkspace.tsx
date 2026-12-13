@@ -3,7 +3,7 @@ import { explain, type Project, type Work } from '../native'
 import { LinkForm, NodeForm, PlacementForm, TemplateForm } from './NodeForms'
 import { StructureForm } from './StructureForm'
 import { StructureHistory } from './StructureHistory'
-import { structures, type Action, type StoryNode, type StructureView } from './structureApi'
+import { structures, type Action, type BodyLink, type StoryNode, type StructureView } from './structureApi'
 import { arrange, matchRows } from './tree'
 import { SceneBoard } from '../scenes'
 import { fromNativeStructure, toNativeSceneAction } from '../scenes/native'
@@ -14,14 +14,14 @@ interface Props {
   work: Work
   currentId: string
   initialNodeId?: string
-  onOpenChapter: (workId:string, chapterId:string) => void
+  onOpenChapter: (documentId:string, chapterId:string) => void
   onClose: () => void
 }
 type Panel = {kind:'template'|'history'} | {kind:'create';parentId:string|null;levelId:string} |
   {kind:'update'|'move'|'copy'|'archive'|'restore'|'link';node:StoryNode} | {kind:'unlink';linkId:string;title:string}
 
 export function StructureWorkspace(props:Props) {
-  return <Workspace key={JSON.stringify([props.project.id,props.work.id])} {...props}/>
+  return <Workspace key={JSON.stringify([props.project.id,props.work.documentId])} {...props}/>
 }
 function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNodeId }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -62,8 +62,16 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
   const nextLevel = level?.allowChildren ? template?.levels.find(l => l.index === level.index+1) : undefined
   const rootLevel = template?.levels.find(l => l.index === 1)
   const links = view?.links.filter(l => l.nodeId === selected?.id) ?? []
+  function canOpen(link: Pick<BodyLink,'documentId'|'chapterId'|'chapterArchived'>) {
+    return !link.chapterArchived && project.works.some(doc=>doc.id===work.id && doc.documentId===link.documentId &&
+      doc.chapters.some(chapter=>chapter.id===link.chapterId && !chapter.archived))
+  }
+  function openLink(link: Pick<BodyLink,'documentId'|'chapterId'|'chapterArchived'>) {
+    if (canOpen(link)) onOpenChapter(link.documentId,link.chapterId)
+  }
   const sceneBoard = useMemo(() => view && sceneLevel && template?.levels.some(l => l.id === sceneLevel)
-    ? fromNativeStructure(project.id,view,sceneLevel,work.title) : undefined, [project.id,view,sceneLevel,template,work.title])
+    ? fromNativeStructure(project.id,view,sceneLevel,work.title,project.manuscriptDocuments) : undefined,
+    [project.id,project.manuscriptDocuments,view,sceneLevel,template,work.title])
 
   useLayoutEffect(() => {
     alive.current = true
@@ -76,8 +84,11 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
     let current = true
     setError('')
     setView(undefined)
-    void structures.read(project.id,work.id).then(
+    void structures.read(project.id,work.id,work.documentId).then(
       data => { if (current) {
+        if (data.workId!==work.id || data.documentId!==work.documentId) {
+          setError('未能核对故事骨架所用的小说文稿。');return
+        }
         setView(data)
         setSelection(initialNodeId ?? data.selectedId)
         if (initialNodeId && !data.nodes.some(n=>n.id===initialNodeId && !n.archived)) {
@@ -87,7 +98,7 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
       cause => { if (current) setError(explain(cause)) },
     )
     return () => { current = false }
-  }, [project.id,work.id,load])
+  }, [project.id,work.id,work.documentId,load])
 
   async function commit(action:Action) {
     if (writing.current || !view) throw new Error('正在处理另一项操作，请稍候。')
@@ -97,7 +108,8 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
     const signature = JSON.stringify([view.revision,action])
     if (previousRequest.current?.signature !== signature) previousRequest.current = {signature,id:crypto.randomUUID()}
     try {
-      const data = await structures.edit(project.id,work.id,view.revision,previousRequest.current.id,action)
+      const data = await structures.edit(project.id,work.id,work.documentId,view.revision,previousRequest.current.id,action)
+      if (data.workId!==work.id || data.documentId!==work.documentId) throw new Error('未能核对故事骨架所用的小说文稿。')
       if (!alive.current) return
       previousRequest.current = undefined
       setView(data)
@@ -214,10 +226,7 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
         </select></label></div>
         {sceneBoard ? <SceneBoard data={sceneBoard} onProtectedChange={protectScene} onCommit={async command => {
           await commit(toNativeSceneAction(project.id,view,sceneLevel,command))
-        }} onChapter={link => {
-          if (link.documentId === work.documentId && !link.chapterArchived &&
-            work.chapters.some(ch => ch.id === link.chapterId && !ch.archived)) onOpenChapter(work.id,link.chapterId)
-        }}/> : <p className="structure-info">选择模板中的层级，即可按该层级的节点编排场序。</p>}
+        }} onChapter={openLink}/> : <p className="structure-info">选择模板中的层级，即可按该层级的节点编排场序。</p>}
       </> : <><div className="structure-toolbar">
         <input type="search" aria-label="筛选节点" placeholder="搜索名称、摘要或备注" value={text} onChange={e => setText(e.target.value)}/>
         <select aria-label="筛选层级" value={levelId} onChange={e => setLevelId(e.target.value)}>
@@ -276,10 +285,11 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
             </dl></>}
             <h4>关联正文</h4>
             {links.length ? <ul>{links.map(link => <li key={link.id}>
-              <button disabled={busy || link.chapterArchived || link.documentId !== work.documentId ||
-                !work.chapters.some(ch => ch.id === link.chapterId && !ch.archived)}
-                onClick={() => onOpenChapter(work.id,link.chapterId)}>{link.chapterTitle}{link.chapterArchived && '（已归档）'}</button>
-              {!selected.archived && <button disabled={busy} onClick={() => setPanel({kind:'unlink',linkId:link.id,title:link.chapterTitle})}>解除关联</button>}
+              <button disabled={busy || !canOpen(link)} onClick={() => openLink(link)}>
+                {link.documentId!==work.documentId && (project.manuscriptDocuments?.find(doc=>doc.documentId===link.documentId)?.title ?? '其他小说文稿')+' · '}
+                {link.chapterTitle}{link.chapterArchived && '（已归档）'}</button>
+              {!selected.archived && link.documentId===work.documentId && <button disabled={busy}
+                onClick={() => setPanel({kind:'unlink',linkId:link.id,title:link.chapterTitle})}>解除关联</button>}
             </li>)}</ul> : <p>尚无关联正文。</p>}
             {!selected.archived && <button disabled={busy} onClick={() => setPanel({kind:'link',node:selected})}>关联正文</button>}
           </> : <p className="structure-info">选中节点可查看详情和关联正文。</p>}
