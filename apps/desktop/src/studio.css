@@ -63,6 +63,10 @@ option { color: var(--ink); background: var(--panel) }
 .version-actions .revert-structure { color: var(--ink) }
 .checkpoint-state { color: var(--soft); font-size: 11px; white-space: nowrap }
 .checkpoint-error { color: var(--orange) }
+@media (max-width: 1200px) {
+  .studio .topbar > :not(.spacer):not(.header-project) { flex-shrink: 0 }
+  .studio .topbar .version-actions button { width: 26px; height: 26px; padding: 5px; gap: 0; font-size: 0 }
+}
 @media (max-width: 940px) {
   .studio .topbar nav { margin-left: 5px }
   .studio .topbar nav button { padding-inline: 9px }
