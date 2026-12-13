@@ -3,7 +3,7 @@ import { Icon } from '../Icons'
 import { EventEditor } from './EventEditor'
 import type { EditAction } from './EventFields'
 import { EventNetwork } from './EventNetwork'
-import { readEventGraph, usageRoles, type EventAction, type EventGraph, type EventWorkspaceProps } from './types'
+import { readEventGraph, usageRoles, type EventAction, type EventGraph, type EventRelation, type EventWorkspaceProps } from './types'
 import { StoryUsagePanel } from '../presentations/StoryUsagePanel'
 import './events.css'
 
@@ -56,6 +56,25 @@ function Workspace({projectId, documentId, works, onDirtyChange, onClose, initia
   const unusedWork = works.find(w => !links.some(l => l.workId === w.id))
   const otherEvent = graph?.events.find(e => e.id !== selected?.id)
   const writable = !!graph && !loading && !loadError && !usageProtected
+  const liveGraph = useRef(graph)
+  liveGraph.current = graph
+  const canOpenRecord = useRef(false)
+  canOpenRecord.current = writable && !editor
+  async function openTraceRecord(displayed: EventRelation, current: () => boolean) {
+    if (!canOpenRecord.current || !current()) return ''
+    const snapshot = await readEventGraph(projectId)
+    if (!canOpenRecord.current || !current()) return ''
+    if (liveGraph.current !== graph) return '事件网络已变化，请核对当前路径。'
+    const record = snapshot.relations.find(r => r.id === displayed.id)
+    setGraph(snapshot)
+    if (!record || record.sourceEventId !== displayed.sourceEventId || record.targetEventId !== displayed.targetEventId ||
+        record.relationType !== displayed.relationType || record.isCanonical !== displayed.isCanonical ||
+        record.description !== displayed.description || snapshot.revision !== graph?.revision) {
+      return '事件网络已变化，已重新读取。请核对当前路径。'
+    }
+    edit({kind: 'putRelation', relation: record})
+    return ''
+  }
   function select(id: string) {
     if(usageProtected)return
     if (!filtered.some(e => e.id === id)) { setWorkId(''); setQuery('') }
@@ -122,7 +141,7 @@ function Workspace({projectId, documentId, works, onDirtyChange, onClose, initia
           {selected.narrativeFunctions.map(f => <span key={f}>{f}</span>)}</div>}
       </div>
       <div inert={!writable}><EventNetwork event={selected} events={events} relations={graph.relations} onSelect={select}
-        onEdit={relation => edit({kind: 'putRelation', relation})}
+        onOpenTraceRecord={openTraceRecord} onEdit={relation => edit({kind: 'putRelation', relation})}
         onEditEvent={() => edit({kind: 'putEvent', event: selected})}
         onAdd={() => { if (otherEvent) edit({kind: 'putRelation', relation: {id: crypto.randomUUID(),
           sourceEventId: selected.id, targetEventId: otherEvent.id, relationType: 'causes', description: '', isCanonical: true}}) }}/>
