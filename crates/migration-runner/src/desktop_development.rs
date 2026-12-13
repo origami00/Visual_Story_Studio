@@ -267,3 +267,6 @@ pub(crate) fn verify_work_metadata(db: &Connection) -> Result<()> {
 mod tests;
 #[cfg(all(test, feature = "desktop-development-006"))]
 mod tests006;
+
+#[cfg(all(test, feature = "desktop-development-story"))]
+mod tests025;

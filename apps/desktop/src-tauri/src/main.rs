@@ -81,6 +81,7 @@ mod structure_undo;
 mod studio_tests;
 mod timelines;
 mod variants;
+mod work_relations;
 mod worldbook;
 mod writing_activity;
 
@@ -269,6 +270,8 @@ fn run() -> tauri::Result<()> {
                 host::curves::read_curves,
                 host::curves::mutate_curves,
                 host::curves::preview_curve_history,
+                host::work_relations::work_relation_directory,
+                host::work_relations::mutate_work_relation,
                 host::maps::image_map_directory,
                 host::maps::image_map_preview,
                 host::maps::image_map_commit,

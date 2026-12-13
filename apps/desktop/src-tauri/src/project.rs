@@ -28,6 +28,8 @@ pub(crate) mod replace;
 mod shots;
 pub(crate) mod structure;
 mod timelines;
+#[cfg(windows)]
+mod work_relations;
 pub(crate) mod works;
 mod worldbook;
 use std::{
