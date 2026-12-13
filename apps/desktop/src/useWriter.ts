@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Autosave, type SaveState, type RecoveryState } from './autosave'
 import { historyApi, type DraftAction, type HistoryEntry, type StructuralChange } from './historyApi'
 import { applyEditorChange } from './lineEndings'
-import { explain, native, type Project, type ProjectSummary, type Work, type ChapterAction } from './native'
+import { explain, native, type UpgradeInfo, type Project, type ProjectSummary, type Work, type ChapterAction } from './native'
 
 import { lastChapter, lastWork, rememberChapter } from './readingPosition'
+import { recordProjectOpened } from './projectCenter/catalog'
 
 type Session = { project: Project; work: Work | null; chapterId: string; view: number; saver: Autosave | null }
 function active(s: Session) {
@@ -31,6 +32,9 @@ export function useWriter() {
   const [historyRefresh, refreshHistory] = useState(0)
   const [reversible, setReversible] = useState<{ view:number; revision:number; action:StructuralChange }>()
   const pendingHistory = useRef(false)
+  const [upgrade, offerUpgrade] = useState<UpgradeInfo>()
+  const [backups, showBackups] = useState(false)
+  const managing = useRef(false)
   const exported = useRef<{ hash:string; path:string } | undefined>(undefined)
   const [busy, setBusy] = useState('')
   const [problem, setError] = useState<string | SaveState>('')
@@ -209,14 +213,82 @@ export function useWriter() {
       queuedExit.current = false
     }
   }
+  async function rememberOpened(id: string) {
+    try { await recordProjectOpened(id) }
+    catch (reason) { setError(explain(reason)) }
+  }
   function open(action:()=>Promise<Project | null>, after?:()=>void) {
     return run('正在打开项目', async () => {
-      const next = await action()
+      let next:Project|null
+      try { next = await action() }
+      catch (error) {
+        const required = /^VSS_UPGRADE_REQUIRED:([a-f0-9-]{36}):(4|5)$/.exec(String(error))
+        if (!required) throw error
+        const info = await native.upgradeInfo(required[1])
+        if (info.from !== Number(required[2])) {
+          await native.cancelUpgrade(info.token)
+          throw new Error('项目版本已发生变化，请重新打开并核对。')
+        }
+        offerUpgrade(info)
+        return false
+      }
       if (!next) return false
       const draft = next.drafts?.[0]
       choose(next, next.works.find(w => w.documentId === draft?.documentId) ?? lastWork(next), draft?.chapterId)
+      await rememberOpened(next.id)
       return true
     }, after)
+  }
+  function dismissUpgrade() {
+    if (!upgrade || transition.current) return
+    offerUpgrade(undefined)
+    setError('')
+    void native.cancelUpgrade(upgrade.token).catch(e => setError(explain(e)))
+  }
+  function applyUpgrade() {
+    const request = upgrade
+    if (!request) return
+    return run('正在备份、升级并校验项目', async () => {
+      try {
+        const result = await native.upgrade(request.token)
+        const next = result.project
+        const draft = next.drafts?.[0]
+        choose(next, next.works.find(w => w.documentId === draft?.documentId) ?? lastWork(next), draft?.chapterId)
+        setMessage('项目已升级。原数据库备份位于 ' + result.backupPath)
+        await rememberOpened(next.id)
+        return true
+      } finally {
+        offerUpgrade(undefined)
+      }
+    })
+  }
+  function enterOverview(after:()=>void) {
+    return run('正在确认项目已保存', async () => !!session.current && await flush(true), after)
+  }
+  function prepareBackups() {
+    return enterOverview(() => { managing.current = true; showBackups(true) })
+  }
+  function closeBackups() {
+    managing.current = false
+    showBackups(false)
+    setMessage('')
+  }
+  async function reloadProject() {
+    const current = session.current
+    if (!current || current.saver && current.saver.state.status !== 'clean')
+      throw new Error('请先保存当前正文。')
+    const updated = await native.refreshProject(current.project.id)
+    if (session.current !== current || current.saver && current.saver.state.status !== 'clean')
+      throw new Error('当前项目已变化，请重新打开核对。')
+    const selected = updated.works.find(w => w.id === current.work?.id)
+    const next = selected ?? lastWork(updated)
+    if (selected && current.work && selected.revision===current.work.revision &&
+        selected.documentId===current.work.documentId) {
+      current.project=updated
+      current.work=selected
+      setProject(updated)
+      setWork(selected)
+    } else choose(updated,next)
   }
   function createWork(name:string, command:string, after:()=>void) {
     return run('正在创建作品', async () => {
@@ -424,6 +496,14 @@ export function useWriter() {
   close.current = () => {
     if (quitConfirmed.current) return
     if (transition.current) { queuedExit.current = true; return }
+    if (managing.current) {
+      setMessage('请完成备份任务并关闭备份面板，再退出。')
+      return
+    }
+    if (document.querySelector('.work-center dialog[open]')) {
+      setMessage('请先完成或取消作品编辑。')
+      return
+    }
     if (pendingHistory.current) {
       setMessage('请先完成版本操作或关闭对话框，再退出。')
       return
@@ -438,6 +518,7 @@ export function useWriter() {
   }
 
   return {
+    enterOverview, prepareBackups, closeBackups, backups, applyUpgrade, dismissUpgrade, upgrade, reloadProject,
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit,
     checkpoint, historyRefresh, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
     undo: saving.status === 'clean' && reversible?.view===view && reversible.revision===work?.revision ? reversible.action : undefined,

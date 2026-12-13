@@ -58,11 +58,16 @@ fn profile_dirs(base: &Path, exercise: Option<&str>) -> io::Result<(FolderGuard,
 fn run() -> tauri::Result<()> {
     let guard = exit_guard::ExitGuard::default();
     let ready = std::sync::Arc::clone(&guard.ready);
-    tauri::Builder::default()
+    let backups = host::backup::BackupState::default();
+    let managed_backups = backups.clone();
+    let result = tauri::Builder::default()
         .manage(guard)
+        .manage(backups.clone())
         .on_window_event(exit_guard::on_window_event)
         .invoke_handler(tauri::generate_handler![
             host::list_projects,
+            host::diagnostics::list_registered_projects,
+            host::diagnostics::diagnose_project,
             host::select_directory,
             host::release_directory,
             host::create_project,
@@ -70,6 +75,22 @@ fn run() -> tauri::Result<()> {
             host::open_recent,
             host::close_project,
             host::create_work,
+            host::management::list_works,
+            host::management::refresh_project,
+            host::management::update_work,
+            host::management::set_work_archived,
+            host::management::prepare_upgrade,
+            host::management::apply_upgrade,
+            host::management::cancel_upgrade,
+            host::backup::backup_state,
+            host::backup::backup_choose,
+            host::backup::backup_release,
+            host::backup::backup_configure,
+            host::backup::backup_create,
+            host::backup::backup_import,
+            host::backup::backup_verify,
+            host::backup::backup_restore,
+            host::backup::backup_cancel,
             host::edit_chapters,
             host::history::history_list,
             host::history::history_preview,
@@ -95,11 +116,14 @@ fn run() -> tauri::Result<()> {
                 std::env::args().find_map(|arg| arg.strip_prefix("--exercise=").map(str::to_owned));
             let (registrations, webview) =
                 profile_dirs(&app.path().local_data_dir()?, exercise.as_deref())?;
-            app.manage(host::Desktop::new(registrations.path()).map_err(io::Error::other)?);
+            let desktop = host::Desktop::new(registrations.path()).map_err(io::Error::other)?;
+            app.manage(desktop.clone());
+            host::backup::start_scheduler(desktop, managed_backups.clone())
+                .map_err(io::Error::other)?;
             let webview_path = webview.path().to_owned();
             app.manage(webview);
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("vss  ·  写作工作台  ·  版本历史开发版")
+                .title("vss  ·  写作工作台  ·  项目管理与备份开发版")
                 .theme(Some(Theme::Dark))
                 .inner_size(1320.0, 840.0)
                 .min_inner_size(750.0, 510.0)
@@ -118,7 +142,9 @@ fn run() -> tauri::Result<()> {
                 .build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(tauri::generate_context!());
+    backups.shutdown();
+    result
 }
 
 #[cfg(all(test, windows))]

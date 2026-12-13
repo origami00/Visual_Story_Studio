@@ -7,6 +7,11 @@ edition = "2024"
 rust-version = "1.100"
 publish = false
 
+[features]
+default = ["desktop-development-006"]
+desktop-development-d09 = []
+desktop-development-006 = ["desktop-development-d09"]
+
 [lib]
 name = "vss_migration_runner"
 path = "../../../../crates/migration-runner/src/lib.rs"

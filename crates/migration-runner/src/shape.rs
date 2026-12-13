@@ -13,8 +13,13 @@ struct Object {
 }
 
 type Schema = Vec<Object>;
-static REFERENCES: [OnceLock<std::result::Result<Schema, String>>; 5] =
-    [const { OnceLock::new() }; 5];
+const REFERENCE_COUNT: usize = if cfg!(feature = "desktop-development-006") {
+    6
+} else {
+    5
+};
+static REFERENCES: [OnceLock<std::result::Result<Schema, String>>; REFERENCE_COUNT] =
+    [const { OnceLock::new() }; REFERENCE_COUNT];
 
 #[cfg(windows)]
 pub(crate) fn verify_fixed_intake(db: &Connection) -> Result<()> {

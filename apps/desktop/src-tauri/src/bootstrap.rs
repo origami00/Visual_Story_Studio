@@ -2,6 +2,9 @@
 //! writers. This initializes its database only, without installing a Windows host
 //! or registering a managed project package.
 
+#[cfg(windows)]
+pub(crate) mod development;
+
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Read};
 use std::path::{Component, Path};
@@ -22,10 +25,24 @@ const SCHEMA: i64 = 4;
 const LOCK: &str = ".vss-migration.lock";
 
 fn migration_error(error: MigrationError) -> String {
-    format!("项目数据库检查或迁移失败（{}）。", error.code.as_str())
+    let mut message = format!("项目数据库检查或迁移失败（{}）。", error.code.as_str());
+    if let Some(version) = error.last_confirmed_version {
+        message.push_str(&format!("最后确认的数据库版本为 {version:03}。"));
+    }
+    if let Some(backup) = error.backup {
+        message.push_str(&format!(
+            "请保留项目及迁移前备份 {}。",
+            backup.backup_path.display(),
+        ));
+    }
+    message
 }
 
-fn context(root: &Path, db_path: &Path, project_id: &str) -> Result<MigrationContext, String> {
+pub(crate) fn context(
+    root: &Path,
+    db_path: &Path,
+    project_id: &str,
+) -> Result<MigrationContext, String> {
     let environment = Environment::Development;
     let app_version = Version::new(0, 1, 0);
     let capability = product_preflight(environment, &app_version).map_err(migration_error)?;

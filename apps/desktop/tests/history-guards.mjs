@@ -121,14 +121,15 @@ export async function run(ctx,chapterExe) {
   const firstHash=await hash(ctx.database)
 
   await ctx.launch(chapterExe)
-  await ctx.openProject()
-  assert.equal(await ctx.draft().inputValue(),changed)
+  await ctx.folderDialog(ctx.page.getByRole('button',{name:/^打开项目/}),'打开 vss 项目文件夹',ctx.location)
+  await ctx.page.getByRole('alert').filter({hasText:'DATABASE_SCHEMA_NEWER_THAN_APP'}).waitFor()
+  assert.equal(await ctx.draft().count(),0)
   assert.equal(await hash(ctx.database),firstHash)
   await ctx.snap('05-chapter-build-read-boundary')
   await ctx.closeWindow()
   assert.equal(await hash(ctx.database),firstHash)
   assert.deepEqual(await readDisk(ctx),baseline)
-  await ctx.pass('The verified chapter executable opens the clean version project read-only without changing SQLite bytes. No downgrade write was requested')
+  await ctx.pass('The verified chapter executable rejects the newer schema and preserves SQLite bytes')
 
   await ctx.launch()
   await ctx.openProject()

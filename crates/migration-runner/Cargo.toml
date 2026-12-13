@@ -9,6 +9,8 @@ publish = false
 staging-host = []
 production-host = []
 d09-preview = []
+desktop-development-d09 = []
+desktop-development-006 = ["desktop-development-d09"]
 command-preview = ["dep:serde_jcs", "serde_json/raw_value"]
 
 [dependencies]

@@ -82,8 +82,32 @@ const D09: Migration = Migration {
 };
 
 pub(crate) fn scripts() -> impl Iterator<Item = &'static Migration> {
-    MIGRATIONS.iter().chain(std::iter::once(&D09))
+    let scripts = MIGRATIONS.iter().chain(std::iter::once(&D09));
+    #[cfg(feature = "desktop-development-006")]
+    let scripts = scripts.chain(std::iter::once(&WORK_METADATA));
+    scripts
 }
+
+#[cfg(feature = "desktop-development-006")]
+pub(crate) const WORK_METADATA_SCHEMA: i64 = 6;
+#[cfg(feature = "desktop-development-006")]
+pub(crate) const WORK_METADATA_LABEL: &str = "0.1.0-desktop.preview";
+#[cfg(feature = "desktop-development-006")]
+const WORK_METADATA: Migration = Migration {
+    version: WORK_METADATA_SCHEMA,
+    name: "work_metadata",
+    sha256: "e4be99109b3656c4e81cf3a95c582efe95c8d838d879013580a334fa1fbdfe93",
+    depends_on: Some(5),
+    script_resource: "database/migrations/006_work_metadata.sql",
+    post_checks: &[
+        "foreign_key_check",
+        "integrity_check",
+        "ADR-010 Work scope",
+        "schema shape",
+        "Work template binding",
+    ],
+    sql: include_str!("../database/migrations/006_work_metadata.sql"),
+};
 
 pub(crate) fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))

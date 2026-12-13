@@ -1,0 +1,47 @@
+.work-center { min-width: 0; min-height: 0; container-type: inline-size }
+.work-center .overview-head { flex-wrap: wrap }
+.work-center .overview-head h1 { min-width: 0; flex: 1 1 12ch }
+.work-center .project-location { overflow-wrap: anywhere; user-select: text }
+.work-center .work-backup, .work-tools button, .work-actions button, .work-feedback button {
+  padding: 4px 10px;
+  min-height: 29px;
+  border: 1px solid var(--rule);
+}
+.work-tools, .work-tools [role=group], .work-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px }
+.work-tools { justify-content: space-between; gap: 10px; margin-bottom: 12px }
+.work-tools button[aria-pressed=true] { color: var(--on-blue); background: var(--select) }
+.work-tools input {
+  min-width: 0;
+  width: min(230px, 100%);
+  min-height: 30px;
+  background: var(--input);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 4px 8px;
+}
+.work-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--rule) }
+.work-list li {
+  padding: 12px 14px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--panel);
+  border-bottom: 1px solid var(--rule);
+}
+.work-description { min-width: 0 }
+.work-description strong { display: flex; gap: 7px; align-items: baseline; overflow-wrap: anywhere; font-size: 14px }
+.work-description small { display: inline-block; margin: 3px 8px 0 0 }
+.work-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft) }
+.work-description-input {
+  width: 100%; padding: 6px 8px; background: var(--input); border: 1px solid var(--rule); resize: vertical;
+}
+.work-description-input:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px }
+.work-actions { flex-shrink: 0 }
+.work-feedback { padding: 12px; background: var(--panel); color: var(--soft) }
+.work-notice:not(:empty) { margin-bottom: 8px; color: var(--soft) }
+@container (max-width: 540px) {
+  .work-list li { align-items: flex-start; flex-direction: column; gap: 5px }
+  .work-center .overview-content { padding: 20px 12px }
+  .work-center .overview-head { gap: 6px }
+}

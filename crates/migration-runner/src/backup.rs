@@ -39,7 +39,52 @@ pub(crate) fn create(
     ctx: &MigrationContext,
     version: i64,
 ) -> Result<Backup> {
-    create_pair(root, source, ctx, version).code(ErrorCode::MigrationBackupFailed)
+    create_pair(
+        root,
+        source,
+        ctx,
+        version,
+        ctx.schema_limit()?,
+        &ctx.app_version.to_string(),
+    )
+    .code(ErrorCode::MigrationBackupFailed)
+}
+
+#[cfg(all(any(windows, test), feature = "desktop-development-006"))]
+pub(crate) fn create_desktop(
+    root: &Path,
+    source: &Connection,
+    ctx: &MigrationContext,
+    version: i64,
+) -> Result<Backup> {
+    if ctx.environment != crate::Environment::Development
+        || ctx.expected_application_id != crate::Environment::Development.product_application_id()
+    {
+        return Err(MigrationError::new(
+            ErrorCode::MigrationContextInvalid,
+            "desktop backup requires Development identity",
+        ));
+    }
+    let label = match version {
+        4 => ctx.app_version.to_string(),
+        5 => lineage::D09_LABEL.into(),
+        6 => lineage::WORK_METADATA_LABEL.into(),
+        _ => {
+            return Err(MigrationError::new(
+                ErrorCode::MigrationContextInvalid,
+                "unsupported desktop backup schema",
+            ));
+        }
+    };
+    create_pair(
+        root,
+        source,
+        ctx,
+        version,
+        lineage::WORK_METADATA_SCHEMA,
+        &label,
+    )
+    .code(ErrorCode::MigrationBackupFailed)
 }
 
 fn create_pair(
@@ -47,6 +92,8 @@ fn create_pair(
     source: &Connection,
     ctx: &MigrationContext,
     version: i64,
+    supported: i64,
+    label: &str,
 ) -> Result<Backup> {
     let parent = directory(&root.join("backups"))?;
     let parent = directory(&parent.join("pre-migration"))?;
@@ -91,13 +138,13 @@ fn create_pair(
             .map_err(|(_, error)| error)
             .code(ErrorCode::MigrationBackupFailed)?;
     }
-    validate_database(&database, ctx, version)?;
+    validate_database_at(&database, ctx, version, supported)?;
     sync_file(&database)?;
     let manifest = Manifest {
         project_id: ctx.project_id.clone(),
         environment_id: ctx.environment_id.clone(),
         schema_version: version,
-        app_version: ctx.app_version.to_string(),
+        app_version: label.into(),
         application_id: ctx.expected_application_id,
         created_at: SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -251,10 +298,6 @@ fn read_manifest(path: &Path) -> Result<Manifest> {
     serde_json::from_slice(&bytes).code(ErrorCode::MigrationBackupFailed)
 }
 
-fn validate_database(path: &Path, ctx: &MigrationContext, version: i64) -> Result<()> {
-    validate_database_at(path, ctx, version, ctx.schema_limit()?)
-}
-
 fn validate_database_at(
     path: &Path,
     ctx: &MigrationContext,
@@ -284,7 +327,7 @@ impl RestoreService {
         destination: &Path,
     ) -> Result<PathBuf> {
         ctx.validate_write()?;
-        self.restore_inner(ctx, backup, destination)
+        self.restore_inner(ctx, backup, destination, ctx.schema_limit()?)
             .code(ErrorCode::RestoreFailed)
     }
 
@@ -293,6 +336,7 @@ impl RestoreService {
         ctx: &MigrationContext,
         backup: &Backup,
         destination: &Path,
+        limit: i64,
     ) -> Result<PathBuf> {
         let root = paths::canonical_plain(&ctx.project_root, true)?;
         let _lock = paths::lock_root(&root, true)?;
@@ -373,10 +417,31 @@ impl RestoreService {
                 "backup SHA-256 differs from its manifest",
             ));
         }
-        validate_database(temp.path(), ctx, manifest.schema_version)?;
+        validate_database_at(temp.path(), ctx, manifest.schema_version, limit)?;
         temp.persist_noclobber(&target)
             .code(ErrorCode::RestoreFailed)?;
         Ok(target)
+    }
+
+    #[cfg(all(any(windows, test), feature = "desktop-development-006"))]
+    pub(crate) fn restore_desktop(
+        &self,
+        ctx: &MigrationContext,
+        backup: &Backup,
+        destination: &Path,
+    ) -> Result<PathBuf> {
+        ctx.validate_write()?;
+        if ctx.environment != crate::Environment::Development
+            || ctx.expected_application_id
+                != crate::Environment::Development.product_application_id()
+        {
+            return Err(MigrationError::new(
+                ErrorCode::MigrationContextInvalid,
+                "desktop restore requires Development identity",
+            ));
+        }
+        self.restore_inner(ctx, backup, destination, lineage::WORK_METADATA_SCHEMA)
+            .code(ErrorCode::RestoreFailed)
     }
 }
 

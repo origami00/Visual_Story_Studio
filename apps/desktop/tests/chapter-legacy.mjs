@@ -13,7 +13,6 @@ export async function run(ctx, previous) {
     "db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=ro',uri=True,timeout=5)",
     "assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)",
     "assert not db.execute('PRAGMA foreign_key_check').fetchall()",
-    "assert db.execute('PRAGMA user_version').fetchone()==(4,)",
     "r=db.execute('SELECT revision FROM documents').fetchone()[0]",
     "operations=db.execute('SELECT count(*) FROM command_receipts').fetchone()[0]",
     'rows=db.execute("""SELECT i.id,i.section_id,b.id,b.content_json,s.title,s.metadata_json',
@@ -24,7 +23,9 @@ export async function run(ctx, previous) {
     'print(json.dumps(dict(r=r,operations=operations,chapters=[[i,s,b,json.loads(v)["text"],title,False if meta is None else json.loads(meta)["archived"]] for i,s,b,v,title,meta in rows],links=links)))',
     'db.close()',
   ]
-  const disk=async()=>JSON.parse(await ctx.inspectDatabase(lines))
+  const disk=async(version=6)=>JSON.parse(await ctx.inspectDatabase([
+    ...lines.slice(0,2), "assert db.execute('PRAGMA user_version').fetchone()==("+version+",)", ...lines.slice(2),
+  ]))
   const title='渡口以北'
   const left='　暮色沿着栈桥爬上来。🪶\n\n“还差一封信。”\n\n'
   const right='最后一班船在等她。'
@@ -35,7 +36,7 @@ export async function run(ctx, previous) {
   await ctx.draft().fill(text)
   await ctx.page.locator('.save-state.clean').waitFor()
   await ctx.closeWindow()
-  const original=await disk()
+  const original=await disk(4)
   assert.equal(original.chapters.length,1)
   const [[item,section,source,body]]=original.chapters
   assert.equal(body,text)
@@ -44,11 +45,10 @@ export async function run(ctx, previous) {
   await ctx.pass('The first-batch binary created an unsectioned manuscript and closed cleanly')
 
   await ctx.launch()
-  await ctx.openProject()
+  await ctx.openProject(oldHash)
   assert.equal(await ctx.draft().inputValue(),text)
   const originalChapter=ctx.chapter('第一章')
   assert.equal(await originalChapter.getAttribute('data-chapter-id'),item)
-  assert.equal(await sha(ctx.database),oldHash)
   await ctx.draft().press('Control+End')
   await ctx.draft().press('Home')
   assert.equal(await ctx.draft().evaluate(e=>e.selectionStart),left.length)
@@ -67,7 +67,7 @@ export async function run(ctx, previous) {
   assert.ok(cut.links.every(([a,b,k])=>a===source && k==='split_from' && cut.chapters.some(c=>c[2]===b)))
   await ctx.snap('01-split')
   await ctx.closeWindow()
-  await ctx.pass('Read-only opening leaves old database bytes unchanged. The first split preserves the original item and both exact halves')
+  await ctx.pass('Explicit confirmation preserves original bytes before upgrading. The first split preserves the original item and both exact halves')
 
   await ctx.launch()
   await ctx.openProject()
@@ -93,14 +93,14 @@ export async function run(ctx, previous) {
 
   await ctx.launch(previous)
   await ctx.folderDialog(ctx.page.getByRole('button',{name:/^打开项目/}),'打开 vss 项目文件夹',ctx.location)
-  await ctx.page.getByRole('alert').filter({hasText:'无法完整读取'}).waitFor()
+  await ctx.page.getByRole('alert').filter({hasText:'DATABASE_SCHEMA_NEWER_THAN_APP'}).waitFor()
   assert.equal(await ctx.draft().count(),0)
   await ctx.snap('03-earlier-build-rejected')
   await ctx.closeWindow()
   assert.equal(await sha(ctx.database),expandedHash)
   ctx.evidence.legacyBefore=oldHash
   ctx.evidence.legacyRejected=expandedHash
-  await ctx.pass('The previous program declines the sectioned project without changing the database')
+  await ctx.pass('The previous program declines the upgraded project without changing the database')
 
   await ctx.launch()
   await ctx.openProject()

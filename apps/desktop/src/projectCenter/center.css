@@ -1,0 +1,100 @@
+.pc {
+  width: min(900px, calc(100vw - 32px)); height: min(610px, calc(100dvh - 32px));
+  max-width: none; max-height: none; padding: 0; margin: auto;
+  color: var(--ink); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 18px 48px var(--shadow);
+  overflow: hidden; font-variant-numeric: tabular-nums;
+}
+.pc[open] { display: flex; flex-direction: column }
+.pc::backdrop { background: rgb(0 0 0 / .48) }
+.pc-title, .pc-tools, .pc-search, .pc-nav, .pc-strip, .pc-strip > div, .pc-heading, .pc-line,
+.pc-buttons, .pc-bottom, .pc-report dl div, .pc-report strong {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.pc-title, .pc-tools, .pc-nav, .pc-bottom, .pc-strip { flex: none }
+.pc-title { background: var(--bar); padding: 7px 10px 7px 16px; border-bottom: 1px solid var(--line) }
+.pc-title h2 { color: var(--strong); font-size: 14px }
+.pc-tools { padding: 13px 16px 10px }
+.pc-search { flex: 1; background: var(--input); color: var(--soft); padding: 0 10px; border: 1px solid var(--line); border-radius: 4px }
+.pc-search input { flex: 1; height: 31px; color: var(--ink) }
+.pc-search input::placeholder { color: var(--muted) }
+.pc-search:focus-within { outline: 1px solid var(--ring) }
+.pc-search input:focus-visible { outline: none }
+.pc-nav { padding: 0 16px 10px; gap: 3px; border-bottom: 1px solid var(--line); flex-wrap: wrap }
+.pc-nav button { color: var(--soft); padding: 4px 11px; font-size: 13px }
+.pc-nav button[aria-pressed=true], .pc-nav button[aria-pressed=true]:enabled:hover {
+  background: var(--select); color: var(--on-blue);
+}
+.pc .pc-nav button:last-child { margin-left: auto }
+.pc-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, .98fr) minmax(0, 1.02fr); grid-template-rows: minmax(0, 1fr) }
+.pc-collection { display: flex; flex-direction: column; min-height: 0; background: var(--canvas); border-right: 1px solid var(--line) }
+.pc-strip, .pc-line, .pc-report dl div { justify-content: space-between }
+.pc-strip { font-size: 12px; padding: 5px 12px 5px 17px; min-height: 34px; color: var(--soft); border-bottom: 1px solid var(--line) }
+.pc-list { padding: 4px; flex: 1 }
+.pc-list button {
+  width: 100%; text-align: left; justify-content: flex-start; align-items: flex-start;
+  padding: 9px 12px; gap: 10px; margin-bottom: 1px;
+}
+.pc-list span { min-width: 0 }
+.pc-list :is(b,small) { display: block; overflow: hidden; text-overflow: ellipsis }
+.pc-list b { font-weight: 500 }
+.pc-list small { margin-top: 2px }
+.pc-list svg { margin-top: 2px; color: var(--soft) }
+.pc-list [aria-selected=true], .pc-list [aria-selected=true]:enabled:hover { background: var(--select); color: var(--on-blue) }
+.pc-list [aria-selected=true] :is(small,svg) { color: inherit; opacity: .9 }
+.pc-list [aria-selected=true]:focus-visible { outline-color: var(--on-blue) }
+.pc-empty { flex: 1; display: grid; place-content: center; justify-items: center; text-align: center; gap: 10px; padding: 20px; color: var(--soft); overflow: auto }
+.pc-empty button { color: var(--ring); padding: 4px 8px }
+.pc-detail { padding: 19px 20px; overflow-wrap: anywhere }
+.pc-heading { align-items: flex-start; color: var(--strong) }
+.pc-heading svg { margin-top: 3px; color: var(--ring) }
+.pc-heading h3 { font-size: 16px; font-weight: 600; margin: 0; user-select: text }
+.pc-path, .pc-id { font-size: 12px; user-select: text; color: var(--soft); line-height: 1.65 }
+.pc-path { margin-top: 7px; max-height: 78px; overflow-y: auto }
+.pc-id { font-family: var(--mono); margin-top: 4px }
+.pc-buttons { flex-wrap: wrap; gap: 6px; margin: 14px 0 18px }
+.pc-buttons button, .pc-inspect button, .pc-bottom button:not(.primary) {
+  padding: 5px 10px; background: var(--bar); border: 1px solid var(--line);
+}
+.pc :is(.pc-buttons,.pc-inspect,.pc-bottom) button:not(.primary):enabled:hover {
+  background: color-mix(in srgb, var(--bar) 85%, var(--ink));
+}
+.pc-inspect { border-top: 1px solid var(--line); padding-top: 14px }
+.pc-hint, .pc-report p { color: var(--soft); margin-top: 9px; font-size: 12px; line-height: 1.7 }
+.pc-report { margin-top: 14px; user-select: text }
+.pc-report strong { gap: 5px; font-size: 13px }
+.pc-report time { color: var(--soft); font-size: 12px }
+.pc-good { color: var(--green) }
+.pc .pc-warning { color: var(--orange); overflow-wrap: anywhere }
+.pc-total { margin-top: 15px }
+.pc-total b { font-family: var(--mono); font-size: 14px; color: var(--strong) }
+.pc-meter { height: 6px; margin: 7px 0 8px; background: var(--muted); border-radius: 2px; overflow: hidden }
+.pc-meter div { background: var(--blue); height: 100% }
+.pc-report dl div { font-size: 12px; padding-block: 3px }
+.pc-report dt { color: var(--soft) }
+.pc-report dt::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 7px }
+.pc-report dl div:first-child dt::before { background: var(--blue) }
+.pc-report dl div:nth-child(2) dt::before { background: var(--muted) }
+.pc-bottom { justify-content: flex-end; border-top: 1px solid var(--line); background: var(--top); padding: 10px 16px; min-height: 56px }
+.pc-bottom > :first-child { margin-right: auto; color: var(--soft); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere }
+.pc-bottom button { min-height: 32px; flex: none }
+@media (max-width: 710px) {
+  .pc { width: calc(100vw - 16px); height: calc(100dvh - 16px) }
+  .pc-body { display: flex; flex-direction: column; overflow: auto }
+  .pc-collection { flex: 0 0 38%; min-height: 128px; border: 0; border-bottom: 1px solid var(--line) }
+  .pc-detail { min-height: 156px; padding: 12px 16px; flex: 1 }
+  .pc-buttons { margin: 8px 0 10px }
+  .pc-path { max-height: 42px }
+  .pc-tools { padding: 8px 11px }
+  .pc-nav { padding: 0 10px 7px; gap: 1px }
+  .pc-nav button { padding: 4px 7px; font-size: 12px }
+  .pc-nav .spacer { display: none }
+  .pc-bottom { padding: 8px 11px; flex-wrap: wrap }
+  .pc-bottom > :first-child { flex: 1 1 225px; max-height: 62px; overflow: auto }
+}
+@media (max-height: 500px) {
+  .pc { height: calc(100dvh - 10px) }
+  .pc-title { padding-block: 3px }
+  .pc-tools { padding-block: 6px }
+  .pc-bottom { padding-block: 6px; min-height: 42px }
+}

@@ -1,4 +1,7 @@
+pub(crate) mod backup;
+pub(crate) mod diagnostics;
 pub(crate) mod history;
+pub(crate) mod management;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -20,6 +23,7 @@ pub struct Store {
     profile: FolderGuard,
     pending: Option<(String, FolderGuard)>,
     active: Option<Project>,
+    upgrade: Option<management::Upgrade>,
 }
 
 #[derive(Clone)]
@@ -40,6 +44,7 @@ impl Desktop {
             profile,
             pending: None,
             active: None,
+            upgrade: None,
         }))))
     }
 
@@ -91,6 +96,7 @@ impl Store {
 
     fn install(&mut self, project: Project) -> Result<ProjectView, String> {
         let view = project.view()?;
+        self.upgrade = None;
         self.active = Some(project);
         self.pending = None;
         Ok(view)
@@ -214,7 +220,12 @@ pub async fn open_project(
 }
 
 #[tauri::command]
-pub async fn open_recent(store: State<'_, Desktop>, id: String) -> Result<ProjectView, String> {
+pub async fn open_recent(
+    window: Window,
+    store: State<'_, Desktop>,
+    id: String,
+) -> Result<ProjectView, String> {
+    owner(&window)?;
     store
         .run(move |s| {
             let binding = Binding::read(s.profile.path(), &id)?;

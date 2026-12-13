@@ -1,0 +1,47 @@
+.modal.backup-dialog {
+  width: min(710px, calc(100vw - 24px)); max-height: calc(100dvh - 28px);
+  overflow: hidden; padding: 0;
+}
+.backup-dialog[open] { display: flex; flex-direction: column }
+.backup-dialog .modal-title { flex: none }
+.backup-body {
+  display: grid; gap: 15px; min-height: 0; overflow: auto; padding: 14px 18px;
+  overscroll-behavior: contain; user-select: text;
+}
+.backup-dialog h3 { margin: 0; font-size: 14px; font-weight: 600 }
+.backup-project { color: var(--soft); overflow-wrap: anywhere }
+.backup-heading, .backup-folder, .backup-auto label {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+}
+.backup-heading { justify-content: space-between }
+.backup-dialog .actions { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 }
+.backup-dialog .backup-body button, .backup-status button {
+  background: var(--bar); border: 1px solid var(--rule); padding: 4px 9px; min-height: 28px;
+}
+.backup-dialog .backup-body button.primary { background: var(--select); color: var(--on-blue) }
+.backup-dialog .backup-body button:enabled:hover, .backup-status button:enabled:hover { border-color: var(--ring) }
+.backup-empty { color: var(--soft); padding-top: 10px }
+.backup-entries { list-style: none; padding: 0; margin: 0 }
+.backup-entries li { display: grid; gap: 4px; padding: 9px 0; border-bottom: 1px solid var(--rule) }
+.backup-path, .backup-folder span, .backup-status p, .backup-confirm dd { overflow-wrap: anywhere }
+.backup-path { font: 12px/1.5 var(--mono); color: var(--soft) }
+.backup-verification { font-size: 12px; color: var(--soft) }
+.backup-verification.verified { color: var(--green) }
+.backup-verification.failed { color: var(--negative) }
+.backup-auto { display: grid; gap: 10px; border-top: 1px solid var(--rule); padding-top: 12px }
+.backup-dialog .backup-auto input[type=checkbox] {
+  width: 15px; height: 15px; margin: 0; accent-color: var(--blue); appearance: auto;
+}
+.backup-dialog .backup-auto input[type=number] {
+  width: 6em; border: 1px solid var(--rule); background: var(--input); border-radius: 3px; padding: 3px 6px;
+}
+.backup-confirm { display: grid; gap: 12px; border-left: 2px solid var(--orange); padding-left: 12px }
+.backup-confirm dl { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 5px 10px }
+.backup-confirm dt { color: var(--soft) }
+.backup-confirm .actions { justify-content: flex-end }
+.backup-status { display: grid; gap: 5px; justify-items: start; padding: 0 18px 12px; user-select: text }
+.backup-status p:empty { display: none }
+@media (max-height: 390px) {
+  .backup-dialog[open] { display: block; overflow: auto }
+  .backup-body { overflow: visible }
+}

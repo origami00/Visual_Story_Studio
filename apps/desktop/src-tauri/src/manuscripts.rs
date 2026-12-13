@@ -86,6 +86,7 @@ const SELECT_WORK: &str = "
     JOIN works w ON w.project_id=p.id AND w.deleted_at IS NULL
     LEFT JOIN documents d ON d.work_id=w.id AND d.deleted_at IS NULL
     WHERE p.id=?1 AND p.deleted_at IS NULL AND (?2 IS NULL OR d.id=?2)
+      AND (?3 OR w.archived_at IS NULL)
     ORDER BY d.updated_at DESC, w.created_at DESC, w.id";
 
 // Start at today's placements and follow provenance backwards. Only a live
@@ -211,13 +212,18 @@ fn chapters(
     Ok(chapters)
 }
 
-fn read(db: &Connection, project: &str, document: Option<&str>) -> Result<Vec<Work>, String> {
+fn read(
+    db: &Connection,
+    project: &str,
+    document: Option<&str>,
+    include_archived: bool,
+) -> Result<Vec<Work>, String> {
     if !valid_id(project) || document.is_some_and(|id| !valid_id(id)) {
         return Err(UNSUPPORTED.into());
     }
     let mut statement = db.prepare_cached(SELECT_WORK).map_err(database_error)?;
     let mut rows = statement
-        .query(params![project, document])
+        .query(params![project, document, include_archived])
         .map_err(database_error)?;
     let mut results = Vec::new();
     while let Some(row) = rows.next().map_err(database_error)? {
@@ -253,11 +259,22 @@ fn read(db: &Connection, project: &str, document: Option<&str>) -> Result<Vec<Wo
 
 pub fn list(db: &Connection, project: &str) -> Result<Vec<Work>, String> {
     require_project(db, project)?;
-    read(db, project, None)
+    read(db, project, None, false)
 }
 
 pub fn get(db: &Connection, project: &str, document: &str) -> Result<Work, String> {
-    read(db, project, Some(document))?
+    read(db, project, Some(document), false)?
+        .pop()
+        .ok_or_else(|| "当前项目中找不到这份正文。".into())
+}
+
+/// Only work metadata commands may inspect parked manuscripts.
+pub(crate) fn get_including_archived(
+    db: &Connection,
+    project: &str,
+    document: &str,
+) -> Result<Work, String> {
+    read(db, project, Some(document), true)?
         .pop()
         .ok_or_else(|| "当前项目中找不到这份正文。".into())
 }
@@ -271,7 +288,7 @@ pub fn create(tx: &Transaction<'_>, project: &str, name: &str, now: i64) -> Resu
     let duplicate: bool = tx
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM works WHERE project_id=?1 AND deleted_at IS NULL
-                           AND trim(name)=?2 COLLATE NOCASE)",
+                           AND archived_at IS NULL AND trim(name)=?2 COLLATE NOCASE)",
             params![project, name],
             |row| row.get(0),
         )
@@ -375,7 +392,7 @@ pub fn set_text(
     let works = tx
         .execute(
             "UPDATE works SET updated_at=max(updated_at,?1)
-             WHERE id=?2 AND deleted_at IS NULL
+             WHERE id=?2 AND deleted_at IS NULL AND archived_at IS NULL
                AND EXISTS (SELECT 1 FROM projects WHERE id=works.project_id AND deleted_at IS NULL)",
             params![updated, work.id],
         )

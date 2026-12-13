@@ -6,7 +6,11 @@ import { ChapterDialog } from './ChapterDialog'
 import { defaultPreferences, limit, stamp, usePreferences } from './settings'
 import { Icon, Mark } from './Icons'
 import { CommandList, Dialog, Help, Menu, type Action } from './UI'
-import { Empty, Library, NewProject, NewWork } from './Library'
+import { Library, NewProject, NewWork } from './Library'
+import { WorkCenter } from './WorkCenter'
+import { BackupDialog } from './BackupDialog'
+import { UpgradeDialog } from './UpgradeDialog'
+import { ProjectCenter } from './projectCenter'
 import { Writing, saveLabels } from './Writing'
 import { EditorActivation } from './Desk'
 import { RecoveryDialog } from './RecoveryDialog'
@@ -26,6 +30,7 @@ function Studio() {
   const [reset, resetKey] = useState(0)
   const [activation, activate] = useState({ sequence: 0, find: false })
   const [overview, browse] = useState(false)
+  const [projectCenter, showProjectCenter] = useState(false)
   const [confirmLoss, askDiscard] = useState(false)
   const [chapterForm, setForm] = useState<{kind:ChapterDialogKind;id:string;offset:number}>()
   const [structure, setStructure] = useState<StructuralChange>()
@@ -34,7 +39,20 @@ function Studio() {
   const draft = project?.drafts?.[0]
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft
+  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter
+  function showWorkCenter() {
+    if (busy || modal || writer.composing.current || !project) return
+    void writer.enterOverview(() => { search(false); solo(false); browse(true) })
+  }
+  function openProjectCenter() {
+    if (!ready || busy || project) return
+    writer.clearError()
+    showProjectCenter(true)
+  }
+  function closeProjectCenter() {
+    writer.clearError()
+    showProjectCenter(false)
+  }
   function historyAction(intent:'toggle'|'name') {
     if (!work || busy || writer.composing.current ||
         (popup !== 'commands' && (modal || document.querySelector('dialog[open]')))) return
@@ -59,14 +77,14 @@ function Studio() {
     activate(last => ({ sequence: last.sequence + 1, find }))
   }
   useLayoutEffect(() => {
-    if (!work) return
+    if (!work || overview) return
     const frame = requestAnimationFrame(() => {
       const box = activation.find && document.querySelector<HTMLInputElement>('.find-bar input')
       if (box) { box.focus(); box.select() }
       else writer.field.current?.focus({preventScroll:true})
     })
     return () => cancelAnimationFrame(frame)
-  }, [activation, work?.documentId, chapter?.id, writer.field])
+  }, [activation, overview, work?.documentId, chapter?.id, writer.field])
   function open(kind:Popup) {
     if (busy || writer.composing.current) return
     writer.clearError()
@@ -128,17 +146,25 @@ function Studio() {
       browse(false); search(false); solo(false); askDiscard(false); setForm(undefined)
       showHistory(false); requestHistory(undefined); setStructure(undefined)
     }
+    if (project) showProjectCenter(false)
     document.title = (chapter ? chapter.title + ' · ' : '') + (work?.title ? work.title + ' · ' : '') + (project ? project.title + ' · ' : '') + 'vss'
   },[project?.id, work?.id, chapter?.title])
   useEffect(()=>{ if(!blockedExit) askDiscard(false) },[blockedExit])
 
   const file: Action[] = [
     {label:project?'新建作品':'新建项目',icon:project?'filePlus':'folderPlus',key:'Ctrl N',execute:create,disabled:!ready},
-    ...(!project ? [{label:'打开项目',icon:'folderOpen' as const, key:'Ctrl O',execute:()=>void writer.open(native.open), disabled:!ready}] : []),
+    ...(!project ? [
+      {label:'打开项目',icon:'folderOpen' as const,key:'Ctrl O',execute:()=>void writer.open(native.open),disabled:!ready},
+      {label:'本机项目中心',icon:'layers' as const,execute:openProjectCenter,disabled:!ready},
+    ] : []),
     ...(work ? [
       {label:'保存正文',icon:'save' as const,key:'Ctrl S',execute:()=>void writer.saveNow(), separate:true},
       {label:'创建命名版本',icon:'tag' as const,key:'Ctrl Alt S',execute:()=>historyAction('name')},
       {label:'另存本章副本',icon:'download' as const,key:'Ctrl Shift S',execute:()=>void writer.exportDraft()},
+    ] : []),
+    ...(project ? [
+      {label:'作品管理',icon:'layers' as const,execute:showWorkCenter},
+      {label:'项目备份与恢复',icon:'download' as const,execute:()=>void writer.prepareBackups()},
     ] : []),
     ...(project ? [{label:'关闭项目',icon:'folder' as const, separate:true, execute:leaveProject}] : []),
     {label:'退出 vss',icon:'close',key:'Alt F4',execute:()=>void native.requestExit().catch(e=>writer.fail(explain(e))),separate:true},
@@ -239,9 +265,11 @@ function Studio() {
       <Menu title="视图" commands={view} busy={!!busy}/>
       <Menu title="帮助" commands={help} busy={!!busy}/>
       {project && <nav aria-label="工作区">
-        <button aria-pressed={overview || !work} onClick={()=>{search(false);browse(true)}}><Icon name="layers" size={14}/>总览</button>
+        <button aria-pressed={overview || !work} onClick={showWorkCenter} disabled={!!busy}><Icon name="layers" size={14}/>总览</button>
         <button aria-pressed={!!work && !overview} onClick={()=>work?activateEditor():create()}><Icon name="pen" size={14}/>写作</button>
       </nav>}
+      {project && <button className="tool backup-entry" aria-label="项目备份" data-testid="open-backup"
+        title="项目备份与恢复" disabled={!!busy} onClick={()=>void writer.prepareBackups()}><Icon name="saved" size={15}/></button>}
       {work && <div className="version-actions">
         <button data-testid="open-history" title="版本历史　Ctrl+H" aria-pressed={historyVisible && !overview}
           onClick={()=>historyAction('toggle')} disabled={!!busy}><Icon name="history" size={15}/>版本历史</button>
@@ -259,13 +287,16 @@ function Studio() {
       <button className="tool" aria-label="操作与快捷键" title="操作与快捷键　F1" onClick={()=>open('help')}><Icon name="keyboard"/></button>
     </header>}
     <div className="stage" inert={!!busy}>
-      {!project ? <Library writer={writer} create={create} help={()=>open('help')}/> : !work ?
-        <Empty create={create} writer={writer}/> :
+      {!project && <Library writer={writer} create={create} help={()=>open('help')} openCenter={openProjectCenter}/>}
+      {project && (overview || !work) && <WorkCenter key={project.id} project={project} onOpen={visit}
+        onCreate={create} onChanged={() => { browse(true); return writer.reloadProject() }} onBackup={()=>void writer.prepareBackups()}/>}
+      {work && <div className="workspace-host" hidden={overview} inert={overview}>
         <EditorActivation.Provider value={activation.sequence}>
           <Writing chapterAction={chapterAction} visitChapter={visitChapter} moveChapter={moveChapter} writer={writer} prefs={prefs} set={set} create={create} focus={focus} blocked={modal||!!busy||find}
             history={{intent:historyIntent, handled:()=>requestHistory(undefined), reportVisible:showHistory}}
-            reset={reset} find={find} search={findInText} onFocus={focusWriting} choose={visit} overview={overview}/>
-        </EditorActivation.Provider>}
+            reset={reset} find={find} search={findInText} onFocus={focusWriting} choose={visit}/>
+        </EditorActivation.Provider>
+      </div>}
     </div>
     {error && !modal && <div role="alert" className="notice error">
       <Icon name="warning"/><span>{error}</span><button aria-label="关闭错误提示" onClick={writer.clearError}><Icon name="close"/></button>
@@ -286,9 +317,13 @@ function Studio() {
         <span role="status">{saveLabels[saving.status]}</span>
         {saving.status==='clean' && <time>{stamp(work.updatedAt)}</time>}
       </button>}
-      <span className="scope">vss　·　版本历史开发版</span>
+      <span className="scope">vss　·　项目管理与备份开发版</span>
     </footer>
 
+    {!project && projectCenter && !writer.upgrade && <ProjectCenter onClose={closeProjectCenter}
+      onOpen={id=>void writer.open(()=>native.recent(id))} opening={!!busy} openError={error}/>}
+    {writer.upgrade && <UpgradeDialog writer={writer} info={writer.upgrade}/>}
+    {project && writer.backups && <BackupDialog project={project} onClose={writer.closeBackups} closeNotice={writer.message}/>}
     {draft && recoveryWork && recoveryChapter && <RecoveryDialog draft={draft} work={recoveryWork}
       chapter={recoveryChapter} busy={!!busy} onResolve={writer.resolveDraft} onLater={leaveProject}/>}
     {structure && work && <Dialog title={(structure.redo?'重做':'撤销')+structure.name} busy={!!busy}
