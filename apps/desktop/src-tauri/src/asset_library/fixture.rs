@@ -67,9 +67,14 @@ impl Picker {
                         INVALID,
                     )?;
                     std::fs::create_dir_all(root.join("assets")).unwrap();
-                    let mut out = std::fs::File::create_new(root.join(&file.relative)).unwrap();
-                    out.write_all(image).unwrap();
-                    out.sync_all().unwrap();
+                    match std::fs::File::create_new(root.join(&file.relative)) {
+                        Ok(mut out) => {
+                            out.write_all(image).unwrap();
+                            out.sync_all().unwrap();
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                        Err(_) => return Err(UNAVAILABLE.into()),
+                    }
                 }
                 verify(root, file)
             })
