@@ -88,6 +88,9 @@ mod timelines;
 mod variants;
 mod work_relations;
 mod workspace_geometry;
+#[cfg(all(test, not(windows)))]
+#[path = "host/workspace_windows.rs"]
+mod workspace_windows;
 mod worldbook;
 mod writing_activity;
 
