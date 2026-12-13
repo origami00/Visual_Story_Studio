@@ -8,18 +8,18 @@ use std::io::{self, BufRead, Write};
 fn id() -> String {
     ids::new_id().unwrap()
 }
-struct Fixture {
-    root: tempfile::TempDir,
-    db: Connection,
-    project: String,
-    actor: String,
-    work: Work,
-    node: String,
-    asset: String,
-    version: String,
+pub(crate) struct Fixture {
+    pub(crate) root: tempfile::TempDir,
+    pub(crate) db: Connection,
+    pub(crate) project: String,
+    pub(crate) actor: String,
+    pub(crate) work: Work,
+    pub(crate) node: String,
+    pub(crate) asset: String,
+    pub(crate) version: String,
 }
 impl Fixture {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("boards.sqlite");
         let project = id();
@@ -86,7 +86,7 @@ impl Fixture {
             version,
         }
     }
-    fn reopen(&mut self) {
+    pub(crate) fn reopen(&mut self) {
         self.db = Connection::open_with_flags(
             self.root.path().join("boards.sqlite"),
             OpenFlags::SQLITE_OPEN_READ_WRITE,
@@ -97,6 +97,11 @@ impl Fixture {
                 "PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA recursive_triggers=ON",
             )
             .unwrap()
+    }
+    pub(crate) fn seed_board(&mut self) -> (String, String) {
+        let r = self.request();
+        self.save(&r).unwrap();
+        (r.board.id, r.board.cards[0].id.clone())
     }
     fn request(&self) -> Request {
         let card = |i: i32| Card {

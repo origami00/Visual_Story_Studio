@@ -44,6 +44,7 @@ mod project_tests;
 mod save;
 mod screenplay;
 mod screenplay_history;
+mod shots;
 mod snapshots;
 mod structure_undo;
 #[cfg(test)]
@@ -103,6 +104,8 @@ fn run() -> tauri::Result<()> {
         .invoke_handler(tauri::generate_handler![
             host::boards::read_visual_boards,
             host::boards::save_visual_board,
+            host::shots::read_shot_list,
+            host::shots::mutate_shot_list,
             host::asset_library::read_asset_library,
             host::asset_library::list_asset_recovery_candidates,
             host::asset_library::select_asset_recovery_candidate,

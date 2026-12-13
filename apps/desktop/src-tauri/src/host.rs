@@ -12,6 +12,7 @@ pub(crate) mod history;
 pub(crate) mod management;
 pub(crate) mod maps;
 pub(crate) mod presentations;
+pub(crate) mod shots;
 pub(crate) mod structure;
 pub(crate) mod timelines;
 pub(crate) mod worldbook;

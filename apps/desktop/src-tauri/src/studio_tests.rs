@@ -85,6 +85,7 @@ fn invoke(
         | "set_primary_variant"
         | "stage_checkpoint"
         | "save_document"
+        | "mutate_shot_list"
         | "save_visual_board"
         | "mutate_story_usage"
         | "mutate_character_arcs"
@@ -288,6 +289,8 @@ fn invoke(
             )?))
         }
         "read_character_arcs" => Ok(json!(crate::character_arcs::read(db, project, work_id)?)),
+        "read_shot_list" => Ok(json!(crate::shots::read(db, project, work_id)?)),
+        "mutate_shot_list" => Ok(json!(crate::shots::mutate(db, project, actor, decode!())?)),
         "read_visual_boards" => Ok(json!(crate::boards::read(db, project, work_id)?)),
         "save_visual_board" => Ok(json!(crate::boards::save(
             db,

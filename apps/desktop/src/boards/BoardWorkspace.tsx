@@ -27,6 +27,7 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
   const [confirm,setConfirm]=useState(false)
   const [closing,setClosing]=useState(false)
   const [moving,setMoving]=useState(false)
+  const [composing,setComposing]=useState(false)
   const [dragId,setDragId]=useState('')
   const lock=useRef(false)
   const mounted=useRef(false)
@@ -34,7 +35,7 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
   notify.current=onDirtyChange
   const {board}=draft
   const dirty=!same(draft.board,draft.baseline)
-  const guarded=dirty || !!retry || busy || moving
+  const guarded=dirty || composing || !!retry || busy || moving
   const locked=busy || !!retry || conflict || confirm
   const current=board?.cards.find(c=>c.id===selected)??board?.cards[0]
   const index=board && current?board.cards.indexOf(current):-1
@@ -72,7 +73,7 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
     change({...board,cards:[...board.cards,c]});setSelected(c.id)
   }
   async function commit() {
-    if(lock.current || !graph || !board || conflict || confirm || moving)return
+    if(lock.current || !graph || !board || conflict || confirm || moving || composing)return
     if(!retry && (!board.title.trim() || board.cards.some(c=>!c.display.title.trim()))) {
       setError('请填写板名和每张卡片的标题。');return
     }
@@ -110,7 +111,7 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
     finally{lock.current=false;if(mounted.current)setBusy(false)}
   }
   function close() {
-    if(busy || retry || moving)return
+    if(busy || composing || retry || moving)return
     if(dirty){setConfirm(true);return}
     onClose()
   }
@@ -126,7 +127,8 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
     if((e.target as Element).closest('input,textarea,select,[contenteditable=true]'))return
     if(k==='z' || k==='y'){e.preventDefault();travel(k==='z'&&!e.shiftKey)}
   }
-  return <section className="ev-shell bd-shell" aria-label="视觉故事板" onKeyDown={keys}>
+  return <section className="ev-shell bd-shell" aria-label="视觉故事板" onKeyDown={keys}
+    onCompositionStartCapture={()=>setComposing(true)} onCompositionEndCapture={()=>setComposing(false)}>
     <header className="ev-top"><span className="ev-app-icon"><Icon name="film" size={20}/></span><h2>视觉故事板</h2>
       <span className="ev-grow"/><span role="status" className="ev-status">{busy?'正在处理…':status || (dirty?'有未保存的更改':'')}</span>
       <button type="button" className="ev-icon-btn" aria-label="关闭视觉故事板" disabled={busy || !!retry || moving} onClick={close}><Icon name="close"/></button></header>
