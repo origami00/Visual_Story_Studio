@@ -66,6 +66,8 @@ fn run() -> tauri::Result<()> {
         .on_window_event(exit_guard::on_window_event)
         .invoke_handler(tauri::generate_handler![
             host::list_projects,
+            host::diagnostics::list_registered_projects,
+            host::diagnostics::diagnose_project,
             host::select_directory,
             host::release_directory,
             host::create_project,

@@ -74,6 +74,8 @@ impl Catalog {
             // The same backup ID cannot silently migrate to a different directory.
             if existing.directory.path != directory.path
                 || existing.directory.identity != directory.identity
+                || existing.report.manifest_sha256.is_some()
+                    && existing.report.manifest_sha256 != report.manifest_sha256
             {
                 return Err(INVALID.into());
             }
@@ -170,6 +172,12 @@ pub(super) fn load(profile: &Path, project_id: &str) -> Result<Catalog, String> 
             || !ids::valid_id(&entry.report.id)
             || !entry.directory.path.is_absolute()
             || entry.report.path != entry.directory.path
+            || entry.report.manifest_sha256.as_ref().is_some_and(|digest| {
+                digest.len() != 64
+                    || !digest
+                        .bytes()
+                        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            })
             || !ids_seen.insert(&entry.report.id)
         {
             return Err(INVALID.into());

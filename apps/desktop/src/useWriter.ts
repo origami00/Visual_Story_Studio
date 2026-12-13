@@ -5,6 +5,7 @@ import { applyEditorChange } from './lineEndings'
 import { explain, native, type UpgradeInfo, type Project, type ProjectSummary, type Work, type ChapterAction } from './native'
 
 import { lastChapter, lastWork, rememberChapter } from './readingPosition'
+import { recordProjectOpened } from './projectCenter/catalog'
 
 type Session = { project: Project; work: Work | null; chapterId: string; view: number; saver: Autosave | null }
 function active(s: Session) {
@@ -212,6 +213,10 @@ export function useWriter() {
       queuedExit.current = false
     }
   }
+  async function rememberOpened(id: string) {
+    try { await recordProjectOpened(id) }
+    catch (reason) { setError(explain(reason)) }
+  }
   function open(action:()=>Promise<Project | null>, after?:()=>void) {
     return run('正在打开项目', async () => {
       let next:Project|null
@@ -230,6 +235,7 @@ export function useWriter() {
       if (!next) return false
       const draft = next.drafts?.[0]
       choose(next, next.works.find(w => w.documentId === draft?.documentId) ?? lastWork(next), draft?.chapterId)
+      await rememberOpened(next.id)
       return true
     }, after)
   }
@@ -249,6 +255,7 @@ export function useWriter() {
         const draft = next.drafts?.[0]
         choose(next, next.works.find(w => w.documentId === draft?.documentId) ?? lastWork(next), draft?.chapterId)
         setMessage('项目已升级。原数据库备份位于 ' + result.backupPath)
+        await rememberOpened(next.id)
         return true
       } finally {
         offerUpgrade(undefined)

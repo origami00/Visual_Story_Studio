@@ -91,9 +91,9 @@ fn state(db: &Connection, ctx: &MigrationContext) -> Result<IntegrityReport> {
 /// Verify a pinned, separately opened backup using the same fixed lineage,
 /// shape, scope, FK and integrity checks as the live candidate. No database
 /// writes, activation or registration are performed.
-pub fn verify_snapshot(db:&Connection,ctx:&MigrationContext,expected:i64) -> Result<()> {
+pub fn verify_snapshot(db: &Connection, ctx: &MigrationContext, expected: i64) -> Result<()> {
     admit(ctx)?;
-    let report = state(db,ctx)?;
+    let report = state(db, ctx)?;
     if report.version != expected || !(4..=MAXIMUM_SCHEMA).contains(&expected) {
         return Err(invalid("bundle version differs from the checked database"));
     }
@@ -102,7 +102,9 @@ pub fn verify_snapshot(db:&Connection,ctx:&MigrationContext,expected:i64) -> Res
           "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=?1 AND migration_name=?2 AND checksum=?3 AND execution_state='applied')",
           rusqlite::params![migration.version,migration.name,migration.sha256],|r|r.get(0)
         ).code(ErrorCode::MigrationSchemaMismatch)?;
-        if !found { return Err(invalid("unexpected migration name or script identity")); }
+        if !found {
+            return Err(invalid("unexpected migration name or script identity"));
+        }
     }
     Ok(())
 }
@@ -131,13 +133,29 @@ pub fn migrate(
     ctx: &MigrationContext,
     revalidate: impl Fn() -> Result<()>,
 ) -> Result<MigrationReport> {
-    migrate_with_runner(&MigrationRunner::default(), ctx, revalidate)
+    migrate_with_runner(&MigrationRunner::default(), ctx, revalidate, None)
+}
+
+/// Explicitly apply only the version and database bytes presented at confirmation.
+pub fn migrate_confirmed(
+    ctx: &MigrationContext,
+    version: i64,
+    sha256: &str,
+    revalidate: impl Fn() -> Result<()>,
+) -> Result<MigrationReport> {
+    migrate_with_runner(
+        &MigrationRunner::default(),
+        ctx,
+        revalidate,
+        Some((version, sha256)),
+    )
 }
 
 fn migrate_with_runner(
     runner: &MigrationRunner,
     ctx: &MigrationContext,
     revalidate: impl Fn() -> Result<()>,
+    confirmed: Option<(i64, &str)>,
 ) -> Result<MigrationReport> {
     admit(ctx)?;
     revalidate()?;
@@ -147,22 +165,34 @@ fn migrate_with_runner(
         revalidate()?;
         clean_database(ctx)
     };
-    validate()?;
-    let db = connect(&project.database, true)?;
-    let source = state(&db, ctx)?;
-    #[cfg(feature = "desktop-development-006")]
-    if source.version < 6 {
-        refuse_implicit_template_binding(&db)?;
-    }
-    #[cfg(not(feature = "desktop-development-006"))]
-    let _ = source;
-    drop(db);
+    let check_source = |db: &Connection| {
+        let source = lineage::read_state_at(db, ctx, MAXIMUM_SCHEMA)?;
+        if !(4..=MAXIMUM_SCHEMA).contains(&source.version) {
+            return Err(invalid(
+                "desktop candidate source must already have the approved 004 lineage",
+            ));
+        }
+        if let Some((version, digest)) = confirmed
+            && (source.version != version || backup::digest_file(&project.database)? != digest)
+        {
+            return Err(MigrationError::new(
+                ErrorCode::DatabaseIdentityMismatch,
+                "database changed since the user reviewed the upgrade",
+            ));
+        }
+        #[cfg(feature = "desktop-development-006")]
+        if source.version < 6 {
+            refuse_implicit_template_binding(db)?;
+        }
+        Ok(())
+    };
     let report = runner.migrate_at(
         ctx,
         &project.root,
         &project.database,
         MAXIMUM_SCHEMA,
         validate,
+        Some(&check_source),
     )?;
     if let Err(mut error) = revalidate().and_then(|()| clean_database(ctx)) {
         error.code = ErrorCode::MigrationCommitUnknown;

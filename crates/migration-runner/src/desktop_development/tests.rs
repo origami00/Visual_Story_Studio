@@ -166,7 +166,7 @@ fn failed_005_rolls_back_and_retains_verified_004_backup() {
             Ok(())
         }),
     };
-    let error = migrate_with_runner(&runner, &fixture.ctx, || Ok(())).unwrap_err();
+    let error = migrate_with_runner(&runner, &fixture.ctx, || Ok(()), None).unwrap_err();
     assert_eq!(error.backup_version, Some(4));
     assert_eq!(error.last_confirmed_version, Some(4));
     assert!(error.backup.unwrap().backup_path.is_file());
@@ -212,4 +212,50 @@ fn foreign_identity_catalog_drift_and_unapproved_future_schema_fail_closed() {
         migrate(&fixture.ctx, || Ok(())).unwrap_err().code,
         ErrorCode::DatabaseIdentityMismatch
     );
+}
+
+#[test]
+fn a_same_schema_edit_after_backup_requires_a_new_confirmation() {
+    use std::cell::Cell;
+
+    let fixture = Fixture::new();
+    let digest = backup::digest_file(&fixture.ctx.database_path).unwrap();
+    let backups = fixture.ctx.project_root.join("backups/pre-migration");
+    let initial = fs::read_dir(&backups).unwrap().count();
+    let changed = Cell::new(false);
+    let error = migrate_confirmed(&fixture.ctx, 4, &digest, || {
+        if !changed.get() && fs::read_dir(&backups).unwrap().count() > initial {
+            fixture
+                .db()
+                .execute("UPDATE projects SET name='确认后更改'", [])
+                .unwrap();
+            changed.set(true);
+        }
+        Ok(())
+    })
+    .unwrap_err();
+    assert!(changed.get());
+    assert_eq!(error.code, ErrorCode::DatabaseIdentityMismatch);
+    assert_eq!(error.last_confirmed_version, Some(4));
+    let snapshot = error.backup.unwrap();
+    let original = connect(&snapshot.backup_path, true).unwrap();
+    assert_eq!(
+        original
+            .query_row("SELECT name FROM projects", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "原始项目"
+    );
+    assert_eq!(
+        fixture
+            .db()
+            .query_row("SELECT name FROM projects", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "确认后更改"
+    );
+    assert_eq!(verify(&fixture.ctx, || Ok(())).unwrap().version, 4);
+
+    let digest = backup::digest_file(&fixture.ctx.database_path).unwrap();
+    let report = migrate_confirmed(&fixture.ctx, 4, &digest, || Ok(())).unwrap();
+    assert_eq!(report.to_version, MAXIMUM_SCHEMA);
+    assert_ne!(report.backup.unwrap().backup_path, snapshot.backup_path);
 }

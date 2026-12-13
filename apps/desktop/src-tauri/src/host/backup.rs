@@ -25,6 +25,8 @@ pub struct Report {
     pub files: usize,
     pub bytes: u64,
     pub path: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest_sha256: Option<String>,
 }
 impl From<crate::project::backup::BackupReport> for Report {
     fn from(r: crate::project::backup::BackupReport) -> Self {
@@ -36,6 +38,7 @@ impl From<crate::project::backup::BackupReport> for Report {
             files: r.files,
             bytes: r.bytes,
             path: r.path,
+            manifest_sha256: Some(r.manifest_sha256),
         }
     }
 }
@@ -226,8 +229,12 @@ pub async fn backup_state(store: State<'_, Desktop>, project_id: String) -> Resu
                     .entries
                     .into_iter()
                     .map(|r| Entry {
+                        verification: if r.report.manifest_sha256.is_none() {
+                            Verification::Unchecked
+                        } else {
+                            r.verification
+                        },
                         report: r.report,
-                        verification: r.verification,
                     })
                     .collect(),
                 last_error: catalog.last_error,
@@ -425,8 +432,11 @@ pub async fn backup_verify(
                     .active(&project_id)?
                     .verify_backup_cancelled(&profile, &bundle, &flag)?
                     .into();
-                if report.id != backup_id {
-                    return Err("备份标识已变化，未使用其他备份替代。".into());
+                if report.id != backup_id
+                    || entry.report.manifest_sha256.is_some()
+                        && entry.report.manifest_sha256 != report.manifest_sha256
+                {
+                    return Err("备份标识或清单已变化，未使用其他备份替代。".into());
                 }
                 Ok(report)
             });
@@ -474,16 +484,17 @@ pub async fn backup_restore(
             let profile = s.profile.path().to_owned();
             s.active(&project_id)?;
             let catalog = storage::load(&profile, &project_id)?;
-            let bundle = catalog.entry(&backup_id)?.directory.open()?;
-            let verified = s
-                .active(&project_id)?
-                .verify_backup_cancelled(&profile, &bundle, &flag)?;
-            if verified.id != backup_id {
-                return Err("备份标识已变化，未恢复其他备份。".into());
-            }
-            // Restore preserves native binding. It never registers or opens a copy.
+            let entry = catalog.entry(&backup_id)?;
+            let digest = entry
+                .report
+                .manifest_sha256
+                .as_deref()
+                .ok_or("请先校验此备份，再恢复独立副本。")?;
+            let bundle = entry.directory.open()?;
+            // Restore verifies the exact manifest selected from the catalog
+            // and holds that manifest throughout the copy.
             s.active(&project_id)?
-                .restore_backup(&profile, &bundle, &destination, &flag)
+                .restore_backup(&profile, &bundle, &destination, digest, &flag)
                 .map(Report::from)
         })
         .await;

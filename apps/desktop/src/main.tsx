@@ -10,6 +10,7 @@ import { Library, NewProject, NewWork } from './Library'
 import { WorkCenter } from './WorkCenter'
 import { BackupDialog } from './BackupDialog'
 import { UpgradeDialog } from './UpgradeDialog'
+import { ProjectCenter } from './projectCenter'
 import { Writing, saveLabels } from './Writing'
 import { EditorActivation } from './Desk'
 import { RecoveryDialog } from './RecoveryDialog'
@@ -29,6 +30,7 @@ function Studio() {
   const [reset, resetKey] = useState(0)
   const [activation, activate] = useState({ sequence: 0, find: false })
   const [overview, browse] = useState(false)
+  const [projectCenter, showProjectCenter] = useState(false)
   const [confirmLoss, askDiscard] = useState(false)
   const [chapterForm, setForm] = useState<{kind:ChapterDialogKind;id:string;offset:number}>()
   const [structure, setStructure] = useState<StructuralChange>()
@@ -37,10 +39,19 @@ function Studio() {
   const draft = project?.drafts?.[0]
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade
+  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter
   function showWorkCenter() {
     if (busy || modal || writer.composing.current || !project) return
     void writer.enterOverview(() => { search(false); solo(false); browse(true) })
+  }
+  function openProjectCenter() {
+    if (!ready || busy || project) return
+    writer.clearError()
+    showProjectCenter(true)
+  }
+  function closeProjectCenter() {
+    writer.clearError()
+    showProjectCenter(false)
   }
   function historyAction(intent:'toggle'|'name') {
     if (!work || busy || writer.composing.current ||
@@ -135,13 +146,17 @@ function Studio() {
       browse(false); search(false); solo(false); askDiscard(false); setForm(undefined)
       showHistory(false); requestHistory(undefined); setStructure(undefined)
     }
+    if (project) showProjectCenter(false)
     document.title = (chapter ? chapter.title + ' · ' : '') + (work?.title ? work.title + ' · ' : '') + (project ? project.title + ' · ' : '') + 'vss'
   },[project?.id, work?.id, chapter?.title])
   useEffect(()=>{ if(!blockedExit) askDiscard(false) },[blockedExit])
 
   const file: Action[] = [
     {label:project?'新建作品':'新建项目',icon:project?'filePlus':'folderPlus',key:'Ctrl N',execute:create,disabled:!ready},
-    ...(!project ? [{label:'打开项目',icon:'folderOpen' as const, key:'Ctrl O',execute:()=>void writer.open(native.open), disabled:!ready}] : []),
+    ...(!project ? [
+      {label:'打开项目',icon:'folderOpen' as const,key:'Ctrl O',execute:()=>void writer.open(native.open),disabled:!ready},
+      {label:'本机项目中心',icon:'layers' as const,execute:openProjectCenter,disabled:!ready},
+    ] : []),
     ...(work ? [
       {label:'保存正文',icon:'save' as const,key:'Ctrl S',execute:()=>void writer.saveNow(), separate:true},
       {label:'创建命名版本',icon:'tag' as const,key:'Ctrl Alt S',execute:()=>historyAction('name')},
@@ -272,7 +287,7 @@ function Studio() {
       <button className="tool" aria-label="操作与快捷键" title="操作与快捷键　F1" onClick={()=>open('help')}><Icon name="keyboard"/></button>
     </header>}
     <div className="stage" inert={!!busy}>
-      {!project && <Library writer={writer} create={create} help={()=>open('help')}/>}
+      {!project && <Library writer={writer} create={create} help={()=>open('help')} openCenter={openProjectCenter}/>}
       {project && (overview || !work) && <WorkCenter key={project.id} project={project} onOpen={visit}
         onCreate={create} onChanged={writer.reloadProject} onBackup={()=>void writer.prepareBackups()}/>}
       {work && <div className="workspace-host" hidden={overview} inert={overview}>
@@ -305,6 +320,8 @@ function Studio() {
       <span className="scope">vss　·　项目管理与备份开发版</span>
     </footer>
 
+    {!project && projectCenter && !writer.upgrade && <ProjectCenter onClose={closeProjectCenter}
+      onOpen={id=>void writer.open(()=>native.recent(id))} opening={!!busy} openError={error}/>}
     {writer.upgrade && <UpgradeDialog writer={writer} info={writer.upgrade}/>}
     {project && writer.backups && <BackupDialog project={project} onClose={writer.closeBackups} closeNotice={writer.message}/>}
     {draft && recoveryWork && recoveryChapter && <RecoveryDialog draft={draft} work={recoveryWork}

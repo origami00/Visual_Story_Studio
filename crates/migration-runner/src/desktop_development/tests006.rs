@@ -12,7 +12,7 @@ fn failure_after_005_commit_retries_from_verified_005_with_a_distinct_backup() {
             Ok(())
         }),
     };
-    let error = migrate_with_runner(&runner, &fixture.ctx, || Ok(())).unwrap_err();
+    let error = migrate_with_runner(&runner, &fixture.ctx, || Ok(()), None).unwrap_err();
     assert_eq!(error.last_confirmed_version, Some(5));
     assert_eq!(error.backup_version, Some(4));
     let old = error.backup.unwrap();
@@ -45,7 +45,14 @@ fn candidate_backup_restore_matrix_preserves_004_005_006_and_stable_restore_ceil
     {
         let locked = paths::LockedProject::open(&fixture.ctx, false).unwrap();
         MigrationRunner::default()
-            .migrate_at(&fixture.ctx, &locked.root, &locked.database, 5, || Ok(()))
+            .migrate_at(
+                &fixture.ctx,
+                &locked.root,
+                &locked.database,
+                5,
+                || Ok(()),
+                None,
+            )
             .unwrap();
     }
     let before5 =

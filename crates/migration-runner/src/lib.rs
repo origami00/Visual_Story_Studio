@@ -9,7 +9,7 @@ mod scope;
 mod shape;
 
 // This opt-in route does not change stable product or managed-host admission.
-#[cfg(all(windows, feature = "desktop-development-d09"))]
+#[cfg(all(any(windows, test), feature = "desktop-development-d09"))]
 pub mod desktop_development;
 
 #[cfg(windows)]
@@ -25,6 +25,8 @@ pub use backup::{Backup, RestoreService};
 pub use lineage::{MIGRATIONS, Migration};
 pub use policy::{ProductCapability, product_preflight};
 pub use scope::{ScopeViolation, ScopeViolationKind};
+
+type SourceCheck<'a> = &'a dyn Fn(&Connection) -> Result<()>;
 
 #[cfg(test)]
 mod tests;
@@ -297,6 +299,7 @@ impl MigrationRunner {
             &project.database,
             ctx.schema_limit()?,
             || Ok(()),
+            None,
         )
     }
 
@@ -309,9 +312,14 @@ impl MigrationRunner {
         let ctx = project.context();
         ctx.validate_write()?;
         project.check_schema_capability(limit)?;
-        self.migrate_at(ctx, &ctx.project_root, &ctx.database_path, limit, || {
-            project.revalidate()
-        })
+        self.migrate_at(
+            ctx,
+            &ctx.project_root,
+            &ctx.database_path,
+            limit,
+            || project.revalidate(),
+            None,
+        )
     }
 
     fn migrate_at(
@@ -321,6 +329,7 @@ impl MigrationRunner {
         database: &Path,
         limit: i64,
         revalidate: impl Fn() -> Result<()>,
+        source_check: Option<SourceCheck<'_>>,
     ) -> Result<MigrationReport> {
         revalidate()?;
         let preflight = connect(database, true).and_then(|db| {
@@ -328,7 +337,9 @@ impl MigrationRunner {
             Ok((db, state))
         });
         let (db, state) = match preflight {
-            Err(error) if error.code == ErrorCode::DatabaseRecoveryRequired => {
+            Err(error)
+                if source_check.is_none() && error.code == ErrorCode::DatabaseRecoveryRequired =>
+            {
                 paths::check_recovery_header(database, ctx.expected_application_id)?;
                 // Reading through SQLite on a read-write handle lets SQLite
                 // roll back its hot journal while the same project lock is held.
@@ -340,6 +351,9 @@ impl MigrationRunner {
         };
         let plan = lineage::plan_at(state, limit)?;
         let integrity = checks::verify(&db, ctx, state.version)?;
+        if let Some(check) = source_check {
+            check(&db)?;
+        }
         let mut report = MigrationReport {
             from_version: plan.from_version,
             to_version: state.version,
@@ -351,16 +365,16 @@ impl MigrationRunner {
             return Ok(report);
         }
 
-        #[cfg(all(windows, feature = "desktop-development-006"))]
+        #[cfg(all(any(windows, test), feature = "desktop-development-006"))]
         let candidate = limit == lineage::WORK_METADATA_SCHEMA;
-        #[cfg(not(all(windows, feature = "desktop-development-006")))]
+        #[cfg(not(all(any(windows, test), feature = "desktop-development-006")))]
         let candidate = false;
         report.backup = Some(if candidate {
-            #[cfg(all(windows, feature = "desktop-development-006"))]
+            #[cfg(all(any(windows, test), feature = "desktop-development-006"))]
             {
                 backup::create_desktop(root, &db, ctx, state.version)?
             }
-            #[cfg(not(all(windows, feature = "desktop-development-006")))]
+            #[cfg(not(all(any(windows, test), feature = "desktop-development-006")))]
             {
                 unreachable!("desktop candidate is not enabled")
             }
@@ -397,7 +411,17 @@ impl MigrationRunner {
                         ))
                     }
                 });
-                let outcome = previous.and_then(|()| self.apply(&tx, ctx, migration));
+                let outcome = previous.and_then(|()| {
+                    if report.applied.is_empty()
+                        && let Some(check) = source_check
+                    {
+                        // BEGIN IMMEDIATE prevents another SQLite writer from
+                        // changing these bytes before the confirmed first step.
+                        revalidate()?;
+                        check(&tx)?;
+                    }
+                    self.apply(&tx, ctx, migration)
+                });
                 let integrity = match outcome {
                     Ok(integrity) => integrity,
                     Err(error) => {

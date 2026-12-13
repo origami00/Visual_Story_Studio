@@ -1,4 +1,5 @@
 pub(crate) mod backup;
+pub(crate) mod diagnostics;
 pub(crate) mod history;
 pub(crate) mod management;
 use std::{
@@ -219,7 +220,12 @@ pub async fn open_project(
 }
 
 #[tauri::command]
-pub async fn open_recent(store: State<'_, Desktop>, id: String) -> Result<ProjectView, String> {
+pub async fn open_recent(
+    window: Window,
+    store: State<'_, Desktop>,
+    id: String,
+) -> Result<ProjectView, String> {
+    owner(&window)?;
     store
         .run(move |s| {
             let binding = Binding::read(s.profile.path(), &id)?;

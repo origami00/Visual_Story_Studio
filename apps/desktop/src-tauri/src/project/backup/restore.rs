@@ -32,10 +32,10 @@ impl Project {
         profile: &Path,
         backup: &FolderGuard,
         destination: &FolderGuard,
+        expected_manifest: &str,
         flag: &AtomicBool,
     ) -> Result<BackupReport, String> {
         cancelled(flag)?;
-        self.verify_backup_cancelled(profile, backup, flag)?;
         destination.require_creation_access()?;
         if within(destination.path(), self.directory.path())?
             || within(destination.path(), backup.path())?
@@ -50,12 +50,14 @@ impl Project {
             .take(32 * 1024 * 1024 + 1)
             .read_to_end(&mut index_bytes)
             .map_err(|_| INVALID)?;
-        if index_bytes.len() > 32 * 1024 * 1024 {
-            return Err(INVALID.into());
+        if index_bytes.len() > 32 * 1024 * 1024
+            || format!("{:x}", Sha256::digest(&index_bytes)) != expected_manifest
+        {
+            return Err("备份清单内容已变化，未恢复副本。".into());
         }
         let index: Index = serde_json::from_slice(&index_bytes).map_err(|_| INVALID)?;
         let source_root = FolderGuard::open(&backup.path().join(PAYLOAD))?;
-        let source = inventory(&source_root, false)?;
+        let source = inventory(&source_root, false, flag)?;
         self.verify_backup_cancelled(profile, backup, flag)?;
         if source
             .files
@@ -101,7 +103,7 @@ impl Project {
         // Reject additions/removals made to either source tree during copying;
         // existing source bytes are pinned and cannot be replaced or written.
         self.verify_backup_cancelled(profile, backup, flag)?;
-        let actual = inventory(&payload, false)?;
+        let actual = inventory(&payload, false, flag)?;
         if actual
             .files
             .iter()
@@ -129,6 +131,9 @@ impl Project {
             .map_err(|_| RESTORE_FAILED)?;
         drop(completion);
         let mut report = self.verify_backup_cancelled(profile, &restored, flag)?;
+        if report.manifest_sha256 != expected_manifest {
+            return Err(RESTORE_FAILED.into());
+        }
         report.path = payload.path().to_owned();
         Ok(report)
     }
@@ -161,6 +166,7 @@ mod tests {
                 &fixture.profile,
                 &FolderGuard::open(&backup.path).unwrap(),
                 &fixture.destination(),
+                &backup.manifest_sha256,
                 &AtomicBool::new(false),
             )
             .unwrap();
@@ -198,6 +204,7 @@ mod tests {
                 &fixture.profile,
                 &backup_guard,
                 &fixture.destination(),
+                &backup.manifest_sha256,
                 &AtomicBool::new(false),
             )
             .unwrap();
@@ -240,10 +247,56 @@ mod tests {
                 &fixture.profile,
                 &backup_guard,
                 &fixture.destination(),
+                &backup.manifest_sha256,
                 &AtomicBool::new(false),
             )
             .unwrap();
         assert_ne!(restored.path, second.path);
+    }
+
+    #[test]
+    fn restore_refuses_a_different_manifest_even_with_the_same_id_and_lengths() {
+        let fixture = super::super::tests::Fixture::new();
+        let project = fixture.project();
+        fs::write(fixture.root.join("asset.bin"), b"original").unwrap();
+        let flag = AtomicBool::new(false);
+        let backup = project
+            .create_backup(&fixture.profile, &fixture.destination(), &flag)
+            .unwrap();
+        let index_path = backup.path.join(INDEX);
+        let mut index: Index = serde_json::from_slice(&fs::read(&index_path).unwrap()).unwrap();
+        let entry = index
+            .files
+            .iter_mut()
+            .find(|entry| entry.path == "asset.bin")
+            .unwrap();
+        fs::write(backup.path.join(PAYLOAD).join("asset.bin"), b"modified").unwrap();
+        entry.sha256 = format!("{:x}", Sha256::digest(b"modified"));
+        fs::write(&index_path, serde_json::to_vec_pretty(&index).unwrap()).unwrap();
+        let bundle = FolderGuard::open(&backup.path).unwrap();
+        let changed = project.verify_backup(&fixture.profile, &bundle).unwrap();
+        assert_eq!(
+            (changed.id, changed.files, changed.bytes),
+            (backup.id, backup.files, backup.bytes)
+        );
+        assert_ne!(changed.manifest_sha256, backup.manifest_sha256);
+        let before = fs::read_dir(&fixture.destination).unwrap().count();
+        assert!(
+            project
+                .restore_backup(
+                    &fixture.profile,
+                    &bundle,
+                    &fixture.destination(),
+                    &backup.manifest_sha256,
+                    &flag,
+                )
+                .is_err()
+        );
+        assert_eq!(fs::read_dir(&fixture.destination).unwrap().count(), before);
+        assert_eq!(
+            fs::read(fixture.root.join("asset.bin")).unwrap(),
+            b"original"
+        );
     }
 
     #[test]
@@ -265,13 +318,20 @@ mod tests {
                     &fixture.profile,
                     &guard,
                     &fixture.destination(),
+                    &backup.manifest_sha256,
                     &AtomicBool::new(true)
                 )
                 .is_err()
         );
         assert!(
             project
-                .restore_backup(&fixture.profile, &guard, &guard, &AtomicBool::new(false))
+                .restore_backup(
+                    &fixture.profile,
+                    &guard,
+                    &guard,
+                    &backup.manifest_sha256,
+                    &AtomicBool::new(false)
+                )
                 .is_err()
         );
         assert!(
@@ -280,6 +340,7 @@ mod tests {
                     &fixture.profile,
                     &guard,
                     &FolderGuard::open(&fixture.root).unwrap(),
+                    &backup.manifest_sha256,
                     &AtomicBool::new(false)
                 )
                 .is_err()
@@ -291,6 +352,7 @@ mod tests {
                     &fixture.profile,
                     &guard,
                     &fixture.destination(),
+                    &backup.manifest_sha256,
                     &AtomicBool::new(false)
                 )
                 .is_err()
