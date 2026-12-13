@@ -14,6 +14,7 @@ import { chapterCount, stamp, type Preferences } from './settings'
 import { ChapterList } from './ChapterList'
 import './chapter-writing.css'
 import type { Writer } from './useWriter'
+import { resumePosition,type ReadingTransfer } from './workspaceWindows/transfer'
 import { windowsApi, type Spec } from './workspaceWindows/api'
 
 export const saveLabels = { clean: '已保存', dirty: '未保存', saving: '保存中', error: '保存失败' }
@@ -82,7 +83,9 @@ function Stats({writer, prefs, set, prose, setProse}: Pick<Props,'writer'|'prefs
     <button className="subtle export" onClick={()=>void writer.exportDraft()}><Icon name="download" size={15}/>另存本章副本</button>
   </div>
 }
-function Reference({projectId, works, initial, style}: {projectId:string;works:Work[];initial:string;style:ProsePreferences}) {
+function Reference({projectId, works, initial, style, transfer}: {
+  projectId:string;works:Work[];initial:string;style:ProsePreferences;transfer:(work:Work)=>ReadingTransfer
+}) {
   const [selected, select] = useState(initial)
   const item = works.find(w => w.documentId === selected) ?? works.find(w=>w.chapters.some(c=>c.id===initial)) ?? works[0]
   const chapter = item.chapters.find(c=>c.id===initial && !c.archived) ?? item.chapters.find(c=>!c.archived)
@@ -90,7 +93,7 @@ function Reference({projectId, works, initial, style}: {projectId:string;works:W
     <select aria-label="对照作品" value={item.documentId} onChange={e=>select(e.target.value)}>
       {works.map(w=><option key={w.documentId} value={w.documentId}>{w.title}</option>)}
     </select>
-    <ContinuousReader key={item.documentId} projectId={projectId} work={item} currentId={chapter?.id ?? ''} style={style} slot="reference"/>
+    <ContinuousReader key={item.documentId} projectId={projectId} work={item} currentId={chapter?.id ?? ''} style={style} slot="reference" onTransfer={transfer(item)}/>
   </div>
 }
 export function Writing(props:Props) {
@@ -120,7 +123,21 @@ export function Writing(props:Props) {
     })
     if (!restored) throw new Error(reason ? explain(reason) : '无法切换辅助窗口。请确认正文已保存后重试。')
   }
-  function render(kind:Pane, id:string, tools:boolean, openName = 0) {
+  function transfer(item:Work,retire?:()=>boolean):ReadingTransfer {
+    return async(mark,move)=>{
+      if(writer.busy||writer.composing.current||blocked||(move&&!retire))return
+      const source=item.chapters.find(c=>c.id===mark.id&&!c.archived)
+      if(!source){writer.fail('对照章节已变化，请重新选择。');return}
+      const target={workId:item.id,documentId:item.documentId,chapterId:source.id}
+      const opened=await writer.openAuxiliary(async()=>{
+        const resume=await resumePosition(target,source.text,mark)
+        await windowsApi.open(project.id,[{role:'reference',target}],false,prefs.light,resume)
+      })
+      if(!opened)return
+      if(move&&!retire?.())writer.notice('已另开此章。布局已改变，当前区域保持不变。')
+    }
+  }
+  function render(kind:Pane, id:string, tools:boolean, openName = 0,retireReference?:()=>boolean) {
     if (tools) {
       if (kind==='tree') return <button className="tool" title="新建作品   Ctrl+N" aria-label="添加作品" onClick={create}><Icon name="plus"/></button>
       if (kind==='properties') return <button className="tool" title="切换主题" aria-label="切换主题" onClick={()=>set({light:!prefs.light})}>
@@ -155,13 +172,13 @@ export function Writing(props:Props) {
       disabled={!!writer.busy} modified={writer.saving.status!=='clean'} onSelect={props.visitChapter}
       onAction={props.chapterAction} onMove={props.moveChapter} onSwitchWork={choose} onNewWork={create}/>
     if (kind==='properties') return <Stats writer={writer} prefs={prefs} set={set} prose={prose} setProse={setProse}/>
-    if (kind==='preview') return <LinkedPane key={id} pane={id} linked={linkedViews.linked.has(id)} session={linkedViews.session} source={linkedViews.source} workTitle={work.title} title={chapter.title} fontSize={prefs.font} style={prose} findBar={find&&linkedViews.activePane===id?<FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>:undefined}><Reference projectId={project.id} works={project.works} initial={chapter.id} style={prose}/></LinkedPane>
+    if (kind==='preview') return <LinkedPane key={id} pane={id} linked={linkedViews.linked.has(id)} session={linkedViews.session} source={linkedViews.source} workTitle={work.title} title={chapter.title} fontSize={prefs.font} style={prose} findBar={find&&linkedViews.activePane===id?<FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>:undefined}><Reference projectId={project.id} works={project.works} initial={chapter.id} style={prose} transfer={item=>transfer(item,retireReference)}/></LinkedPane>
     if (kind==='history') return <HistoryPane projectId={project.id} works={project.works}
       work={work} chapter={chapter} text={chapter.text} busy={!!writer.busy}
       refresh={writer.historyRefresh} openName={openName} onName={writer.nameVersion}
       onRestore={writer.restoreVersion} onStar={writer.starVersion} onDialog={writer.markHistoryDialog}/>
     return <div className="paper pane-fill prose-styled" style={proseVariables(prose)}>
-      {reading && <ContinuousReader projectId={project.id} work={work} currentId={chapter.id} style={prose}/>}
+      {reading && <ContinuousReader projectId={project.id} work={work} currentId={chapter.id} style={prose} onTransfer={transfer(work)}/>}
       <div className="writing-manuscript pane-fill" hidden={reading}>
       {find && linkedViews.activePane==='script' && <FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>}
       <div className="manuscript-head">
