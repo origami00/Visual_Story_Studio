@@ -1,0 +1,52 @@
+import { expect, it } from 'vitest'
+import { fromNativeStructure, toNativeSceneAction } from './native'
+import { clueCommand, validateClues } from './clues'
+import { editScene } from './draft'
+import type { StructureView } from '../structure/structureApi'
+
+function fixture():StructureView {
+  const node=(id:string,order:number)=>({id,order,parentId:null,levelId:'scene',archived:false,archiveRootId:null,revision:2,
+    title:id,summary:'摘要',notes:'保持原备注',attributes:{'原属性':'保留'},primaryVariantId:null})
+  return {workId:'w',revision:8,documentId:'doc',documentRevision:3,selectedId:null,templateId:'t',sceneAvailable:true,
+    templates:[{id:'t',name:'场景',version:1,description:'',levels:[{id:'scene',index:1,name:'场',kind:'terminal',allowChildren:false}]}],
+    nodes:[{...node('source',0),status:'planned',scene:{schema:'vss.scene.v1',goal:'找到钥匙',conflict:'门锁',outcome:'',time:'黄昏',place:'港口',progress:35,
+      clues:[{id:'clue-a',text:'一张照片',targetId:'target'},{id:'clue-b',text:'另一张照片',targetId:'target'}]}},
+      {...node('target',1),archived:true,archiveRootId:'target'},node('active',1)],
+    links:[{id:'link',nodeId:'source',documentId:'doc',chapterId:'chapter',variantId:'variant',chapterTitle:'第一章',chapterArchived:false}],history:[]}
+}
+
+it('projects native scene details and existing links without rewriting generic notes or attributes',()=>{
+  const view=fixture()
+  const board=fromNativeStructure('p',view,'scene','作品')
+  expect(board.structureOnly).toBeUndefined()
+  expect(board.nodes.find(n=>n.id==='source')).toMatchObject({status:'planned',goal:'找到钥匙',progress:35,documentIds:['doc']})
+  expect(board.documents[0].id).toBe('doc')
+  expect(board.readOnlyReferences).toEqual(['character','event','document'])
+  expect(board.archivedScenes?.[0]).toEqual({id:'target',title:'target',revision:2})
+  expect(()=>validateClues(board)).not.toThrow()
+  const node=board.nodes.find(n=>n.id==='source')!
+  const edit=editScene(board,node.id,{...node,summary:'场景保存\r\n𠮷'})
+  expect(toNativeSceneAction('p',view,'scene',edit)).toEqual({kind:'scene',sceneLevelId:'scene',change:{kind:'edit',nodeId:'source',revision:2,fields:edit.fields}})
+  expect(view.nodes[0].notes).toBe('保持原备注')
+  expect(view.nodes[0].attributes).toEqual({'原属性':'保留'})
+})
+
+it('can reopen exactly one clue whose payoff scene is archived, with its actual node revision',()=>{
+  const view=fixture()
+  const board=fromNativeStructure('p',view,'scene','作品')
+  const command=clueCommand(board,{kind:'reopenClue',clueId:'clue-a'})
+  expect(command).toMatchObject({kind:'reopenClue',clueId:'clue-a',nodeId:'source',targetId:'target',targetRevision:2})
+  expect(toNativeSceneAction('p',view,'scene',command)).toMatchObject({kind:'scene',change:{clueId:'clue-a'}})
+  expect(board.clues).toHaveLength(2)
+  expect(()=>clueCommand(board,{kind:'resolveClue',clueId:'clue-a',targetId:'target'})).toThrow()
+})
+
+it('preserves a structure-only board before migration and rejects stale or foreign write credentials',()=>{
+  const view=fixture()
+  const board=fromNativeStructure('p',view,'scene','作品')
+  const command=clueCommand(board,{kind:'addClue',nodeId:'source',text:'另一条线索'})
+  expect(fromNativeStructure('p',{...view,sceneAvailable:false},'scene','作品').structureOnly).toBe(true)
+  expect(()=>toNativeSceneAction('foreign',view,'scene',command)).toThrow()
+  expect(()=>toNativeSceneAction('p',{...view,revision:9},'scene',command)).toThrow()
+  expect(()=>toNativeSceneAction('p',{...view,sceneAvailable:false},'scene',command)).toThrow()
+})

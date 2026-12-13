@@ -6,10 +6,14 @@ export function validClueText(text: string) {
 
 function sceneIndex(board: SceneBoardData) {
   const nodes = new Map(board.nodes.map(node => [node.id, node]))
+  const archived = new Map(board.archivedScenes?.map(node=>[node.id,node]))
   if (nodes.size !== board.nodes.length ||
+      archived.size !== (board.archivedScenes?.length??0) || [...archived].some(([id,n])=>nodes.has(id)||!id.trim()||!n.title.trim()||!Number.isSafeInteger(n.revision)||n.revision<1) ||
       ![board.projectId, board.workId, board.templateId, board.snapshot].every(id => typeof id === 'string' && id.trim()))
     throw new Error('场景标识重复或线索所属的快照不完整。')
-  return (id: string): SceneNode => {
+  return (id: string, allowArchived=false): Pick<SceneNode,'id'|'revision'> => {
+    const old=allowArchived&&archived.get(id)
+    if (old) return old
     const node = nodes.get(id)
     if (!node?.isScene || typeof id !== 'string' || !id.trim() ||
         !Number.isSafeInteger(node.revision) || node.revision < 1 ||
@@ -31,7 +35,7 @@ function checkedScenes(board: SceneBoardData) {
     ids.add(clue.id)
     scene(clue.sourceId)
     if (clue.targetId === clue.sourceId) throw new Error('伏笔与回收不能在同一场。')
-    if (clue.targetId !== null) scene(clue.targetId)
+    if (clue.targetId !== null) scene(clue.targetId,true)
   }
   return scene
 }
@@ -66,6 +70,6 @@ export function clueCommand(board: SceneBoardData, request: ClueRequest): ClueCh
   if (targetId === node.id) throw new Error('伏笔与回收不能在同一场。')
   return {
     ...scope, kind: request.kind, nodeId: node.id, revision: node.revision,
-    clueId: clue.id, targetId, targetRevision: scene(targetId).revision,
+    clueId: clue.id, targetId, targetRevision: scene(targetId,request.kind==='reopenClue').revision,
   }
 }

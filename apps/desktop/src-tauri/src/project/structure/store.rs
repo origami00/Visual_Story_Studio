@@ -10,11 +10,26 @@ fn rank(value: usize) -> Result<i64, String> {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct Metadata {
     schema: String,
     attributes: BTreeMap<String, String>,
     archive_root_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scene: Option<scenes::Details>,
+    #[serde(flatten)]
+    extensions: BTreeMap<String, Value>,
+}
+
+pub(super) fn metadata(node: &Node) -> Result<String, String> {
+    serde_json::to_string(&Metadata {
+        schema: NODE_SCHEMA.into(),
+        attributes: node.data.attributes.clone(),
+        archive_root_id: node.archive_root_id.clone(),
+        scene: node.scene.clone(),
+        extensions: node.metadata_extensions.clone(),
+    })
+    .map_err(|_| INVALID.into())
 }
 
 fn templates(db: &Connection, project: &str) -> Result<Vec<Template>, String> {
@@ -59,7 +74,7 @@ fn nodes(db: &Connection, work: &Work, template: &Option<String>) -> Result<Vec<
         "SELECT n.id,n.level_id,n.parent_id,n.title,coalesce(n.summary,''),coalesce(n.description,''),
                 n.sort_order,n.deleted_at IS NOT NULL,n.revision,n.metadata_json,v.id,
                 (n.template_id IS ?2 AND (v.id IS NULL OR
-                  (v.variant_type='novel' AND v.editor_type='novel' AND v.status='draft'))) IS TRUE
+                  (v.variant_type='novel' AND v.editor_type='novel' AND v.status='draft'))) IS TRUE,n.status
          FROM story_nodes n LEFT JOIN content_variants v ON v.node_id=n.id
             AND v.is_primary=1 AND v.deleted_at IS NULL
          WHERE n.work_id=?1 ORDER BY n.parent_id,n.sort_order,n.id"
@@ -76,6 +91,8 @@ fn nodes(db: &Connection, work: &Work, template: &Option<String>) -> Result<Vec<
                 schema: NODE_SCHEMA.into(),
                 attributes: BTreeMap::new(),
                 archive_root_id: None,
+                scene: None,
+                extensions: BTreeMap::new(),
             }
         } else {
             serde_json::from_str(&raw).map_err(|_| INVALID)?
@@ -92,6 +109,9 @@ fn nodes(db: &Connection, work: &Work, template: &Option<String>) -> Result<Vec<
             revision: row.get(8).map_err(sql)?,
             archive_root_id: meta.archive_root_id,
             primary_variant_id: row.get(10).map_err(sql)?,
+            status: row.get(12).map_err(sql)?,
+            scene: meta.scene,
+            metadata_extensions: meta.extensions,
             data: NodeData {
                 title: row.get(3).map_err(sql)?,
                 summary: row.get(4).map_err(sql)?,
@@ -119,6 +139,7 @@ pub(super) fn view(db: &Connection, project: &str, work: &Work) -> Result<Struct
         .optional()
         .map_err(sql)?
         .ok_or(TARGET)?;
+    let scene_available = scenes::available(db)?;
     let view = StructureView {
         work_id: work.id.clone(),
         revision,
@@ -130,6 +151,12 @@ pub(super) fn view(db: &Connection, project: &str, work: &Work) -> Result<Struct
         links: links::read(db, project, work)?,
         history: vec![],
         selected_id: None,
+        scene_available,
+        relations: if scene_available {
+            scenes::relations(db, &work.id)?
+        } else {
+            vec![]
+        },
     };
     tree::validate(&view)?;
     Ok(view)
@@ -212,14 +239,12 @@ fn persist_nodes(
     changes.sort_unstable();
     for (_, i) in changes {
         let node = &nodes[i];
-        let metadata = json!({"schema":NODE_SCHEMA,"attributes":node.data.attributes,
-                             "archiveRootId":node.archive_root_id})
-        .to_string();
+        let metadata = metadata(node)?;
         if let Some(old) = view.nodes.get(i) {
             one(tx.execute(
                 "UPDATE story_nodes SET title=?1,summary=?2,description=?3,sort_order=?4,
                     parent_id=?5,metadata_json=?6,updated_at=max(updated_at,?7),deleted_at=?8,
-                    revision=revision+1
+                    revision=revision+1,status=?15
                  WHERE id=?9 AND work_id=?10 AND template_id=?11 AND level_id=?12
                    AND revision=?13 AND (deleted_at IS NOT NULL)=?14",
                 params![
@@ -236,14 +261,15 @@ fn persist_nodes(
                     template.id,
                     node.level_id,
                     old.revision,
-                    old.archived
+                    old.archived,
+                    node.status
                 ],
             ))?;
         } else {
             one(tx.execute(
                 "INSERT INTO story_nodes(id,work_id,template_id,level_id,parent_id,title,summary,
-                    description,sort_order,metadata_json,created_at,updated_at)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11)",
+                    description,sort_order,metadata_json,created_at,updated_at,status)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11,?12)",
                 params![
                     node.id,
                     view.work_id,
@@ -255,7 +281,8 @@ fn persist_nodes(
                     node.data.notes,
                     rank(node.order)?,
                     metadata,
-                    now
+                    now,
+                    node.status
                 ],
             ))?;
         }
@@ -274,6 +301,10 @@ pub(super) fn apply(
     let mut template = view.template_id.clone();
     let mut planned_nodes = None;
     let selected = match action {
+        Action::Scene {
+            scene_level_id,
+            change,
+        } => Some(scenes::apply(tx, work, view, scene_level_id, change, now)?),
         Action::CreateTemplate { .. } | Action::SelectTemplate { .. } if !view.nodes.is_empty() => {
             return Err("作品已有节点，不能直接改用其他层级模板。".into());
         }

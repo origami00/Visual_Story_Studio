@@ -92,7 +92,8 @@ export function SceneInspector({ board, node, draft, onChange, onSave, onDiscard
       {multiline('outcome', '结果')}
       {links.map(([kind, key, label]) =>
         <References key={kind} kind={kind} label={label} choices={choices[kind]} selected={draft[key]}
-          disabled={disabled} onJump={onJump} change={ids => onChange({ ...draft, [key]: ids })}/>)}
+          disabled={disabled || !!board.readOnlyReferences?.includes(kind)} onJump={onJump} change={ids => onChange({ ...draft, [key]: ids })}/>)}
+      {board.readOnlyReferences?.includes('document') && <p className="sci-problem">章节关联可从骨架的“关联正文”管理；人物和事件目录待接入。</p>}
     </div>
     {problem && <p className="sci-problem" id={hint} role="alert">{problem}</p>}
     <div className="sci-actions">

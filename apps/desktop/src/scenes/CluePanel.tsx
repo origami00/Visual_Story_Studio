@@ -21,6 +21,7 @@ export function CluePanel({ board, scenes, node, text, onTextChange, onSelect, o
   const composing = useRef(false)
   const labels = useMemo(() => new Map(scenes.map((scene, index) =>
     [scene.id, `第 ${index + 1} 场 · ${scene.title}`])), [scenes])
+  const archived=useMemo(()=>new Map(board.archivedScenes?.map(scene=>[scene.id,scene.title+'（已归档）'])),[board.archivedScenes])
   const open = useMemo(() => board.clues.filter(clue => clue.targetId === null), [board.clues])
   const rows = all ? board.clues : open
   const selection = choice?.snapshot === board.snapshot ? choice : undefined
@@ -36,8 +37,9 @@ export function CluePanel({ board, scenes, node, text, onTextChange, onSelect, o
   }
 
   function jump(id: string, action: string) {
-    return <button type="button" disabled={locked} onClick={() => onSelect(id)}
-      title={labels.get(id)} aria-label={`${action} · ${labels.get(id)}`}>{labels.get(id)}</button>
+    const label=labels.get(id)??archived.get(id)
+    return <button type="button" disabled={locked || archived.has(id)} onClick={() => onSelect(id)}
+      title={label} aria-label={`${action} · ${label}`}>{label}</button>
   }
 
   return <section className="sc-clues" aria-label="线索与伏笔">

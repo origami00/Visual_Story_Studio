@@ -54,13 +54,20 @@ fn seal(view: &StructureView) -> Result<String, String> {
             )
         })
         .collect();
-    let raw = serde_jcs::to_vec(&(
+    let base = (
         &view.work_id,
         &view.document_id,
         template,
         &view.nodes,
         links,
-    ))
+    );
+    // Keep pre-scene snapshots verifiable. Relationships become part of the
+    // aggregate seal as soon as this work has any relationship history.
+    let raw = if view.relations.is_empty() {
+        serde_jcs::to_vec(&base)
+    } else {
+        serde_jcs::to_vec(&(base, &view.relations))
+    }
     .map_err(|_| HISTORY)?;
     Ok(digest(&raw))
 }

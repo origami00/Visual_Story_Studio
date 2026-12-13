@@ -5,7 +5,8 @@ import { StructureForm } from './StructureForm'
 import { StructureHistory } from './StructureHistory'
 import { structures, type Action, type StoryNode, type StructureView } from './structureApi'
 import { arrange, matchRows } from './tree'
-import { SceneBoard, fromStructure, toStructureMove } from '../scenes'
+import { SceneBoard } from '../scenes'
+import { fromNativeStructure, toNativeSceneAction } from '../scenes/native'
 import './structure.css'
 
 interface Props {
@@ -61,7 +62,7 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter }: Props) 
   const rootLevel = template?.levels.find(l => l.index === 1)
   const links = view?.links.filter(l => l.nodeId === selected?.id) ?? []
   const sceneBoard = useMemo(() => view && sceneLevel && template?.levels.some(l => l.id === sceneLevel)
-    ? fromStructure(project.id,view,sceneLevel) : undefined, [project.id,view,sceneLevel,template])
+    ? fromNativeStructure(project.id,view,sceneLevel,work.title) : undefined, [project.id,view,sceneLevel,template,work.title])
 
   useLayoutEffect(() => {
     alive.current = true
@@ -205,9 +206,7 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter }: Props) 
           {template?.levels.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select></label></div>
         {sceneBoard ? <SceneBoard data={sceneBoard} onProtectedChange={protectScene} onCommit={async command => {
-          if (command.kind !== 'move') throw new Error('请从骨架编辑节点详情。')
-          const translated = toStructureMove(project.id,view,sceneLevel,command)
-          await commit(translated.action)
+          await commit(toNativeSceneAction(project.id,view,sceneLevel,command))
         }} onChapter={link => {
           if (link.documentId === work.documentId && !link.chapterArchived &&
             work.chapters.some(ch => ch.id === link.chapterId && !ch.archived)) onOpenChapter(work.id,link.chapterId)

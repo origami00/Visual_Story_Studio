@@ -4,6 +4,7 @@
 mod core_tests;
 mod history;
 mod links;
+mod scenes;
 mod store;
 #[cfg(all(test, windows))]
 mod tests;
@@ -66,6 +67,15 @@ struct Node {
     archive_root_id: Option<String>,
     revision: i64,
     primary_variant_id: Option<String>,
+    #[serde(
+        default = "scenes::draft_status",
+        skip_serializing_if = "scenes::is_draft"
+    )]
+    status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scene: Option<scenes::Details>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    metadata_extensions: BTreeMap<String, Value>,
     #[serde(flatten)]
     data: NodeData,
 }
@@ -105,6 +115,10 @@ pub(crate) struct StructureView {
     links: Vec<Link>,
     history: Vec<Entry>,
     selected_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    scene_available: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    relations: Vec<scenes::Relation>,
 }
 
 impl StructureView {
@@ -133,6 +147,10 @@ pub(crate) struct StructureRequest {
     deny_unknown_fields
 )]
 enum Action {
+    Scene {
+        scene_level_id: String,
+        change: scenes::Change,
+    },
     CreateTemplate {
         name: String,
         description: String,
@@ -182,6 +200,7 @@ enum Action {
 impl Action {
     fn name(&self) -> &'static str {
         match self {
+            Self::Scene { change, .. } => change.name(),
             Self::CreateTemplate { .. } => "创建层级模板",
             Self::SelectTemplate { .. } => "选择层级模板",
             Self::Create { .. } => "新建节点",
@@ -215,6 +234,13 @@ pub(crate) fn validate_links(db: &Connection, project: &str, work: &Work) -> Res
 fn current(db: &Connection, project: &str, work_id: &str) -> Result<(Work, StructureView), String> {
     if !ids::valid_id(work_id) {
         return Err(TARGET.into());
+    }
+    let ready:bool=db.query_row("SELECT count(*)=3 FROM pragma_table_info('works') WHERE name IN ('structure_template_id','archived_at','revision')",[],|r|r.get(0)).map_err(sql)?;
+    if !ready {
+        return Err(
+            "此项目尚未启用故事骨架格式，请先通过项目升级流程完成升级。独立正文仍可继续写作。"
+                .into(),
+        );
     }
     let document: String = db
         .query_row(

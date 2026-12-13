@@ -62,6 +62,8 @@ export interface ChapterLink {
 }
 
 export interface SceneBoardData extends SceneScope {
+  readOnlyReferences?:readonly ReferenceKind[]
+  archivedScenes?:readonly {id:string;title:string;revision:number}[]
   /** StructureView does not carry scene metadata. Never expose placeholders as author data. */
   structureOnly?: true
   chapterLinks?: readonly ChapterLink[]

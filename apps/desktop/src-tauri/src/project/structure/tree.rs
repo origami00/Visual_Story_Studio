@@ -159,7 +159,7 @@ pub(super) fn validate(view: &StructureView) -> Result<(), String> {
             return Err(INVALID.into());
         }
     }
-    Ok(())
+    super::scenes::validate(view)
 }
 
 fn position(nodes: &[Node], id: &str, archived: bool) -> Result<usize, String> {
@@ -266,6 +266,9 @@ pub(super) fn edit(view: &StructureView, action: &Action) -> Result<(Vec<Node>, 
                 archive_root_id: None,
                 revision: 1,
                 primary_variant_id: None,
+                status: super::scenes::draft_status(),
+                scene: None,
+                metadata_extensions: Default::default(),
                 data: data(input)?,
             });
             id
@@ -317,6 +320,9 @@ pub(super) fn edit(view: &StructureView, action: &Action) -> Result<(Vec<Node>, 
                 copy.id = ids::new_id()?;
                 copy.revision = 1;
                 copy.primary_variant_id = None;
+                if let Some(scene) = &mut copy.scene {
+                    scene.clues.clear();
+                }
                 copied.insert(nodes[from].id.clone(), copy.id.clone());
                 nodes.push(copy);
             }
