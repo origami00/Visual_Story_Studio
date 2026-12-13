@@ -159,3 +159,17 @@ CREATE TRIGGER trg_curve_preserve_node_scope BEFORE UPDATE OF parent_id,work_id,
           OR (d.template_id IS NOT NULL AND NEW.template_id<>d.template_id))
     ) THEN RAISE(ABORT,'remove curve samples before changing node ownership or parent') END;
 END;
+
+-- Lifecycle operations must handle their owned samples before hiding the
+-- owning definition/series. Preserve history rather than creating an unreadable
+-- live projection with visible points and an invisible owner.
+CREATE TRIGGER trg_curve_definition_archive_guard BEFORE UPDATE OF deleted_at ON curve_definitions
+WHEN NEW.deleted_at IS NOT NULL AND EXISTS(SELECT 1 FROM curve_series WHERE curve_definition_id=OLD.id AND deleted_at IS NULL)
+BEGIN SELECT RAISE(ABORT,'curve definition still has active series'); END;
+CREATE TRIGGER trg_curve_series_archive_guard BEFORE UPDATE OF deleted_at ON curve_series
+WHEN NEW.deleted_at IS NOT NULL AND EXISTS(SELECT 1 FROM curve_points WHERE series_id=OLD.id)
+BEGIN SELECT RAISE(ABORT,'remove curve samples before archiving their series'); END;
+CREATE TRIGGER trg_curve_template_scope_guard BEFORE UPDATE OF project_id,deleted_at ON structure_templates
+WHEN EXISTS(SELECT 1 FROM curve_definitions d WHERE d.template_id=OLD.id AND d.deleted_at IS NULL
+    AND (NEW.project_id<>d.project_id OR NEW.deleted_at IS NOT NULL))
+BEGIN SELECT RAISE(ABORT,'template still owns active curve definitions'); END;
