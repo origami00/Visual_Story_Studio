@@ -1,8 +1,14 @@
-# vss Windows 版本历史开发版
+# vss Windows 作品导出开发版
 
-P0-06-VERSION-HISTORY · Windows x64 · Development
+P0-06-EXPORT · Windows x64 · Development
 
 双击 `vss-desktop-dev.exe`，选择「新建项目」，再选择本机 NTFS 固定磁盘上的一个可写空文件夹。创建项目和第一部作品后可以直接写正文。所选文件夹本身就是项目目录。
+
+## 导出整部作品
+
+在写作区按 Ctrl+Shift+E，选择整部作品、当前章、连续范围或自选章序。支持 UTF-8 TXT、Markdown、DOCX、HTML、EPUB 及 PDF。导出前先完成保存，回收站章排除在外。可按章生成独立文件，重名时先核对再确认。正文临时副本仍用 Ctrl+Shift+S。
+
+详见 [导出选项、格式保真、替换保护与回退](EXPORT.md)。
 
 ## 留稿与恢复
 

@@ -1,3 +1,4 @@
+pub(crate) mod export;
 pub(crate) mod history;
 use std::{
     fs,
@@ -20,6 +21,7 @@ pub struct Store {
     profile: FolderGuard,
     pending: Option<(String, FolderGuard)>,
     active: Option<Project>,
+    export: Option<export::Destination>,
 }
 
 #[derive(Clone)]
@@ -40,6 +42,7 @@ impl Desktop {
             profile,
             pending: None,
             active: None,
+            export: None,
         }))))
     }
 
@@ -91,6 +94,7 @@ impl Store {
 
     fn install(&mut self, project: Project) -> Result<ProjectView, String> {
         let view = project.view()?;
+        self.export = None;
         self.active = Some(project);
         self.pending = None;
         Ok(view)
@@ -231,6 +235,7 @@ pub async fn close_project(store: State<'_, Desktop>, project_id: String) -> Res
                 return Err("当前项目已变化。".into());
             }
             s.active = None;
+            s.export = None;
             Ok(())
         })
         .await

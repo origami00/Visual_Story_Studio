@@ -109,6 +109,7 @@ export function Help() {
       ['Ctrl + Alt + Z','确认撤销或重做上次章节操作'],
       ['F7 / Shift + F7','在版本对比中定位下一处 / 上一处差异'],
       ['Ctrl + Shift + S','将当前章另存为 TXT 副本'],
+      ['Ctrl + Shift + E','导出作品、选定章节或当前章'],
       ['Ctrl + F','在正文中查找'],
       ['Alt + Shift + F','专注写作'],
       ['Ctrl + Space','最大化鼠标所在区域或还原'],

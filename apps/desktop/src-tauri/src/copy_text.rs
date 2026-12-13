@@ -1,7 +1,7 @@
 use crate::{folder::FolderGuard, ids};
 use std::{fs::File, io, io::Write, path::Path};
 
-fn file_stem(title: &str) -> String {
+pub(crate) fn file_stem(title: &str) -> String {
     // Even 100 non-BMP characters leave room for the suffix on NTFS.
     let cleaned: String = title
         .trim()
@@ -86,7 +86,7 @@ fn write_copy(
                 .map_err(|_| "无法确认副本位置，请保留当前输入并重新另存。")
         })
         .and_then(|()| {
-            publish(&file, &path)
+            crate::folder::rename_new(&file, &path)
                 .map_err(|_| "无法完成另存，未覆盖已有文件。请保留当前输入并重试。")
         });
     if let Err(message) = result {
@@ -108,44 +108,6 @@ fn write_copy(
         return Err(message.into());
     }
     Ok(display.to_owned())
-}
-
-#[cfg(windows)]
-fn publish(file: &File, destination: &Path) -> io::Result<()> {
-    use std::{
-        mem::offset_of,
-        os::windows::{ffi::OsStrExt, io::AsRawHandle},
-    };
-    use windows_sys::Win32::Storage::FileSystem::{
-        FILE_RENAME_INFO, FileRenameInfo, SetFileInformationByHandle,
-    };
-
-    let name: Vec<_> = destination.as_os_str().encode_wide().collect();
-    if name.len() > 32_767 {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
-    let bytes = name.len() * size_of::<u16>();
-    let offset = offset_of!(FILE_RENAME_INFO, FileName);
-    let capacity = offset + bytes + size_of::<u16>();
-    // Aligned, variable-length FILE_RENAME_INFO. Zero flags disable replacement.
-    let mut buffer = vec![0usize; capacity.div_ceil(size_of::<usize>())];
-    let base = buffer.as_mut_ptr().cast::<u8>();
-    // SAFETY: the allocation is pointer-aligned and includes the header, all
-    // UTF-16 units and a trailing zero. The exclusive handle remains open.
-    let renamed = unsafe {
-        (*base.cast::<FILE_RENAME_INFO>()).FileNameLength = bytes as u32;
-        std::ptr::copy_nonoverlapping(name.as_ptr(), base.add(offset).cast::<u16>(), name.len());
-        SetFileInformationByHandle(
-            file.as_raw_handle(),
-            FileRenameInfo,
-            base.cast(),
-            capacity as u32,
-        )
-    };
-    if renamed == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
 }
 
 #[cfg(not(windows))]

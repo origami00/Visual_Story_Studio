@@ -19,7 +19,8 @@ await access(exe)
 const helper = fileURLToPath(new URL('./native-dialog.ps1', import.meta.url))
 const exercise = randomUUID()
 const mode = (process.argv[4] || '--core').replace(/^--/, '')
-assert.ok(['core','editing','chapters','chapter-failure','chapter-legacy','chapter-layout',
+const exportMode = ['export','export-scale','export-pdf'].includes(mode)
+assert.ok(exportMode || ['core','editing','chapters','chapter-failure','chapter-legacy','chapter-layout',
   'history','history-structure','history-recovery','history-performance','history-guards'].includes(mode),'Unknown mode')
 const root = resolve(process.argv[3] || tmpdir(), 'vss-writing-' + exercise)
 const location = join(root,'中文测试 01')
@@ -95,13 +96,13 @@ async function launch(program=exe) {
   const launchRecord={pid:child.pid,exe:program,readyMs:Date.now()-launchedAt,
     sha256:program===exe?evidence.exeSha256:evidence.legacySha256,webview:evidence.webview}
   evidence.launches.push(launchRecord)
-  if (mode==='history-recovery') {
+  if (mode==='history-recovery' || exportMode) {
     assert.equal(program,exe)
     const identity=await nativeControl('identify').completed
     const info=/FIXTURE (\d+) (\d+) (\d+) (\d+)/.exec(identity)
     assert.ok(info && Number(info[1])===child.pid && Number(info[2])>0 && child.exitCode===null)
     Object.assign(launchRecord,{hwnd:info[2],dpi:Number(info[3]),startTicks:info[4],parent:process.pid})
-    verifiedChild=child
+    if (mode==='history-recovery') verifiedChild=child
   }
   console.log('Native window ready',Date.now()-launchedAt,'ms')
 }
@@ -522,7 +523,8 @@ try {
   if (mode==='history-recovery') await (await import('./history-recovery.mjs')).run(ctx)
   if (mode==='history-performance') await (await import('./history-performance.mjs')).run(ctx)
   if (mode==='history-guards') await (await import('./history-guards.mjs')).run(ctx,resolve(process.argv[5]||''))
-  const expected={'chapter-failure':2,'chapter-legacy':5,'chapter-layout':2,
+  if (exportMode) await (await import('./export-flow.mjs')).run(ctx)
+  const expected={'chapter-failure':2,'chapter-legacy':5,'chapter-layout':2,export:2,'export-scale':2,'export-pdf':1,
     history:3,'history-structure':2,'history-recovery':7,'history-performance':2,'history-guards':3}
   assert.equal(evidence.exits.length,expected[mode]??3)
   assert.ok(receipts.length>0)
