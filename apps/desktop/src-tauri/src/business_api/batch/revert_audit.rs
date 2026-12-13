@@ -444,18 +444,41 @@ fn stored_spans_prove_the_approved_position_and_reject_missing_misoriented_or_ch
         assert_eq!(storage_counts(&db), counts);
     }
 
-    // Older receipts have none of the three proof fields. A complete old
-    // pair still replays the receipt without opening a write path.
-    for command in [source_id, inverse_id] {
+    // Older receipts have none of the three proof fields. Both complete
+    // groups still replay their own receipts without opening a write path.
+    for command in request
+        .selection
+        .selected_command_ids
+        .iter()
+        .chain(&request.command_ids)
+    {
         let mut legacy = stored_receipt_and_operations(&db, command);
         for row in &mut legacy {
             row.as_object_mut().unwrap().remove("editSpan");
         }
         replace_stored_span_fixture(&db, command, &legacy);
     }
+    let planned = request.selection.clone();
+    assert_eq!(
+        review(&db, PROJECT, ACTOR, &planned).unwrap()["outcome"],
+        "reviewed"
+    );
+    let forward =
+        super::super::approve(&lease, ACTOR, Purpose::Recover, planned, |_| true).unwrap();
+    let forward =
+        super::super::operate(&mut db, PROJECT, &lease, ACTOR, Purpose::Recover, forward).unwrap();
     let granted = approve_for(&db, Purpose::Recover, &request, &lease);
     let recovered = operate(&mut db, PROJECT, &lease, ACTOR, Purpose::Recover, granted).unwrap();
-    assert_eq!(recovered["outcome"], "replayed");
+    for response in [forward, recovered] {
+        assert_eq!(response["outcome"], "replayed");
+        let receipts = response["receipts"].as_array().unwrap();
+        assert_eq!(receipts.len(), 2);
+        for receipt in receipts {
+            let payload: Value =
+                serde_json::from_str(receipt["resultJson"].as_str().unwrap()).unwrap();
+            assert!(payload.get("editSpan").is_none());
+        }
+    }
     assert_eq!(storage_counts(&db), counts);
     assert_eq!([current(&db, &first), current(&db, &second)], heads);
 }
