@@ -219,4 +219,13 @@ fn media_preview_filters_active_formats_and_bounds_decoded_size() {
     assert_eq!(media::dimensions("image/png", &png), None);
     assert_eq!(media::dimensions("image/jpeg", &png), None);
     assert_eq!(media::encode(b"ab\x00\xff"), "YWIA/w==");
+    let mut frames = b"GIF89a\x01\x00\x01\x00\x00\x00\x00".to_vec();
+    let frame = b"\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x00";
+    frames.extend_from_slice(frame);
+    frames.push(0x3b);
+    assert!(media::static_image("image/gif", &frames));
+    frames.pop();
+    frames.extend_from_slice(frame);
+    frames.push(0x3b);
+    assert!(!media::static_image("image/gif", &frames));
 }

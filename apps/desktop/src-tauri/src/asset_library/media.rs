@@ -146,3 +146,75 @@ pub(super) fn encode(bytes: &[u8]) -> String {
     }
     encoded
 }
+
+pub(super) fn static_image(mime: &str, bytes: &[u8]) -> bool {
+    match mime {
+        "image/jpeg" => bytes.ends_with(&[0xff, 0xd9]),
+        "image/webp" => match bytes.get(12..16) {
+            Some(b"VP8X") => bytes.get(20).is_some_and(|flag| flag & 0x02 == 0),
+            Some(b"VP8L" | b"VP8 ") => true,
+            _ => false,
+        },
+        "image/png" => {
+            let mut offset = 8;
+            let mut pixels = false;
+            while let Some(header) = bytes.get(offset..offset + 8) {
+                let length =
+                    u32::from_be_bytes(header[..4].try_into().expect("PNG length field")) as usize;
+                let Some(next) = (offset + 12)
+                    .checked_add(length)
+                    .filter(|next| *next <= bytes.len())
+                else {
+                    return false;
+                };
+                match &header[4..] {
+                    b"acTL" | b"fcTL" | b"fdAT" => return false,
+                    b"IDAT" => pixels = true,
+                    b"IEND" => return pixels && length == 0 && next == bytes.len(),
+                    _ => {}
+                }
+                offset = next;
+            }
+            false
+        }
+        "image/gif" => gif_frame_count(bytes) == Some(1),
+        _ => false,
+    }
+}
+
+fn sub_blocks(bytes: &[u8], mut offset: usize) -> Option<usize> {
+    loop {
+        let length = usize::from(*bytes.get(offset)?);
+        offset = offset.checked_add(length + 1)?;
+        if length == 0 {
+            return Some(offset);
+        }
+    }
+}
+
+fn gif_palette(flags: u8) -> usize {
+    if flags & 0x80 == 0 {
+        0
+    } else {
+        3usize << (usize::from(flags & 7) + 1)
+    }
+}
+
+fn gif_frame_count(bytes: &[u8]) -> Option<u8> {
+    let mut offset = 13 + gif_palette(*bytes.get(10)?);
+    let mut frames = 0u8;
+    loop {
+        match *bytes.get(offset)? {
+            0x3b => return (offset + 1 == bytes.len()).then_some(frames),
+            0x21 => offset = sub_blocks(bytes, offset + 2)?,
+            0x2c => {
+                frames = frames.checked_add(1)?;
+                if frames > 1 {
+                    return Some(frames);
+                }
+                offset = sub_blocks(bytes, offset + 11 + gif_palette(*bytes.get(offset + 9)?))?;
+            }
+            _ => return None,
+        }
+    }
+}

@@ -1,7 +1,11 @@
 use super::*;
 use rusqlite::{OptionalExtension, Params, Row};
 
-const PHYSICAL: &str = "f.id,f.relative_path,f.asset_type,f.mime_type,f.file_size,f.hash";
+// Older 005 data may use a semantic label such as "reference" in asset_type.
+// The library's display grouping follows MIME; preview also checks the bytes.
+const KIND: &str = "CASE WHEN f.mime_type IN ('image/png','image/jpeg','image/gif','image/webp') THEN 'image'
+    WHEN f.mime_type LIKE 'video/%' THEN 'video' WHEN f.mime_type LIKE 'audio/%' THEN 'audio' ELSE 'attachment' END";
+
 const REFS:&str="SELECT id,project_id,asset_id,work_id AS target_id,'work' AS target_type,usage_role,deleted_at FROM asset_work_links
     UNION ALL SELECT id,project_id,asset_id,document_id,'document',usage_role,deleted_at FROM asset_document_links";
 const REF_JSON: &str = "json_object('id',id,'assetId',asset_id,'targetType',target_type,'targetId',target_id,'usageRole',usage_role)";
@@ -57,14 +61,14 @@ fn rows(db: &Connection, sql: &str, project: &str) -> Result<Vec<Value>, String>
 pub(super) fn graph(db: &Connection, project: &str) -> Result<Graph, String> {
     Ok(Graph{
         revision:revision(db,project)?,
-        assets:rows(db,"SELECT json_object('id',i.asset_id,'title',i.title,'fileName',f.file_name,'description',i.description,
-            'assetType',f.asset_type,'mimeType',f.mime_type,'fileSize',f.file_size,'availability',f.availability_status,
+        assets:rows(db,&format!("SELECT json_object('id',i.asset_id,'title',i.title,'fileName',f.file_name,'description',i.description,
+            'assetType',{KIND},'mimeType',f.mime_type,'fileSize',f.file_size,'availability',f.availability_status,
             'sha256',f.hash,'version',v.version_no,'createdAt',i.created_at)
             FROM asset_library_items i JOIN asset_library_versions v ON v.asset_id=i.asset_id AND v.project_id=i.project_id
             JOIN assets f ON f.id=v.file_asset_id AND f.project_id=i.project_id
             WHERE i.project_id=?1 AND f.deleted_at IS NULL
             AND v.version_no=(SELECT max(last.version_no) FROM asset_library_versions last WHERE last.asset_id=i.asset_id)
-            ORDER BY i.created_at DESC,i.asset_id",project)?,
+            ORDER BY i.created_at DESC,i.asset_id"),project)?,
         versions:rows(db,"SELECT json_object('id',v.id,'assetId',v.asset_id,'version',v.version_no,'sourceName',v.source_name,
             'mimeType',f.mime_type,'fileSize',f.file_size,'sha256',f.hash,'availability',f.availability_status,
             'width',v.width,'height',v.height,'current',json(CASE WHEN NOT EXISTS(SELECT 1 FROM asset_library_versions later
@@ -107,7 +111,7 @@ pub(super) fn resolve(
     )?;
     db.query_row(
         &format!(
-            "SELECT {PHYSICAL},v.id FROM asset_library_versions v
+            "SELECT f.id,f.relative_path,{KIND},f.mime_type,f.file_size,f.hash,v.id FROM asset_library_versions v
         JOIN assets f ON f.id=v.file_asset_id AND f.project_id=v.project_id
         WHERE v.project_id=?1 AND v.asset_id=?2 AND (?3 IS NULL OR v.id=?3) AND f.deleted_at IS NULL
         ORDER BY v.version_no DESC LIMIT 1"
@@ -123,7 +127,7 @@ pub(super) fn resolve(
 type Existing = (Physical, String, String);
 
 fn existing(db: &Connection, project: &str, input: &Input) -> Result<Vec<Existing>, String> {
-    let mut stmt=db.prepare_cached(&format!("SELECT {PHYSICAL},v.asset_id,v.id FROM assets f
+    let mut stmt=db.prepare_cached(&format!("SELECT f.id,f.relative_path,{KIND},f.mime_type,f.file_size,f.hash,v.asset_id,v.id FROM assets f
         JOIN asset_library_versions v ON f.id=v.file_asset_id AND v.project_id=f.project_id
         WHERE f.project_id=?1 AND f.hash=?2 AND f.file_size=?3 AND f.mime_type=?4 AND f.deleted_at IS NULL
         AND NOT EXISTS(SELECT 1 FROM asset_library_versions sibling WHERE sibling.file_asset_id=f.id AND sibling.asset_id<v.asset_id)
@@ -149,7 +153,7 @@ pub(super) fn add(
     if let Some(asset) = requested {
         let (_, original) = resolve(db, project, asset, None)?;
         require(original.kind == input.media.kind, "ASSET_TYPE_MISMATCH")?;
-        let same=db.query_row(&format!("SELECT {PHYSICAL},v.id FROM asset_library_versions v
+        let same=db.query_row(&format!("SELECT f.id,f.relative_path,{KIND},f.mime_type,f.file_size,f.hash,v.id FROM asset_library_versions v
             JOIN assets f ON f.id=v.file_asset_id AND f.project_id=v.project_id
             WHERE v.project_id=?1 AND v.asset_id=?2 AND f.hash=?3 AND f.file_size=?4 AND f.deleted_at IS NULL
             ORDER BY v.version_no DESC LIMIT 1"),params![project,asset,input.sha256,input.size as i64],

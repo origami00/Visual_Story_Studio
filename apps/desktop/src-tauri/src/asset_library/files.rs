@@ -232,7 +232,8 @@ pub(super) fn image(
     require_match(physical, size, &hash)?;
     parent.verify()?;
     root.verify()?;
-    if media::identify(&bytes).mime != physical.mime {
+    if media::identify(&bytes).mime != physical.mime || !media::static_image(&physical.mime, &bytes)
+    {
         return Err(super::PREVIEW_INVALID.into());
     }
     let (width, height) =
