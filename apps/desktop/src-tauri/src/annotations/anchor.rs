@@ -149,13 +149,15 @@ impl Anchor {
             return Err(INVALID.into());
         }
         let end = self.start + units(&self.quote);
+        let hit_units = units(&query);
+        let growth = units(&replacement) as i64 - hit_units as i64;
         let mut shift: i64 = 0;
         let mut previous = 0;
         let mut position = 0;
         for (byte, hit) in text.match_indices(query.as_ref()) {
             position += units(&text[previous..byte]);
             let start = position;
-            let until = start + units(hit);
+            let until = start + hit_units;
             previous = byte + hit.len();
             position = until;
             if start >= end {
@@ -164,7 +166,7 @@ impl Anchor {
             if until > self.start {
                 return Ok(None);
             }
-            shift += units(&replacement) as i64 - units(hit) as i64;
+            shift += growth;
         }
         let start = i64::try_from(self.start)
             .ok()
@@ -212,13 +214,11 @@ impl Anchor {
             // bodies; a quote alone must never select a different occurrence.
             let context = self.context();
             let unique = |text: &str| {
-                let mut matches = text.match_indices(&context);
-                let first = matches.next().map(|(n, _)| n);
-                if matches.next().is_none() {
-                    first
-                } else {
-                    None
-                }
+                let first = text.find(&context)?;
+                // Include overlapping occurrences; match_indices deliberately
+                // skips those and cannot prove a context is unique.
+                let next = first + context.chars().next()?.len_utf8();
+                (!text[next..].contains(&context)).then_some(first)
             };
             if unique(&old).is_some() {
                 unique(&new).map(|byte| units(&new[..byte]) + units(&self.prefix))

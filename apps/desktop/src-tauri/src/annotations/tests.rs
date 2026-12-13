@@ -8,8 +8,8 @@ use crate::{
 use std::fs;
 use tempfile::TempDir;
 struct Fixture {
-    temp: TempDir,
     db: Connection,
+    temp: TempDir,
     project: String,
     actor: String,
     work: Work,
@@ -321,6 +321,53 @@ fn actual_cross_chapter_replacement_keeps_receipts_history_statistics_and_anchor
         .unwrap();
         assert!(before.contains('X'));
     }
+    let chapter = f.work.chapters[0].id.clone();
+    let entries = history::list(&f.db, &f.project, &f.work.document_id, &chapter).unwrap();
+    let protected = entries
+        .iter()
+        .find(|r| r.entry.name == "批量替换前")
+        .unwrap();
+    let original = history::preview(
+        &f.db,
+        &f.project,
+        &f.actor,
+        &f.work.document_id,
+        &chapter,
+        &protected.entry.id,
+    )
+    .unwrap();
+    f.work = history::restore_version(
+        &mut f.db,
+        &f.project,
+        &f.actor,
+        history::Restore {
+            document: &f.work.document_id,
+            chapter: &chapter,
+            expected: f.work.revision,
+            id: &protected.entry.id,
+            preview: &original,
+            command: &ids::new_id().unwrap(),
+        },
+    )
+    .unwrap();
+    // Restoring another version is not permission to guess a new anchor.
+    assert!(
+        f.rows()
+            .iter()
+            .find(|r| r.id == a.id)
+            .unwrap()
+            .start
+            .is_none()
+    );
+    history::list(&f.db, &f.project, &f.work.document_id, &chapter).unwrap();
+    let mut after_restore = activity;
+    after_restore.expected_revision = f.work.revision;
+    let operations =
+        history::events::activity(&f.db, &f.project, &f.actor, &f.work, &after_restore).unwrap();
+    assert_eq!(
+        operations.iter().filter(|op| op.revision > start).count(),
+        2
+    );
     let count: i64 =
         f.db.query_row(
             "SELECT count(*) FROM command_receipts WHERE command_type='work.replace'",
@@ -399,4 +446,16 @@ fn structural_block_replacement_orphans_instead_of_moving_a_comment_to_another_c
             .unwrap(),
         old_block
     );
+}
+
+mod ui_bridge;
+
+#[test]
+fn overlapping_repeated_context_is_ambiguous_and_never_guessed() {
+    let mut f = Fixture::new();
+    let repeated = "a".repeat(98);
+    f.save(0, &repeated);
+    f.create(0, 48, "a", "bookmark");
+    f.save(0, &format!("Z{repeated}Y"));
+    assert_eq!(f.rows()[0].start, None);
 }
