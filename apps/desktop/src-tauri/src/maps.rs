@@ -1,8 +1,8 @@
 //! P1-06 workbench commands. Image paths and immutable versions are owned by D09.
-mod geometry;
+pub(crate) mod geometry;
 mod read;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod types;
 
 use crate::{

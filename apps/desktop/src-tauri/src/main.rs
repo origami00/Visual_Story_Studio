@@ -10,6 +10,7 @@ compile_error!(
 
 mod annotations;
 mod asset_library;
+mod atlas;
 mod binding;
 mod boards;
 mod bootstrap;
@@ -177,6 +178,9 @@ fn run() -> tauri::Result<()> {
             host::maps::image_map_commit,
             host::presentations::read_story_usage,
             host::presentations::mutate_story_usage,
+            host::atlas::atlas_directory,
+            host::atlas::atlas_generate_preview,
+            host::atlas::atlas_commit,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,

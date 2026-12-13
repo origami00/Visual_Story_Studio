@@ -69,6 +69,8 @@ fn invoke(
         "import_asset"
         | "mutate_asset_library"
         | "image_map_preview"
+        | "atlas_generate_preview"
+        | "atlas_commit"
         | "image_map_commit"
         | "character_commit"
         | "worldbook_commit"
@@ -255,6 +257,23 @@ fn invoke(
             let (asset, version) = req.image_version();
             fixture::image(db, root, project, asset, Some(version))?;
             Ok(json!(crate::maps::preview(db, project, req)?))
+        }
+        "atlas_directory" => Ok(json!(crate::atlas::load(db, project)?)),
+        "atlas_generate_preview" => {
+            let req = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
+            Ok(json!(crate::atlas::preview(db, project, req)?))
+        }
+        "atlas_commit" => {
+            let req = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
+            let frame = crate::atlas::image_for_new_atlas(db, project, &req).and_then(|frame| {
+                if let Some((id, version)) = &frame {
+                    fixture::image(db, root, project, id, Some(version))?;
+                }
+                Ok(frame)
+            });
+            Ok(json!(crate::atlas::commit(
+                db, project, actor, document, req, frame
+            )?))
         }
         "image_map_commit" => {
             let req: crate::maps::Request =

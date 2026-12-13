@@ -17,5 +17,6 @@
   [16, "asset_library", "d6362c1f8187a79eb54bed17ca35d503aba43c91a73f7b472157cb8870491b5f"],
   [17, "image_maps", "3c4bdcbce93413058e876fd3dbaf832ba7de6ca44caa52d4a3b21abc024e5397"],
   [18, "visual_boards", "6127e74340a3deb348b5cd3d02746d58b930b9f86af1275d843a01b59dbf3209"],
-  [19, "event_presentations", "39109f0cf09f79fe966cbc5b85116ed02786ab853cb192469d9ac61afb19ffcc"]
+  [19, "event_presentations", "39109f0cf09f79fe966cbc5b85116ed02786ab853cb192469d9ac61afb19ffcc"],
+  [20, "atlas_geography", "0eda102eb3733e3bfd588f96fab39f70d2f6ef7b7b0b5b19976e92183637d9fc"]
 ]

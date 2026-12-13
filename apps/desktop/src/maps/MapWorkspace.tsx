@@ -8,7 +8,6 @@ import {
   geometryNames,mapFailure,mapNative,useMapImage,type Geometry,type ImageKey,type Layer,
   type MapData,type MapEdit,type MapFields,type Marker,type MarkFields,type Vertex,
 } from './api'
-import './maps.css'
 
 interface Props {
   projectId:string
