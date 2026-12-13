@@ -61,7 +61,7 @@ async function until(get, limit, label) {
     if (evidence.startError) throw Error('Windows process could not start (' + evidence.startError + ')')
     await delay(240)
   } while (Date.now()<end)
-  throw Error('Timeout waiting for ' + label + (failure?' '+failure.message:''))
+  throw Error('Timeout waiting for ' + label + (failure?' '+failure.message+' '+(failure.cause?.code??''):''))
 }
 async function launch(program=exe) {
   assert.ok(!app || app.exitCode!==null || app.signalCode!==null,'The previous exercise must exit first')
@@ -78,7 +78,21 @@ async function launch(program=exe) {
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-address=127.0.0.1 --remote-debugging-port='+port,
     WEBVIEW2_USER_DATA_FOLDER:join(root,'isolated-webview')}
   launchedAt=Date.now()
-  app=spawn(program,['--exercise='+exercise],{env,stdio:'ignore',cwd:root})
+  app=spawn(program,['--exercise='+exercise],{env,stdio:['ignore','ignore','pipe'],cwd:root})
+  // Exercise diagnostics are fixed markers, never raw stderr or command lines.
+  let marker=''
+  app.stderr.setEncoding('utf8')
+  app.stderr.on('data',chunk=>{
+    const lines=(marker+chunk).split('\n')
+    marker=lines.pop().slice(-128)
+    for(const line of lines){
+      const value=line.trim()
+      if(/^VSS_EXERCISE (?:builder|isolated-profile|window-build|window-built|startup-failed|runtime-unavailable|runtime [0-9.]{1,48})$/u.test(value)){
+        console.log(value)
+        ;(evidence.startup??=[]).push(value)
+      }
+    }
+  })
   const child=app
   child.once('error',error=>{evidence.startError=error.code??'SPAWN_FAILED'})
   child.once('exit',(code,signal)=>evidence.exits.push({pid:child.pid,code,signal,at:new Date().toISOString()}))
