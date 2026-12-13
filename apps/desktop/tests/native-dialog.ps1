@@ -215,7 +215,7 @@ public static class VssDialog {
 '@
     $stage = 'main window'
     $webviewSmoke = $DebugPort -or $WebviewProcess -or $expectedClose
-    $mainTitle = 'vss  ·  写作工作台  ·  创作工作区开发版'
+    $mainTitle = 'Visual Story Studio · 写作工作台'
     do {
         $app.Refresh()
         if ($app.HasExited) { Stop-DialogTest 'process exited' }

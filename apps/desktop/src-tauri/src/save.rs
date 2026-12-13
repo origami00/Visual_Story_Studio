@@ -505,6 +505,9 @@ impl<'a> Command<'a> {
                 },
             ],
         ))?;
+        if self.kind == "variant.primary" {
+            crate::variants::record_demotion(tx, &operation, target_id, &result)?;
+        }
         crate::annotations::record_adjustments(
             tx,
             self.project,

@@ -9,8 +9,16 @@ import {
 } from './layout'
 import { Icon, type IconName } from './Icons'
 import { initial, LayoutStore, names, type ApplyLayout, type Layouts, type TaskWindows } from './layoutTemplates'
-import { LayoutTemplateDialog } from './LayoutTemplateDialog'
+import type { LayoutDialogProps } from './LayoutTemplateDialog'
+import {deferredDialog} from './deferredDialog'
 import './desk.css'
+
+const LayoutTemplateDialog = deferredDialog<Omit<LayoutDialogProps,'close'> & {onClose:()=>void}>(
+  '布局模板', async () => {
+    const {LayoutTemplateDialog: Templates} = await import('./LayoutTemplateDialog')
+    return ({onClose,...props}) => <Templates {...props} close={onClose}/>
+  },
+)
 
 export type Pane = View['kind']
 export const EditorActivation = createContext(0)
@@ -577,6 +585,6 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog, task
     {popup && <DeskPopup popup={popup} close={() => show(undefined)}/>}
     {templates && <LayoutTemplateDialog layouts={layouts} bounds={bounds} warning={warning}
       readError={!!store.warning} taskWindows={taskWindows}
-      save={saveLayouts} close={() => showTemplates(false)}/>}
+      save={saveLayouts} onClose={() => showTemplates(false)}/>}
   </main>
 }

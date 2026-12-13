@@ -1,5 +1,5 @@
 {
-  "productName": "vss Development",
+  "productName": "Visual Story Studio",
   "version": "0.1.0",
   "identifier": "com.visualstorystudio.desktop.development",
   "build": { "beforeBuildCommand": "pnpm run build", "frontendDist": "../dist" },

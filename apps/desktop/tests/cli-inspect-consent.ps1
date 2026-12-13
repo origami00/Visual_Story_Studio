@@ -82,7 +82,7 @@ public static class VssCliConsent {
 }
 '@
 # Construct the Unicode title without assuming a PowerShell file-codepage.
-$title = 'vss ' + (-join (0x5F00,0x53D1,0x7248,0x20,0xB7,0x20,0x7EC8,0x7AEF,0x4E1A,0x52A1,0x8BF7,0x6C42 |
+$title = 'vss ' + (-join (0xB7,0x20,0x7EC8,0x7AEF,0x4E1A,0x52A1,0x8BF7,0x6C42 |
     ForEach-Object {[char]$_}))
 if ($WorkId -eq [guid]::Empty -and [string]::IsNullOrWhiteSpace($Expected)) {
     throw 'A Work ID or operation-specific confirmation text is required.'

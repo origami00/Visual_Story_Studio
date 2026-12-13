@@ -1,5 +1,6 @@
 """Read the bounded PE metadata needed to verify a Development desktop artifact."""
 
+import re
 import struct
 
 
@@ -13,7 +14,17 @@ def require(condition, message):
 
 
 def app_metadata(image, expected_id):
-    """Return the version and release stamp from an unsigned x64 Windows GUI PE."""
+    """Read the MSVC portable stamp (RCDATA 9001)."""
+    return _metadata(image, expected_id, 9001, b"VSS-PORTABLE-DEV")
+
+
+def gnu_metadata(image, expected_id):
+    """Read the GNU download stamp (RCDATA 9002)."""
+    return _metadata(image, expected_id, 9002, b"VSS-DOWNLOAD-GNU")
+
+
+def _metadata(image, expected_id, resource_id, prefix):
+    """Read a single delivery identity from an unsigned x64 Windows GUI PE."""
 
     def unpack(fmt, offset):
         size = struct.calcsize(fmt)
@@ -103,12 +114,13 @@ def app_metadata(image, expected_id):
     require(len(results) == 1, "Expected a single consistent Windows application version.")
     raw = [link for key, link in root if key == 10]
     require(len(raw) == 1, "Missing a portable build stamp in the Windows resources.")
-    names = [link for key, link in resource_dir(raw[0]) if key == 9001]
-    require(len(names) == 1, "Missing the Development portable resource identifier.")
-    stamps = resource_dir(names[0])
+    names = [(key, link) for key, link in resource_dir(raw[0]) if key in (9001, 9002)]
+    require(len(names) == 1 and names[0][0] == resource_id, "Missing or ambiguous delivery resource identifier.")
+    stamps = resource_dir(names[0][1])
     require(len(stamps) == 1 and not stamps[0][1] & 0x80000000, "Ambiguous Development build stamp.")
     address, size = unpack("<II", within(stamps[0][1], 16))
     require(120 <= size <= 128, "Invalid Development build stamp length.")
     start = rva_offset(address, size)
     stamp = image[start:start + size].rstrip(b"\0")
+    require(re.fullmatch(prefix + rb":[0-9a-f]{40}:[0-9a-f]{64}", stamp), "Invalid delivery stamp payload.")
     return ".".join(str(field) for field in results.pop()), stamp

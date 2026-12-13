@@ -596,7 +596,7 @@ async function createProject() {
 async function openProject(legacyDigest) {
   await folderDialog(page.getByRole('button',{name:/^打开项目/}),'打开 vss 项目文件夹',location)
   if (legacyDigest) {
-    const upgrade = page.getByRole('dialog', {name:'升级开发项目', exact:true})
+    const upgrade = page.getByRole('dialog', {name:'升级项目', exact:true})
     await upgrade.waitFor()
     await verifyFixture()
     assert.equal(createHash('sha256').update(await readFile(database)).digest('hex'), legacyDigest)
