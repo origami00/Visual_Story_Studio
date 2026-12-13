@@ -40,6 +40,29 @@ const DUPLICATE: &str = "ASSET_DUPLICATE";
 const INVALID: &str = "COMMAND_INVALID";
 const MAX_BYTES: u64 = 9_007_199_254_740_991;
 
+pub(crate) fn supports_static_raster(mime: &str, size: u64) -> bool {
+    matches!(
+        mime,
+        "image/png" | "image/jpeg" | "image/gif" | "image/webp"
+    ) && (1..=media::MAX_PREVIEW as u64).contains(&size)
+}
+
+/// Interpret bytes the caller has already authenticated. No storage location,
+/// registration, file capability or project session is accepted here.
+pub(crate) fn static_raster_payload(
+    mime: &str,
+    bytes: &[u8],
+) -> Result<(u32, u32, String), String> {
+    if !supports_static_raster(mime, bytes.len() as u64)
+        || media::identify(bytes).mime != mime
+        || !media::static_image(mime, bytes)
+    {
+        return Err(PREVIEW_INVALID.into());
+    }
+    let (width, height) = media::dimensions(mime, bytes).ok_or(PREVIEW_INVALID)?;
+    Ok((width, height, media::encode(bytes)))
+}
+
 struct Input {
     // An explicitly selected project deposit must be registered at its own path.
     recovered: bool,
