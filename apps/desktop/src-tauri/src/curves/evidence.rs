@@ -28,6 +28,7 @@ struct Person {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Slot {
+    archived: bool,
     node_id: String,
     title: String,
     point_id: Option<String>,
@@ -129,8 +130,11 @@ pub(crate) fn load(
     if !reachable {
         return Err(MISSING.into());
     }
-    let mut samples=rows(&tx,"SELECT n.id,n.title,p.id FROM story_nodes n LEFT JOIN curve_points p ON p.node_id=n.id AND p.work_id=n.work_id AND p.series_id=?3
-        WHERE n.work_id=?1 AND n.parent_id=?2 AND n.deleted_at IS NULL AND n.status<>'archived' ORDER BY n.sort_order,n.id",params![work,parent,series],|r|Ok(Slot{node_id:r.get(0)?,title:r.get(1)?,point_id:r.get(2)?,items:vec![]}))?;
+    // D08 physically removes a slot through deleted_at. A legacy business status
+    // can archive an otherwise present slot; preserve its exact axis/score and
+    // exclude all scene evidence below it through the active tree in FACTS.
+    let mut samples=rows(&tx,"SELECT n.id,n.title,p.id,n.status='archived' FROM story_nodes n LEFT JOIN curve_points p ON p.node_id=n.id AND p.work_id=n.work_id AND p.series_id=?3
+        WHERE n.work_id=?1 AND n.parent_id=?2 AND n.deleted_at IS NULL ORDER BY n.sort_order,n.id",params![work,parent,series],|r|Ok(Slot{archived:r.get(3)?,node_id:r.get(0)?,title:r.get(1)?,point_id:r.get(2)?,items:vec![]}))?;
     let by_id: HashMap<_, _> = samples
         .iter()
         .enumerate()

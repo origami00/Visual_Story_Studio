@@ -70,7 +70,7 @@ pub(super) fn load(
         context(db, project, document, work)?;
     template(db, project, &template_id)?;
     let mut q=db.prepare("SELECT n.id,n.parent_id,n.template_id,n.level_id,l.level_name,l.level_index,l.node_type,l.allow_children,
-        n.title,n.sort_order,n.deleted_at IS NOT NULL OR n.status='archived',n.revision FROM story_nodes n LEFT JOIN structure_levels l
+        n.title,n.sort_order,n.deleted_at IS NOT NULL,n.revision FROM story_nodes n LEFT JOIN structure_levels l
         ON l.id=n.level_id AND l.template_id=n.template_id WHERE n.work_id=?1 ORDER BY n.parent_id,n.sort_order,n.id").map_err(sql)?;
     let nodes = q
         .query_map([work], |r| {

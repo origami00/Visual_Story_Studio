@@ -10,7 +10,7 @@ interface Fact {
   eventId:string|null; characterId:string|null; personName:string|null; presentationId:string|null
 }
 interface Arc {id:string;characterId:string;personName:string;arcType:string;version:number;initialState:string;finalState:string;transformationDirection:string}
-interface Sample {nodeId:string;title:string;pointId:string|null;items:Fact[]}
+interface Sample {archived:boolean;nodeId:string;title:string;pointId:string|null;items:Fact[]}
 interface Evidence {
   projectId:string;documentId:string;workId:string;seriesId:string;characterId:string|null;curveRevision:number;structureRevision:number
   people:{id:string;name:string}[];samples:Sample[];arcs:Arc[]
@@ -18,8 +18,9 @@ interface Evidence {
 export interface CurveOrigin {seriesId:string;nodeId:string;pointId:string|null;characterId:string|null}
 export type OpenCurveEvidence=(target:DiagnosticLocation,confirm:()=>Promise<DiagnosticLocation|null>,origin:CurveOrigin)=>Promise<void>
 function evidenceError(cause:unknown){
-  if(String(cause)==='MIGRATION_SQL_FAILED')return '无法读取采样证据，请重新核对项目记录。'
-  if(String(cause)==='TARGET_NOT_FOUND')return '所选作品、曲线或人物已不可用。'
+  const code=cause instanceof Error?cause.message:String(cause)
+  if(code==='MIGRATION_SQL_FAILED')return '无法读取采样证据，请重新核对项目记录。'
+  if(code==='TARGET_NOT_FOUND')return '所选作品、曲线或人物已不可用。'
   return curveError(cause)
 }
 const kinds:Record<FactKind,string>={eventPresentation:'事件呈现',sceneCharacter:'明确出场',stateChange:'事件触发的状态变化'}
@@ -77,6 +78,11 @@ export function CurveEvidence({view,locked,onOpen,onReload,initialNodeId,origin,
     try{if(await confirm())await onOpen(target,confirm,{seriesId,nodeId:sample.nodeId,pointId:sample.pointId,characterId:character||null})}catch(e){if(t===ticket.current)setError(evidenceError(e))}
     finally{if(t===ticket.current)setChecking(false)}
   }
+  function openFact(f:Fact, destination:'record'|'node') {
+    const target:DiagnosticLocation=destination==='record' ? source(projectId,workId,f) :
+      {kind:'node',id:f.nodeId,nodeId:f.nodeId,projectId,workId,archived:false}
+    void go(target,next=>next.samples.some(s=>s.nodeId===node && s.items.some(other=>same(f,other))))
+  }
   const names=new Set<string>(),repeated=new Set<string>()
   for(const person of evidence?.people??[]){if(names.has(person.name))repeated.add(person.name);names.add(person.name)}
   const arcPeople=new Set(evidence?.arcs.map(a=>a.characterId)??[])
@@ -108,16 +114,16 @@ export function CurveEvidence({view,locked,onOpen,onReload,initialNodeId,origin,
         </select></label>
         <label>证据采样节点<select aria-label="证据采样节点" value={sample?.nodeId??''} disabled={disabled||!evidence.samples.length} onChange={e=>changeNode(e.target.value)}>
           {!evidence.samples.length&&<option value="">尚无采样节点</option>}
-          {evidence.samples.map((s,i)=><option key={s.nodeId} value={s.nodeId}>{i+1} · {s.title}（{s.items.length} 条关联）</option>)}
+          {evidence.samples.map((s,i)=><option key={s.nodeId} value={s.nodeId}>{i+1} · {s.title}{s.archived?' · 已归档':''}（{s.items.length} 条关联）</option>)}
         </select></label></div>
-        {sample && <><h4>{sample.title}</h4><p>{sample.pointId?'此采样已保存评分。':'此采样尚无评分。'}下属场景的记录保留实际来源节点。同一事件多次呈现时，按呈现记录分别列出关联。</p>
+        {sample && <><h4>{sample.title}</h4>{sample.archived && <p>该节点保留在原曲线采样序列中，现已归档。</p>}<p>{sample.pointId?'此采样已保存评分。':'此采样尚无评分。'}下属场景的记录保留实际来源节点。同一事件多次呈现时，按呈现记录分别列出关联。</p>
           {!sample.items.length&&<p>当前条件下没有登记的场景事实。</p>}
           {sample.items.map(f=><article key={JSON.stringify([f.kind,f.id,f.presentationId])} data-evidence-kind={f.kind} data-evidence-id={f.id} data-source-node-id={f.nodeId} data-presentation-id={f.presentationId??undefined}>
             <small>{kinds[f.kind]} · 来源节点 {f.nodeTitle}</small><h4>{f.title}</h4>
             {f.personName&&<p>{f.kind==='eventPresentation'?'呈现视角':'人物'} · {f.personName}</p>}
             {f.detail&&<p>{f.detail}</p>}{onOpen&&<div><button type="button" disabled={disabled}
-              onClick={()=>void go(source(projectId,workId,f),next=>!!next.samples.find(s=>s.nodeId===node)?.items.some(other=>same(f,other)))}>打开证据</button>
-              <button type="button" disabled={disabled} onClick={()=>void go({kind:'node',id:f.nodeId,nodeId:f.nodeId,workId,projectId,archived:false},next=>!!next.samples.find(s=>s.nodeId===node)?.items.some(other=>same(f,other)))}>定位来源节点</button></div>}
+              onClick={()=>openFact(f,'record')}>打开证据</button>
+              <button type="button" disabled={disabled} onClick={()=>openFact(f,'node')}>定位来源节点</button></div>}
             <details><summary>来源标识</summary><code>{f.id}</code>{f.presentationId&&f.presentationId!==f.id&&<p>呈现记录 <code>{f.presentationId}</code></p>}</details>
           </article>)}</>}
         <section aria-label="作品弧光参照"><h4>作品弧光参照</h4><p>弧光描述整部作品的人物变化。图中只标记该人物有实际证据的采样位置。</p>

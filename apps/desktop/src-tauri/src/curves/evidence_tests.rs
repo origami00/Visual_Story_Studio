@@ -193,7 +193,12 @@ fn sample_evidence_keeps_source_identity_work_scope_and_missing_scores() {
     )
     .unwrap();
     let archived = get(None);
-    assert_eq!(archived["samples"].as_array().unwrap().len(), 1);
+    assert_eq!(archived["samples"].as_array().unwrap().len(), 2);
+    assert_eq!(archived["samples"][0]["archived"], true);
+    assert_eq!(
+        read(&db, &p, &w.document_id, &w.id).unwrap().points[0].value,
+        4.25
+    );
     assert_eq!(archived["samples"][0]["items"], json!([]));
     db.execute(
         "UPDATE story_nodes SET status='active' WHERE title='验灯'",
