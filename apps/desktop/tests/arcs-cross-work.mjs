@@ -94,6 +94,7 @@ await runStudio(async({page,open,commands})=>{
   assert.doesNotMatch(await history.innerText(),/最终状态/)
   await history.getByRole('button',{name:'查看参照版本'}).click()
   await history.getByText('旧稿南港守则',{exact:true}).waitFor()
+  await history.getByRole('heading',{name:'本版字段来源 · 《雾港》 · v1'}).waitFor()
   const result=await page.evaluate(async({projectId,current,source})=>{
     const invoke=(workId)=>window.__TAURI_INTERNALS__.invoke('read_character_arcs',{projectId,workId})
     return {current:await invoke(current.workId),source:await invoke(source.workId)}
