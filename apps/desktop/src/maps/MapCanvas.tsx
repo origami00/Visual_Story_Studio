@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 
 import { Icon } from '../Icons'
 import type { AssetPreview } from '../assets/api'
 import type { Geometry, Marker, Vertex } from './api'
+import './maps.css'
 
 interface Props {
   label: string
@@ -10,6 +11,7 @@ interface Props {
   retryImage?: () => void
   markers: readonly Marker[]
   selected?: string
+  colors?: Readonly<Record<string, {stroke: string; fill: string; dashed?: boolean}>>
   pending?: {geometryKind:Geometry; vertices: readonly Vertex[]}
   anchors?: readonly Vertex[]
   onPoint?: (point: Vertex) => void
@@ -18,7 +20,7 @@ interface Props {
 type View = { zoom:number; x:number; y:number }
 const reset = { zoom:1, x:0, y:0 }
 
-export function MapCanvas({ label, image, unavailable, retryImage, markers, selected, pending, anchors=[], onPoint, compact }: Props) {
+export function MapCanvas({ label, image, unavailable, retryImage, markers, selected, colors, pending, anchors=[], onPoint, compact }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const drag = useRef<{id:number; x:number; y:number; view:View} | undefined>(undefined)
@@ -32,7 +34,10 @@ export function MapCanvas({ label, image, unavailable, retryImage, markers, sele
 
   useLayoutEffect(() => {
     const box = root.current!
-    const update = () => measure({width:box.clientWidth,height:box.clientHeight})
+    const update = () => {
+      const {clientWidth:width,clientHeight:height}=box
+      measure(size=>size.width===width&&size.height===height?size:{width,height})
+    }
     update()
     const observer = new ResizeObserver(update)
     observer.observe(box)
@@ -42,7 +47,7 @@ export function MapCanvas({ label, image, unavailable, retryImage, markers, sele
   useEffect(() => {
     const scene = canvas.current
     if (!scene || !image || decodeError) return
-    const ratio = Math.min(devicePixelRatio || 1, 2)
+    const ratio = Math.min(devicePixelRatio || 1, 2, 4096/Math.max(1,size.width,size.height))
     scene.width = Math.ceil(size.width*ratio)
     scene.height = Math.ceil(size.height*ratio)
     const context = scene.getContext('2d')
@@ -50,12 +55,12 @@ export function MapCanvas({ label, image, unavailable, retryImage, markers, sele
     context.scale(ratio,ratio)
     const xy = ([x,y]:Vertex) => [left + x*width,top + y*height] as const
     const occupied: {left:number;top:number;right:number;bottom:number}[] = []
-    function draw(vertices:readonly Vertex[], kind:Geometry, active:boolean, name?:string) {
+    function draw(vertices:readonly Vertex[], kind:Geometry, active:boolean, name?:string, paint?:{stroke:string;fill:string;dashed?:boolean}) {
       if (!context || !vertices.length) return
       context.lineWidth = active ? 3 : 2
-      context.setLineDash(active && !name ? [5,3] : [])
-      context.strokeStyle = active ? '#ffe998' : '#85f3df'
-      context.fillStyle = kind==='area' ? 'rgba(53, 222, 186, .23)' : context.strokeStyle
+      context.setLineDash((active && !name) || paint?.dashed ? [5,3] : [])
+      context.strokeStyle = active ? '#ffe998' : paint?.stroke ?? '#85f3df'
+      context.fillStyle = kind==='area' ? paint?.fill ?? 'rgba(53, 222, 186, .23)' : context.strokeStyle
       context.beginPath()
       if (kind==='point') {
         const [x,y]=xy(vertices[0])
@@ -90,10 +95,10 @@ export function MapCanvas({ label, image, unavailable, retryImage, markers, sele
         context.fillText(label,left+4,top+14,w-9)
       }
     }
-    for (const marker of markers) if (!marker.archived) draw(marker.vertices,marker.geometryKind,marker.id===selected,marker.name)
+    for (const marker of markers) if (!marker.archived) draw(marker.vertices,marker.geometryKind,marker.id===selected,marker.name,colors?.[marker.id])
     if (pending) draw(pending.vertices,pending.geometryKind,true)
     anchors.forEach((point,i)=>draw([point],'point',true,String(i+1)))
-  },[image,decodeError,size,left,top,width,height,markers,selected,pending,anchors])
+  },[image,decodeError,size,left,top,width,height,markers,selected,colors,pending,anchors])
 
   function zoom(factor:number, x=size.width/2, y=size.height/2) {
     setView(old=>{
