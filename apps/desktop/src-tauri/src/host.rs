@@ -1,3 +1,4 @@
+pub(crate) mod asset_library;
 pub(crate) mod backup;
 pub(crate) mod character_arcs;
 pub(crate) mod characters;

@@ -1,5 +1,6 @@
 //! Windows Rust entry point for first registration and NEW.
 mod assets;
+pub use assets::parse_relative as asset_path_components;
 #[cfg(all(test, feature = "command-preview"))]
 mod command;
 mod intake;

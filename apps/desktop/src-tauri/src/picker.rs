@@ -14,7 +14,15 @@ pub fn choose_directory(owner: isize, title: &str) -> Result<Option<PathBuf>, St
     } else {
         title
     };
-    native::show(owner, title).map_err(|error| format!("无法选择文件夹（{error}）"))
+    native::show(owner, title, true).map_err(|error| format!("无法选择文件夹（{error}）"))
+}
+
+#[cfg(windows)]
+pub(crate) fn choose_file(owner: isize, title: &str) -> Result<Option<PathBuf>, String> {
+    if owner == 0 || title.contains('\0') {
+        return Err("无法打开素材文件选择器。".into());
+    }
+    native::show(owner, title, false).map_err(|error| format!("无法选择素材（{error}）"))
 }
 
 #[cfg(not(windows))]
@@ -33,8 +41,9 @@ mod native {
                 CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
             },
             UI::Shell::{
-                FOS_DONTADDTORECENT, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST,
-                FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
+                FOS_DONTADDTORECENT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR,
+                FOS_NODEREFERENCELINKS, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog,
+                IFileOpenDialog, SIGDN_FILESYSPATH,
             },
         },
         core::{HSTRING, PWSTR, Result},
@@ -58,7 +67,7 @@ mod native {
         }
     }
 
-    pub(super) fn show(owner: isize, title: &str) -> Result<Option<PathBuf>> {
+    pub(super) fn show(owner: isize, title: &str, folders: bool) -> Result<Option<PathBuf>> {
         // Stay on this thread and release the shell objects before the apartment.
         unsafe {
             CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).ok()?;
@@ -67,7 +76,11 @@ mod native {
                 CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
             dialog.SetOptions(
                 dialog.GetOptions()?
-                    | FOS_PICKFOLDERS
+                    | if folders {
+                        FOS_PICKFOLDERS
+                    } else {
+                        FOS_FILEMUSTEXIST | FOS_NODEREFERENCELINKS
+                    }
                     | FOS_FORCEFILESYSTEM
                     | FOS_PATHMUSTEXIST
                     | FOS_NOCHANGEDIR
