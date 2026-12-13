@@ -36,11 +36,13 @@ export interface Work {
 }
 export interface Project extends ProjectSummary {
   works: Work[]
+  scripts?: {documentId:string;workId:string;title:string;kind:'screenplay'}[]
   drafts?: RecoveryDraft[]
 }
 export interface Choice { selection: string; name: string; path: string }
 
 const explanations: Record<string, string> = {
+  DOCUMENT_UNSUPPORTED: '项目包含当前版本无法完整读取的文档，已停止操作。请保留原项目。',
   COMMAND_PERMISSION_DENIED: '无法确认此项目的写入权限。请保留草稿，核对项目目录。',
   COMMAND_INVALID: '此操作无法执行。请核对章名、位置，并至少保留一个可写章节。',
   MIGRATION_SQL_FAILED: '写入失败。请确认项目可写且磁盘空间充足，再重试。',

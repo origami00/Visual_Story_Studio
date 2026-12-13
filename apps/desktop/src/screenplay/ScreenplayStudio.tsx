@@ -22,6 +22,7 @@ export interface ScreenplayProps {
   onGuardChange?: (guard: ScriptGuard) => void
   onClose?: () => void
   autoSaveMs?: number
+  closeRequest?: number
 }
 
 interface OpenDocument {
@@ -65,7 +66,7 @@ function Tool({ title, icon, disabled, action }: {
   </button>
 }
 
-function Workspace({ initial, characters, session, switched, files, references, onClose, onGuardChange, autoSaveMs }:
+function Workspace({ initial, characters, session, switched, files, references, onClose, onGuardChange, autoSaveMs, closeRequest }:
   ScreenplayProps & OpenDocument & { switched: boolean }) {
   const draft = useScriptDraft(session, initial.lines)
   const { frame, guard, history, composing, save } = draft
@@ -142,6 +143,10 @@ function Workspace({ initial, characters, session, switched, files, references, 
     if (guard.dirty || guard.pending) setConfirm('close')
     else onClose?.()
   }
+  const lastCloseRequest = useRef(closeRequest)
+  useEffect(() => {
+    if (lastCloseRequest.current !== closeRequest) { lastCloseRequest.current = closeRequest; close() }
+  }, [closeRequest])
   function keyboard(event: KeyboardEvent) {
     // Prevent the enclosing novel editor from consuming screenplay commands.
     event.stopPropagation()

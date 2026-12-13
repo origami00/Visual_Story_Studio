@@ -7,6 +7,7 @@ mod chapter_store;
 mod chapters;
 mod checkpoints;
 mod copy_text;
+mod documents;
 mod exit_guard;
 mod folder;
 mod history;
@@ -18,6 +19,7 @@ mod project;
 #[cfg(test)]
 mod project_tests;
 mod save;
+mod screenplay;
 mod snapshots;
 mod structure_undo;
 
@@ -70,6 +72,10 @@ fn run() -> tauri::Result<()> {
             host::open_recent,
             host::close_project,
             host::create_work,
+            host::open_screenplay,
+            host::create_screenplay,
+            host::save_screenplay,
+            host::check_screenplay_save,
             host::edit_chapters,
             host::history::history_list,
             host::history::history_preview,
