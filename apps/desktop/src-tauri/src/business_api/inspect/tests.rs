@@ -59,7 +59,7 @@ impl Fixture {
                metadata_json,created_at,updated_at) VALUES(?1,?2,?3,?4,0,?5,1,1)",
             params![link,work.document_id,node,variant,
                 json!({"schema":"vss.structure_reference.v1","itemId":work.chapters[0].id}).to_string()]);
-        save::save(
+        let revision = save::save(
             &mut db,
             &project,
             ACTOR,
@@ -72,10 +72,20 @@ impl Fixture {
             },
         )
         .unwrap();
-        insert(&db, "INSERT INTO revisions(id,environment_id,project_id,subject_type,subject_id,revision_number,
-            transaction_id,revision_kind,operation_summary,snapshot_json,snapshot_hash,created_at)
-            VALUES(?1,'development',?2,'document',?3,1,?4,'manual','hidden-operation','{\"body\":\"hidden-named-body\"}',?5,9)",
-            params![id(),project,work.document_id,id(),"1".repeat(64)]);
+        crate::history::name_version(
+            &mut db,
+            &project,
+            ACTOR,
+            crate::history::Named {
+                document: &work.document_id,
+                chapter: &work.chapters[0].id,
+                expected: revision,
+                name: "审阅节点前",
+                note: "hidden-operation-note",
+                command: &id(),
+            },
+        )
+        .unwrap();
         Self {
             db,
             project,
@@ -208,7 +218,6 @@ fn authorized_snapshot_projects_content_facts_cast_and_pinned_media() {
         ("variants", "id", &f.variant),
         ("documentLinks", "documentId", &f.document),
         ("chapterPlacements", "documentId", &f.document),
-        ("namedRevisions", "subjectId", &f.document),
         ("presentations", "id", &reveal),
         ("eventRelations", "id", &edge),
         ("appearances", "characterId", &person),
@@ -224,6 +233,12 @@ fn authorized_snapshot_projects_content_facts_cast_and_pinned_media() {
         assert_eq!(groups[name]["items"].as_array().unwrap().len(), 1, "{name}");
         assert_eq!(groups[name]["items"][0][key], *expected, "{name}");
     }
+    let versions = groups["namedRevisions"]["items"].as_array().unwrap();
+    assert!(
+        versions
+            .iter()
+            .any(|row| row["kind"] == "manual" && row["subjectId"] == f.document)
+    );
     assert_eq!(groups["presentations"]["items"][0]["revealOrder"], 7);
     assert_eq!(groups["eventTimes"]["items"][0]["startTick"], 42);
     assert_eq!(groups["timeRelations"]["items"][0]["kind"], "overlaps");
