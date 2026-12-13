@@ -205,5 +205,5 @@ export function Writing(props:Props) {
     </div>
   }
   if (props.overview) return <Overview writer={writer} choose={choose} create={create}/>
-  return <Desk focus={focus} blocked={blocked} resetKey={reset} render={render} history={props.history}/>
+  return <Desk focus={focus} blocked={blocked} resetKey={reset} render={render} history={props.history} onDialog={writer.markHistoryDialog}/>
 }

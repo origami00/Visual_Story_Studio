@@ -8,6 +8,9 @@
 
 写作统计的文稿存量可包含未保存输入，界面明确标注。目标仅存本机偏好。今日和本次打开的增删量来自只读 `writing_activity`：核对当前 Project/Work/Document/revision，在同一 SQLite 快照从当前正文反向验证历史，每次保存与不可变请求摘要绑定，恢复与保护快照绑定；不接受渲染器正文或增量计数。批量替换、恢复、结构调整不计入写作量。完整空记录显示 0；缺失、篡改或不支持的链返回错误并显示未知，不能当作 0。字符口径与 ECMAScript 空白集一致，包括 BOM、补充平面汉字和组合字符。
 
-Linux 实际验证：离线 frozen pnpm install；typecheck；Vitest 110/110；production build；`test-core project::replace` 5/5；`test-core activity` 4/4；`node tests/writing-stats-flow.mjs`（系统 Chromium，模拟原生计数响应）覆盖存量、未知/零、会话起点、目标保存/失败/重开、关闭保护、隐私、日期、过期/迟到结果、作品切换和窄屏。浏览器流程不是 Windows 原生验证。
+Linux 实际验证：离线 frozen pnpm install；typecheck；Vitest 117/117；production build；`test-core project::replace` 5/5；`test-core activity` 4/4；完整 core 19/19；`node tests/writing-stats-flow.mjs`（系统 Chromium，模拟原生计数响应）覆盖存量、未知/零、会话起点、目标保存/失败/重开、关闭保护、隐私、日期、过期/迟到结果、作品切换和窄屏。浏览器流程不是 Windows 原生验证。
 
 待 Windows：完整 Tauri 构建与真实 WebView2 流程；现有 `project::replace::tests::desktop` 的事务回滚、幂等重开和逐章保护版本恢复；原生未保存关闭/IME；实际统计与磁盘收据对照。活动统计当前为每个保留章节回溯历史，长篇多章节/大量操作需要实机性能验证；不满足性能要求时应增加受验证的分页或原生缓存，不能信任浏览器累计量。批注、书签和其他分支的导出/备份/关窗变更未接入。
+
+
+布局模板沿用 7c28532 的预览、显示隐藏区域说明、保存/切换/删除和旧偏好兼容。切换按区域类型复用 React key，固定正文保留挂载；原生关闭在模板对话框关闭前被拦截，输入法组词期间不能提交模板。`node tests/layout-templates.mjs` 已在 Linux Chromium 运行通过 UI-AT-07/09（合成 Desk + Manuscript），不代表 WebView2。
