@@ -35,15 +35,29 @@ export interface WorkSearchCount {
 }
 
 export function countWorkSearch(snapshot: WorkSearchSnapshot): WorkSearchCount {
+  return summarize(snapshot).count
+}
+
+type ChapterStart = {chapterIndex: number; offset: number}
+type Match = Pick<WorkSearchHit, 'rawStart' | 'rawEnd' | 'start' | 'end' | 'line' | 'column'> & {chapterIndex: number}
+
+function summarize(snapshot: WorkSearchSnapshot) {
   const chapters: WorkSearchCount['chapters'] = []
+  const starts: ChapterStart[] = []
   let total = 0
-  for (const hit of matches(snapshot, 0)) {
-    total++
+  let lastChapter = -1
+  for (const {chapterIndex} of matches(snapshot)) {
+    if (lastChapter !== chapterIndex) {
+      starts.push({chapterIndex, offset: total})
+      lastChapter = chapterIndex
+    }
+    const chapterId = snapshot.chapters[chapterIndex].id
     const previous = chapters[chapters.length - 1]
-    if (previous?.chapterId === hit.chapterId) previous.count++
-    else chapters.push({chapterId: hit.chapterId, count: 1})
+    if (previous?.chapterId === chapterId) previous.count++
+    else chapters.push({chapterId, count: 1})
+    total++
   }
-  return {total, chapters}
+  return {count: {total, chapters}, starts}
 }
 
 export function createWorkSearch(work: Work, query: string): WorkSearchSnapshot {
@@ -82,8 +96,8 @@ function excerpt(text: string, start: number, end: number): string {
   return editorText(text.slice(start, end))
 }
 
-/** Streaming KMP: O(query + page) memory, no normalized novel or full hit array. */
-function* matches(snapshot: WorkSearchSnapshot, context: number): Generator<WorkSearchHit> {
+/** Streaming KMP: no normalized novel or full hit array. */
+function* matches(snapshot: WorkSearchSnapshot, firstChapter = 0): Generator<Match> {
   const q = snapshot.query
   if (!q.length) return
   const prefix = new Uint32Array(q.length)
@@ -95,8 +109,8 @@ function* matches(snapshot: WorkSearchSnapshot, context: number): Generator<Work
   const raws = new Float64Array(q.length)
   const lines = new Float64Array(q.length)
   const columns = new Float64Array(q.length)
-  for (const chapter of snapshot.chapters) {
-    const text = chapter.text
+  for (let chapterIndex = firstChapter; chapterIndex < snapshot.chapters.length; chapterIndex++) {
+    const text = snapshot.chapters[chapterIndex].text
     let matched = 0, dom = 0, line = 1, column = 1
     for (let raw = 0; raw < text.length;) {
       const from = raw
@@ -112,11 +126,8 @@ function* matches(snapshot: WorkSearchSnapshot, context: number): Generator<Work
       const first = (dom - q.length) % q.length
       const rawStart = raws[first]
       if (boundary(text, rawStart) && boundary(text, raw)) {
-        yield { chapterId: chapter.id, chapterTitle: chapter.title,
-          rawStart, rawEnd: raw, start: dom - q.length, end: dom,
-          line: lines[first], column: columns[first],
-          before: excerpt(text, Math.max(0, rawStart - context), rawStart),
-          match: q, after: excerpt(text, raw, Math.min(text.length, raw + context)) }
+        yield {chapterIndex, rawStart, rawEnd: raw, start: dom - q.length, end: dom,
+          line: lines[first], column: columns[first]}
         // Same non-overlapping semantics as the existing chapter FindBar.
         matched = 0
       } else matched = prefix[matched - 1]
@@ -124,20 +135,54 @@ function* matches(snapshot: WorkSearchSnapshot, context: number): Generator<Work
   }
 }
 
-/** Offset is a match ordinal. Later pages rescan, keeping memory independent of novel size. */
 export function searchWorkPage(snapshot: WorkSearchSnapshot, options: WorkSearchPageOptions = {}): WorkSearchPage {
+  return page(snapshot, options)
+}
+
+function startForOffset(starts: readonly ChapterStart[], offset: number): ChapterStart {
+  let left = 0
+  let right = starts.length
+  while (left < right) {
+    const mid = left + Math.floor((right - left) / 2)
+    if (starts[mid].offset <= offset) left = mid + 1
+    else right = mid
+  }
+  return starts[left - 1] ?? {chapterIndex: 0, offset: 0}
+}
+
+function page(snapshot: WorkSearchSnapshot, options: WorkSearchPageOptions, summary?: ReturnType<typeof summarize>): WorkSearchPage {
   const offset = integer(options.offset, 0, Number.MAX_SAFE_INTEGER)
   const limit = integer(options.limit, 100, 1000)
   const context = integer(options.context, 40, 200)
   if (!limit) throw new Error('每页至少显示一条结果。')
   const hits: WorkSearchHit[] = []
-  let index = 0
-  for (const hit of matches(snapshot, context)) {
+  if (summary && offset >= summary.count.total) return {hits, offset, nextOffset: null}
+  const start = startForOffset(summary?.starts ?? [], offset)
+  let index = start.offset
+  for (const occurrence of matches(snapshot, start.chapterIndex)) {
     if (index++ < offset) continue
     if (hits.length === limit) return {hits, offset, nextOffset: offset + hits.length}
-    hits.push(hit)
+    const {chapterIndex, ...hit} = occurrence
+    const {id, title, text} = snapshot.chapters[chapterIndex]
+    hits.push({
+      ...hit, chapterId: id, chapterTitle: title, match: snapshot.query,
+      before: excerpt(text, Math.max(0, hit.rawStart - context), hit.rawStart),
+      after: excerpt(text, hit.rawEnd, Math.min(text.length, hit.rawEnd + context)),
+    })
   }
   return {hits, offset, nextOffset: null}
+}
+
+/** The worker keeps only chapter starts for its current immutable snapshot. */
+export function createWorkSearchSession(snapshot: WorkSearchSnapshot) {
+  let summary: ReturnType<typeof summarize> | undefined
+  return {
+    count: () => {
+      summary ??= summarize(snapshot)
+      return {total: summary.count.total, chapters: summary.count.chapters.map(chapter => ({...chapter}))}
+    },
+    page: (options: WorkSearchPageOptions = {}) => page(snapshot, options, summary),
+  }
 }
 
 function assertCurrent(work: Work, snapshot: WorkSearchSnapshot): void {
