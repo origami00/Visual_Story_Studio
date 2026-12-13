@@ -15,7 +15,13 @@ export interface MarkFields {
 }
 export interface Marker extends MarkFields { id: string; mapId: string; archived: boolean; revision: number }
 export interface Choice { id: string; name: string; worldId: string | null; archived: boolean }
+export type MarkerTarget='storyNode'|'storyEvent'|'character'
+export interface LinkTarget {targetType:MarkerTarget; targetId:string; targetRevision:number; usageRole:string}
+export interface MarkerLink extends LinkTarget {
+  id:string; mapId:string; markerId:string; targetTitle:string|null; currentRevision:number|null
+}
 export interface MapData {
+  storyLinks?: MarkerLink[]
   projectId: string; snapshot: string; maps: ImageMap[]; layers: Layer[]; markers: Marker[]
   worlds: Choice[]; lore: Choice[]
 }
@@ -26,6 +32,8 @@ export type MapEdit =
   | { kind: 'saveLayer'; mapId: string; layerId: string | null; name: string; visible: boolean }
   | { kind: 'orderLayers'; mapId: string; layerIds: string[] }
   | { kind: 'saveMarker'; mapId: string; markerId: string | null; fields: MarkFields }
+  | { kind: 'linkMarker'; mapId:string; markerId:string; target:LinkTarget }
+  | { kind: 'unlinkMarker'; mapId:string; markerId:string; linkId:string }
   | { kind: 'archiveMarker'; mapId: string; markerId: string; archived: boolean }
   | { kind: 'replaceImage'; mapId: string; image: ImageKey; calibration: Calibration }
 interface Receipt { projectId: string; commandId: string; previousSnapshot: string; snapshot: string; recordId: string }
