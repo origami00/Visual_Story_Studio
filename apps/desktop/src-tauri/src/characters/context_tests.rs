@@ -122,6 +122,24 @@ fn canonical_person_context_separates_names_works_frames_and_narrative_sources()
     assert_eq!(other["changes"][0]["state"], "商号");
     assert!(other["transfers"].as_array().unwrap().is_empty());
     assert!(load(&db, &ids::new_id().unwrap(), &id(1)).is_err());
+
+    db.execute("INSERT INTO event_times(id,project_id,event_id,timeline_id,time_precision,local_time_label,created_at,updated_at)
+        VALUES(?,?,?,?,'relative','节点旁证',1,1)",params![id(94),p,id(15),id(33)]).unwrap();
+    for (edge, from, to) in [(95, 11, 12), (96, 12, 15), (97, 15, 11)] {
+        db.execute("INSERT INTO time_relations(id,project_id,source_event_id,target_event_id,timeline_id,relation_type,created_at,updated_at)
+            VALUES(?,?,?,?,?,'before',1,1)",params![id(edge),p,id(from),id(to),id(33)]).unwrap();
+        let track = json!(load(&db, &p, &id(1)).unwrap());
+        assert_eq!(
+            track["cyclicOrderLines"],
+            if edge == 97 {
+                json!([id(33)])
+            } else {
+                json!([])
+            }
+        );
+        assert_eq!(track["events"].as_array().unwrap().len(), 3);
+        assert_eq!(track["timeRelations"].as_array().unwrap().len(), 1);
+    }
 }
 
 #[test]

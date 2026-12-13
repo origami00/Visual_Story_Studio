@@ -62,6 +62,7 @@ run('cargo',['test','--manifest-path','../../crates/migration-runner/Cargo.toml'
 run('node',['tests/studio-sqlite.mjs'])
 run('node',['tests/studio-structure.mjs'])
 run('node',['tests/studio-worlds.mjs'])
+run('node',['tests/character-context.mjs'])
 run('node',['tests/annotations-sqlite-ui.mjs'])
 run('node',['tests/studio-creative.mjs'])
 run('node',['tests/studio-analysis.mjs'])

@@ -5,6 +5,7 @@ use crate::{ids, save::sql_error};
 use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -16,6 +17,7 @@ pub(crate) struct Context {
     times: Vec<Value>,
     changes: Vec<Value>,
     time_relations: Vec<Value>,
+    cyclic_order_lines: Vec<String>,
     transfers: Vec<Value>,
     relations: Vec<Value>,
     appearances: Vec<Value>,
@@ -34,6 +36,65 @@ const EVENTS: &str = "WITH personal(event_id) AS (
   UNION SELECT event_id FROM event_presentations WHERE project_id=?1 AND viewpoint_character_id=?2 AND deleted_at IS NULL
   UNION SELECT event_id FROM inciting_incident_profiles WHERE project_id=?1 AND protagonist_id=?2 AND deleted_at IS NULL
 ) ";
+
+// Cycles may pass through events unrelated to the person. Check all authored
+// before/after edges on their lines without returning unrelated event identities.
+fn cyclic_lines(db: &Connection, project: &str, person: &str) -> Result<Vec<String>, String> {
+    let sql=format!("{EVENTS} SELECT r.timeline_id,r.source_event_id,r.target_event_id,r.relation_type
+        FROM time_relations r WHERE r.project_id=?1 AND r.deleted_at IS NULL AND r.relation_type IN ('before','after')
+        AND r.timeline_id IN (SELECT t.timeline_id FROM event_times t JOIN personal p ON p.event_id=t.event_id
+          WHERE t.project_id=?1 AND t.deleted_at IS NULL)");
+    let mut stmt = db.prepare_cached(&sql).map_err(sql_error)?;
+    let mut rows = stmt.query(params![project, person]).map_err(sql_error)?;
+    let mut lines = BTreeMap::<String, Vec<(String, String)>>::new();
+    while let Some(row) = rows.next().map_err(sql_error)? {
+        let (line, source, target, kind): (String, String, String, String) = (
+            row.get(0).map_err(sql_error)?,
+            row.get(1).map_err(sql_error)?,
+            row.get(2).map_err(sql_error)?,
+            row.get(3).map_err(sql_error)?,
+        );
+        let edge = if kind == "before" {
+            (source, target)
+        } else {
+            (target, source)
+        };
+        lines.entry(line).or_default().push(edge);
+    }
+    let mut cyclic = Vec::new();
+    for (line, edges) in lines {
+        let mut outgoing = HashMap::<&str, Vec<&str>>::new();
+        let mut incoming = HashMap::<&str, usize>::new();
+        for (from, to) in &edges {
+            outgoing.entry(from).or_default().push(to);
+            incoming.entry(from).or_insert(0);
+            *incoming.entry(to).or_insert(0) += 1;
+        }
+        let mut ready: Vec<_> = incoming
+            .iter()
+            .filter_map(|(&id, &degree)| (degree == 0).then_some(id))
+            .collect();
+        let mut seen = 0;
+        while let Some(id) = ready.pop() {
+            seen += 1;
+            if let Some(next) = outgoing.get(id) {
+                for target in next {
+                    let degree = incoming
+                        .get_mut(target)
+                        .expect("destination was registered");
+                    *degree -= 1;
+                    if *degree == 0 {
+                        ready.push(target);
+                    }
+                }
+            }
+        }
+        if seen != incoming.len() {
+            cyclic.push(line)
+        }
+    }
+    Ok(cyclic)
+}
 
 pub(crate) fn load(db: &Connection, project: &str, person: &str) -> Result<Context, String> {
     if !ids::valid_id(project) || !ids::valid_id(person) {
@@ -86,6 +147,7 @@ pub(crate) fn load(db: &Connection, project: &str, person: &str) -> Result<Conte
           FROM event_times t JOIN personal x ON x.event_id=t.event_id JOIN timelines l ON l.id=t.timeline_id AND l.project_id=t.project_id
           JOIN worlds w ON w.id=l.world_id AND w.project_id=l.project_id LEFT JOIN calendars k ON k.id=t.calendar_id AND k.project_id=t.project_id
           WHERE t.project_id=?1 AND t.deleted_at IS NULL AND l.deleted_at IS NULL AND w.deleted_at IS NULL ORDER BY w.name,l.name,t.id"))?,
+        cyclic_order_lines:cyclic_lines(&tx,project,person)?,
         time_relations:rows(&format!("{EVENTS} SELECT json_object('id',r.id,'from',r.source_event_id,'to',r.target_event_id,
           'line',r.timeline_id,'kind',r.relation_type) FROM time_relations r JOIN personal a ON a.event_id=r.source_event_id
           JOIN personal b ON b.event_id=r.target_event_id WHERE r.project_id=?1 AND r.deleted_at IS NULL ORDER BY r.id"))?,

@@ -93,6 +93,7 @@ function Track({data,person,works,captions,initialWorkId,edit,onTarget}:{data:Pe
       <Source name="作品局部卡" id={c.id} links={[['规范人物',person.id],['作品',c.workId]]}/>
       {edit&&c.active&&<button type="button" onClick={()=>edit({type:'assignWork',id:person.id,workId:c.workId})}>编辑此作人物卡</button>}
     </article>):<p>此范围没有作品局部卡。</p>}
+    {lineId&&data.cyclicOrderLines.includes(lineId)&&<p>该线已登记的先后关系形成循环，跨时位次序未确定。</p>}
     <h3>状态事实</h3>
     {at&&states.size>0&&<small>截至观察时位，本线最近可确认的变化后值</small>}
     {at&&Array.from(states,([id,name])=>{

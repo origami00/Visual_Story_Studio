@@ -20,6 +20,7 @@ export interface PersonalContext {
   appearances:{id:string;nodeId:string;node:string;workId:string;work:string;cardId:string;description:string;archived:boolean}[]
   viewpoints:{id:string;eventId:string;nodeId:string;node:string;workId:string;work:string;description:string;revealOrder:number;archived:boolean}[]
   protagonists:{eventId:string;disruption:string;description:string}[]
+  cyclicOrderLines:string[]
   timeRelations:{id:string;from:string;to:string;line:string|null;kind:string}[]
   loops:{id:string;name:string;kind:string;status:string;eventId:string}[]
   arcs:{id:string;workId:string;work:string;type:string;initial:string;final:string;version:number}[]
@@ -33,12 +34,20 @@ type Order='before'|'after'|'same'|'unknown'
 function compare(a:Position|undefined,b:Position|undefined,data:PersonalContext):Order{
   if(!a||!b||a.timelineId!==b.timelineId)return 'unknown'
   if(a.id===b.id)return 'same'
-  if(a.model==='paradoxical'||b.model==='paradoxical'||a.calendarId!==b.calendarId||a.precision!=='exact'||b.precision!=='exact'||
-    a.start===null||b.start===null||data.loops.some(l=>(l.eventId===a.eventId||l.eventId===b.eventId)&&
-    (l.kind==='paradox'||l.kind==='unresolved')))return 'unknown'
-  if(a.hasEnd&&(a.end===null||a.end<a.start)||b.hasEnd&&(b.end===null||b.end<b.start))return 'unknown'
-  const order=(a.end??a.start)<b.start?'before':(b.end??b.start)<a.start?'after':'unknown'
-  if(order==='unknown')return order
+  if(a.model==='paradoxical'||b.model==='paradoxical'||data.cyclicOrderLines.includes(a.timelineId)||
+    data.loops.some(l=>(l.eventId===a.eventId||l.eventId===b.eventId)&&(l.kind==='paradox'||l.kind==='unresolved')))return 'unknown'
+  const metric=a.calendarId===b.calendarId&&a.precision==='exact'&&b.precision==='exact'&&
+    a.start!==null&&b.start!==null&&(!a.hasEnd||a.end!==null&&a.end>=a.start)&&(!b.hasEnd||b.end!==null&&b.end>=b.start)
+  let order:Order='unknown'
+  if(metric&&a.start!==null&&b.start!==null){
+    if((a.end??a.start)<b.start)order='before'
+    else if((b.end??b.start)<a.start)order='after'
+  }
+  // Authored before/after is independent of coordinate conversion. A scoped
+  // assertion between unique occurrences supports partial (not causal) order.
+  const unique=(event:string)=>data.times.filter(p=>p.timelineId===a.timelineId&&p.eventId===event).length===1
+  let authored:Order='unknown'
+  let scoped=false
   for(const edge of data.timeRelations){
     if(edge.line!==null&&edge.line!==a.timelineId)continue
     const forward=edge.from===a.eventId&&edge.to===b.eventId
@@ -47,10 +56,14 @@ function compare(a:Position|undefined,b:Position|undefined,data:PersonalContext)
     if(edge.kind==='simultaneous'||edge.kind==='overlaps')return 'unknown'
     if(edge.kind==='before'||edge.kind==='after'){
       const expected=forward?edge.kind:edge.kind==='before'?'after':'before'
-      if(order!==expected)return 'unknown'
+      if(order!=='unknown'&&order!==expected||authored!=='unknown'&&authored!==expected)return 'unknown'
+      authored=expected
+      if(edge.line===a.timelineId)scoped=true
     }
   }
-  return order
+  // Recorded ranges that overlap cannot establish a strict before/after.
+  if(metric)return order
+  return scoped&&unique(a.eventId)&&unique(b.eventId)?authored:'unknown'
 }
 
 export function relationAt(data:PersonalContext,r:Edge,at:Position):string{

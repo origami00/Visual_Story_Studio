@@ -6,7 +6,7 @@ const time=(id:string,tick:number,ext:Partial<Position>={}):Position=>({
   precision:'exact',label:'',start:tick,end:null,hasEnd:false,...ext,
 })
 const t1=time('a',1),t2=time('b',2),t3=time('c',3)
-const data:PersonalContext={projectId:'p',characterId:'one',times:[t1,t2,t3],timeRelations:[],cards:[],events:[],changes:[],relations:[],transfers:[],appearances:[],viewpoints:[],protagonists:[],loops:[],arcs:[]}
+const data:PersonalContext={projectId:'p',characterId:'one',times:[t1,t2,t3],timeRelations:[],cyclicOrderLines:[],cards:[],events:[],changes:[],relations:[],transfers:[],appearances:[],viewpoints:[],protagonists:[],loops:[],arcs:[]}
 const edge:Edge={id:'edge',fromId:'one',from:'同名',toId:'two',to:'同名',startEvent:'a',endEvent:'c',type:'伙伴',description:'',status:'ended'}
 const ch=(id:string,timeId:string|null,value:string):Change=>({id,stateId:'s',state:'值',category:'状态',eventId:timeId??'a',before:null,after:value,description:'',timeId,transferId:null})
 describe('person-scoped recorded story time',()=>{
@@ -25,6 +25,18 @@ describe('person-scoped recorded story time',()=>{
     expect(stateAt({...data,times:[{...t1,hasEnd:true,end:null},t2]},[initial],t2).change).toBeUndefined()
     expect(stateAt({...data,times:[{...t1,hasEnd:true,end:3},t2]},[initial],t2).change).toBeUndefined()
     expect(stateAt({...data,timeRelations:[{id:'r',from:'a',to:'b',line:'line',kind:'after'}]},[initial],t2).change).toBeUndefined()
+  })
+  it('accepts a scoped authored partial order and refuses cyclic or global-only evidence',()=>{
+    const times=[{...t1,precision:'relative',start:null},{...t2,precision:'relative',start:null}]
+    const edges=[{id:'rel',from:'a',to:'b',line:'line',kind:'before'}]
+    const d={...data,times,timeRelations:edges}
+    const change=ch('change','a','有记录')
+    expect(stateAt(d,[change],times[1]).change).toBe(change)
+    expect(stateAt({...d,cyclicOrderLines:['line']},[change],times[1]).change).toBeUndefined()
+    expect(stateAt({...d,timeRelations:[{...edges[0],line:null}]},[change],times[1]).change).toBeUndefined()
+    const globalOpposite={...edges[0],line:null,kind:'after'}
+    for(const timeRelations of [[globalOpposite,...edges],[...edges,globalOpposite]])
+      expect(stateAt({...d,timeRelations},[change],times[1]).change).toBeUndefined()
   })
   it('requires one latest fact and excludes explicit out-of-line placements',()=>{
     const one=ch('x','a','A'),two=ch('y','b','B')
