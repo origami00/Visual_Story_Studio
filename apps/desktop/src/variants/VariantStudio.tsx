@@ -8,14 +8,17 @@ import type { MergeTarget } from '../advancedHistory/native'
 import { openScreenplay } from '../screenplay/native'
 import type { ScriptSnapshot } from '../screenplay/session'
 import type { CreateNodeScreenplay, NodeScreenplay } from './native'
+import {NodeScriptLifecycle} from './NodeScriptLifecycle'
 import './variants.css'
 const historyLabels:Record<string,string>={initial:'初稿',manual:'保存',pre_restore:'恢复前',post_restore:'恢复后'}
 const relationLabels:Record<string,string>={derived_from:'派生',copied_from:'复制',translated_from:'翻译',references:'引用',alternative_to:'平行版本'}
-export function VariantStudio({projectId,workId,title,initial,closeRequest,onClose,preferredVariantId,onAdvanced,onScript}:{
+export function VariantStudio({projectId,workId,title,initial,closeRequest,onClose,preferredVariantId,onAdvanced,onScript,onScriptsChanged}:{
+  onScriptsChanged?:()=>Promise<void>
   onScript?:(snapshot:ScriptSnapshot)=>Promise<void>
   projectId:string;workId:string;title:string;initial:Catalog;closeRequest:number;onClose:()=>void;preferredVariantId?:string;onAdvanced?:(target:MergeTarget)=>void|Promise<void>
 }) {
   const [catalog,setCatalog]=useState(initial)
+  const [lifecycle,setLifecycle]=useState(false)
   const first=initial.nodes.find(n=>n.variants.some(v=>v.id===preferredVariantId))??initial.nodes[0]
   const [nodeId,setNode]=useState(first?.id ?? '')
   const [session,setSession]=useState(()=>{const v=first?.variants.find(v=>v.id===preferredVariantId) ?? first?.variants.find(v=>v.isPrimary) ?? first?.variants[0];return v ? new VariantSession(v,variantNative,()=>crypto.randomUUID()) : undefined})
@@ -48,7 +51,7 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
     void run(async()=>{await session?.releaseDraft();await continuation()})
   }
   useEffect(()=>{
-    if (lastClose.current!==closeRequest) {lastClose.current=closeRequest;guard(onClose)}
+    if (lastClose.current!==closeRequest) {lastClose.current=closeRequest;if(!lifecycle)guard(onClose)}
   },[closeRequest])
   useEffect(()=>{
     if(!session||busy||composing.current||(!session.dirty(text)&&!copy&&!touchedDraft.current))return
@@ -139,6 +142,15 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
     }
     await pendingMutation.current()
   }
+  if(lifecycle)return <NodeScriptLifecycle projectId={projectId} workId={workId} title={title} closeRequest={closeRequest}
+    onChanged={async()=>{const next=await variantNative.list(projectId,workId);setCatalog(next);await onScriptsChanged?.()}}
+    onClose={async external=>{
+      if(external){onClose();return}
+      const next=await variantNative.list(projectId,workId);setCatalog(next)
+      const node=next.nodes.find(n=>n.id===nodeId)??next.nodes[0];setNode(node?.id??'')
+      const restored=node?.variants.find(v=>v.id===current?.id)??node?.variants.find(v=>v.isPrimary)??node?.variants[0]
+      install(restored);setLifecycle(false)
+    }}/>
   return <section className="variant-studio" onCompositionStart={()=>{composing.current=true}} onCompositionEnd={()=>{composing.current=false}} onKeyDown={e=>{
     if(e.ctrlKey && e.code==='KeyS'){e.preventDefault();if(!busy&&!composing.current)void run(save)}
     if(e.ctrlKey && e.code==='KeyW'){e.preventDefault();guard(onClose)}
@@ -159,6 +171,7 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
         <button disabled={!current || busy || dirty || !!form} onClick={()=>setForm({mode:'reference',name:Array.from(current!.name).slice(0,90).join('')+' · 引用',relation:'references'})}>新建引用稿</button>
         {onScript && <section className="variant-scripts" aria-label="同一节点的剧本">
           <strong>节点剧本</strong>
+          <button disabled={busy||!!form||!!pendingOperation.current} onClick={()=>guard(()=>setLifecycle(true))}>节点剧本管理</button>
           {selected?.screenplays?.map(entry=><button key={entry.documentId} disabled={busy||!!form||!!pendingOperation.current}
             onClick={()=>guard(()=>openLinked(entry))} title={'打开剧本 · 修订 '+entry.revision}>{entry.title}</button>)}
           <button disabled={!current||busy||dirty||!!form||!!pendingOperation.current}
