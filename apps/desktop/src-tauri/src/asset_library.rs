@@ -220,14 +220,14 @@ fn import(
     )?;
     // The picker token and native path grant access only for this session. A
     // confirmed retry can present the same bytes from a fresh native selection.
-    let command = Command::new(
-        project_id,
-        actor,
-        command_id,
-        "asset.import",
-        json!({"document_id":document_id,"expected_revision":expected_revision,"asset_id":asset_id,
-            "source_name":input.name,"size":input.size,"sha256":input.sha256,"media":input.media.mime}),
-    )?;
+    let mut payload = json!({"document_id":document_id,"expected_revision":expected_revision,"asset_id":asset_id,
+        "source_name":input.name,"size":input.size,"sha256":input.sha256,"media":input.media.mime});
+    // Keep historical external-picker receipts replayable. A recovery selection
+    // explicitly authorizes registration of this particular project deposit.
+    if input.recovered {
+        payload["recovered_deposit"] = json!(input.deposit_name());
+    }
+    let command = Command::new(project_id, actor, command_id, "asset.import", payload)?;
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(save::sql_error)?;

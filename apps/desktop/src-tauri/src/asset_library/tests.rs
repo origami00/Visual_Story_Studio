@@ -400,7 +400,7 @@ fn an_explicit_recovery_records_the_selected_deposit_even_with_a_matching_legacy
     let path = format!("assets/{old}.bin");
     let hash = digest(bytes);
     db.execute("INSERT INTO assets(id,project_id,asset_type,file_name,relative_path,mime_type,file_size,hash,created_at,updated_at)
-        VALUES(?1,?2,'attachment','old.bin',?3,'application/octet-stream',?4,?5,1,1)",params![old,PROJECT,path,bytes.len(),hash]).unwrap();
+        VALUES(?1,?2,'attachment','old.bin',?3,'application/octet-stream',?4,?5,1,1)",params![old,PROJECT,path,bytes.len() as i64,hash]).unwrap();
     db.execute("INSERT INTO asset_library_items(asset_id,project_id,title,created_at,updated_at) VALUES(?1,?2,'old',1,1)",params![old,PROJECT]).unwrap();
     db.execute("INSERT INTO asset_library_versions(id,asset_id,project_id,file_asset_id,version_no,source_name,created_at)
         VALUES(?1,?1,?2,?1,1,'old.bin',1)",params![old,PROJECT]).unwrap();
@@ -409,15 +409,26 @@ fn an_explicit_recovery_records_the_selected_deposit_even_with_a_matching_legacy
     given.recovered = true;
     let selected = format!("assets/{}", given.deposit_name());
     stored.borrow_mut().insert(selected.clone(), bytes.to_vec());
-    let saved = import(
-        &mut db,
-        ACTOR,
-        &importing(0, Some(old.clone())),
-        &given,
-        |p, c| files(&stored, p, c, bytes),
-    )
+    let request = importing(0, Some(old.clone()));
+    let saved = import(&mut db, ACTOR, &request, &given, |p, c| {
+        files(&stored, p, c, bytes)
+    })
     .unwrap();
     assert_eq!(saved.versions.len(), 2);
+    let repl = import(&mut db, ACTOR, &request, &given, |p, c| {
+        files(&stored, p, c, bytes)
+    })
+    .unwrap();
+    assert_eq!(repl.revision, 1);
+    given.recovered = false;
+    assert_eq!(
+        import(&mut db, ACTOR, &request, &given, |p, c| files(
+            &stored, p, c, bytes
+        ))
+        .err()
+        .as_deref(),
+        Some("IDEMPOTENCY_KEY_REUSED")
+    );
     assert_eq!(
         storage::resolve(&db, PROJECT, &old, None)
             .unwrap()
@@ -431,5 +442,80 @@ fn an_explicit_recovery_records_the_selected_deposit_even_with_a_matching_legacy
             .1
             .relative,
         path
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn recovered_project_asset_survives_registered_reopen_and_verified_preservation_roundtrip() {
+    use crate::{folder::FolderGuard, project::Project};
+    use std::{fs, sync::atomic::AtomicBool};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    let profile = temp.path().join("profile");
+    let output = temp.path().join("backup");
+    let restore = temp.path().join("restore");
+    for path in [&root, &profile, &output, &restore] {
+        fs::create_dir(path).unwrap()
+    }
+    let mut project =
+        Project::create(&profile, FolderGuard::open(&root).unwrap(), "离线找回测试").unwrap();
+    let id = project.id().to_owned();
+    let doc = project
+        .create_work("合成作品", &ids::new_id().unwrap())
+        .unwrap()
+        .document_id;
+    let bytes = b"self-identifying project deposit, no external source";
+    let key = input(bytes).deposit_name();
+    fs::create_dir_all(root.join("assets")).unwrap();
+    fs::write(root.join("assets").join(&key), bytes).unwrap();
+    drop(project);
+    let open = || Project::open(&profile, FolderGuard::open(&root).unwrap(), Some(&id)).unwrap();
+    let mut project = open();
+    let flag = AtomicBool::new(false);
+    let destination = FolderGuard::open(&output).unwrap();
+    assert!(
+        project
+            .create_backup(&profile, &destination, &flag)
+            .is_err()
+    );
+    let list = serde_json::to_value(project.asset_recovery_candidates().unwrap()).unwrap();
+    assert_eq!(list["candidates"][0]["key"], key);
+    let selected = project.select_recoverable_asset(&key).unwrap();
+    let request = ImportRequest {
+        project_id: id.clone(),
+        document_id: doc,
+        command_id: ids::new_id().unwrap(),
+        expected_revision: 0,
+        token: ids::new_id().unwrap(),
+        asset_id: None,
+    };
+    let graph = project.import_asset(&request, &selected).unwrap();
+    assert_eq!(graph.revision, 1);
+    drop(selected);
+    drop(project);
+    let project = open();
+    assert_eq!(
+        project.read_asset_library().unwrap().selected_asset_id,
+        None
+    );
+    assert_eq!(project.read_asset_library().unwrap().versions.len(), 1);
+    let saved = project
+        .create_backup(&profile, &destination, &flag)
+        .unwrap();
+    let bundle = FolderGuard::open(&saved.path).unwrap();
+    let verified = project.verify_backup(&profile, &bundle).unwrap();
+    let restored = project
+        .restore_backup(
+            &profile,
+            &bundle,
+            &FolderGuard::open(&restore).unwrap(),
+            &verified.manifest_sha256,
+            &flag,
+        )
+        .unwrap();
+    assert_eq!(
+        fs::read(restored.path.join("assets").join(key)).unwrap(),
+        bytes
     );
 }
