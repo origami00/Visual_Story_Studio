@@ -4,7 +4,7 @@
 -- This is additive DDL. Failure rolls back; after user sampling, recovery must
 -- preserve curve rows and immutable snapshots instead of silently downgrading.
 ALTER TABLE projects ADD COLUMN curve_revision INTEGER NOT NULL DEFAULT 0
-    CHECK(curve_revision BETWEEN 0 AND 9007199254740991);
+    CHECK(typeof(curve_revision)='integer' AND curve_revision BETWEEN 0 AND 9007199254740991);
 
 CREATE TABLE curve_definitions (
     id TEXT PRIMARY KEY NOT NULL,
