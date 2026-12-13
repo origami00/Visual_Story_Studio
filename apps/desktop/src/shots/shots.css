@@ -73,3 +73,4 @@
 .sh-source-image { height:clamp(110px,24vh,200px);overflow:hidden;background:var(--input);border-radius:5px }
 .sh-source-review ul { margin:0;padding-left:18px;overflow-wrap:anywhere }
 @media(max-width:490px) { .sh-source-compare { grid-template-columns:minmax(0,1fr) } }
+.sh-review-evidence { display:block }

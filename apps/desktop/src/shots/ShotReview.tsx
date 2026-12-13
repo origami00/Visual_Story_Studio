@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {ReviewMedia,type FrameState} from './ReviewMedia'
-import {availabilityName,issues,schedule,sourceName,statusLabels,timecode,type Pin,type Shot,type ShotGraph} from './model'
+import {availabilityName,issues,reviewEvidenceLabel,schedule,sourceName,statusLabels,timecode,type Pin,type Shot,type ShotGraph} from './model'
 import {cursorAt,parseReviewTime,playableEnd,reviewPins,type ReviewCursor} from './review'
 
 export function ShotReview({projectId,graph,initialId,locked,frameRevision,onLocate,onStatus}:{
@@ -79,14 +79,18 @@ export function ShotReview({projectId,graph,initialId,locked,frameRevision,onLoc
     setPlaying(true)
   }
   const shot=row.shot
+  const approved=shot.productionStatus==='approved'
+  const evidence=graph.reviewEvidence?.find(record=>record.shotId===shot.id)
+  const evidenceLabel=reviewEvidenceLabel(graph,shot)
   const mediaLabel=entry?.version?entry.version.title+' · v'+entry.version.version:'原版本不可用'
   const canApprove=state==='ready'&&!issues(shot,shot.durationMs).length&&shot.durationMs!=null&&!!shot.brief.visual.trim()
   return <section className="sh-review" aria-label="镜头审片">
     <div className="sh-head"><div><h3>{shot.title}</h3><small>{sourceName(graph,shot)}</small></div><span className="ev-grow"/>
       <button type="button" disabled={locked} onClick={()=>{setPlaying(false);onLocate(shot.id)}}>查看此镜头</button>
-      {shot.productionStatus==='approved'
-        ? <button type="button" disabled={locked} onClick={()=>{setPlaying(false);onStatus(shot,'filmed',null)}}>退回已拍摄</button>
-        : <button type="button" disabled={locked||!canApprove} onClick={()=>{setPlaying(false);if(canApprove&&entry)onStatus(shot,'approved',entry.pin)}}>标记已验收</button>}
+      {approved && <button type="button" disabled={locked} onClick={()=>{setPlaying(false);onStatus(shot,'filmed',null)}}>退回已拍摄</button>}
+      {(!approved || !evidence?.applies) &&
+        <button type="button" disabled={locked||!canApprove} onClick={()=>{setPlaying(false);if(canApprove&&entry)onStatus(shot,'approved',entry.pin)}}>
+          {approved?'确认固定素材验收':'标记已验收'}</button>}
     </div>
     <div className="sh-review-frame">
       {canPreview&&entry?<ReviewMedia key={frameKey} projectId={projectId} entry={entry} offset={cursor.offset}
@@ -106,6 +110,7 @@ export function ShotReview({projectId,graph,initialId,locked,frameRevision,onLoc
       <span>{entry?mediaLabel+' · '+entry.pin.usageRole:'镜头占位'}</span>
       {canPreview&&state==='unavailable'&&<button type="button" onClick={()=>{setPlaying(false);retry(value=>value+1)}}>重新核验此版本</button>}
       <span>制作状态 · {statusLabels[shot.productionStatus]}</span>
+      {evidenceLabel && <span>{evidenceLabel}</span>}
     </div>
     <div className="sh-review-controls">
       <button type="button" disabled={locked||cursor.index===0} onClick={()=>choose(cursor.index-1)}>上一镜</button>

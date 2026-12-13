@@ -1,6 +1,7 @@
 //! Film production is work-scoped; a shot references its source and can then
 //! evolve independently of the source board, story node and physical asset.
 pub(crate) mod exchange;
+mod review_evidence;
 mod source_review;
 mod store;
 #[cfg(test)]
@@ -90,6 +91,7 @@ pub(crate) struct Graph {
     nodes: Vec<Node>,
     sources: Vec<Source>,
     assets: Vec<Version>,
+    review_evidence: Vec<review_evidence::Evidence>,
 }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(
@@ -236,7 +238,7 @@ impl Shot {
 
 pub(crate) fn read(db: &Connection, p: &str, w: &str) -> Result<Graph, String> {
     let tx = db.unchecked_transaction().map_err(sql_error)?;
-    let g = store::load(&tx, p, w)?;
+    let g = store::load_with_reviews(&tx, p, w)?;
     tx.commit().map_err(sql_error)?;
     Ok(g)
 }
@@ -323,7 +325,7 @@ pub(crate) fn mutate<VersionPin>(
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sql_error)?;
-    let graph = store::load(&tx, p, &r.work_id)?;
+    let graph = store::load_with_reviews(&tx, p, &r.work_id)?;
     let context:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM documents WHERE id=? AND work_id=? AND deleted_at IS NULL AND status<>'archived')",
         params![r.document_id,r.work_id],|r|r.get(0)).map_err(sql_error)?;
     if !context {
@@ -370,7 +372,13 @@ pub(crate) fn mutate<VersionPin>(
             pin,
         } => {
             let shot = old.ok_or(SCOPE)?;
-            if shot.production_status == *production_status {
+            if shot.production_status == *production_status
+                && (production_status != "approved"
+                    || graph
+                        .review_evidence
+                        .iter()
+                        .any(|record| record.shot_id == *id && record.applies))
+            {
                 return Err(INVALID.into());
             }
             match (production_status.as_str(), pin) {
@@ -443,7 +451,17 @@ pub(crate) fn mutate<VersionPin>(
     }
     require_one(tx.execute("UPDATE works SET shot_list_revision=shot_list_revision+1,updated_at=max(updated_at,?1) WHERE id=?2 AND project_id=?3 AND shot_list_revision=?4",
         params![now,r.work_id,p,r.expected_revision]))?;
-    let after = store::load(&tx, p, &r.work_id)?;
+    let after = store::load_with_reviews(&tx, p, &r.work_id)?;
+    let refresh_evidence = match &r.action {
+        Action::Review {
+            production_status, ..
+        } => production_status == "approved",
+        Action::Put { shot } => {
+            shot.production_status == "approved"
+                && old.is_none_or(|previous| previous.production_status != "approved")
+        }
+        _ => false,
+    };
     let mut forward = json!({"action":r.action,"revision":after.revision});
     if let Some(source) = source_effect {
         forward["source"] = source;
@@ -452,6 +470,13 @@ pub(crate) fn mutate<VersionPin>(
         result:json!({"revision":after.revision}),forward,
         inverse:json!({"shot":old,"beforeId":index.and_then(|i|graph.shots.get(i+1)).map(|s|&s.id)}),group:ids::new_id()?
     })?;
+    // The scoped commit creates the D10 record. Its proof is visible only
+    // after the commit, including when a manual status supersedes an old review.
+    let response = if refresh_evidence {
+        read(db, p, &r.work_id).map_err(|_| "MIGRATION_COMMIT_UNKNOWN".to_owned())
+    } else {
+        Ok(after)
+    };
     drop(held);
-    Ok(after)
+    response
 }

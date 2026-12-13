@@ -73,8 +73,28 @@ pub(super) fn load(db: &Connection, project: &str, work: &str) -> Result<Graph, 
         nodes,
         sources,
         assets,
+        review_evidence: Vec::new(),
     })
 }
+
+pub(super) fn load_with_reviews(
+    db: &Connection,
+    project: &str,
+    work: &str,
+) -> Result<Graph, String> {
+    let mut graph = load(db, project, work)?;
+    for shot in graph
+        .shots
+        .iter()
+        .filter(|shot| shot.production_status == "approved")
+    {
+        if let Some(record) = review_evidence::latest(db, project, work, shot, graph.revision)? {
+            graph.review_evidence.push(record);
+        }
+    }
+    Ok(graph)
+}
+
 pub(super) fn put(
     tx: &Transaction<'_>,
     project: &str,

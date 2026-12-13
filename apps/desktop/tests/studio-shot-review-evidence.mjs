@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict'
+import {runStudio} from './studio-native.mjs'
+
+await runStudio(async ({page,open,request})=>{
+  const button=name=>page.getByRole('button',{name,exact:true})
+  const field=name=>page.getByLabel(name,{exact:true})
+  const click=name=>button(name).click()
+  const text=value=>page.getByText(value,{exact:true})
+  const review=page.getByRole('region',{name:'镜头审片',exact:true})
+  const proof=()=>review.getByText('固定素材验收记录 · 合成海岸.png · v1',{exact:true})
+  async function visual(name) {
+    await click('视觉')
+    await page.getByRole('menuitem',{name,exact:true}).click()
+  }
+  const projectId=(await request('list_projects',{})).value[0].id
+  const workId=(await request('list_works',{projectId})).value[0].id
+  const read=async()=>(await request('read_shot_list',{projectId,workId})).value
+
+  await visual('视觉资产')
+  await click('导入素材')
+  await click('导入文件')
+  await page.locator('dialog.asset-dialog').waitFor({state:'detached'})
+  const versionId=await field('查看资产版本').inputValue()
+  await click('关闭视觉资产')
+  await visual('镜头管理')
+  await click('新建镜头')
+  await field('镜头名称').fill('人工制作状态')
+  await field('预计时长（秒）').fill('1.250')
+  await field('画面内容').fill('合成画面。')
+  await field('制作状态').selectOption('approved')
+  await field('可用素材版本').selectOption(versionId)
+  await click('绑定此版本')
+  await click('保存镜头')
+  await text('已保存到作品').waitFor()
+  await click('镜头审片')
+  await review.locator('img').evaluate(img=>img.decode())
+  await text('制作状态 · 已验收').waitFor()
+  await text('暂无固定素材验收记录').waitFor({timeout:4000})
+  assert.equal((await read()).reviewEvidence?.length??0,0)
+  await click('确认固定素材验收')
+  await proof().waitFor()
+  const accepted=await read()
+  assert.equal(accepted.shots[0].productionStatus,'approved')
+  assert.equal(accepted.reviewEvidence[0].pin.versionId,versionId)
+  assert.equal(accepted.reviewEvidence[0].applies,true)
+
+  await click('返回镜头表')
+  await field('预计时长（秒）').fill('2')
+  await click('保存镜头')
+  await text('已保存到作品').waitFor()
+  await click('镜头审片')
+  await text('固定素材验收记录需复核').waitFor()
+  assert.equal((await read()).reviewEvidence[0].applies,false)
+  await click('确认固定素材验收')
+  await proof().waitFor()
+  const revised=await read()
+  assert.equal(revised.reviewEvidence[0].applies,true)
+  assert.equal(revised.shots[0].durationMs,2000)
+  await open()
+  await visual('镜头管理')
+  await click('镜头审片')
+  await proof().waitFor()
+}, {timeoutMs:30000,startupTimeoutMs:600000})
