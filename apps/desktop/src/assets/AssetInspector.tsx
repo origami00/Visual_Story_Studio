@@ -72,11 +72,15 @@ export function AssetInspector({projectId,library,asset,version,selectVersion,ed
         onClick={newReference}><Icon name="link" size={14}/>添加引用</button></div>
       {references.length ? references.map(reference=>{
         const target=library.targets.find(t=>t.targetType===reference.targetType && t.id===reference.targetId)
-        return <div className="asset-ref-row" key={reference.id}><div><strong>{target?.title ?? '无法读取引用目标'}</strong>
-          <small>{targetNames[reference.targetType]} · {reference.usageRole}</small></div>
-          <button type="button" disabled={!ready} aria-label={'解除引用 · '+(target?.title ?? reference.targetId)}
+        const title=reference.targetTitle??target?.title??('目标不可用 · '+reference.targetId.slice(-8))
+        const pin=reference.versionId?versions.find(v=>v.id===reference.versionId):undefined
+        return <div className="asset-ref-row" key={reference.id}><div><strong>{title}</strong>
+          <small>{targetNames[reference.targetType]} · {reference.usageRole}</small>
+          {pin&&<button type="button" className="ev-text-action" disabled={!ready} onClick={()=>selectVersion(pin.id)}>查看固定版本 v{pin.version}</button>}
+          {reference.currentRevision!=null&&reference.targetRevision!==reference.currentRevision&&<small>目标已更新至修订 {reference.currentRevision}</small>}</div>
+          <button type="button" disabled={!ready} aria-label={'解除引用 · '+title}
             onClick={()=>edit({kind:'removeReference',id:reference.id})}><Icon name="minus" size={14}/></button></div>
-      }):<p className="ev-hint">尚无作品或文档引用这项资产。</p>}
+      }):<p className="ev-hint">这项素材还没有引用。</p>}
     </section>}
   </aside>
 }

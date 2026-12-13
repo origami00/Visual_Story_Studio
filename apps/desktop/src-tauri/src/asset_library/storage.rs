@@ -6,9 +6,9 @@ use rusqlite::{OptionalExtension, Params, Row};
 const KIND: &str = "CASE WHEN f.mime_type IN ('image/png','image/jpeg','image/gif','image/webp') THEN 'image'
     WHEN f.mime_type LIKE 'video/%' THEN 'video' WHEN f.mime_type LIKE 'audio/%' THEN 'audio' ELSE 'attachment' END";
 
-const REFS:&str="SELECT id,project_id,asset_id,work_id AS target_id,'work' AS target_type,usage_role,deleted_at FROM asset_work_links
-    UNION ALL SELECT id,project_id,asset_id,document_id,'document',usage_role,deleted_at FROM asset_document_links";
-const REF_JSON: &str = "json_object('id',id,'assetId',asset_id,'targetType',target_type,'targetId',target_id,'usageRole',usage_role)";
+pub(crate) mod typed;
+const REF_JSON: &str = "json_object('id',id,'assetId',asset_id,'targetType',target_type,'targetId',target_id,'usageRole',usage_role,
+  'versionId',version_id,'targetRevision',target_revision,'targetTitle',linked_title,'currentRevision',current_revision)";
 
 pub(super) fn check_document(db: &Connection, project: &str, document: &str) -> Result<(), String> {
     require(
@@ -59,6 +59,7 @@ fn rows(db: &Connection, sql: &str, project: &str) -> Result<Vec<Value>, String>
 }
 
 pub(super) fn graph(db: &Connection, project: &str) -> Result<Graph, String> {
+    let refs = typed::unions(db)?;
     Ok(Graph{
         revision:revision(db,project)?,
         assets:rows(db,&format!("SELECT json_object('id',i.asset_id,'title',i.title,'fileName',f.file_name,'description',i.description,
@@ -75,7 +76,7 @@ pub(super) fn graph(db: &Connection, project: &str) -> Result<Graph, String> {
              WHERE later.asset_id=v.asset_id AND later.version_no>v.version_no) THEN 'true' ELSE 'false' END),'createdAt',v.created_at)
             FROM asset_library_versions v JOIN assets f ON f.id=v.file_asset_id AND f.project_id=v.project_id
             WHERE v.project_id=?1 AND f.deleted_at IS NULL ORDER BY v.asset_id,v.version_no DESC",project)?,
-        references:rows(db,&format!("SELECT {REF_JSON} FROM ({REFS}) WHERE project_id=?1 AND deleted_at IS NULL
+        references:rows(db,&format!("SELECT {REF_JSON} FROM ({refs}) WHERE project_id=?1 AND deleted_at IS NULL
             ORDER BY asset_id,target_type,target_id,id"),project)?,
         targets:rows(db,"SELECT json_object('id',id,'title',title,'targetType',target_type) FROM (
             SELECT d.id,d.title,'document' AS target_type FROM documents d JOIN works w ON w.id=d.work_id
@@ -243,6 +244,7 @@ fn add_reference(
     project: &str,
     reference: &Reference,
     now: i64,
+    verify: impl Fn(&Physical) -> Result<(), String>,
 ) -> Result<Value, String> {
     let Reference {
         id,
@@ -250,15 +252,41 @@ fn add_reference(
         target_type,
         target_id,
         usage_role,
+        ..
     } = reference;
     require(
         ids::valid_id(asset_id) && ids::valid_id(target_id) && name(usage_role, 100),
         INVALID,
     )?;
+    let refs = typed::unions(db)?;
+    require(
+        !exists(
+            db,
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM ({refs}) WHERE id=?2 OR (project_id=?1
+        AND asset_id=?3 AND target_id=?4 AND target_type=?5 AND usage_role=?6 AND deleted_at IS NULL
+        AND version_id IS ?7))"
+            ),
+            params![
+                project,
+                id,
+                asset_id,
+                target_id,
+                target_type,
+                usage_role.trim(),
+                reference.version_id
+            ],
+        )?,
+        DUPLICATE,
+    )?;
+    if !matches!(target_type.as_str(), "work" | "document") {
+        return typed::insert(db, project, reference, now, verify);
+    }
+    require(
+        reference.version_id.is_none() && reference.target_revision.is_none(),
+        INVALID,
+    )?;
     resolve(db, project, asset_id, None)?;
-    require(!exists(db,&format!("SELECT EXISTS(SELECT 1 FROM ({REFS}) WHERE id=?1 OR (project_id=?2
-        AND asset_id=?3 AND target_id=?4 AND target_type=?5 AND usage_role=?6 AND deleted_at IS NULL))"),
-        params![id,project,asset_id,target_id,target_type,usage_role.trim()])?,DUPLICATE)?;
     match target_type.as_str() {
         "work"=>write(db,"INSERT INTO asset_work_links(id,project_id,asset_id,work_id,usage_role,created_at)
             SELECT ?1,?2,?3,w.id,?5,?6 FROM works w WHERE w.project_id=?2 AND w.id=?4
@@ -276,7 +304,8 @@ fn add_reference(
 }
 
 fn remove_reference(db: &Connection, project: &str, id: &str, now: i64) -> Result<Value, String> {
-    let previous=db.query_row(&format!("SELECT {REF_JSON} FROM ({REFS}) WHERE project_id=?1 AND id=?2 AND deleted_at IS NULL"),
+    let refs = typed::unions(db)?;
+    let previous=db.query_row(&format!("SELECT {REF_JSON} FROM ({refs}) WHERE project_id=?1 AND id=?2 AND deleted_at IS NULL"),
         params![project,id],|r|r.get::<_,String>(0)).optional().map_err(save::sql_error)?.ok_or(SCOPE)?;
     let previous: Value = serde_json::from_str(&previous).map_err(|_| "HISTORY_INVALID")?;
     let sql = match previous["targetType"].as_str() {
@@ -285,6 +314,10 @@ fn remove_reference(db: &Connection, project: &str, id: &str, now: i64) -> Resul
         }
         Some("document") => {
             "UPDATE asset_document_links SET deleted_at=max(created_at,?1) WHERE project_id=?2 AND id=?3 AND deleted_at IS NULL"
+        }
+        Some(kind) => {
+            typed::retire(db, project, id, kind, now)?;
+            return Ok(previous);
         }
         _ => return Err("HISTORY_INVALID".into()),
     };
@@ -333,9 +366,10 @@ pub(super) fn apply(
                 json!({"version_id":version,"availability":status}),
             ))
         }
-        Action::AddReference { reference } => {
-            Ok((Value::Null, add_reference(db, project, reference, now)?))
-        }
+        Action::AddReference { reference } => Ok((
+            Value::Null,
+            add_reference(db, project, reference, now, verify)?,
+        )),
         Action::RemoveReference { id } => {
             Ok((remove_reference(db, project, id, now)?, Value::Null))
         }

@@ -8,6 +8,26 @@ compile_error!(
     "The VSS desktop executable requires Windows. Use cargo test for portable service checks."
 );
 
+// Worktrees can share a Cargo target folder. Reject a stale, externally
+// compiled Runner before any command can open or migrate a project. The
+// pinned manifest is an array of flat [version, name, sha256] triples.
+// The database oracle test independently compares every name and checksum.
+const _: () = {
+    let manifest = include_bytes!("../../tests/development-lineage.json");
+    let mut index = 0;
+    let mut rows: i64 = -1; // Exclude the containing array.
+    while index < manifest.len() {
+        if manifest[index] == b'[' {
+            rows += 1;
+        }
+        index += 1;
+    }
+    assert!(
+        rows == vss_migration_runner::desktop_development::MAXIMUM_SCHEMA,
+        "The compiled desktop Runner and checkout have different schema versions. Use a dedicated CARGO_TARGET_DIR for this checkout."
+    );
+};
+
 mod advanced_history;
 mod annotations;
 mod assembly;
@@ -145,6 +165,7 @@ fn run() -> tauri::Result<()> {
                 host::shots::read_shot_list,
                 host::shots::mutate_shot_list,
                 host::asset_library::read_asset_library,
+                host::asset_library::asset_link_targets,
                 host::asset_library::list_asset_recovery_candidates,
                 host::asset_library::select_asset_recovery_candidate,
                 host::asset_library::pick_asset_file,

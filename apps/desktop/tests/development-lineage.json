@@ -20,5 +20,6 @@
   [19, "event_presentations", "39109f0cf09f79fe966cbc5b85116ed02786ab853cb192469d9ac61afb19ffcc"],
   [20, "atlas_geography", "0eda102eb3733e3bfd588f96fab39f70d2f6ef7b7b0b5b19976e92183637d9fc"],
   [21, "shot_production", "259d0bc89fd7c8cab3adcaf38046826e00deb0937e6c7c661861b2510548170a"],
-  [22, "atlas_terrain", "e4819ecb087287505bd918d43006133b85f3ce8aa5d6929408d9b4989c5f6eaa"]
+  [22, "atlas_terrain", "e4819ecb087287505bd918d43006133b85f3ce8aa5d6929408d9b4989c5f6eaa"],
+  [23, "story_asset_links", "2e8bc66b006f38417a4f8458c130afb04f8600325aa5904490b72722b7c322fc"]
 ]

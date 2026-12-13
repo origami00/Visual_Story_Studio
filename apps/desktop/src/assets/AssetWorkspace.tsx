@@ -178,7 +178,7 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
       edit={action=>{if(ready){setNotice('');setEditor(action)}}}/>}</div>}
     {recovery && <AssetRecovery projectId={projectId} close={()=>setRecovery(false)}
       choose={key=>{setRecovery(false);void chooseFile(null,key)}}/>}
-    {editor && library && <AssetEditor initial={editor} library={library} projectId={projectId} documentId={documentId} workId={workId}
+    {editor && library && <AssetEditor initial={editor} chosenVersion={version?.id} library={library} projectId={projectId} documentId={documentId} workId={workId}
       onDirtyChange={onDirtyChange} dismiss={dismiss} saved={saved} refresh={setLibrary}/>}
   </section>
 }

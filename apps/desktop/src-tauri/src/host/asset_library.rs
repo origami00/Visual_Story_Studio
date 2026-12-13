@@ -137,6 +137,22 @@ pub(crate) async fn import_asset(
 }
 
 #[tauri::command]
+pub(crate) async fn asset_link_targets(
+    window: Window,
+    store: State<'_, Desktop>,
+    request: crate::asset_library::TargetQuery,
+) -> Result<crate::asset_library::TargetMatches, String> {
+    owner(&window)?;
+    store
+        .run(move |state| {
+            state
+                .active(&request.project_id)?
+                .asset_link_targets(&request)
+        })
+        .await
+}
+
+#[tauri::command]
 pub(crate) async fn mutate_asset_library(
     window: Window,
     store: State<'_, Desktop>,
