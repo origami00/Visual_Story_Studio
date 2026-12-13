@@ -241,19 +241,18 @@ pub(crate) struct BoardShot {
     pub end: Option<u128>,
 }
 
+pub(crate) struct BoardProduction {
+    pub work_title: String,
+    pub revision: i64,
+    pub by_card: std::collections::HashMap<String, Vec<BoardShot>>,
+}
+
 pub(crate) fn board_handoff(
     db: &Connection,
     project: &str,
     work: &str,
     board: &str,
-) -> Result<
-    (
-        String,
-        i64,
-        std::collections::HashMap<String, Vec<BoardShot>>,
-    ),
-    String,
-> {
+) -> Result<BoardProduction, String> {
     let graph = store::load(db, project, work)?;
     let mut time = Some(0u128);
     let mut sources: std::collections::HashMap<String, Vec<BoardShot>> =
@@ -276,7 +275,11 @@ pub(crate) fn board_handoff(
         }
         time = end;
     }
-    Ok((graph.work_title, graph.revision, sources))
+    Ok(BoardProduction {
+        work_title: graph.work_title,
+        revision: graph.revision,
+        by_card: sources,
+    })
 }
 
 pub(crate) fn mutate<VersionPin>(

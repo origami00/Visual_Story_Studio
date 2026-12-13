@@ -84,7 +84,10 @@ await runStudio(async ({page,open,schema,commands})=>{
   assert.ok(saved.includes('示意动作 &lt;script&gt;合成&lt;/script&gt; &amp; 收束'))
   assert.ok(!saved.includes('<script>'))
   assert.match(name,/^storyboard-[a-f0-9]{20}\.html$/)
-  const offline=await page.context().newPage()
+  const browser=page.context().browser()
+  assert.ok(browser)
+  const isolatedContext=await browser.newContext({serviceWorkers:'block'})
+  const offline=await isolatedContext.newPage()
   const origin='http://127.0.0.1:65117/'
   const requested=[]
   await offline.route('**/*',route=>{
@@ -101,5 +104,5 @@ await runStudio(async ({page,open,schema,commands})=>{
     const expected='data:image/png;base64,'+readFileSync(new URL('./fixtures/shoreline-1.png',import.meta.url)).toString('base64')
     assert.deepEqual(images,[expected,expected])
     assert.deepEqual(requested,[origin])
-  } finally {await offline.close()}
+  } finally {await isolatedContext.close()}
 },{timeoutMs:30000})

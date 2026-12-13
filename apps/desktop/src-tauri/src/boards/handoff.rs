@@ -141,8 +141,7 @@ pub(crate) fn render(
     if board.cards.len() > MAX_CARDS {
         return Err(LIMIT.into());
     }
-    let (work_title, shot_revision, production) =
-        shots::board_handoff(&tx, project, &request.work_id, &board.id)?;
+    let production = shots::board_handoff(&tx, project, &request.work_id, &board.id)?;
     let scenes: HashMap<_, _> = graph
         .nodes
         .iter()
@@ -150,7 +149,7 @@ pub(crate) fn render(
         .collect();
     let mut html = String::from(PAGE);
     write!(html, "<header><p class=\"meta\">影视制作 · 图文分镜交付单</p><h1>{}</h1><p>{}</p><p class=\"meta\">按已保存的分镜板顺序 · {} 张卡片</p></header><main>",
-        escape(&board.title), escape(&work_title), board.cards.len()).map_err(|_|INVALID)?;
+        escape(&board.title), escape(&production.work_title), board.cards.len()).map_err(|_|INVALID)?;
     let mut cache = HashMap::new();
     let mut missing = Vec::new();
     let mut images = 0;
@@ -227,7 +226,7 @@ pub(crate) fn render(
                 escape(scene)
             )
             .map_err(|_| INVALID)?;
-            if let Some(entries) = production.get(&card.id) {
+            if let Some(entries) = production.by_card.get(&card.id) {
                 html.push_str("<h3>制作镜头</h3><ul>");
                 for entry in entries {
                     write!(
@@ -267,7 +266,7 @@ pub(crate) fn render(
     let seal = if allowed {
         let mut hash = Sha256::new();
         hash.update(b"vss.board-handoff.html.v1\0");
-        hash.update(serde_json::to_vec(&(request, shot_revision)).map_err(|_| INVALID)?);
+        hash.update(serde_json::to_vec(&(request, production.revision)).map_err(|_| INVALID)?);
         hash.update(html.as_bytes());
         Some(format!("{:x}", hash.finalize()))
     } else {
