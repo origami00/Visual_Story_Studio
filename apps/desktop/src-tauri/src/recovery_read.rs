@@ -384,7 +384,9 @@ impl<'a> Reader<'a> {
             .map_err(sql_error)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(sql_error)?;
-        if items.iter().any(|v| !ids::valid_id(&v.id) || v.number < 1) {
+        if items.iter().any(|v| {
+            !ids::valid_id(&v.id) || !(1..=serde_jcs::MAX_SAFE_INTEGER as i64).contains(&v.number)
+        }) {
             return Err(INVALID.into());
         }
         let more = items.len() > LIMIT;

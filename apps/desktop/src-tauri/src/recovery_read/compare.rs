@@ -48,12 +48,20 @@ impl Reader<'_> {
         {
             return Err(INVALID.into());
         }
-        let left = self.compare_side(&pair, Some(&pair.left_history_id), MAX_PAIR_BYTES)?;
-        let right = self.compare_side(
+        // Keep both version proofs and bodies on the same read snapshot.
+        let snapshot = self.db.unchecked_transaction().map_err(sql_error)?;
+        let reader = Reader {
+            db: &snapshot,
+            project: self.project,
+            has_archive: self.has_archive,
+        };
+        let left = reader.compare_side(&pair, Some(&pair.left_history_id), MAX_PAIR_BYTES)?;
+        let right = reader.compare_side(
             &pair,
             pair.right_history_id.as_deref(),
             MAX_PAIR_BYTES - left.bytes,
         )?;
+        snapshot.commit().map_err(sql_error)?;
         Ok(Comparison {
             target: pair.target,
             unit_id: pair.unit_id,
@@ -68,23 +76,8 @@ impl Reader<'_> {
         history: Option<&str>,
         budget: usize,
     ) -> Result<Side, String> {
-        // The established text projection checks the immutable snapshot hash,
-        // transaction/receipt chain and native unit before returning any prose.
-        let saved = self
-            .text(&Selection {
-                state: State {
-                    target: pair.target.clone(),
-                    history_id: history.map(str::to_owned),
-                },
-                unit_id: pair.unit_id.clone(),
-            })
-            .map_err(|error| match error.as_str() {
-                "RECOVERY_TEXT_BUDGET" => OVER_BUDGET.to_owned(),
-                "HISTORY_NOT_FOUND" => CHECKPOINT_UNAVAILABLE.to_owned(),
-                _ => error,
-            })?;
-        let number = match history {
-            Some(id) => {
+        let number = history
+            .map(|id| {
                 let (subject, target) = pair.target.subject();
                 self.db
                     .query_row(
@@ -98,10 +91,25 @@ impl Reader<'_> {
                     )
                     .optional()
                     .map_err(sql_error)?
-                    .ok_or(CHECKPOINT_UNAVAILABLE)?
-            }
-            None => saved.revision,
-        };
+                    .ok_or_else(|| CHECKPOINT_UNAVAILABLE.to_owned())
+            })
+            .transpose()?;
+        // The established text projection checks the immutable snapshot hash,
+        // transaction/receipt chain and native unit before returning any prose.
+        let saved = self
+            .text(&Selection {
+                state: State {
+                    target: pair.target.clone(),
+                    history_id: history.map(str::to_owned),
+                },
+                unit_id: pair.unit_id.clone(),
+            })
+            .map_err(|error| match error.as_str() {
+                "HISTORY_NOT_FOUND" => CHECKPOINT_UNAVAILABLE.to_owned(),
+                INVALID if history.is_some() => CHECKPOINT_UNAVAILABLE.to_owned(),
+                _ => error,
+            })?;
+        let number = number.unwrap_or(saved.revision);
         if !(1..=serde_jcs::MAX_SAFE_INTEGER as i64).contains(&number) {
             return Err(INVALID.into());
         }

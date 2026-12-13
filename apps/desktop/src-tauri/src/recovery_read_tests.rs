@@ -335,6 +335,7 @@ fn comparison_proves_two_checkpoints_or_current_for_one_archived_chapter() {
     );
     assert!(reader.compare(pair(&chapter, Some(&operation))).is_err());
     assert!(reader.compare(pair(&chapter, Some(&f.mark))).is_err());
+    assert!(db.is_autocommit());
     assert_eq!(std::fs::read(&f.path).unwrap(), original);
     for suffix in ["-wal", "-shm", "-journal"] {
         assert!(!std::path::PathBuf::from(format!("{0}{suffix}", f.path.display())).exists());
@@ -378,6 +379,7 @@ fn comparison_limits_combined_utf8_bytes_without_truncating_single_reads() {
         reader.compare(pair).err().as_deref(),
         Some("RECOVERY_COMPARE_BUDGET")
     );
+    assert!(db.is_autocommit());
     assert_eq!(reader.text(&selected).unwrap().text, current);
 }
 
@@ -409,6 +411,23 @@ fn screenplay_elements_and_variant_history_keep_native_scope() {
         ..script
     };
     let old = reader.units(&history, None).unwrap();
+    let pair = |history_id: &str| {
+        serde_json::from_value(serde_json::json!({
+            "target":history.target,"unitId":old.items[0].id,
+            "leftHistoryId":history_id,"rightHistoryId":null
+        }))
+        .unwrap()
+    };
+    let compared =
+        serde_json::to_value(reader.compare(pair(&histories.items[0].id)).unwrap()).unwrap();
+    assert_eq!(compared["left"]["text"], f.script.lines[0].text);
+    assert_eq!(compared["right"]["text"], f.script.lines[0].text);
+    let initial = histories.items.last().unwrap();
+    assert_ne!(initial.id, histories.items[0].id);
+    assert_eq!(
+        reader.compare(pair(&initial.id)).err().as_deref(),
+        Some("RECOVERY_COMPARE_CHECKPOINT_UNAVAILABLE")
+    );
     assert_eq!(
         reader
             .text(&Selection {
@@ -436,6 +455,14 @@ fn screenplay_elements_and_variant_history_keep_native_scope() {
         unit_id: f.variant.id.clone(),
     };
     assert_eq!(reader.text(&selected).unwrap().text, "");
+    let pair = serde_json::from_value(serde_json::json!({
+        "target":selected.state.target,"unitId":selected.unit_id,
+        "leftHistoryId":versions.items[0].id,"rightHistoryId":null
+    }))
+    .unwrap();
+    let compared = serde_json::to_value(reader.compare(pair).unwrap()).unwrap();
+    assert_eq!(compared["left"]["text"], "");
+    assert_eq!(compared["right"]["text"], "");
     let mut wrong = selected;
     wrong.unit_id = f.script.lines[0].key.clone();
     assert!(reader.text(&wrong).is_err());
