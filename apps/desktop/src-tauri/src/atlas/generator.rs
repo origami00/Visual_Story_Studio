@@ -1,10 +1,10 @@
-use super::{INVALID, checked, name, types::*};
+use super::{INVALID, checked, contour, name, types::*};
 use crate::maps::geometry::{Kind, Vertex, validate};
 use sha2::{Digest, Sha256};
 
-pub(super) const VERSION: i64 = 1;
+const VERSION: i64 = 1;
 
-fn rounded(value: f64) -> f64 {
+pub(super) fn rounded(value: f64) -> f64 {
     (value * 1_000_000.).round() / 1_000_000.
 }
 
@@ -19,7 +19,7 @@ impl Random {
     }
 }
 
-pub(super) fn generate(atlas: &str, snapshot: &str, recipe: &Recipe) -> Result<Generation, String> {
+fn seeded(recipe: &Recipe) -> Result<Vec<Fields>, String> {
     checked(
         name(&recipe.prefix)
             && recipe.prefix.chars().count() <= 160
@@ -85,7 +85,28 @@ pub(super) fn generate(atlas: &str, snapshot: &str, recipe: &Recipe) -> Result<G
             lore_entity_id: None,
         });
     }
-    let sealed = serde_json::to_vec(&(atlas, snapshot, VERSION, recipe, &candidates))
+    Ok(candidates)
+}
+
+pub(super) fn version(recipe: &Recipe) -> i64 {
+    if recipe.contour.is_some() {
+        contour::VERSION
+    } else {
+        VERSION
+    }
+}
+
+pub(super) fn generate(
+    atlas: &str,
+    snapshot: &str,
+    recipe: &Recipe,
+    features: &[Feature],
+) -> Result<Generation, String> {
+    let candidates = match &recipe.contour {
+        Some(parameters) => contour::generate(atlas, recipe, parameters, features)?,
+        None => seeded(recipe)?,
+    };
+    let sealed = serde_json::to_vec(&(atlas, snapshot, version(recipe), recipe, &candidates))
         .map_err(|_| INVALID)?;
     Ok(Generation {
         token: format!("{:x}", Sha256::digest(sealed)),

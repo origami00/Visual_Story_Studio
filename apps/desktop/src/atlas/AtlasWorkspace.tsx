@@ -5,6 +5,7 @@ import { mapFailure, useMapImage, type Vertex } from '../maps/api'
 import { FeatureEditor } from './FeatureEditor'
 import { GeneratePanel } from './GeneratePanel'
 import { SpatialPanel } from './SpatialPanel'
+import { RiverPanel } from './RiverPanel'
 import {
   asMarker,atlasNative,featureNames,featureTypeList,geometry,measurements,
   type AtlasData,type Edit,type Feature,type FeatureFields,type FeatureType,type Version,
@@ -169,7 +170,7 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
             <div className="map-tools">
               <strong>{atlas.name}</strong><small>{candidates.length ? '虚线 · 尚未确认' : source?.name}</small>
               <button type="button" disabled={locked||!!draft||!image.image} onClick={()=>begin({kind:'generate'})}>
-                <Icon name="grid" size={15}/>种子生成</button>
+                <Icon name="grid" size={15}/>生成地理对象</button>
             </div>
             <MapCanvas label={atlas.name+' 图面'} markers={rendered} colors={colors} selected={featureId} focusAt={focus}
               pending={overlay?{geometryKind:geometry(overlay.featureType),vertices:overlay.vertices}:undefined}
@@ -225,6 +226,8 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
                 onRestore={locked||selected.archived?undefined:version=>begin({kind:'restore',version})}/>}
               {visibleSelection&&!archived&&<SpatialPanel key={selected.id} current={selected} features={features}
                 image={image.image} onClear={()=>setLocation(undefined)} onLocate={(point,label)=>setLocation({atlasId:atlas.id,featureId:selected.id,snapshot:data.snapshot,point,label})}/>}
+              {!archived&&<RiverPanel key={atlas.id+data.snapshot} features={features} image={image.image}
+                onLocate={(id,point,label)=>{setFilter('');selectFeature(id);setLocation({atlasId:atlas.id,featureId:id,snapshot:data.snapshot,point,label})}}/>}
             </section>}
           </aside>
         </div>}

@@ -1,5 +1,6 @@
 //! Independent authored atlas overlays, pinned to a map's existing image frame.
 mod changes;
+mod contour;
 mod generator;
 mod read;
 #[cfg(test)]
@@ -50,7 +51,12 @@ pub(crate) fn preview(
         return Err(CONFLICT.into());
     }
     data.atlas(&request.atlas_id)?;
-    let preview = generator::generate(&request.atlas_id, &data.snapshot, &request.recipe)?;
+    let preview = generator::generate(
+        &request.atlas_id,
+        &data.snapshot,
+        &request.recipe,
+        &data.features,
+    )?;
     tx.commit().map_err(sql_error)?;
     Ok(preview)
 }

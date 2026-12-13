@@ -16,7 +16,12 @@ export interface FeatureFields {
 }
 export interface Feature extends FeatureFields {id:string;atlasId:string;revision:number;archived:boolean;generationId:string|null}
 export interface Version {id:string;featureId:string;revision:number;reason:string;fields:FeatureFields}
-export interface Recipe {seed:string;prefix:string;featureType:FeatureType;count:number}
+export interface TerrainContour {
+  sourceFeatureId:string;sourceRevision:number;edgeM:number;peakM:number;seaLevelC:number|null;lapseCPerKm:number|null
+}
+export interface Recipe {
+  seed:string;prefix:string;featureType:FeatureType;count:number;contour?:TerrainContour
+}
 export interface Generation {token:string;candidates:FeatureFields[]}
 export interface AtlasData {
   projectId:string;snapshot:string;maps:Frame[];atlases:Atlas[];features:Feature[];history:Version[];

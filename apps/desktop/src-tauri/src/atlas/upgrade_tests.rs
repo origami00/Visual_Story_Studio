@@ -195,6 +195,7 @@ fn populated_021_rebuild_rolls_back_mid_swap_then_upgrades_and_restores_original
         prefix: "旧版河网".into(),
         count: 2,
         feature_type: FeatureType::River,
+        contour: None,
     };
     let candidates = preview(
         &db,

@@ -61,7 +61,7 @@ try{
   await shot('atlas-wide')
   console.log('PASS image-backed vector creation, precise vertex moves, geometry metrics and explicit historical restore')
 
-  await button('种子生成').click()
+  await button('生成地理对象').click()
   await label('地图生成种子').fill('secondary-27')
   await label('生成对象名称前缀').fill('潮汐滩')
   await label('生成地理类型').selectOption('lake')
