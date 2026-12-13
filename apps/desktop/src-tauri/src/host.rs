@@ -1,3 +1,4 @@
+pub(crate) mod node_screenplays;
 pub(crate) mod asset_library;
 pub(crate) mod atlas;
 pub(crate) mod backup;

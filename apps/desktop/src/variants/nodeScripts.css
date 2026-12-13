@@ -1,0 +1,5 @@
+.ns-workspace{max-width:1050px;margin:auto;padding:28px;height:100%;overflow:auto;color:var(--ink)}
+.ns-workspace>header{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.ns-workspace>header h2{margin-right:auto}.ns-workspace>p{color:var(--muted);line-height:1.7}
+.ns-filters{display:flex;gap:8px;flex-wrap:wrap;margin-block:24px}.ns-filters input{min-width:200px;flex:1}
+.ns-list{list-style:none;padding:0;display:grid;gap:12px}.ns-list>li{border:1px solid var(--line);border-radius:8px;padding:20px;display:flex;align-items:center;gap:20px;flex-wrap:wrap}.ns-list>li>div{flex:1;min-width:200px}.ns-list small,.ns-reason{color:var(--muted)}.ns-reason{width:100%;margin:0}
+.ns-list strong,.ns-list p{overflow-wrap:anywhere}

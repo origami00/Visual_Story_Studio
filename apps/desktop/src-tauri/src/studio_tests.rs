@@ -118,6 +118,7 @@ fn invoke_with_search(
         | "save_assembly"
         | "save_variant"
         | "create_variant"
+        | "mutate_node_screenplay_lifecycle"
         | "create_node_screenplay"
         | "check_variant_save"
         | "set_primary_variant"
@@ -485,6 +486,12 @@ fn invoke_with_search(
             work_id,
             args["variantId"].as_str().ok_or("COMMAND_INVALID")?
         )?)),
+        "list_node_screenplays" => Ok(json!(crate::screenplay::node::lifecycle::list(
+            db, project, work_id
+        )?)),
+        "mutate_node_screenplay_lifecycle" => Ok(json!(
+            crate::screenplay::node::lifecycle::mutate(db, project, actor, decode!())?
+        )),
         "create_node_screenplay" => Ok(json!(crate::screenplay::node::create(
             db,
             project,

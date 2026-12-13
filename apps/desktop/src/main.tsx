@@ -550,6 +550,7 @@ function Studio() {
   </div>
   if (variantPanel && project) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
     <variantPanel.Editor projectId={project.id} workId={variantPanel.workId} title={variantPanel.title} initial={variantPanel.catalog} preferredVariantId={variantPanel.preferredVariantId}
+      onScriptsChanged={async()=>{await writer.reloadProject();setCreatedScripts([])}}
       onScript={async snapshot=>{
         if(!work || snapshot.projectId!==project.id || snapshot.workId!==variantPanel.workId || snapshot.workId!==work.id)
           throw Error('SCRIPT_LINK_INVALID')
