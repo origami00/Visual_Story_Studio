@@ -142,3 +142,48 @@ fn metadata_migration_preserves_work_and_validates_archived_lifecycle_and_foreig
         ErrorCode::MigrationFkCheckFailed
     );
 }
+
+#[cfg(feature = "desktop-development-story")]
+#[test]
+fn typed_story_subjects_must_match_the_fact_and_its_lifecycle() {
+    let f = Fixture::new();
+    migrate(&f.ctx, || Ok(())).unwrap();
+    let db = Connection::open(&f.ctx.database_path).unwrap();
+    db.execute(
+        "INSERT INTO story_events(id,project_id,title,event_category,created_at,updated_at)
+        VALUES('sample-event',?1,'合成事件','转折',1,1)",
+        [&f.ctx.project_id],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO characters(id,project_id,name,character_type,status,created_at,updated_at)
+        VALUES('sample-character',?1,'合成人物','人物','archived',1,1)",
+        [&f.ctx.project_id],
+    )
+    .unwrap();
+    verify_snapshot(&db, &f.ctx, MAXIMUM_SCHEMA).unwrap();
+    for (id, state) in [("sample-event", "archived"), ("sample-character", "active")] {
+        let tx = db.unchecked_transaction().unwrap();
+        tx.execute(
+            "UPDATE revision_subjects SET lifecycle_state=?1 WHERE subject_id=?2",
+            [state, id],
+        )
+        .unwrap();
+        let err = verify_snapshot(&tx, &f.ctx, MAXIMUM_SCHEMA).unwrap_err();
+        assert_eq!(err.code, ErrorCode::DocumentWorkScopeInvalid);
+        assert!(
+            err.scope_violations
+                .iter()
+                .any(|v| v.record_id.as_deref() == Some(id))
+        );
+        tx.rollback().unwrap();
+    }
+    db.execute("INSERT INTO revision_subjects(subject_type,subject_id,project_id,lifecycle_state,registered_at,updated_at)
+        VALUES('story_event','missing',?1,'active',2,2)", [&f.ctx.project_id]).unwrap();
+    assert_eq!(
+        verify_snapshot(&db, &f.ctx, MAXIMUM_SCHEMA)
+            .unwrap_err()
+            .code,
+        ErrorCode::DocumentWorkScopeInvalid
+    );
+}
