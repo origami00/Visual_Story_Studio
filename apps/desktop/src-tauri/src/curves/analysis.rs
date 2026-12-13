@@ -47,10 +47,10 @@ impl<'a> Index<'a> {
             points: HashMap::new(),
         };
         for n in &view.nodes {
-            if !n.archived {
-                if let Some(parent) = &n.parent_id {
-                    result.children.entry(parent).or_default().push(n)
-                }
+            if !n.archived
+                && let Some(parent) = &n.parent_id
+            {
+                result.children.entry(parent).or_default().push(n)
             }
         }
         for nodes in result.children.values_mut() {
@@ -151,6 +151,48 @@ fn calculate(points: &[&Point], method: &str) -> Result<f64, String> {
     Ok(value.clamp(low, high))
 }
 
+fn verified_candidate(
+    view: &CurveView,
+    index: &Index<'_>,
+    point: &Point,
+    trusted: &HashMap<String, (bool, bool)>,
+) -> Result<bool, String> {
+    let (Some(origin), Some(value)) = (&point.provenance, point.derived_value) else {
+        return Ok(false);
+    };
+    let (Some(source), Some(target)) = (
+        index.series.get(origin.source_series_id.as_str()),
+        index.series.get(point.series_id.as_str()),
+    ) else {
+        return Ok(false);
+    };
+    let Some(definition) = index.definitions.get(target.definition_id.as_str()) else {
+        return Ok(false);
+    };
+    if source.parent_node_id != point.node_id
+        || source.definition_id != target.definition_id
+        || !origin.valid()
+        || origin.structure_revision != view.structure_revision
+        || origin.source_revision != source.revision
+        || origin.definition_revision != definition.revision
+        || origin.method != definition.data.aggregation_method
+        || index.fingerprint(source)?.as_ref() != Some(&origin.input_hash)
+    {
+        return Ok(false);
+    }
+    let Some(inputs) = index.inputs(source) else {
+        return Ok(false);
+    };
+    if !inputs
+        .iter()
+        .all(|(_, p)| trusted.get(&p.id).is_some_and(|(effective, _)| *effective))
+    {
+        return Ok(false);
+    }
+    let points: Vec<_> = inputs.iter().map(|(_, p)| *p).collect();
+    Ok(calculate(&points, &origin.method)? == value)
+}
+
 // Deeper direct-child samples are evaluated first, so provenance validation is
 // iterative even for a template with thousands of levels.
 fn trust(view: &CurveView, index: &Index<'_>) -> Result<HashMap<String, (bool, bool)>, String> {
@@ -165,37 +207,7 @@ fn trust(view: &CurveView, index: &Index<'_>) -> Result<HashMap<String, (bool, b
     });
     let mut result: HashMap<String, (bool, bool)> = HashMap::new();
     for p in sorted {
-        let mut candidate = false;
-        if let (Some(provenance), Some(candidate_value)) = (&p.provenance, p.derived_value) {
-            if let (Some(source), Some(target)) = (
-                index.series.get(provenance.source_series_id.as_str()),
-                index.series.get(p.series_id.as_str()),
-            ) {
-                if let Some(definition) = index.definitions.get(target.definition_id.as_str()) {
-                    if source.parent_node_id == p.node_id
-                        && source.definition_id == target.definition_id
-                        && provenance.valid()
-                        && provenance.structure_revision == view.structure_revision
-                        && provenance.source_revision == source.revision
-                        && provenance.definition_revision == definition.revision
-                        && provenance.method == definition.data.aggregation_method
-                        && index.fingerprint(source)?.as_ref() == Some(&provenance.input_hash)
-                    {
-                        if let Some(inputs) = index.inputs(source) {
-                            if inputs.iter().all(|(_, point)| {
-                                result
-                                    .get(&point.id)
-                                    .is_some_and(|(effective, _)| *effective)
-                            }) {
-                                let points: Vec<_> = inputs.iter().map(|(_, p)| *p).collect();
-                                candidate =
-                                    calculate(&points, &provenance.method)? == candidate_value;
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        let candidate = verified_candidate(view, index, p, &result)?;
         result.insert(
             p.id.clone(),
             (p.source_type != "derived" || candidate, candidate),
