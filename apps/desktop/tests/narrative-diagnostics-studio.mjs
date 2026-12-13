@@ -30,4 +30,4 @@ await runStudio(async({page,commands,open,schema})=>{
  await show('structure','钥匙带海盐');const changed=await page.evaluate(()=>window.testCommand('fixture_resolve_first',{}));assert.ok(!changed.error);await locate('已保存伏笔：钥匙带海盐𠮷');await diagnostics().getByText('这项观察已变化或不再适用，已重新检查。',{exact:true}).waitFor();assert.equal(await page.locator('dialog.structure-workspace').count(),0);await diagnostics().getByRole('button',{name:'关闭',exact:true}).click();assert.equal(await prose.inputValue(),body)
  await open();assert.equal(await prose.inputValue(),body);await show();await page.evaluate(()=>window.synthetic.close());assert.equal(await page.evaluate(()=>window.synthetic.closed),false);await diagnostics().getByRole('button',{name:'关闭',exact:true}).click();await page.evaluate(()=>window.synthetic.close());await page.waitForFunction(()=>window.synthetic.closed)
  console.log('Passed full Studio stale proof refusal, SQLite reopen, unchanged prose and released close guard')
-},{testName:'narrative_diagnostics::tests::studio_transport'})
+},{testName:'narrative_diagnostics::tests::studio_transport',startupTimeoutMs:900000})

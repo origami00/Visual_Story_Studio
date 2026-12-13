@@ -66,12 +66,23 @@ impl Fixture {
             &self.project,
             &self.actor,
             "structure_read",
-            &json!({"workId":self.work.id}),
+            &json!({"workId":self.work.id,"documentId":self.work.document_id}),
         )
         .unwrap()
     }
     fn structure(&self, action: Value) -> Value {
-        crate::project::structure::test_dispatch(&self.db,&self.project,&self.actor,"structure_edit",&json!({"request":{"workId":self.work.id,"expectedRevision":self.view()["revision"],"commandId":id(),"action":action}})).unwrap()
+        self.structure_at(&self.work.document_id, action)
+    }
+    fn structure_at(&self, document: &str, action: Value) -> Value {
+        let view = crate::project::structure::test_dispatch(
+            &self.db,
+            &self.project,
+            &self.actor,
+            "structure_read",
+            &json!({"workId":self.work.id,"documentId":document}),
+        )
+        .unwrap();
+        crate::project::structure::test_dispatch(&self.db,&self.project,&self.actor,"structure_edit",&json!({"request":{"workId":self.work.id,"documentId":document,"expectedRevision":view["revision"],"commandId":id(),"action":action}})).unwrap()
     }
     fn node(&self, level: Value, parent: Option<&str>, title: &str) -> String {
         self.structure(json!({"kind":"create","levelId":level,"parentId":parent,"data":{"title":title,"summary":"","notes":"作者备注","attributes":{}}}))["selectedId"].as_str().unwrap().into()
@@ -911,9 +922,42 @@ impl Fixture {
 #[test]
 #[ignore = "full Studio flow driven by tests/narrative-diagnostics-studio.mjs"]
 fn studio_transport() {
+    studio_transport_at(false)
+}
+#[test]
+#[ignore = "exact manuscript Studio flow driven by tests/narrative-diagnostics-documents.mjs"]
+fn studio_documents_transport() {
+    studio_transport_at(true)
+}
+fn studio_transport_at(multiple_documents: bool) {
     use std::io::{self, BufRead, Write};
     let mut f = Fixture::new();
-    let fixture = f.studio_facts();
+    let mut fixture = f.studio_facts();
+    if multiple_documents {
+        let document = id();
+        let item = id();
+        let block = id();
+        // Imported prose placement, using the frozen standalone shape also
+        // exercised by D02's own multi-document history regression.
+        f.db.execute("INSERT INTO documents(id,work_id,title,created_at,updated_at) VALUES(?1,?2,'乙稿',1,1)", params![document,f.work.id]).unwrap();
+        f.db.execute("INSERT INTO content_blocks(id,origin_document_id,owner_document_id,block_type,content_json,created_at,updated_at) VALUES(?1,?2,?2,'vss.plain_text.v1',?3,1,1)", params![block,document,json!({"text":"乙稿独立正文。"}).to_string()]).unwrap();
+        f.db.execute("INSERT INTO document_items(id,document_id,item_type,standalone_content_block_id,created_at,updated_at) VALUES(?1,?2,'standalone_content',?3,1,1)",params![item,document,block]).unwrap();
+        for document in [&f.work.document_id, &document] {
+            let manuscript = crate::manuscripts::get(&f.db, &f.project, document).unwrap();
+            let current = f.view();
+            let primary = current["nodes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|n| n["id"] == f.nodes[0])
+                .unwrap()["primaryVariantId"]
+                .clone();
+            let create_variant = primary.is_null();
+            f.structure_at(document,json!({"kind":"link","nodeId":f.nodes[0],"documentId":document,"chapterId":manuscript.chapters[0].id,"expectedDocumentRevision":manuscript.revision,"variantId":primary,"createVariant":create_variant}));
+        }
+        fixture["otherDocumentId"] = json!(document);
+        fixture["otherChapterId"] = json!(item);
+    }
     let mut picker = crate::asset_library::fixture::Picker::default();
     save::save(
         &mut f.db,
@@ -955,6 +999,10 @@ fn studio_transport() {
         }
         let result = if command == "diagnostic_fixture" {
             Ok(fixture.clone())
+        } else if command == "fixture_document_snapshots" && multiple_documents {
+            Ok(
+                json!({"primary":crate::manuscripts::get(&f.db,&f.project,&f.work.document_id).unwrap(),"other":crate::manuscripts::get(&f.db,&f.project,fixture["otherDocumentId"].as_str().unwrap()).unwrap()}),
+            )
         } else if command == "fixture_resolve_first" {
             f.scene(0,json!({"kind":"resolveClue","clueId":fixture["clueId"],"targetId":f.nodes[2],"targetRevision":1}));
             Ok(Value::Null)
