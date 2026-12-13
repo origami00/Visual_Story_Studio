@@ -176,6 +176,7 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
             connections:board.connections.filter(e=>e.sourceId!==current.id && e.targetId!==current.id)});setSelected('')}}}/>
       </div>:<div className="bd-start"><Icon name="film" size={38}/><h3>尚无故事板</h3><p>新建故事板，安排分镜、作品节点与参考图片。</p></div>}
     </>}
-    {handoff&&<BoardHandoff request={handoff} onClose={()=>{if(!publishing)setHandoff(null)}} onPublishing={setPublishing}/>}
+    {handoff&&<BoardHandoff request={handoff} onClose={()=>{if(!publishing)setHandoff(null)}}
+      onReload={()=>{setHandoff(null);void resolve(false)}} onPublishing={setPublishing}/>}
   </section>
 }
