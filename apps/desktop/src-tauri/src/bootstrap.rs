@@ -274,14 +274,18 @@ mod tests {
         let open = || File::open(&database).unwrap();
         verify_before_write(&database, &open(), SCHEMA).unwrap();
         let original = fs::read(&database).unwrap();
-        assert!(verify_before_write(&database, &open(), SCHEMA - 1)
-            .unwrap_err()
-            .contains("高于此程序"));
+        assert!(
+            verify_before_write(&database, &open(), SCHEMA - 1)
+                .unwrap_err()
+                .contains("高于此程序")
+        );
         let sidecar = folder.path().join("test.sqlite3-journal");
         fs::write(&sidecar, b"synthetic preserved evidence").unwrap();
-        assert!(verify_before_write(&database, &open(), SCHEMA)
-            .unwrap_err()
-            .contains("数据库可能需要恢复"));
+        assert!(
+            verify_before_write(&database, &open(), SCHEMA)
+                .unwrap_err()
+                .contains("数据库可能需要恢复")
+        );
         assert_eq!(fs::read(sidecar).unwrap(), b"synthetic preserved evidence");
         assert_eq!(fs::read(database).unwrap(), original);
     }

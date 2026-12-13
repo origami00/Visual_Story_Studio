@@ -109,14 +109,24 @@ fn legacy_open_refuses_a_real_upgraded_source_and_can_restore_its_separate_004_p
     );
     let destination = tempfile::tempdir().unwrap();
     let original = destination.path().join("legacy.sqlite");
-    RestoreService.restore(&fixture.ctx, &backup, &original).unwrap();
+    RestoreService
+        .restore(&fixture.ctx, &backup, &original)
+        .unwrap();
     assert_eq!(fs::read(&original).unwrap(), saved_database);
     let offline = Connection::open_with_flags(&original, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-    assert_eq!(lineage::read_state_at(&offline, &fixture.ctx, 4).unwrap().version, 4);
+    assert_eq!(
+        lineage::read_state_at(&offline, &fixture.ctx, 4)
+            .unwrap()
+            .version,
+        4
+    );
     assert_eq!(fixture.bytes(), upgraded);
     assert_eq!(fs::read(&backup.backup_path).unwrap(), saved_database);
     assert_eq!(fs::read(&backup.manifest_path).unwrap(), saved_manifest);
-    assert_eq!(verify(&fixture.ctx, || Ok(())).unwrap().version, MAXIMUM_SCHEMA);
+    assert_eq!(
+        verify(&fixture.ctx, || Ok(())).unwrap().version,
+        MAXIMUM_SCHEMA
+    );
 }
 
 #[test]
