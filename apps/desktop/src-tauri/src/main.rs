@@ -28,6 +28,7 @@ mod manuscripts;
 #[cfg(windows)]
 mod picker;
 mod project;
+mod project_search;
 #[cfg(test)]
 mod project_tests;
 mod save;

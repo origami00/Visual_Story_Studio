@@ -5,6 +5,7 @@ pub(crate) mod backup;
 mod characters;
 mod events;
 mod history;
+mod project_search;
 pub(crate) mod structure;
 pub(crate) mod works;
 mod worldbook;

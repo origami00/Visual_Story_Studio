@@ -1,0 +1,574 @@
+//! Synthetic projects using the complete registered 001–012 SQLite chain.
+use super::*;
+use crate::{bootstrap, manuscripts::Work, save};
+use serde_json::json;
+use std::sync::Arc;
+fn id() -> String {
+    ids::new_id().unwrap()
+}
+struct Fixture {
+    db: Connection,
+    _root: tempfile::TempDir,
+    project: String,
+    actor: String,
+    work: Work,
+}
+impl Fixture {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("search.sqlite");
+        let project = id();
+        let actor = id();
+        bootstrap::initialize(root.path(), &path, &project, "合成搜索").unwrap();
+        let mut db = crate::studio_tests::migrate_and_connect(root.path(), &path, &project);
+        let work = save::create_work(&mut db, &project, &actor, "合成作品", &id()).unwrap();
+        Self {
+            db,
+            _root: root,
+            project,
+            actor,
+            work,
+        }
+    }
+    fn query(&self, text: &str, kinds: Vec<Kind>) -> Query {
+        Query {
+            project_id: self.project.clone(),
+            document_id: self.work.document_id.clone(),
+            work_id: self.work.id.clone(),
+            request_id: id(),
+            text: text.into(),
+            filter_work_id: None,
+            world_id: None,
+            kinds,
+        }
+    }
+    fn search(&self, text: &str, kinds: Vec<Kind>) -> Captured {
+        capture(&self.db, self.query(text, kinds), &AtomicBool::new(false)).unwrap()
+    }
+    fn body(&mut self, text: &str) {
+        let current =
+            crate::manuscripts::get(&self.db, &self.project, &self.work.document_id).unwrap();
+        save::save(
+            &mut self.db,
+            &self.project,
+            &self.actor,
+            save::Edit {
+                document: &current.document_id,
+                chapter: Some(&current.chapters[0].id),
+                expected: current.revision,
+                text,
+                command: &id(),
+            },
+        )
+        .unwrap();
+        self.work =
+            crate::manuscripts::get(&self.db, &self.project, &self.work.document_id).unwrap();
+    }
+    fn seed(&self) -> (String, String, String, String, String, String) {
+        let world = id();
+        let lore = id();
+        let timeline = id();
+        let rule = id();
+        let event = id();
+        let character = id();
+        self.db.execute("INSERT INTO worlds(id,project_id,name,world_type,description,created_at,updated_at) VALUES(?1,?2,'共同灯塔世界','main','共同灯塔规则',0,0)",params![world,self.project]).unwrap();
+        self.db.execute("INSERT INTO lore_entities(id,project_id,world_id,entity_type,name,description,metadata_json,created_at,updated_at) VALUES(?1,?2,?3,'地点','共同灯塔港','共同灯塔设定','{\"attributes\":{\"位置\":\"共同灯塔东\"}}',0,0)",params![lore,self.project,world]).unwrap();
+        self.db.execute("INSERT INTO lore_work_usages(id,project_id,lore_entity_id,work_id,usage_role,context_note,created_at) VALUES(?1,?2,?3,?4,'setting','指向港口',0)",params![id(),self.project,lore,self.work.id]).unwrap();
+        self.db.execute("INSERT INTO story_events(id,project_id,title,description,event_category,importance,narrative_functions_json,created_at,updated_at) VALUES(?1,?2,'共同灯塔来信','共同灯塔事件','发现',3,'[\"共同灯塔转折\"]',0,0)",params![event,self.project]).unwrap();
+        self.db.execute("INSERT INTO event_work_links(id,project_id,event_id,work_id,usage_role,adaptation_note,created_at,updated_at) VALUES(?1,?2,?3,?4,'adapted','合成引用',0,0)",params![id(),self.project,event,self.work.id]).unwrap();
+        self.db.execute("INSERT INTO characters(id,project_id,name,description,character_type,metadata_json,created_at,updated_at) VALUES(?1,?2,'共同灯塔守望者','共同灯塔人物','person','{\"aliases\":[\"共同灯塔别名\"],\"profile\":{\"愿望\":\"共同灯塔归来\"}}',0,0)",params![character,self.project]).unwrap();
+        self.db.execute("INSERT INTO character_work_links(id,project_id,character_id,work_id,usage_role,created_at,updated_at) VALUES(?1,?2,?3,?4,'protagonist',0,0)",params![id(),self.project,character,self.work.id]).unwrap();
+        self.db.execute("INSERT INTO lore_character_usages(id,project_id,lore_entity_id,character_id,usage_role,context_note,created_at) VALUES(?1,?2,?3,?4,'home','灯塔住所',0)",params![id(),self.project,lore,character]).unwrap();
+        self.db.execute("INSERT INTO timelines(id,project_id,world_id,name,description,time_model,created_at,updated_at) VALUES(?1,?2,?3,'共同灯塔历','共同灯塔时间线','linear',0,0)",params![timeline,self.project,world]).unwrap();
+        self.db.execute("INSERT INTO event_times(id,project_id,event_id,timeline_id,time_precision,local_time_label,created_at,updated_at) VALUES(?1,?2,?3,?4,'unknown','共同灯塔元年',0,0)",params![id(),self.project,event,timeline]).unwrap();
+        self.db.execute("INSERT INTO setting_rules(id,project_id,rule_scope,rule_set_id,name,description,conditions_json,consequences_json,inheritance_mode,created_at,updated_at) VALUES(?1,?2,'project','physics','共同灯塔法则','共同灯塔规则','{\"if\":\"共同灯塔入夜\"}','{\"then\":\"共同灯塔点亮\"}','inherit',0,0)",params![rule,self.project]).unwrap();
+        (world, lore, timeline, rule, event, character)
+    }
+}
+#[test]
+fn resolves_exact_unicode_lf_identity_and_rejects_stale_projection() {
+    let mut f = Fixture::new();
+    f.body("🌊e\u{301}\r\n甲\r乙共同灯塔🌙尾");
+    let before = f.db.total_changes();
+    let data = f.search("共同灯塔", vec![Kind::Text]);
+    assert_eq!(data.hits.len(), 1);
+    let hit = &data.hits[0];
+    let selection = hit.target.selection.as_ref().unwrap();
+    assert_eq!((selection.start, selection.end), (8, 12));
+    assert_eq!(hit.before, "🌊e\u{301}\n甲\n乙");
+    let resolved = resolve(&f.db, &data, &hit.id).unwrap();
+    assert_eq!(
+        resolved.hit.target.context.document_id.as_deref(),
+        Some(f.work.document_id.as_str())
+    );
+    assert_eq!(
+        resolved.hit.target.context.block_id.as_deref(),
+        Some(f.work.chapters[0].block_id.as_str())
+    );
+    assert_eq!(resolved.hit.target.sha256, hit.target.sha256);
+    assert!(
+        resolved
+            .references
+            .iter()
+            .any(|r| r.target.kind == Kind::Document)
+    );
+    let doc = resolved
+        .references
+        .iter()
+        .find(|r| r.target.kind == Kind::Document)
+        .unwrap();
+    assert_eq!(
+        follow(&f.db, &data, &hit.id, &doc.id).unwrap().id,
+        f.work.document_id
+    );
+    assert_eq!(origin(&f.db, &data).unwrap().id, f.work.document_id);
+    assert_eq!(before, f.db.total_changes());
+    // A malformed external writer that forgot to advance revision is still caught.
+    f.db.execute(
+        "UPDATE content_blocks SET content_json=?1 WHERE id=?2",
+        params![
+            json!({"text":"共同灯塔已移动"}).to_string(),
+            f.work.chapters[0].block_id
+        ],
+    )
+    .unwrap();
+    assert_eq!(resolve(&f.db, &data, &hit.id).unwrap_err(), STALE);
+    assert_eq!(data.page(0).unwrap().hits[0].before, "🌊e\u{301}\n甲\n乙");
+}
+#[test]
+fn covers_canonical_domains_filters_and_live_reference_edges() {
+    let mut f = Fixture::new();
+    f.body("共同灯塔正文");
+    let (world, lore, timeline, _, event, character) = f.seed();
+    let before = f.db.total_changes();
+    let data = f.search("共同灯塔", vec![]);
+    for kind in [
+        Kind::Text,
+        Kind::StoryEvent,
+        Kind::Character,
+        Kind::LoreEntity,
+        Kind::World,
+        Kind::Timeline,
+        Kind::SettingRule,
+    ] {
+        assert!(data.hits.iter().any(|h| h.target.kind == kind), "{kind:?}");
+    }
+    for hit in &data.hits {
+        resolve(&f.db, &data, &hit.id).unwrap();
+    }
+    assert_eq!(before, f.db.total_changes());
+    let hit = data.hits.iter().find(|h| h.target.id == lore).unwrap();
+    let refs = resolve(&f.db, &data, &hit.id).unwrap().references;
+    let link = refs.iter().find(|r| r.target.id == f.work.id).unwrap();
+    assert_eq!(
+        follow(&f.db, &data, &hit.id, &link.id).unwrap().id,
+        f.work.id
+    );
+    f.db.execute(
+        "UPDATE lore_work_usages SET context_note='改变的引用语境' WHERE lore_entity_id=?1",
+        [&lore],
+    )
+    .unwrap();
+    assert_eq!(
+        follow(&f.db, &data, &hit.id, &link.id).unwrap_err(),
+        MISSING
+    );
+    let mut query = f.query("共同灯塔", vec![]);
+    query.filter_work_id = Some(f.work.id.clone());
+    query.world_id = Some(world.clone());
+    let selected = capture(&f.db, query, &AtomicBool::new(false)).unwrap();
+    for target in [&timeline, &event, &character, &lore] {
+        assert!(selected.hits.iter().any(|h| &h.target.id == target));
+    }
+    f.db.execute(
+        "UPDATE story_events SET status='archived' WHERE id=?1",
+        [&event],
+    )
+    .unwrap();
+    let mut q = f.query("共同灯塔", vec![Kind::StoryEvent, Kind::Timeline]);
+    q.filter_work_id = Some(f.work.id.clone());
+    assert!(
+        capture(&f.db, q, &AtomicBool::new(false))
+            .unwrap()
+            .hits
+            .is_empty()
+    );
+    f.db.execute("UPDATE worlds SET status='archived' WHERE id=?1", [world])
+        .unwrap();
+    assert!(
+        resolve(
+            &f.db,
+            &selected,
+            &selected
+                .hits
+                .iter()
+                .find(|h| h.target.id == lore)
+                .unwrap()
+                .id
+        )
+        .is_err()
+    );
+}
+#[test]
+fn bounded_pages_oversize_long_line_and_cancellation_release_text() {
+    let mut f = Fixture::new();
+    f.body(&format!(
+        "{}共同灯塔{}",
+        "🌊".repeat(150_000),
+        "尾".repeat(150_000)
+    ));
+    let data = f.search("共同灯塔", vec![Kind::Text]);
+    assert_eq!(data.hits[0].before.chars().count(), 80);
+    assert_eq!(data.hits[0].after.chars().count(), 80);
+    assert_eq!(
+        data.hits[0].target.selection.as_ref().unwrap().start,
+        300_000
+    );
+    resolve(&f.db, &data, &data.hits[0].id).unwrap();
+    let state = runtime::SearchState::default();
+    let ticket = state.begin(&f.project, &data.query.request_id).unwrap();
+    let page = state.publish(&ticket, data).unwrap();
+    let data = state.get(&f.project, &page.snapshot_id).unwrap();
+    let weak = Arc::downgrade(&data);
+    drop(data);
+    state.cancel(&f.project, &page.request_id).unwrap();
+    assert_eq!(state.cached(), 0);
+    assert!(weak.upgrade().is_none());
+    assert!(
+        state
+            .publish(&ticket, f.search("共同灯塔", vec![Kind::Text]))
+            .is_err()
+    );
+    drop(ticket);
+    assert_eq!(
+        capture(&f.db, f.query("共同灯塔", vec![]), &AtomicBool::new(true))
+            .err()
+            .unwrap(),
+        CANCELLED
+    );
+    f.db.execute(
+        "UPDATE content_blocks SET content_json=?1 WHERE id=?2",
+        params![
+            json!({"text":"共同灯塔".repeat(800_000)}).to_string(),
+            f.work.chapters[0].block_id
+        ],
+    )
+    .unwrap();
+    let data = f.search("共同灯塔", vec![Kind::Text]);
+    assert!(data.hits.is_empty());
+    assert_eq!(data.skipped, 1);
+    let tx = f.db.unchecked_transaction().unwrap();
+    for _ in 0..510 {
+        tx.execute("INSERT INTO characters(id,project_id,name,character_type,created_at,updated_at) VALUES(?1,?2,'共同灯塔','person',0,0)",params![id(),f.project]).unwrap();
+    }
+    tx.commit().unwrap();
+    let data = f.search("共同灯塔", vec![Kind::Character]);
+    assert_eq!(data.hits.len(), MAX_HITS);
+    assert!(data.limited);
+    let mut count = 0;
+    let mut offset = 0;
+    loop {
+        let page = data.page(offset).unwrap();
+        assert!(page.hits.len() <= PAGE);
+        count += page.hits.len();
+        if let Some(next) = page.next_offset {
+            offset = next
+        } else {
+            break;
+        }
+    }
+    assert_eq!(count, MAX_HITS);
+    assert!(data.page(1).is_err());
+    let ticket = state.begin(&f.project, &data.query.request_id).unwrap();
+    let page = state.publish(&ticket, data).unwrap();
+    drop(ticket);
+    assert_eq!(state.cached(), 1);
+    state.release(&f.project, &page.snapshot_id).unwrap();
+    assert_eq!(state.cached(), 0);
+    let data = f.search("共同灯塔", vec![Kind::Character]);
+    let ticket = state.begin(&f.project, &data.query.request_id).unwrap();
+    state.publish(&ticket, data).unwrap();
+    let other = state.begin(&id(), &id()).unwrap();
+    assert_eq!(state.cached(), 0);
+    assert!(ticket.flag.load(Ordering::Acquire));
+    drop(other);
+}
+#[test]
+fn searches_structure_empty_variants_screenplay_and_optional_annotations() {
+    let mut f = Fixture::new();
+    f.body("甲共同灯塔乙");
+    let template = id();
+    let level = id();
+    let node = id();
+    let variant = id();
+    let empty = id();
+    let block = id();
+    let occurrence = id();
+    let placement = id();
+    let link = id();
+    let section = id();
+    f.db.execute("INSERT INTO structure_templates(id,project_id,name,created_at,updated_at) VALUES(?1,?2,'合成模板',0,0)",params![template,f.project]).unwrap();
+    f.db.execute("INSERT INTO structure_levels(id,template_id,level_index,level_name,created_at,updated_at) VALUES(?1,?2,0,'场',0,0)",params![level,template]).unwrap();
+    f.db.execute(
+        "UPDATE works SET structure_template_id=?1 WHERE id=?2",
+        params![template, f.work.id],
+    )
+    .unwrap();
+    f.db.execute("INSERT INTO story_nodes(id,work_id,template_id,level_id,title,metadata_json,created_at,updated_at) VALUES(?1,?2,?3,?4,'共同灯塔骨架','{\"attributes\":{\"视角\":\"共同灯塔船长\"},\"scene\":{\"goal\":\"共同灯塔求救\",\"clues\":[{\"id\":\"not-authored-id\",\"text\":\"共同灯塔伏笔\",\"targetId\":null}]}}',0,0)",params![node,f.work.id,template,level]).unwrap();
+    for (i, v) in [&variant, &empty].into_iter().enumerate() {
+        f.db.execute("INSERT INTO content_variants(id,node_id,name,created_at,updated_at) VALUES(?1,?2,?3,0,0)",params![v,node,if i==0{"剧本版"}else{"共同灯塔空变体"}]).unwrap();
+    }
+    f.db.execute("INSERT INTO content_block_types(type_key,display_name,created_at,updated_at) VALUES('vss.screenplay.dialogue.v1','对白',0,0)",[]).unwrap();
+    f.db.execute("INSERT INTO content_blocks(id,origin_variant_id,owner_variant_id,block_type,content_json,created_at,updated_at) VALUES(?1,?2,?2,'vss.screenplay.dialogue.v1',?3,0,0)",params![block,variant,json!({"kind":"dialogue","text":"🌊共同灯塔对白","speech":{"characterId":id(),"characterNameSnapshot":"共同灯塔船长","parenthetical":"共同灯塔低声"}}).to_string()]).unwrap();
+    f.db.execute("INSERT INTO content_variant_items(id,variant_id,content_block_id,inclusion_mode,created_at,updated_at) VALUES(?1,?2,?3,'owned',0,0)",params![occurrence,variant,block]).unwrap();
+    f.db.execute("INSERT INTO document_sections(id,document_id,title,sort_order,created_at,updated_at) VALUES(?1,?2,'共同灯塔章节',1,0,0)",params![section,f.work.document_id]).unwrap();
+    f.db.execute("INSERT INTO document_node_links(id,document_id,node_id,content_variant_id,created_at,updated_at) VALUES(?1,?2,?3,?4,0,0)",params![link,f.work.document_id,node,variant]).unwrap();
+    f.db.execute("INSERT INTO document_items(id,document_id,section_id,item_type,variant_id,content_variant_item_id,document_node_link_id,sort_order,created_at,updated_at) VALUES(?1,?2,?3,'variant_content',?4,?5,?6,0,0,0)",params![placement,f.work.document_id,section,variant,occurrence,link]).unwrap();
+    assert_eq!(
+        vss_migration_runner::desktop_development::MAXIMUM_SCHEMA,
+        12
+    );
+    // Optional-provider contract fixture only. No shipping DDL or migration registration.
+    f.db.execute_batch("CREATE TABLE comments(id TEXT PRIMARY KEY,project_id TEXT,target_entity_type TEXT,target_entity_id TEXT,comment_type TEXT,body TEXT,status TEXT,revision INTEGER);CREATE TABLE content_anchors(id TEXT PRIMARY KEY,comment_id TEXT,document_id TEXT,document_item_id TEXT,content_block_id TEXT,anchor_data_json TEXT,status TEXT,revision INTEGER,fingerprint_sha256 TEXT);").unwrap();
+    let comment = id();
+    f.db.execute(
+        "INSERT INTO comments VALUES(?1,?2,'document',?3,'author_note','共同灯塔批注','open',1)",
+        params![comment, f.project, f.work.document_id],
+    )
+    .unwrap();
+    let anchor = json!({"schema":1,"start":1,"quote":"共同灯塔","prefix":"甲","suffix":"乙","block_revision":f.work.chapters[0].block_revision,"body_sha256":digest("甲共同灯塔乙")});
+    let fingerprint=digest(serde_jcs::to_vec(&json!({"chapter":f.work.chapters[0].id,"block":f.work.chapters[0].block_id,"anchor":anchor})).unwrap());
+    f.db.execute(
+        "INSERT INTO content_anchors VALUES(?1,?2,?3,?4,?5,?6,'attached',1,?7)",
+        params![
+            id(),
+            comment,
+            f.work.document_id,
+            f.work.chapters[0].id,
+            f.work.chapters[0].block_id,
+            anchor.to_string(),
+            fingerprint
+        ],
+    )
+    .unwrap();
+    let before = f.db.total_changes();
+    let data = f.search("共同灯塔", vec![]);
+    for kind in [
+        Kind::StoryNode,
+        Kind::Chapter,
+        Kind::ContentVariant,
+        Kind::Text,
+        Kind::Comment,
+    ] {
+        assert!(data.hits.iter().any(|h| h.target.kind == kind));
+    }
+    for hit in &data.hits {
+        resolve(&f.db, &data, &hit.id).unwrap();
+    }
+    assert_eq!(before, f.db.total_changes());
+    let comment_hit = data.hits.iter().find(|h| h.target.id == comment).unwrap();
+    let comment_refs = resolve(&f.db, &data, &comment_hit.id).unwrap().references;
+    let body_ref = comment_refs
+        .iter()
+        .find(|r| r.target.kind == Kind::Text)
+        .unwrap();
+    assert_eq!(body_ref.target.selection.as_ref().unwrap().start, 1);
+    assert_eq!(
+        follow(&f.db, &data, &comment_hit.id, &body_ref.id)
+            .unwrap()
+            .selection
+            .unwrap()
+            .text,
+        "共同灯塔"
+    );
+    f.db.execute(
+        "UPDATE content_anchors SET status='orphaned',revision=revision+1 WHERE comment_id=?1",
+        [&comment],
+    )
+    .unwrap();
+    assert_eq!(resolve(&f.db, &data, &comment_hit.id).unwrap_err(), STALE);
+    assert!(
+        data.hits
+            .iter()
+            .any(|h| h.target.id == empty && h.target.occurrence.is_none())
+    );
+    assert!(data.hits.iter().any(|h| h.target.id == variant
+        && h.target.occurrence.as_ref() == Some(&occurrence)
+        && h.field == "text"));
+    assert!(
+        data.hits
+            .iter()
+            .any(|h| h.target.id == placement && h.field == "speech/parenthetical")
+    );
+    assert!(
+        f.search("not-authored-id", vec![Kind::StoryNode])
+            .hits
+            .is_empty()
+    );
+    let hit = data.hits.iter().find(|h| h.target.id == placement).unwrap();
+    let refs = resolve(&f.db, &data, &hit.id).unwrap().references;
+    let dest = refs.iter().find(|r| r.target.id == node).unwrap();
+    f.db.execute(
+        "UPDATE story_nodes SET title='更新骨架',revision=revision+1 WHERE id=?1",
+        [&node],
+    )
+    .unwrap();
+    assert_eq!(
+        follow(&f.db, &data, &hit.id, &dest.id).unwrap_err(),
+        MISSING
+    );
+}
+/// Local stdio adapter for the actual-SQLite React test, deliberately ignored
+/// in routine unit runs. It has no production command registration or listener.
+#[test]
+#[ignore]
+fn bridge() {
+    use std::io::{self, BufRead, Write};
+    let mut f = Fixture::new();
+    f.body("🌊甲\r\n共同灯塔正文尾");
+    f.seed();
+    let state = runtime::SearchState::default();
+    println!(
+        "VSS_SEARCH_BRIDGE {}",
+        json!({"ready":true,"scope":{"projectId":f.project,"documentId":f.work.document_id,"workId":f.work.id}})
+    );
+    io::stdout().flush().unwrap();
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let call: Value = serde_json::from_str(&line).unwrap();
+        let args = &call["args"];
+        let cmd = call["command"].as_str().unwrap();
+        let result: Result<Value, String> = (|| {
+            Ok(match cmd {
+                "catalog" => serde_json::to_value(catalog(
+                    &f.db,
+                    &serde_json::from_value(args.clone()).unwrap(),
+                )?)
+                .unwrap(),
+                "search" => {
+                    let query: Query = serde_json::from_value(args.clone()).unwrap();
+                    let ticket = state.begin(&query.project_id, &query.request_id)?;
+                    let _guard = state.attach(&ticket, &f.db)?;
+                    let data = capture(&f.db, query, &ticket.flag)?;
+                    serde_json::to_value(state.publish(&ticket, data)?).unwrap()
+                }
+                "page" => {
+                    let data = state.get(&f.project, args["snapshotId"].as_str().unwrap())?;
+                    serde_json::to_value(data.page(args["offset"].as_u64().unwrap() as usize)?)
+                        .unwrap()
+                }
+                "resolve" | "follow" | "origin" => {
+                    let data = state.get(&f.project, args["snapshotId"].as_str().unwrap())?;
+                    match cmd {
+                        "resolve" => serde_json::to_value(resolve(
+                            &f.db,
+                            &data,
+                            args["hitId"].as_str().unwrap(),
+                        )?)
+                        .unwrap(),
+                        "follow" => serde_json::to_value(follow(
+                            &f.db,
+                            &data,
+                            args["hitId"].as_str().unwrap(),
+                            args["referenceId"].as_str().unwrap(),
+                        )?)
+                        .unwrap(),
+                        _ => serde_json::to_value(origin(&f.db, &data)?).unwrap(),
+                    }
+                }
+                "cancel" => json!(state.cancel(&f.project, args["requestId"].as_str().unwrap())?),
+                "release" => {
+                    state.release(&f.project, args["snapshotId"].as_str().unwrap())?;
+                    Value::Null
+                }
+                "changeBody" => {
+                    f.body("共同灯塔变化后的正文");
+                    Value::Null
+                }
+                "cacheCount" => json!(state.cached()),
+                _ => return Err("UNSUPPORTED_TEST_COMMAND".into()),
+            })
+        })();
+        let reply = match result {
+            Ok(value) => json!({"id":call["id"],"value":value}),
+            Err(error) => json!({"id":call["id"],"error":error}),
+        };
+        println!("VSS_SEARCH_BRIDGE {reply}");
+        io::stdout().flush().unwrap();
+    }
+}
+#[test]
+fn cancellation_interrupts_only_attached_read_and_never_the_next_writer() {
+    let db = Connection::open_in_memory().unwrap();
+    let state = runtime::SearchState::default();
+    let project = id();
+    let request = id();
+    let ticket = state.begin(&project, &request).unwrap();
+    let attached = state.attach(&ticket, &db).unwrap();
+    let other = state.clone();
+    let project2 = project.clone();
+    let request2 = request.clone();
+    let canceller = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(20));
+        other.cancel(&project2, &request2).unwrap();
+    });
+    let read=db.query_row("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT sum(x) FROM n",[],|row|row.get::<_,i64>(0));
+    assert!(
+        matches!(read,Err(rusqlite::Error::SqliteFailure(error,_)) if error.code==rusqlite::ErrorCode::OperationInterrupted)
+    );
+    canceller.join().unwrap();
+    drop(attached);
+    state.cancel(&project, &request).unwrap();
+    db.execute_batch(
+        "CREATE TABLE future_write(value TEXT);INSERT INTO future_write VALUES('合成后续写入');",
+    )
+    .unwrap();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM future_write", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+}
+#[test]
+fn excessive_json_structure_is_reported_as_partial_before_projection() {
+    let f = Fixture::new();
+    let (_, _, _, _, _, character) = f.seed();
+    let metadata = json!({"profile":{"large":vec!["共同灯塔";20000]}}).to_string();
+    f.db.execute(
+        "UPDATE characters SET metadata_json=?1 WHERE id=?2",
+        params![metadata, character],
+    )
+    .unwrap();
+    let data = f.search("共同灯塔", vec![Kind::Character]);
+    assert!(data.hits.is_empty());
+    assert_eq!(data.skipped, 1);
+    assert!(!data.limited);
+}
+#[test]
+fn references_include_direction_and_reject_changed_edge_semantics() {
+    let f = Fixture::new();
+    let (_, _, _, _, event, _) = f.seed();
+    let other = id();
+    let edge = id();
+    f.db.execute("INSERT INTO story_events(id,project_id,title,description,event_category,importance,narrative_functions_json,created_at,updated_at) VALUES(?1,?2,'共同灯塔后续','后续事实','发现',3,'[]',0,0)",params![other,f.project]).unwrap();
+    f.db.execute("INSERT INTO event_relations(id,project_id,source_event_id,target_event_id,relation_type,description,is_canonical,created_at,updated_at) VALUES(?1,?2,?3,?4,'causes','合成关系语境',0,0,0)",params![edge,f.project,event,other]).unwrap();
+    let data = f.search("共同灯塔", vec![Kind::StoryEvent]);
+    let hit = data.hits.iter().find(|h| h.target.id == event).unwrap();
+    let refs = resolve(&f.db, &data, &hit.id).unwrap().references;
+    let reference = refs.iter().find(|r| r.target.id == other).unwrap();
+    assert_eq!(reference.context, "出向 causes · 合成关系语境");
+    assert_eq!(
+        follow(&f.db, &data, &hit.id, &reference.id).unwrap().id,
+        other
+    );
+    f.db.execute(
+        "UPDATE event_relations SET relation_type='contradicts' WHERE id=?1",
+        [edge],
+    )
+    .unwrap();
+    assert_eq!(
+        follow(&f.db, &data, &hit.id, &reference.id).unwrap_err(),
+        MISSING
+    );
+}
