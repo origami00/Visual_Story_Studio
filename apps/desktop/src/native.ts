@@ -42,6 +42,12 @@ export interface Project extends ProjectSummary {
 export interface Choice { selection: string; name: string; path: string }
 
 const explanations: Record<string, string> = {
+  VARIANT_UNSUPPORTED: '当前正文变体包含无法完整读取的结构，已停止写入。请保留原项目。',
+  READ_ONLY: '此稿是只读引用，请先选择复制后编辑。',
+  INVALID_RECEIPT: '保存回执与当前变体不匹配，请保留输入并重试。',
+  INVALID_SCRIPT: '剧本文档或元素格式无效，已停止写入。',
+  INVALID_SOURCE: '无法核对正文来源，已保留当前输入。',
+  INVALID_CHARACTER: '人物关联尚不可用，请保留稿件并核对人物。',
   DOCUMENT_UNSUPPORTED: '项目包含当前版本无法完整读取的文档，已停止操作。请保留原项目。',
   COMMAND_PERMISSION_DENIED: '无法确认此项目的写入权限。请保留草稿，核对项目目录。',
   COMMAND_INVALID: '此操作无法执行。请核对章名、位置，并至少保留一个可写章节。',

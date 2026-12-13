@@ -42,6 +42,7 @@ pub(crate) struct Command<'a> {
     hash: String,
     session: String,
     transaction: String,
+    target_hint: Option<(&'static str, String)>,
 }
 
 impl<'a> Command<'a> {
@@ -58,6 +59,18 @@ impl<'a> Command<'a> {
         if !ids::valid_id(id) || !ids::valid_id(project) {
             return Err("COMMAND_INVALID".into());
         }
+        let target_hint = payload
+            .get("document_id")
+            .or_else(|| payload.get("documentId"))
+            .and_then(Value::as_str)
+            .map(|id| ("document", id.to_owned()))
+            .or_else(|| {
+                payload
+                    .get("variant_id")
+                    .or_else(|| payload.get("variantId"))
+                    .and_then(Value::as_str)
+                    .map(|id| ("content_variant", id.to_owned()))
+            });
         // Generated IDs and timestamps are execution details, excluded from the digest.
         let bytes = serde_jcs::to_vec(&json!({
             "schema_version": 1,
@@ -76,6 +89,7 @@ impl<'a> Command<'a> {
             hash: format!("{:x}", Sha256::digest(&bytes)),
             session: ids::new_id()?,
             transaction: ids::new_id()?,
+            target_hint,
         })
     }
 
@@ -96,10 +110,15 @@ impl<'a> Command<'a> {
                           AND o.operation_type=r.command_type AND o.session_id=r.session_id
                           AND o.project_id=r.project_id AND o.environment_id=r.environment_id
                           AND o.transaction_id=r.transaction_id AND o.operation_group_id=r.operation_group_id
-                          AND s.status='closed' AND s.environment_id=r.environment_id AND s.project_id=r.project_id)
+                          AND s.status='closed' AND s.environment_id=r.environment_id AND s.project_id=r.project_id
+                          AND (?4 IS NULL OR (o.target_type=?4 AND o.target_id=?5))
+                          AND ((o.target_type='document' AND s.document_id=o.target_id AND s.variant_id IS NULL)
+                            OR (o.target_type='content_variant' AND s.variant_id=o.target_id AND s.document_id IS NULL)
+                            OR (o.target_type='work' AND r.command_type='work.create' AND s.variant_id IS NULL
+                              AND EXISTS(SELECT 1 FROM documents d WHERE d.id=s.document_id AND d.work_id=o.target_id))))
                  FROM command_receipts r
                  WHERE r.environment_id=?1 AND r.project_id=?2 AND r.command_id=?3",
-                params![ENVIRONMENT, self.project, self.id],
+                params![ENVIRONMENT, self.project, self.id,self.target_hint.as_ref().map(|t|t.0),self.target_hint.as_ref().map(|t|t.1.as_str())],
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
@@ -171,17 +190,42 @@ impl<'a> Command<'a> {
         if self.kind.starts_with("chapter.") && self.kind != "chapter.save" {
             crate::structure_undo::seal::bind(&tx, work, &mut effect)?;
         }
+        let (target_type, target_id) = if self.kind == "work.create" {
+            ("work", &work.id)
+        } else {
+            ("document", &work.document_id)
+        };
+        self.finish_target(tx, target_type, target_id, now, effect)
+    }
+
+    pub(crate) fn commit_variant(
+        self,
+        tx: Transaction<'_>,
+        variant: &str,
+        now: i64,
+        effect: Effect,
+    ) -> Result<(), String> {
+        require_one(tx.execute("INSERT INTO edit_sessions(id,environment_id,project_id,editor_type,variant_id,started_at,last_activity_at)
+          SELECT ?1,?2,?3,v.editor_type,v.id,?4,?4 FROM content_variants v JOIN story_nodes n ON n.id=v.node_id JOIN works w ON w.id=n.work_id
+          WHERE v.id=?5 AND w.project_id=?3 AND v.deleted_at IS NULL AND n.deleted_at IS NULL AND w.deleted_at IS NULL",
+          params![self.session,ENVIRONMENT,self.project,now,variant]))?;
+        self.finish_target(tx, "content_variant", variant, now, effect)
+    }
+
+    fn finish_target(
+        self,
+        tx: Transaction<'_>,
+        target_type: &str,
+        target_id: &str,
+        now: i64,
+        effect: Effect,
+    ) -> Result<(), String> {
         let Effect {
             result,
             forward,
             inverse,
             group,
         } = effect;
-        let (target_type, target_id) = if self.kind == "work.create" {
-            ("work", &work.id)
-        } else {
-            ("document", &work.document_id)
-        };
         let session = &self.session;
         let transaction = &self.transaction;
         let operation = ids::new_id()?;

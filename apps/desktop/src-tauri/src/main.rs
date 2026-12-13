@@ -22,6 +22,7 @@ mod save;
 mod screenplay;
 mod snapshots;
 mod structure_undo;
+mod variants;
 
 use folder::FolderGuard;
 use std::{fs, io, path::Path};
@@ -72,6 +73,12 @@ fn run() -> tauri::Result<()> {
             host::open_recent,
             host::close_project,
             host::create_work,
+            host::list_variants,
+            host::variant_history,
+            host::create_variant,
+            host::save_variant,
+            host::check_variant_save,
+            host::set_primary_variant,
             host::open_screenplay,
             host::create_screenplay,
             host::save_screenplay,

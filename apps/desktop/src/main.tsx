@@ -13,6 +13,8 @@ import { RecoveryDialog } from './RecoveryDialog'
 import type { StructuralChange } from './historyApi'
 import { ScreenplayStudio, type ScriptSnapshot } from './screenplay'
 import { screenplayHost, openScreenplay, createScreenplay } from './screenplay/native'
+import { VariantStudio } from './variants/VariantStudio'
+import { variantNative, type Catalog as VariantCatalog } from './variants/native'
 import './studio.css'
 
 type Popup = 'project' | 'work' | 'commands' | 'help' | 'reset'
@@ -34,12 +36,13 @@ function Studio() {
   const [historyVisible, showHistory] = useState(false)
   const [historyIntent, requestHistory] = useState<'toggle'|'show'|'name'>()
   const [script, setScript] = useState<ScriptSnapshot>()
+  const [variantPanel,setVariantPanel] = useState<{workId:string;title:string;catalog:VariantCatalog}>()
   const [closeScriptRequest, requestScriptClose] = useState(0)
   const quitFromScript = useRef(false)
   const scriptCreate = useRef<{workId:string;key:string} | undefined>(undefined)
   const [createdScripts, setCreatedScripts] = useState<NonNullable<typeof project>['scripts']>([])
   const scripts = [...(project?.scripts ?? []),...(createdScripts ?? []).filter(d=>project?.works.some(w=>w.id===d.workId) && !project?.scripts?.some(s=>s.documentId===d.documentId))]
-  writer.externalClose.current = script ? () => { quitFromScript.current = true; requestScriptClose(n=>n+1) } : null
+  writer.externalClose.current = (script || variantPanel) ? () => { quitFromScript.current = true; requestScriptClose(n=>n+1) } : null
   function editScript(documentId?:string) {
     if (!project || busy || writer.composing.current) return
     if (!documentId && work && scriptCreate.current?.workId !== work.id) scriptCreate.current={workId:work.id,key:crypto.randomUUID()}
@@ -53,6 +56,14 @@ function Studio() {
       }
       quitFromScript.current = false
       setScript(snapshot)
+    })
+  }
+  function editVariants() {
+    if (!project || !work || busy || writer.composing.current) return
+    void writer.openDocument(async()=>{
+      const catalog=await variantNative.list(project.id,work.id)
+      quitFromScript.current=false
+      setVariantPanel({workId:work.id,title:work.title,catalog})
     })
   }
   const draft = project?.drafts?.[0]
@@ -203,7 +214,7 @@ function Studio() {
     function onKey(e:KeyboardEvent) {
       const code=e.code
       const composing = writer.composing.current || e.isComposing || e.keyCode === 229
-      if (script) return
+      if (script || variantPanel) return
       if (e.ctrlKey && ['KeyR','KeyP','KeyW'].includes(code) || code==='F5') {
         e.preventDefault()
         if (e.ctrlKey && code==='KeyW' && project && !busy && !modal && !composing && !e.repeat && !document.querySelector('dialog[open]'))
@@ -244,6 +255,13 @@ function Studio() {
     }
   })
 
+  if (variantPanel && project) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
+    <VariantStudio projectId={project.id} workId={variantPanel.workId} title={variantPanel.title} initial={variantPanel.catalog}
+      closeRequest={closeScriptRequest} onClose={()=>{
+        setVariantPanel(undefined)
+        if (quitFromScript.current) {quitFromScript.current=false;void writer.leave('quit')}
+      }}/>
+  </div>
   if (script) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
     <ScreenplayStudio key={script.documentId} initial={script} host={screenplayHost} autoSaveMs={1200}
       closeRequest={closeScriptRequest} onClose={()=>{
@@ -275,7 +293,7 @@ function Studio() {
         <button aria-pressed={!!work && !overview} onClick={()=>work?activateEditor():create()}><Icon name="pen" size={14}/>写作</button>
       </nav>}
       {project && <div className="version-actions">
-        {work && <button disabled={!!busy || modal} onClick={()=>editScript()}>新建剧本</button>}
+        {work && <><button disabled={!!busy || modal} onClick={editVariants}>正文变体</button><button disabled={!!busy || modal} onClick={()=>editScript()}>新建剧本</button></>}
         {!!scripts.length && <select aria-label="打开剧本" value="" disabled={!!busy || modal}
           onChange={e=>{if(e.target.value)editScript(e.target.value)}}>
           <option value="">打开剧本…</option>

@@ -330,10 +330,17 @@ fn capture(
     now: i64,
 ) -> Result<(), String> {
     let parent:Option<(String,i64)>=tx.query_row("SELECT id,revision_number FROM revisions WHERE subject_type='document' AND subject_id=?1 ORDER BY revision_number DESC LIMIT 1",[&snapshot.document_id],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(sql_error)?;
-    let number = parent.as_ref().map_or(1, |p| p.1 + 1);
-    let raw =
-        serde_json::to_string(&json!({"schema":"vss.screenplay_snapshot.v1","document":snapshot}))
-            .map_err(|_| INVALID)?;
+    let number = parent
+        .as_ref()
+        .map_or(Some(1), |p| p.1.checked_add(1))
+        .filter(|n| (1..=MAX).contains(n))
+        .ok_or("HISTORY_INVALID")?;
+    let mut query=tx.prepare("SELECT i.id,i.sort_order,b.id,b.block_type,b.revision,b.origin_document_id,b.owner_document_id FROM document_items i JOIN content_blocks b ON b.id=i.standalone_content_block_id WHERE i.document_id=?1 ORDER BY i.sort_order").map_err(sql_error)?;
+    let placements=query.query_map([&snapshot.document_id],|row|Ok(json!({"id":row.get::<_,String>(0)?,"documentId":snapshot.document_id,"sortOrder":row.get::<_,i64>(1)?,"itemType":"standalone_content","standaloneContentBlockId":row.get::<_,String>(2)?,"blockType":row.get::<_,String>(3)?,"blockRevision":row.get::<_,i64>(4)?,"originDocumentId":row.get::<_,String>(5)?,"ownerDocumentId":row.get::<_,String>(6)?}))).map_err(sql_error)?.collect::<Result<Vec<_>,_>>().map_err(sql_error)?;
+    if placements.len() != snapshot.lines.len() {
+        return Err("HISTORY_INVALID".into());
+    }
+    let raw = serde_json::to_string(&json!({"schema":"vss.screenplay_snapshot.v1","document":snapshot,"items":placements,"sections":[],"nodeLinks":[]})).map_err(|_| INVALID)?;
     require_one(tx.execute("INSERT INTO revisions(id,environment_id,project_id,subject_type,subject_id,revision_number,parent_revision_id,transaction_id,revision_kind,operation_summary,snapshot_scope,snapshot_json,snapshot_hash,created_at) VALUES(?1,'development',?2,'document',?3,?4,?5,?6,?10,'剧本保存','aggregate',?7,?8,?9)",params![ids::new_id()?,snapshot.project_id,snapshot.document_id,number,parent.map(|p|p.0),transaction,raw,format!("{:x}",Sha256::digest(raw.as_bytes())),now,if number==1 {"initial"} else {"manual"}]))
 }
 pub(crate) fn create(
@@ -364,6 +371,9 @@ pub(crate) fn create(
     }
     if let Some(reply) = command.replay(&tx)? {
         let snapshot = get(&tx, project, reply["documentId"].as_str().ok_or(INVALID)?)?;
+        if snapshot.work_id != work {
+            return Err("HISTORY_INVALID".into());
+        }
         tx.commit().map_err(sql_error)?;
         return Ok(snapshot);
     }

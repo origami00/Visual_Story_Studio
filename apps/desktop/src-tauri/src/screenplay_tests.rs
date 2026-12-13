@@ -216,7 +216,12 @@ fn persisted_script_reopens_and_keeps_native_ids_and_original_bytes() {
     save(&mut db, &project, &actor, &req).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("synthetic.sqlite3");
-    db.backup(rusqlite::MAIN_DB, &path, None::<fn(rusqlite::backup::Progress)>).unwrap();
+    db.backup(
+        rusqlite::MAIN_DB,
+        &path,
+        None::<fn(rusqlite::backup::Progress)>,
+    )
+    .unwrap();
     drop(db);
     let before = std::fs::read(&path).unwrap();
     let reopened =
@@ -245,5 +250,35 @@ fn persisted_script_reopens_and_keeps_native_ids_and_original_bytes() {
             .unwrap()
             .revision,
         3
+    );
+}
+
+#[test]
+fn aggregate_history_keeps_native_placements_and_rejects_retargeted_receipt() {
+    let (mut db, project, actor, work) = fixture();
+    let a = create(&mut db, &project, &actor, &work.id, "合成历史", &id()).unwrap();
+    let b = create(&mut db, &project, &actor, &work.id, "合成兄弟", &id()).unwrap();
+    let mut request = request(&a);
+    request.lines[0].text = "需保留的正文".into();
+    save(&mut db, &project, &actor, &request).unwrap();
+    let raw:String=db.query_row("SELECT snapshot_json FROM revisions WHERE subject_id=?1 ORDER BY revision_number DESC LIMIT 1",[&a.document_id],|r|r.get(0)).unwrap();
+    let snapshot: Value = serde_json::from_str(&raw).unwrap();
+    let item = &snapshot["items"][0];
+    assert_eq!(item["documentId"], a.document_id);
+    assert!(ids::valid_id(item["id"].as_str().unwrap()));
+    assert!(ids::valid_id(
+        item["standaloneContentBlockId"].as_str().unwrap()
+    ));
+    assert_eq!(item["originDocumentId"], a.document_id);
+    db.execute(
+        "UPDATE edit_operations SET target_id=?1 WHERE command_id=?2",
+        params![b.document_id, request.command_id],
+    )
+    .unwrap();
+    assert!(save(&mut db, &project, &actor, &request).is_err());
+    assert!(check(&mut db, &project, &actor, &request).is_err());
+    assert_eq!(
+        get(&db, &project, &a.document_id).unwrap().lines[0].text,
+        "需保留的正文"
     );
 }

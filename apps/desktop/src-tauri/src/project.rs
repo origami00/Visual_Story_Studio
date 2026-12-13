@@ -479,3 +479,61 @@ impl Project {
         crate::screenplay::check(&mut self.db, &self.binding.id, &self.binding.actor, request)
     }
 }
+
+impl Project {
+    pub(crate) fn variants(&self, work: &str) -> Result<crate::variants::Catalog, String> {
+        self.verify()?;
+        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let result = crate::variants::list(&tx, self.id(), work)?;
+        tx.commit().map_err(save::sql_error)?;
+        Ok(result)
+    }
+    pub(crate) fn variant_history(
+        &self,
+        work: &str,
+        id: &str,
+    ) -> Result<Vec<crate::variants::Version>, String> {
+        self.verify()?;
+        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let result = crate::variants::history(&tx, self.id(), work, id)?;
+        tx.commit().map_err(save::sql_error)?;
+        Ok(result)
+    }
+    pub(crate) fn create_variant(
+        &mut self,
+        request: &crate::variants::Create,
+    ) -> Result<crate::variants::Variant, String> {
+        self.verify()?;
+        let result =
+            crate::variants::create(&mut self.db, &self.binding.id, &self.binding.actor, request)?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        Ok(result)
+    }
+    pub(crate) fn save_variant(
+        &mut self,
+        request: &crate::variants::Edit,
+    ) -> Result<crate::variants::Variant, String> {
+        self.verify()?;
+        let result =
+            crate::variants::save(&mut self.db, &self.binding.id, &self.binding.actor, request)?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        Ok(result)
+    }
+    pub(crate) fn check_variant(
+        &mut self,
+        request: &crate::variants::Edit,
+    ) -> Result<Option<crate::variants::Variant>, String> {
+        self.verify()?;
+        crate::variants::check(&mut self.db, &self.binding.id, &self.binding.actor, request)
+    }
+    pub(crate) fn primary_variant(
+        &mut self,
+        request: &crate::variants::Primary,
+    ) -> Result<crate::variants::Variant, String> {
+        self.verify()?;
+        let result =
+            crate::variants::primary(&mut self.db, &self.binding.id, &self.binding.actor, request)?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        Ok(result)
+    }
+}
