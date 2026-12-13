@@ -3,3 +3,7 @@
 .project-search button{overflow-wrap:anywhere;max-width:100%}.search-evidence{border-left:3px solid #97acd4;padding:.3rem .8rem;margin:.8rem 0;overflow-wrap:anywhere}.search-columns small{display:block;color:var(--muted,#596579)}
 .studio-search-dialog{width:min(1100px,94vw);max-height:90vh;border:1px solid var(--line,#c8cfd9);border-radius:8px;padding:0}.studio-search-dialog::backdrop{background:#0c152c77}
 [data-search-located=true]{outline:2px solid #8ba7da;outline-offset:3px}.work-center [aria-current=true] .work-summary{display:block;max-height:none;-webkit-line-clamp:unset;white-space:pre-wrap}
+.search-work-relation { margin-block: .4em; overflow-wrap: anywhere }
+.search-work-relation summary { cursor: pointer }
+.search-work-relation dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .3em .8em; margin-block: .5em }
+.search-work-relation dd { margin: 0 }

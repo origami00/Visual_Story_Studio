@@ -354,7 +354,7 @@ pub(crate) fn resolve(
         &snapshot.query,
     )?;
     verified(&tx, snapshot, hit)?;
-    let (mut references, references_limited) = references::read(
+    let (references, references_limited) = references::read(
         &tx,
         &snapshot.query.project_id,
         &Key {
@@ -363,9 +363,7 @@ pub(crate) fn resolve(
             occurrence: hit.target.occurrence.clone(),
         },
     )?;
-    if snapshot.query.mode == Mode::Semantic {
-        references = semantic::filter_references(&tx, &snapshot.query, references)?;
-    }
+    let references = semantic::filter_references(&tx, &snapshot.query, references)?;
     check(&snapshot.cancelled)?;
     tx.commit().map_err(sql_error)?;
     Ok(Resolution {
@@ -404,11 +402,7 @@ pub(crate) fn follow(
             occurrence: hit.target.occurrence.clone(),
         },
     )?;
-    let references = if snapshot.query.mode == Mode::Semantic {
-        semantic::filter_references(&tx, &snapshot.query, references)?
-    } else {
-        references
-    };
+    let references = semantic::filter_references(&tx, &snapshot.query, references)?;
     let target = references
         .into_iter()
         .find(|r| r.id == reference_id)
