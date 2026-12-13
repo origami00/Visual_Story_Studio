@@ -163,3 +163,121 @@ fn proof_preserves_independent_clocks_orders_scopes_and_opaque_coordinates() {
 fn chromium_transport() {
     crate::studio_tests::serve_seeded(seed);
 }
+
+#[test]
+fn calendar_definitions_preserve_referenced_meaning_and_ambiguous_rules() {
+    let (mut db, p) = crate::studio_tests::migrated_memory();
+    let actor = ids::new_id().unwrap();
+    let work = save::create_work(&mut db, &p, &actor, "录时簿", &ids::new_id().unwrap()).unwrap();
+    seed(&mut db, &p, &actor, &work);
+    let command = |rev: i64, action: Value| -> Request {
+        serde_json::from_value(json!({"projectId":p,"documentId":work.document_id,"commandId":ids::new_id().unwrap(),"expectedRevision":rev,"action":action})).unwrap()
+    };
+    let cal = id(300);
+    let conversion = r#"{ "两种候选":[{"刻":12},{"刻":14}],"原刻":900719925474099312345 }"#;
+    let definition = json!({"id":cal,"name":"潮汐历","worldId":null,"epoch":"{\"元年\":\"回潮\"}","units":"{\"单位\":\"候\"}","conversion":conversion,"status":"active","schemaVersion":1});
+    let create = command(0, json!({"kind":"putCalendar","calendar":definition}));
+    let first = json!(mutate(&mut db, &actor, &create).unwrap());
+    assert_eq!(first["revision"], 1);
+    assert_eq!(mutate(&mut db, &actor, &create).unwrap().revision, 1);
+    let worldbook = json!(crate::worldbook::load(&db, &p).unwrap());
+    assert_eq!(worldbook["calendars"][0]["conversion"], conversion);
+    let edit_time = |time: Value| json!({"kind":"putEventTime","eventTime":time});
+    let mut position = first["eventTimes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == id(21))
+        .unwrap()
+        .clone();
+    position["calendarId"] = json!(&cal);
+    mutate(&mut db, &actor, &command(1, edit_time(position.clone()))).unwrap();
+    let mut new_meaning = definition.clone();
+    new_meaning["epoch"] = json!("{\"元年\":\"另一次回潮\"}");
+    assert_eq!(
+        mutate(
+            &mut db,
+            &actor,
+            &command(2, json!({"kind":"putCalendar","calendar":new_meaning}))
+        )
+        .err()
+        .unwrap(),
+        "CALENDAR_DEFINITION_IN_USE"
+    );
+    let mut bad_scope = definition.clone();
+    bad_scope["worldId"] = json!(id(2));
+    assert_eq!(
+        mutate(
+            &mut db,
+            &actor,
+            &command(2, json!({"kind":"putCalendar","calendar":bad_scope}))
+        )
+        .err()
+        .unwrap(),
+        REFERENCED
+    );
+    let mut renamed = definition.clone();
+    renamed["worldId"] = json!(id(1));
+    renamed["name"] = json!("北堤潮汐历");
+    mutate(
+        &mut db,
+        &actor,
+        &command(2, json!({"kind":"putCalendar","calendar":renamed})),
+    )
+    .unwrap();
+    let archive = command(3, json!({"kind":"archiveCalendar","id":cal}));
+    mutate(&mut db, &actor, &archive).unwrap();
+    assert_eq!(mutate(&mut db, &actor, &archive).unwrap().revision, 4);
+    position["localTimeLabel"] = json!("潮水初起");
+    mutate(&mut db, &actor, &command(4, edit_time(position.clone()))).unwrap();
+    let mut additional = position.clone();
+    additional["id"] = json!(id(301));
+    assert!(mutate(&mut db, &actor, &command(5, edit_time(additional))).is_err());
+    // Historical positions still hold their calendar even when their live
+    // occurrence is no longer listed. Reinterpretation must continue to fail.
+    db.execute(
+        "UPDATE event_times SET deleted_at=updated_at WHERE id=?",
+        [id(21)],
+    )
+    .unwrap();
+    assert_eq!(
+        mutate(
+            &mut db,
+            &actor,
+            &command(5, json!({"kind":"putCalendar","calendar":new_meaning}))
+        )
+        .err()
+        .unwrap(),
+        "CALENDAR_DEFINITION_IN_USE"
+    );
+    let raw: String = db
+        .query_row(
+            "SELECT conversion_rules_json FROM calendars WHERE id=?",
+            [&cal],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(raw, conversion);
+    let mut duplicate = new_meaning;
+    duplicate["id"] = json!(id(302));
+    duplicate["name"] = json!("后期潮汐历");
+    duplicate["conversion"] = json!("{}");
+    let final_graph = json!(
+        mutate(
+            &mut db,
+            &actor,
+            &command(5, json!({"kind":"putCalendar","calendar":duplicate}))
+        )
+        .unwrap()
+    );
+    assert_eq!(final_graph["calendars"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        db.query_row(
+            "SELECT calendar_id FROM event_times WHERE id=?",
+            [id(21)],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        cal
+    );
+}

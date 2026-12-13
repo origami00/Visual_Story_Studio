@@ -67,7 +67,8 @@ pub(super) fn graph(db: &Connection, project: &str) -> Result<Graph, String> {
             WHERE project_id=?1 AND deleted_at IS NULL ORDER BY name,id")?,
         events: rows(db, project, "SELECT json_object('id',id,'title',title,'archived',json(CASE WHEN status='archived' THEN 'true' ELSE 'false' END)) FROM story_events
             WHERE project_id=?1 AND deleted_at IS NULL ORDER BY title,id")?,
-        calendars: rows(db, project, "SELECT json_object('id',id,'name',name,'worldId',world_id)
+        calendars: rows(db, project, "SELECT json_object('id',id,'name',name,'worldId',world_id,'status',status,'schemaVersion',schema_version,
+            'epoch',epoch_definition_json,'units',unit_definition_json,'conversion',conversion_rules_json)
             FROM calendars WHERE project_id=?1 ORDER BY name,id")?,
         timelines: rows(db, project, "SELECT json_object('id',id,'worldId',world_id,'name',name,
             'description',description,'parentTimelineId',parent_timeline_id,'branchEventId',branch_event_id,
@@ -203,6 +204,11 @@ fn put_event_time(
             && row.calendar_id.as_ref().is_none_or(|id| {
                 graph.calendars.iter().any(|calendar| {
                     calendar.id == *id
+                        && (calendar.status == "active"
+                            || graph
+                                .event_times
+                                .iter()
+                                .any(|t| t.id == row.id && t.calendar_id.as_deref() == Some(id)))
                         && calendar
                             .world_id
                             .as_ref()
@@ -409,6 +415,65 @@ fn retire_loop_members(db: &Connection, project: &str, id: &str, now: i64) -> Re
     Ok(())
 }
 
+fn validate_objects(db: &Connection, values: &[&String]) -> Result<(), String> {
+    // Validate object shape in SQLite; persist the author's exact JSON text,
+    // including unknown keys and integer literals outside the JS number range.
+    for raw in values {
+        let object = db
+            .query_row(
+                "SELECT CASE WHEN json_valid(?1) THEN json_type(?1)='object' ELSE 0 END",
+                [raw],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(save::sql_error)?;
+        require(object, INVALID)?;
+    }
+    Ok(())
+}
+
+fn put_calendar(
+    db: &Connection,
+    project: &str,
+    graph: &Graph,
+    row: &Calendar,
+    now: i64,
+) -> Result<(), String> {
+    require(
+        row.schema_version == 1
+            && name(&row.name, 150)
+            && matches!(row.status.as_str(), "active" | "draft" | "archived"),
+        INVALID,
+    )?;
+    if let Some(world) = &row.world_id {
+        require(graph.worlds.iter().any(|w| w.id == *world), SCOPE)?;
+        // Archived positions also retain their original world/calendar interpretation.
+        require(!exists(db,"SELECT EXISTS(SELECT 1 FROM event_times t JOIN timelines l ON l.id=t.timeline_id AND l.project_id=t.project_id
+            WHERE t.project_id=?1 AND t.calendar_id=?2 AND l.world_id<>?3)",params![project,row.id,world])?,REFERENCED)?;
+    }
+    if let Some(current) = graph.calendars.iter().find(|c| c.id == row.id)
+        && (current.epoch != row.epoch
+            || current.units != row.units
+            || current.conversion != row.conversion)
+    {
+        require(
+            !exists(
+                db,
+                "SELECT EXISTS(SELECT 1 FROM event_times WHERE project_id=?1 AND calendar_id=?2)",
+                params![project, row.id],
+            )?,
+            "CALENDAR_DEFINITION_IN_USE",
+        )?;
+    }
+    validate_objects(db, &[&row.epoch, &row.units, &row.conversion])?;
+    write(db,"INSERT INTO calendars(id,project_id,world_id,name,status,epoch_definition_json,unit_definition_json,conversion_rules_json,created_at,updated_at)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?9)
+        ON CONFLICT(id) DO UPDATE SET world_id=excluded.world_id,name=excluded.name,status=excluded.status,
+        epoch_definition_json=excluded.epoch_definition_json,unit_definition_json=excluded.unit_definition_json,
+        conversion_rules_json=excluded.conversion_rules_json,updated_at=max(updated_at,excluded.updated_at)
+        WHERE calendars.project_id=excluded.project_id AND calendars.schema_version=1",
+        params![row.id,project,row.world_id,row.name.trim(),row.status,row.epoch,row.units,row.conversion,now])
+}
+
 fn put_rule(
     db: &Connection,
     project: &str,
@@ -448,18 +513,7 @@ fn put_rule(
             && (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&row.priority),
         INVALID,
     )?;
-    // Validate object shape in SQLite; persist the author's exact JSON text,
-    // including unknown keys and integer literals outside the JS number range.
-    for raw in [&row.conditions, &row.consequences] {
-        let object = db
-            .query_row(
-                "SELECT CASE WHEN json_valid(?1) THEN json_type(?1)='object' ELSE 0 END",
-                [raw],
-                |r| r.get::<_, bool>(0),
-            )
-            .map_err(save::sql_error)?;
-        require(object, INVALID)?;
-    }
+    validate_objects(db, &[&row.conditions, &row.consequences])?;
     write(db,"INSERT INTO temporal_rules(id,project_id,rule_scope,world_id,timeline_id,name,description,status,priority,conditions_json,consequences_json,created_at,updated_at)
         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12)
         ON CONFLICT(id) DO UPDATE SET rule_scope=excluded.rule_scope,world_id=excluded.world_id,timeline_id=excluded.timeline_id,
@@ -477,6 +531,14 @@ pub(super) fn apply(
     now: i64,
 ) -> Result<(), String> {
     let table = match action {
+        Action::PutCalendar { calendar } => return put_calendar(db, project, graph, calendar, now),
+        Action::ArchiveCalendar { id } => {
+            return write(
+                db,
+                "UPDATE calendars SET status='archived',updated_at=max(updated_at,?1) WHERE project_id=?2 AND id=?3 AND status<>'archived' AND schema_version=1",
+                params![now, project, id],
+            );
+        }
         Action::PutTemporalRule { rule } => return put_rule(db, project, graph, rule, now),
         Action::RemoveTemporalRule { id } => {
             require(

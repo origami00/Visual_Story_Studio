@@ -113,6 +113,11 @@ pub(crate) struct Calendar {
     id: String,
     name: String,
     world_id: Option<String>,
+    status: String,
+    schema_version: i64,
+    epoch: String,
+    units: String,
+    conversion: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -160,12 +165,14 @@ pub(crate) enum Action {
     PutTransfer { transfer: Transfer },
     PutLoop { r#loop: CausalLoop },
     PutTemporalRule { rule: TemporalRule },
+    PutCalendar { calendar: Calendar },
     RemoveTimeline { id: String },
     RemoveEventTime { id: String },
     RemoveTimeRelation { id: String },
     RemoveTransfer { id: String },
     RemoveLoop { id: String },
     RemoveTemporalRule { id: String },
+    ArchiveCalendar { id: String },
 }
 
 #[derive(Deserialize)]
@@ -189,6 +196,8 @@ impl Action {
             Self::PutTransfer { transfer } => {
                 ("timeline_transfer.put", "timeline_transfer", &transfer.id)
             }
+            Self::PutCalendar { calendar } => ("calendar.put", "calendar", &calendar.id),
+            Self::ArchiveCalendar { id } => ("calendar.archive", "calendar", id),
             Self::PutTemporalRule { rule } => ("temporal_rule.put", "temporal_rule", &rule.id),
             Self::RemoveTemporalRule { id } => ("temporal_rule.remove", "temporal_rule", id),
             Self::PutLoop { r#loop } => ("causal_loop.put", "causal_loop", &r#loop.id),
@@ -208,6 +217,7 @@ impl Graph {
             "event_time" => json!(self.event_times.iter().find(|row| row.id == id)),
             "time_relation" => json!(self.time_relations.iter().find(|row| row.id == id)),
             "timeline_transfer" => json!(self.transfers.iter().find(|row| row.id == id)),
+            "calendar" => json!(self.calendars.iter().find(|row| row.id == id)),
             "temporal_rule" => json!(self.rules.iter().find(|row| row.id == id)),
             "causal_loop" => json!(self.loops.iter().find(|row| row.id == id)),
             _ => Value::Null,
