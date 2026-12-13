@@ -258,7 +258,7 @@ pub(super) fn apply(
             data.atlas(atlas_id)?;
             let proposed = generator::generate(atlas_id, &data.snapshot, recipe, &data.features)?;
             if proposed.token != *token {
-                return Err("种子草案已变化，请重新生成预览。".into());
+                return Err("生成草案已变化，请重新生成预览。".into());
             }
             versions.check_capacity(atlas_id, proposed.candidates.len())?;
             let id = ids::new_id()?;
