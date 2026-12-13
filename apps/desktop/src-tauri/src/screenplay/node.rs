@@ -2,6 +2,7 @@
 //! The variant owns each line. DocumentItem only presents a VariantItem.
 use super::*;
 mod history;
+pub(crate) mod lifecycle;
 mod service;
 #[cfg(test)]
 mod tests;
@@ -11,7 +12,7 @@ pub(crate) use history::verify_snapshot;
 pub(crate) use service::{Create, create};
 pub(super) use service::{insert, prepare, sources};
 
-pub(super) const SETTINGS: &str = r#"{"vss_node_screenplay":1}"#;
+pub(crate) const SETTINGS: &str = r#"{"vss_node_screenplay":1}"#;
 const LINKED: &str = "SCRIPT_LINK_INVALID";
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -49,15 +50,22 @@ pub(crate) struct Choice {
 // Start with the owning document. A dangling link or an unknown child is not
 // equivalent to an empty screenplay and must not be rewritten as one.
 fn link(db: &Connection, document: &str) -> Result<Link, String> {
+    link_state(db, document, false)
+}
+// Retained records are visible only to lifecycle inspection. Normal editing
+// still requires the original draft document, active node and current template.
+fn link_state(db: &Connection, document: &str, retained: bool) -> Result<Link, String> {
     let mut q=db.prepare_cached(
         "SELECT l.id,l.node_id,l.content_variant_id,l.metadata_json,
           (l.inclusion_mode='reference' AND l.display_order=0 AND l.include_node_title=0
           AND d.settings_json=?2 AND d.document_type='screenplay' AND d.editor_type='screenplay'
-          AND d.format='screenplay' AND d.assembly_mode='custom' AND d.status='draft' AND d.deleted_at IS NULL
-          AND n.work_id=d.work_id AND n.deleted_at IS NULL AND n.template_id=w.structure_template_id
+          AND d.format='screenplay' AND d.assembly_mode='custom' AND d.deleted_at IS NULL
+          AND (d.status='draft' OR (?4 AND d.status='archived'))
+          AND n.work_id=d.work_id AND (n.deleted_at IS NULL OR (?4 AND d.status='archived'))
+          AND (n.template_id=w.structure_template_id OR (?4 AND d.status='archived'))
           AND w.archived_at IS NULL AND w.deleted_at IS NULL AND p.deleted_at IS NULL
           AND lvl.allow_text=1 AND v.node_id=l.node_id AND v.variant_type='screenplay'
-          AND v.editor_type='screenplay' AND v.deleted_at IS NULL AND v.status='draft'
+          AND v.editor_type='screenplay' AND v.deleted_at IS NULL AND v.status=d.status
           AND v.settings_json=?2 AND v.is_primary=0 AND v.revision BETWEEN 1 AND ?3
           AND NOT EXISTS(SELECT 1 FROM document_node_links other WHERE other.content_variant_id=v.id AND other.id<>l.id)
           AND NOT EXISTS(SELECT 1 FROM content_blocks b WHERE b.owner_document_id=d.id OR b.origin_document_id=d.id)
@@ -70,7 +78,7 @@ fn link(db: &Connection, document: &str) -> Result<Link, String> {
          LEFT JOIN content_variants v ON v.id=l.content_variant_id WHERE l.document_id=?1"
     ).map_err(sql_error)?;
     let mut rows = q
-        .query(params![document, SETTINGS, MAX])
+        .query(params![document, SETTINGS, MAX, retained])
         .map_err(sql_error)?;
     let row = rows.next().map_err(sql_error)?.ok_or(LINKED)?;
     if !row.get::<_, bool>(4).map_err(sql_error)? {

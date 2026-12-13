@@ -226,12 +226,18 @@ fn persist_nodes(
         if old == Some(node) {
             continue;
         }
-        if node.archived && old.is_some_and(|n| !n.archived)
-            && tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM document_node_links l JOIN documents d ON d.id=l.document_id
-                  WHERE l.node_id=?1 AND d.editor_type IN ('assembly','screenplay') AND d.deleted_at IS NULL AND d.status<>'archived')",
-                [&node.id],|r|r.get::<_,bool>(0)).map_err(sql)? {
-            return Err("此节点或子节点仍用于组稿，请先从相应的组稿文档移除引用。".into())
+        if node.archived && old.is_some_and(|n| !n.archived) {
+            let dependency:Option<String>=tx.query_row(
+                "SELECT d.editor_type FROM document_node_links l JOIN documents d ON d.id=l.document_id
+                 WHERE l.node_id=?1 AND d.editor_type IN ('assembly','screenplay')
+                   AND d.deleted_at IS NULL AND d.status<>'archived'
+                 ORDER BY CASE d.editor_type WHEN 'screenplay' THEN 0 ELSE 1 END LIMIT 1",
+                [&node.id],|r|r.get(0)).optional().map_err(sql)?;
+            match dependency.as_deref() {
+                Some("screenplay")=>return Err("此节点或子节点仍有活动节点剧本。请先在“文稿 → 正文变体 → 节点剧本管理”归档相关剧本，再归档节点。".into()),
+                Some(_)=>return Err("此节点或子节点仍用于组稿，请先从相应的组稿文档移除引用。".into()),
+                None=>{}
+            }
         }
         let depth = *levels.get(&node.level_id).ok_or(INVALID)?;
         // Retire descendants before parents. Restore or insert parents first.

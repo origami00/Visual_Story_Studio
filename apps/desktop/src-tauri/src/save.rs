@@ -210,7 +210,7 @@ impl<'a> Command<'a> {
                           AND ((s.document_id IS NOT NULL AND s.variant_id IS NULL AND EXISTS(
                             SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id
                             WHERE d.id=s.document_id AND w.project_id=r.project_id AND w.deleted_at IS NULL
-                              AND d.editor_type=s.editor_type AND d.deleted_at IS NULL AND d.status<>'archived'
+                              AND d.editor_type=s.editor_type AND d.deleted_at IS NULL AND (d.status<>'archived' OR (r.command_type IN ('screenplay.node_archive','screenplay.node_restore') AND d.status='archived' AND d.settings_json=?9))
                               AND (r.command_type NOT LIKE 'screenplay.%' OR d.editor_type='screenplay')
                               AND (r.command_type NOT LIKE 'assembly.%' OR d.editor_type='assembly')
                               AND ((r.command_type NOT LIKE 'chapter.%' AND r.command_type NOT LIKE 'history.%'
@@ -226,12 +226,12 @@ impl<'a> Command<'a> {
                             AND o.target_type=?7
                             AND o.target_id=COALESCE(?8,json_extract(r.result_json,'$.recordId'),json_extract(r.result_json,'$.id'))
                             AND EXISTS(SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id
-                              WHERE d.id=?6 AND w.project_id=r.project_id AND d.deleted_at IS NULL AND d.status<>'archived'
+                              WHERE d.id=?6 AND w.project_id=r.project_id AND d.deleted_at IS NULL AND (d.status<>'archived' OR (r.command_type IN ('screenplay.node_archive','screenplay.node_restore') AND d.status='archived' AND d.settings_json=?9))
                                 AND w.deleted_at IS NULL AND w.archived_at IS NULL))
                           OR (?6 IS NULL AND (?4 IS NULL OR (o.target_type=?4 AND o.target_id=?5))
                             AND ((o.target_type='document' AND s.document_id=o.target_id AND s.variant_id IS NULL
                               AND EXISTS(SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id WHERE d.id=o.target_id
-                                AND d.editor_type=s.editor_type AND d.deleted_at IS NULL AND d.status<>'archived'
+                                AND d.editor_type=s.editor_type AND d.deleted_at IS NULL AND (d.status<>'archived' OR (r.command_type IN ('screenplay.node_archive','screenplay.node_restore') AND d.status='archived' AND d.settings_json=?9))
                                 AND w.project_id=r.project_id AND w.deleted_at IS NULL AND w.archived_at IS NULL)
                               AND (r.command_type NOT IN ('screenplay.create','screenplay.import','assembly.create','screenplay.node_create') OR o.target_id=json_extract(r.result_json,'$.documentId')))
                             OR (o.target_type='content_variant' AND s.variant_id=o.target_id AND s.document_id IS NULL
@@ -246,7 +246,7 @@ impl<'a> Command<'a> {
                  WHERE r.environment_id=?1 AND r.project_id=?2 AND r.command_id=?3",
                 params![ENVIRONMENT, self.project, self.id,
                     self.target_hint.as_ref().map(|t|t.0),self.target_hint.as_ref().map(|t|t.1.as_str()),
-                    scope.map(|s|s.0),scope.map(|s|s.1),scope.and_then(|s|s.2)],
+                    scope.map(|s|s.0),scope.map(|s|s.1),scope.and_then(|s|s.2),crate::screenplay::node::SETTINGS],
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
@@ -485,6 +485,12 @@ impl<'a> Command<'a> {
         )?;
         if target_type == "document" {
             crate::screenplay::node::record_change(tx, target_id, transaction)?;
+            if matches!(
+                self.kind,
+                "screenplay.node_archive" | "screenplay.node_restore"
+            ) {
+                crate::screenplay::node::lifecycle::record(tx, target_id, transaction)?;
+            }
         }
         require_one(tx.execute(
             "UPDATE edit_sessions SET status='closed', closed_at=?1, revision=revision+1
