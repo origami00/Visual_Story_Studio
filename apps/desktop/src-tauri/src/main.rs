@@ -93,6 +93,9 @@ fn profile_dirs(base: &Path, exercise: Option<&str>) -> io::Result<(FolderGuard,
 }
 
 #[cfg(windows)]
+mod exercise_catalog;
+
+#[cfg(windows)]
 fn exercise_marker(stage: &str) {
     if std::env::args().any(|arg| arg.strip_prefix("--exercise=").is_some_and(ids::valid_id)) {
         eprintln!("VSS_EXERCISE {stage}");
@@ -242,25 +245,27 @@ fn run() -> tauri::Result<()> {
             let webview_path = webview.path().to_owned();
             app.manage(webview);
             exercise_marker("window-build");
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("vss  ·  写作工作台  ·  创作工作区开发版")
-                .theme(Some(Theme::Dark))
-                .inner_size(1320.0, 840.0)
-                .min_inner_size(750.0, 510.0)
-                .center()
-                .data_directory(webview_path)
-                .disable_drag_drop_handler()
-                .on_navigation(move |url| {
-                    // Refresh would discard the webview draft without a CloseRequested event.
-                    !ready.load(std::sync::atomic::Ordering::Acquire)
-                        && matches!(
-                            (url.scheme(), url.host_str()),
-                            ("http" | "https", Some("tauri.localhost"))
-                                | ("tauri", Some("localhost"))
-                        )
-                })
-                .build()?;
+            let window =
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                    .title("vss  ·  写作工作台  ·  创作工作区开发版")
+                    .theme(Some(Theme::Dark))
+                    .inner_size(1320.0, 840.0)
+                    .min_inner_size(750.0, 510.0)
+                    .center()
+                    .data_directory(webview_path)
+                    .disable_drag_drop_handler()
+                    .on_navigation(move |url| {
+                        // Refresh would discard the webview draft without a CloseRequested event.
+                        !ready.load(std::sync::atomic::Ordering::Acquire)
+                            && matches!(
+                                (url.scheme(), url.host_str()),
+                                ("http" | "https", Some("tauri.localhost"))
+                                    | ("tauri", Some("localhost"))
+                            )
+                    })
+                    .build()?;
             exercise_marker("window-built");
+            exercise_catalog::start(window, exercise.as_deref());
             Ok(())
         })
         .run(tauri::generate_context!());
