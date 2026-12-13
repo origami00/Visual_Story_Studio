@@ -231,6 +231,16 @@ fn previews_use_a_saved_document_revision_and_leave_its_data_unchanged() {
         preview_saved(&db, "wrong-project", &manifest, &request).unwrap_err(),
         "EXTENSION_PERMISSION_DENIED"
     );
+    request.document_revision = revision;
+    db.execute(
+        "UPDATE documents SET status='archived' WHERE id=?1",
+        [&work.document_id],
+    )
+    .unwrap();
+    assert_eq!(
+        preview_saved(&db, &project, &manifest, &request).unwrap_err(),
+        "EXTENSION_DOCUMENT_CHANGED"
+    );
 }
 
 #[test]

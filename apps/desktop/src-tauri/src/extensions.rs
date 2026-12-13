@@ -45,6 +45,18 @@ pub(crate) fn preview_saved(
         return Err("EXTENSION_DOCUMENT_CHANGED".into());
     }
     let read = db.unchecked_transaction().map_err(sql_error)?;
+    let current: bool = read
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id
+         WHERE d.id=?1 AND w.project_id=?2 AND d.revision=?3 AND d.deleted_at IS NULL
+         AND d.status<>'archived' AND w.deleted_at IS NULL AND w.archived_at IS NULL)",
+            rusqlite::params![request.document_id, project, request.document_revision],
+            |row| row.get(0),
+        )
+        .map_err(sql_error)?;
+    if !current {
+        return Err("EXTENSION_DOCUMENT_CHANGED".into());
+    }
     let saved = manuscripts::get(&read, project, &request.document_id)?;
     if saved.revision != request.document_revision {
         return Err("EXTENSION_DOCUMENT_CHANGED".into());
