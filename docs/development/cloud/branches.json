@@ -1,0 +1,113 @@
+{
+  "task": "VSS-CLOUD-SYNC",
+  "status": "deferred",
+  "repository": "origami00/Visual_Story_Studio",
+  "base": "5a69299585a5d54dac89ccf48ea2858d44f4b632",
+  "entry": "codex/vss-persistent-dev-20261213",
+  "source": "codex/vss-export-20261213",
+  "branches": {
+    "codex/vss-cloud-wip-backup-20261213": "584bd6125907a1ce27eb1b5b92c827e643eb5831",
+    "codex/vss-cloud-wip-characters-20261213": "0bdc06acaa00cc67834868a54d7a67a9cec83f0c",
+    "codex/vss-cloud-wip-project-center-20261213": "e16b57a034ce9f84f3cc2ee18187d017af329f0e",
+    "codex/vss-cloud-wip-replace-eol-20261213": "df5df22fe1c433d4ef1550fdbb4c1d09e01e69d5",
+    "codex/vss-cloud-wip-writing-stats-20261213": "090ce92c2570311822984e899e678171f29d8fe8",
+    "codex/vss-export-20261213": "44fb266400d211fb8597e189a700a215846d6b7a",
+    "codex/vss-backup-20261213": "4978b5de66f6a5b8586de4dbd98b392e9bae22d5",
+    "codex/vss-characters-20261213": "6804613a8263326798256900e5b76a9e2290ff18",
+    "codex/vss-project-center-20261213": "716ad18cb3553a1e82b1c202c09fedcf96240037",
+    "codex/vss-close-guard-20261213": "1c72ffd02a752a663cabb4646bc81ea1d0784c11",
+    "codex/vss-structure-20261213": "54a56d492fd62bf6198c53b4bb1dbc6a243f844e",
+    "codex/vss-structure-ui-20261213": "1d7171a6487fd5e2916ab5305e275d45d9f5d2cd",
+    "codex/vss-screenplay-20261213": "65bf89f114548515f7a2e256effaeaaf0c94b7a1",
+    "codex/vss-scenes-20261213": "b95c45849f3d1b3bd2ed8d1dbf1581aff9788a57",
+    "codex/vss-worldbook-20261213": "580681cdd63b45a087b0230c2a2cd735a7c71308",
+    "codex/vss-reader-assist-20261213": "8305a7dd45779746fb2cb97492aff92e1d166ad7",
+    "codex/vss-layout-20261213": "7c28532e074fd854c074570db91cf3009fc6772e",
+    "codex/vss-editor-ui-20261213": "38895f10f553e8618c325071b6fdac92bc9c8c12",
+    "codex/vss-replace-20261213": "b0134110f07ad128d3423ae771c5bb7d3d3fb77b",
+    "codex/vss-export-writer-20261213": "c2b64ee4983bd61584c29992f7d6ea453ca747fa",
+    "codex/vss-autosave-20261213": "915dca299b432a05d1edfc199f8034dfdd4f7e2a"
+  },
+  "wip": {
+    "codex/vss-cloud-wip-backup-20261213": {
+      "parent": "4978b5de66f6a5b8586de4dbd98b392e9bae22d5",
+      "source": "codex/vss-backup-20261213",
+      "paths": {
+        "apps/desktop/src-tauri/src/bootstrap.rs": " M",
+        "apps/desktop/src-tauri/src/host.rs": " M",
+        "apps/desktop/src-tauri/src/host/backup.rs": " M",
+        "apps/desktop/src-tauri/src/host/backup/storage.rs": " M",
+        "apps/desktop/src-tauri/src/host/backup/tests.rs": " M",
+        "apps/desktop/src-tauri/src/main.rs": " M",
+        "apps/desktop/src-tauri/src/project.rs": " M",
+        "apps/desktop/src-tauri/src/project/backup.rs": " M",
+        "apps/desktop/src-tauri/src/project/backup/restore.rs": " M",
+        "apps/desktop/src-tauri/src/save.rs": " M",
+        "apps/desktop/src/BackupDialog.tsx": " M",
+        "apps/desktop/src/Library.tsx": " M",
+        "apps/desktop/src/Writing.tsx": " M",
+        "apps/desktop/src/main.tsx": " M",
+        "apps/desktop/src/native.ts": " M",
+        "apps/desktop/src/studio.css": " M",
+        "apps/desktop/src/useWriter.ts": " M",
+        "apps/desktop/tests/backup-flow.mjs": " M",
+        "apps/desktop/tests/history-flow.mjs": " M",
+        "apps/desktop/tests/verify-backup.py": " M",
+        "apps/desktop/tests/writing-smoke.mjs": " M",
+        "crates/migration-runner/src/desktop_development.rs": " M",
+        "apps/desktop/src-tauri/src/host/management.rs": "??",
+        "apps/desktop/src/UpgradeDialog.tsx": "??",
+        "apps/desktop/tests/upgrade-work-flow.mjs": "??"
+      }
+    },
+    "codex/vss-cloud-wip-characters-20261213": {
+      "parent": "6804613a8263326798256900e5b76a9e2290ff18",
+      "source": "codex/vss-characters-20261213",
+      "paths": {
+        "apps/desktop/src/characters/CharacterWorkspace.tsx": " M",
+        "apps/desktop/src/characters/Relations.tsx": " M",
+        "apps/desktop/src/characters/characters.css": " M",
+        "apps/desktop/src/characters/directory.ts": " M",
+        "apps/desktop/src/characters/editorFields.tsx": " M",
+        "apps/desktop/tests/characters-fixture.tsx": "??",
+        "apps/desktop/tests/characters-flow.mjs": "??"
+      }
+    },
+    "codex/vss-cloud-wip-project-center-20261213": {
+      "parent": "716ad18cb3553a1e82b1c202c09fedcf96240037",
+      "source": "codex/vss-project-center-20261213",
+      "paths": {
+        "apps/desktop/src/projectCenter/Diagnostic.tsx": "??",
+        "apps/desktop/src/projectCenter/api.test.ts": "??",
+        "apps/desktop/src/projectCenter/api.ts": "??",
+        "apps/desktop/src/projectCenter/center.css": "??",
+        "apps/desktop/src/projectCenter/index.tsx": "??",
+        "apps/desktop/tests/project-center-flow.mjs": "??"
+      }
+    },
+    "codex/vss-cloud-wip-replace-eol-20261213": {
+      "parent": "b0134110f07ad128d3423ae771c5bb7d3d3fb77b",
+      "source": "codex/vss-replace-eol-20261213",
+      "paths": {
+        "apps/desktop/src-tauri/src/project/replace/tests.rs": " M"
+      }
+    },
+    "codex/vss-cloud-wip-writing-stats-20261213": {
+      "parent": "5a69299585a5d54dac89ccf48ea2858d44f4b632",
+      "source": "codex/vss-writing-stats-20261213",
+      "paths": {
+        "apps/desktop/src/writingStats/WritingStatsDialog.tsx": "A ",
+        "apps/desktop/src/writingStats/activity.test.ts": "A ",
+        "apps/desktop/src/writingStats/activity.ts": "A ",
+        "apps/desktop/src/writingStats/goals.test.ts": "A ",
+        "apps/desktop/src/writingStats/goals.ts": "A ",
+        "apps/desktop/src/writingStats/statistics.test.ts": "A ",
+        "apps/desktop/src/writingStats/statistics.ts": "A ",
+        "apps/desktop/src/writingStats/useActivity.ts": "A ",
+        "apps/desktop/src/writingStats/useWritingStats.tsx": "A ",
+        "apps/desktop/src/writingStats/writing-stats.css": "A ",
+        "apps/desktop/tests/writing-stats-flow.mjs": "A "
+      }
+    }
+  }
+}
