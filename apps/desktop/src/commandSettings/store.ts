@@ -46,11 +46,14 @@ export function snapshot(store?:Store):Snapshot{
 
 export async function saveSettings(base:Snapshot,settings:Settings,store?:Store):Promise<Snapshot>{
   if(base.problem)throw new Error(damaged)
+  // Capture the reviewed baseline and payload before waiting for another page.
+  const expected={raw:base.raw,revision:base.revision}
+  const candidate=check(settings)
   const commit=()=>{
     const latest=snapshot(store)
-    if(latest.problem||latest.raw!==base.raw||latest.revision!==base.revision)throw new Error(conflict)
-    if(equal(settings,latest.settings))return latest
-    const raw=encode(base.revision+1,settings)
+    if(latest.problem||latest.raw!==expected.raw||latest.revision!==expected.revision)throw new Error(conflict)
+    if(equal(candidate,latest.settings))return latest
+    const raw=encode(expected.revision+1,candidate)
     if(raw.length>8192)throw new Error(damaged)
     try{(store??localStorage).setItem(storageKey,raw)}
     catch{throw new Error('本机配置不可写。已保留草稿，请检查可用空间和写入权限。')}
