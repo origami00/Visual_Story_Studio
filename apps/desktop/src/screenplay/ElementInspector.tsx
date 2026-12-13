@@ -61,7 +61,7 @@ function SpeakerFields({ line, characters, onChange }: Omit<Props, 'disabled'>) 
   const renamed = linked && (name !== linked.name || snapshot !== linked.name)
   return <>
     <label>关联人物
-      <select value={linked?.id ?? ''} disabled={anonymous || !choices.length}
+      <select aria-label="关联人物" value={linked?.id ?? ''} disabled={anonymous || !choices.length}
         onChange={e => onChange(linkCharacter(line, characters, e.currentTarget.value))}>
         <option value="" disabled>{id ? '原档案不可用' : '未关联'}</option>
         {choices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}

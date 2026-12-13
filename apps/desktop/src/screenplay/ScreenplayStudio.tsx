@@ -28,15 +28,16 @@ export interface ScreenplayProps {
 
 interface OpenDocument {
   initial: ScriptSnapshot
-  characters: readonly CharacterOption[]
   session: ScriptSession
   files?: FountainFiles
 }
 
-function openDocument({ initial, host, characters = [], files }: ScreenplayProps): OpenDocument | string {
+const noCharacters: readonly CharacterOption[] = []
+
+function openDocument({ initial, host, characters = noCharacters, files }: ScreenplayProps): OpenDocument | string {
   try {
     const session = new ScriptSession(initial, host, newKey, characters)
-    return { initial: structuredClone(initial), characters: structuredClone(characters), session, files }
+    return { initial: structuredClone(initial), session, files }
   } catch (error) {
     return error instanceof ScriptSessionError ? error.message : '无法读取剧本，请返回作品并重新打开。'
   }
@@ -52,7 +53,8 @@ export function ScreenplayStudio(props: ScreenplayProps) {
   const from = opened.initial, to = props.initial
   const switched = !to || from.kind !== to.kind || from.documentId !== to.documentId ||
     from.workId !== to.workId || from.projectId !== to.projectId
-  return <Workspace {...props} {...opened} switched={switched}/>
+  const characters = switched ? noCharacters : props.characters ?? noCharacters
+  return <Workspace {...props} {...opened} characters={characters} switched={switched}/>
 }
 
 const modes = { edit: '编辑', read: '阅读', print: '打印预览' } as const
@@ -68,9 +70,13 @@ function Tool({ title, icon, disabled, action }: {
 }
 
 function Workspace({ initial, characters, session, switched, files, references, onClose, onGuardChange, autoSaveMs, closeRequest }:
-  ScreenplayProps & OpenDocument & { switched: boolean }) {
+  ScreenplayProps & OpenDocument & { switched: boolean; characters: readonly CharacterOption[] }) {
   const draft = useScriptDraft(session, initial.lines)
   const { frame, guard, history, composing, save } = draft
+  useLayoutEffect(() => {
+    try { session.setCharacters(characters) }
+    catch (error) { draft.notify(error instanceof ScriptSessionError ? error.message : '人物档案不可用。') }
+  }, [session, characters])
   const scenes = useMemo(() => sceneIndex(frame.lines), [frame.lines])
   const index = frame.lines.findIndex(line => line.key === frame.selection.key)
   const active = frame.lines[index]

@@ -128,7 +128,7 @@ export class ScriptSession {
   private readonly identity: Identity
   private readonly host: ScriptHost
   private readonly newKey: NewKey
-  private readonly characters = new Set<string>()
+  private characters = new Set<string>()
   private readonly commands = new Set<string>()
   private readonly origins = new Map<string, Origin>()
   private readonly inherited = new Set<string>()
@@ -150,10 +150,7 @@ export class ScriptSession {
         initial.kind !== 'screenplay' || !id(initial.projectId) || !id(initial.workId) || !id(initial.documentId) ||
         !Number.isSafeInteger(initial.revision) || initial.revision < 0 || !text(initial.title) ||
         !Array.isArray(characters) || typeof host?.save !== 'function' || typeof newKey !== 'function') fail('INVALID_SCRIPT')
-    for (const option of characters) {
-      if (!id(option?.id) || !text(option.name) || this.characters.has(option.id)) fail('INVALID_CHARACTER')
-      this.characters.add(option.id)
-    }
+    this.setCharacters(characters)
     validate(initial.lines)
     const { kind, projectId, workId, documentId } = initial
     this.identity = { kind, projectId, workId, documentId }
@@ -162,6 +159,16 @@ export class ScriptSession {
     this.saved = structuredClone(initial.lines)
     this.version = initial.revision
     this.remember(this.saved)
+  }
+
+  setCharacters(options: readonly CharacterOption[]) {
+    const ids = new Set<string>()
+    if (!Array.isArray(options)) fail('INVALID_CHARACTER')
+    for (const option of options) {
+      if (!id(option?.id) || !text(option.name) || ids.has(option.id)) fail('INVALID_CHARACTER')
+      ids.add(option.id)
+    }
+    this.characters = ids
   }
 
   get revision() { return this.version }
