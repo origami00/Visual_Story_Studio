@@ -14,6 +14,7 @@ mod atlas;
 mod binding;
 mod boards;
 mod bootstrap;
+mod business_api;
 mod chapter_cut;
 mod chapter_store;
 mod chapters;
@@ -270,6 +271,9 @@ mod profile_tests {
 
 #[cfg(windows)]
 fn main() {
+    if let Some(status) = business_api::dispatch() {
+        std::process::exit(status);
+    }
     if let Err(err) = run() {
         use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
         use windows::core::HSTRING;

@@ -1,0 +1,112 @@
+use super::Project;
+use crate::business_api::{self, Approval, Document, Purpose, Rename, RenameReply, batch};
+use serde_json::Value;
+use std::path::Path;
+
+impl Project {
+    pub(crate) fn cli_actor(&self) -> &str {
+        &self.binding.actor
+    }
+
+    pub(crate) fn cli_document(&self, profile: &Path, id: &str) -> Result<Document, String> {
+        self.authorize(profile)?;
+        self.verify()?;
+        let result = business_api::read_document(&self.db, self.id(), id)?;
+        self.authorize(profile)?;
+        Ok(result)
+    }
+
+    pub(crate) fn cli_documents(&self, profile: &Path) -> Result<Vec<Document>, String> {
+        self.authorize(profile)?;
+        self.verify()?;
+        let result = business_api::documents(&self.db, self.id())?;
+        self.authorize(profile)?;
+        Ok(result)
+    }
+
+    pub(crate) fn cli_rename(
+        &mut self,
+        profile: &Path,
+        lease: &str,
+        purpose: Purpose,
+        request: &Rename,
+        approval: Approval,
+    ) -> Result<Option<RenameReply>, String> {
+        self.authorize(profile)?;
+        self.verify()?;
+        let result = business_api::operate(
+            &mut self.db,
+            &self.binding.id,
+            lease,
+            &self.binding.actor,
+            purpose,
+            request,
+            approval,
+        )?;
+        self.authorize(profile)
+            .and_then(|()| self.verify())
+            .map_err(|_| {
+                if purpose == Purpose::Execute {
+                    "MIGRATION_COMMIT_UNKNOWN"
+                } else {
+                    "COMMAND_PERMISSION_DENIED"
+                }
+            })?;
+        Ok(result)
+    }
+
+    pub(crate) fn cli_batch_preview(
+        &self,
+        profile: &Path,
+        draft: batch::Draft,
+    ) -> Result<batch::Plan, String> {
+        self.authorize(profile)?;
+        self.verify()?;
+        let result = batch::preview(&self.db, self.id(), draft)?;
+        self.authorize(profile)?;
+        self.verify()?;
+        Ok(result)
+    }
+
+    pub(crate) fn cli_batch_chapters(
+        &self,
+        profile: &Path,
+        document: &str,
+    ) -> Result<Value, String> {
+        self.authorize(profile)?;
+        self.verify()?;
+        let result = batch::chapter_targets(&self.db, self.id(), document)?;
+        self.authorize(profile)?;
+        self.verify()?;
+        Ok(result)
+    }
+
+    pub(crate) fn cli_batch_operate(
+        &mut self,
+        profile: &Path,
+        lease: &str,
+        purpose: Purpose,
+        approval: batch::Approval,
+    ) -> Result<Value, String> {
+        self.authorize(profile)?;
+        self.verify()?;
+        let result = batch::operate(
+            &mut self.db,
+            &self.binding.id,
+            lease,
+            &self.binding.actor,
+            purpose,
+            approval,
+        )?;
+        self.authorize(profile)
+            .and_then(|()| self.verify())
+            .map_err(|_| {
+                if purpose == Purpose::Execute {
+                    "MIGRATION_COMMIT_UNKNOWN"
+                } else {
+                    "COMMAND_PERMISSION_DENIED"
+                }
+            })?;
+        Ok(result)
+    }
+}
