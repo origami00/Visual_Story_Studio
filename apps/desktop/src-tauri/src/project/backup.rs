@@ -5,12 +5,14 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
+    io::Seek,
     sync::atomic::{AtomicBool, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 const INDEX: &str = "backup.json";
 const PAYLOAD: &str = "project";
+const MIGRATION_LOCK: &str = ".vss-migration.lock";
 const DATABASE: &str = "data/project.sqlite3";
 const BACKUP_FORMAT: &str = "vss.development.preservation.v1";
 const FAILED: &str = "备份未完成，请保留未完成目录和原项目；已有文件未被覆盖。";
@@ -54,6 +56,16 @@ struct Inventory {
     files: Vec<(String, File)>,
 }
 
+// Keep file names, SQL values and internal errors out of diagnostics.
+// Synthetic Windows tests can still distinguish a rejected source, copy
+// and read-back without exposing project contents through the host.
+#[track_caller]
+fn invalid() -> &'static str {
+    #[cfg(test)]
+    eprintln!("Backup rejected at {}", std::panic::Location::caller());
+    INVALID
+}
+
 fn cancelled(flag: &AtomicBool) -> Result<(), String> {
     if flag.load(Ordering::Relaxed) {
         Err("备份操作已取消；已写入的独立目录保留供检查。".into())
@@ -63,7 +75,7 @@ fn cancelled(flag: &AtomicBool) -> Result<(), String> {
 }
 
 fn regular(path: &Path, share_write: bool) -> Result<File, String> {
-    verify_regular(path).map_err(|_| INVALID)?;
+    verify_regular(path).map_err(|_| invalid())?;
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(windows)]
@@ -73,7 +85,7 @@ fn regular(path: &Path, share_write: bool) -> Result<File, String> {
         options
             .share_mode(FILE_SHARE_READ | if share_write { FILE_SHARE_WRITE } else { 0 })
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-        let file = options.open(path).map_err(|_| INVALID)?;
+        let file = options.open(path).map_err(|_| invalid())?;
         let mut info = BY_HANDLE_FILE_INFORMATION::default();
         // SAFETY: file owns the handle and info remains writable for the call.
         if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0
@@ -85,7 +97,7 @@ fn regular(path: &Path, share_write: bool) -> Result<File, String> {
                     | FILE_ATTRIBUTE_DEVICE)
                 != 0
         {
-            return Err(INVALID.into());
+            return Err(invalid().into());
         }
         Ok(file)
     }
@@ -97,14 +109,14 @@ fn regular(path: &Path, share_write: bool) -> Result<File, String> {
 }
 
 fn name(path: &Path, root: &Path) -> Result<String, String> {
-    let relative = path.strip_prefix(root).map_err(|_| INVALID)?;
+    let relative = path.strip_prefix(root).map_err(|_| invalid())?;
     let value = relative.to_str().ok_or(INVALID)?.replace('\\', "/");
     if value.is_empty()
         || value
             .split('/')
             .any(|p| p.is_empty() || p == "." || p == "..")
     {
-        return Err(INVALID.into());
+        return Err(invalid().into());
     }
     Ok(value)
 }
@@ -117,16 +129,16 @@ fn inventory(root: &FolderGuard, active: bool, flag: &AtomicBool) -> Result<Inve
     };
     let mut pending = vec![root.path().to_owned()];
     while let Some(directory) = pending.pop() {
-        for entry in fs::read_dir(directory).map_err(|_| INVALID)? {
+        for entry in fs::read_dir(directory).map_err(|_| invalid())? {
             cancelled(flag)?;
-            let path = entry.map_err(|_| INVALID)?.path();
+            let path = entry.map_err(|_| invalid())?.path();
             let relative = name(&path, root.path())?;
             if result.files.len() + result.directories.len() >= 100_000
                 || relative.split('/').count() > 128
             {
                 return Err("项目文件过多或层级过深，未生成不完整备份。".into());
             }
-            let meta = fs::symlink_metadata(&path).map_err(|_| INVALID)?;
+            let meta = fs::symlink_metadata(&path).map_err(|_| invalid())?;
             if meta.is_dir() {
                 let pin = FolderGuard::open(&path)?;
                 pending.push(path);
@@ -140,8 +152,7 @@ fn inventory(root: &FolderGuard, active: bool, flag: &AtomicBool) -> Result<Inve
                 if active && relative == DATABASE {
                     continue;
                 }
-                let share_write =
-                    active && (relative == MARKER || relative == ".vss-migration.lock");
+                let share_write = active && (relative == MARKER || relative == MIGRATION_LOCK);
                 result.files.push((relative, regular(&path, share_write)?));
             }
         }
@@ -172,7 +183,7 @@ fn digest(
     let mut buffer = [0u8; 65536];
     loop {
         cancelled(flag)?;
-        let count = source.read(&mut buffer).map_err(|_| INVALID)?;
+        let count = source.read(&mut buffer).map_err(|_| invalid())?;
         if count == 0 {
             break;
         }
@@ -193,12 +204,12 @@ const ACTIVE_SCHEMA: u32 = vss_migration_runner::desktop_development::MAXIMUM_SC
 fn validate_db(db: &Connection, root: &Path, id: &str, expected: u32) -> Result<(), String> {
     let ctx = bootstrap::context(root, &root.join(DATABASE), id)?;
     vss_migration_runner::desktop_development::verify_snapshot(db, &ctx, expected.into())
-        .map_err(|_| INVALID.to_owned())?;
+        .map_err(|_| invalid().to_owned())?;
     let one:bool=db.query_row(
         "SELECT (SELECT count(*) FROM projects)=1 AND EXISTS(SELECT 1 FROM projects WHERE id=?1 AND deleted_at IS NULL)",
         [id],|r| r.get(0)).map_err(|_|INVALID)?;
     if !one {
-        return Err(INVALID.into());
+        return Err(invalid().into());
     }
     Ok(())
 }
@@ -222,7 +233,7 @@ impl Project {
         self.verify()?;
         self.check_backup_destination(destination)?;
         cancelled(flag)?;
-        let transaction = self.db.unchecked_transaction().map_err(|_| INVALID)?;
+        let transaction = self.db.unchecked_transaction().map_err(|_| invalid())?;
         validate_db(
             &transaction,
             self.directory.path(),
@@ -271,6 +282,16 @@ impl Project {
         }];
         for (relative, input) in &source.files {
             let output = create_file(&payload.path().join(relative))?;
+            // Windows byte-range locks apply to other handles in this process,
+            // too. Inventory still pins and validates this entry. Read through
+            // the owning handle without ever dropping the live project lock.
+            let input = if relative == MIGRATION_LOCK {
+                let mut owner = &self._migration_lock;
+                owner.rewind().map_err(|_| invalid())?;
+                owner
+            } else {
+                input
+            };
             let (bytes, sha256) = digest(input, Some(&output), flag)?;
             drop(output);
             let verified = digest(&regular(&payload.path().join(relative), false)?, None, flag)?;
@@ -326,7 +347,7 @@ impl Project {
         drop(output);
         let verified = self.verify_backup_cancelled(profile, &bundle, flag)?;
         if verified.manifest_sha256 != format!("{:x}", Sha256::digest(&bytes)) {
-            return Err(INVALID.into());
+            return Err(invalid().into());
         }
         Ok(verified)
     }
@@ -355,25 +376,25 @@ impl Project {
         (&index_file)
             .take(32 * 1024 * 1024 + 1)
             .read_to_end(&mut bytes)
-            .map_err(|_| INVALID)?;
+            .map_err(|_| invalid())?;
         if bytes.len() > 32 * 1024 * 1024 {
-            return Err(INVALID.into());
+            return Err(invalid().into());
         }
-        let index: Index = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
+        let index: Index = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
         if index.format != BACKUP_FORMAT
             || !(4..=ACTIVE_SCHEMA).contains(&index.schema)
             || index.project_id != self.id()
             || !ids::valid_id(&index.id)
         {
-            return Err(INVALID.into());
+            return Err(invalid().into());
         }
         let top: BTreeSet<_> = fs::read_dir(bundle.path())
-            .map_err(|_| INVALID)?
+            .map_err(|_| invalid())?
             .map(|e| e.map(|e| e.file_name()))
             .collect::<Result<_, _>>()
-            .map_err(|_| INVALID)?;
+            .map_err(|_| invalid())?;
         if top != [INDEX.into(), PAYLOAD.into()].into() {
-            return Err(INVALID.into());
+            return Err(invalid().into());
         }
         let payload = FolderGuard::open(&bundle.path().join(PAYLOAD))?;
         let actual = inventory(&payload, false, flag)?;
@@ -388,13 +409,13 @@ impl Project {
                 .map(|e| &e.0)
                 .ne(index.files.iter().map(|e| &e.path))
         {
-            return Err(INVALID.into());
+            return Err(invalid().into());
         }
         let mut total = 0u64;
         for ((_, input), expected) in actual.files.iter().zip(&index.files) {
             let (bytes, hash) = digest(input, None, flag)?;
             if bytes != expected.bytes || hash != expected.sha256 {
-                return Err(INVALID.into());
+                return Err(invalid().into());
             }
             total = total.checked_add(bytes).ok_or(INVALID)?;
         }
@@ -403,7 +424,7 @@ impl Project {
         let mut header = [0u8; 72];
         regular(&payload.path().join(DATABASE), false)?
             .read_exact(&mut header)
-            .map_err(|_| INVALID)?;
+            .map_err(|_| invalid())?;
         if &header[..16] != b"SQLite format 3\0"
             || header[18..20] != [1, 1]
             || header[68..72]
@@ -411,21 +432,21 @@ impl Project {
                     .product_application_id()
                     .to_be_bytes()
         {
-            return Err(INVALID.into());
+            return Err(invalid().into());
         }
         let db = Connection::open_with_flags(
             payload.path().join(DATABASE),
             OpenFlags::SQLITE_OPEN_READ_ONLY,
         )
-        .map_err(|_| INVALID)?;
+        .map_err(|_| invalid())?;
         db.execute_batch("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;")
-            .map_err(|_| INVALID)?;
+            .map_err(|_| invalid())?;
         cancelled(flag)?;
         validate_db(&db, payload.path(), self.id(), index.schema)?;
         cancelled(flag)?;
         let marker = read_manifest(&regular(&payload.path().join(MARKER), false)?)?;
         if marker.project_id != self.id() {
-            return Err(INVALID.into());
+            return Err(invalid().into());
         }
         self.authorize(profile)?;
         self.verify()?;
