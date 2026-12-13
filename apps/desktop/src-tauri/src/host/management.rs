@@ -90,6 +90,7 @@ const RECHECK: &str = "项目身份或文件已变化，请重新打开项目检
 #[serde(rename_all = "camelCase")]
 pub(crate) struct UpgradeInfo {
     token: String,
+    project_id: String,
     title: String,
     path: PathBuf,
     from: i64,
@@ -99,7 +100,6 @@ pub(crate) struct UpgradeInfo {
 
 pub(super) struct Upgrade {
     info: UpgradeInfo,
-    id: String,
     actor: String,
     hash: String,
     directory: FolderGuard,
@@ -143,6 +143,7 @@ impl Store {
         let (hash, bytes) = file_fingerprint(&directory.path().join("data/project.sqlite3"))?;
         let info = UpgradeInfo {
             token: ids::new_id()?,
+            project_id: binding.id,
             title: binding.title,
             path: binding.path,
             from,
@@ -151,7 +152,6 @@ impl Store {
         };
         self.upgrade = Some(Upgrade {
             info: info.clone(),
-            id: binding.id,
             actor: binding.actor,
             hash,
             directory,
@@ -171,7 +171,7 @@ impl Store {
         let pending = self.upgrade.take().ok_or(RECHECK)?;
         let info = pending.info;
         let profile = self.profile.path();
-        let bound = Binding::read(profile, &pending.id)?;
+        let bound = Binding::read(profile, &info.project_id)?;
         pending.directory.verify()?;
         if bound.actor != pending.actor || bound.title != info.title || bound.path != info.path {
             return Err(RECHECK.into());
@@ -179,7 +179,7 @@ impl Store {
         let report = development::migrate_confirmed(
             profile,
             &pending.directory,
-            &pending.id,
+            &info.project_id,
             info.from,
             &pending.hash,
         )?;
@@ -193,7 +193,7 @@ impl Store {
             .backup
             .ok_or("未能确认升级前备份，请保留项目目录。")?
             .backup_path;
-        let project = self.open(&info.path, Some(&pending.id)).map_err(|e| {
+        let project = self.open(&info.path, Some(&info.project_id)).map_err(|e| {
             format!(
                 "项目已升级，但未能打开。请保留迁移备份 {}。{e}",
                 backup_path.display()

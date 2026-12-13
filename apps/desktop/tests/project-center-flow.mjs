@@ -31,6 +31,8 @@ try {
   await page.addInitScript(projects => {
     window.calls = []
     window.openMode = 'fail'
+    window.upgradeOptions = { from: 4 }
+    let pendingUpgrade
     const work = { id: '44444444-2222-4333-8444-000000000001', documentId: '44444444-2222-4333-8444-000000000002',
       title: '归档合成稿', revision: 1, updatedAt: 2, sectioned: false,
       chapters: [{ id: '44444444-2222-4333-8444-000000000003', title: '第一章', text: '保留的原稿。', archived: false, updatedAt: 1 }] }
@@ -41,7 +43,11 @@ try {
       invoke: async (command, args) => {
         window.calls.push([command, args])
         if (command === 'plugin:event|listen') return 1
-        if (command === 'mark_editor_ready' || command === 'close_project' || command === 'cancel_upgrade') return
+        if (command === 'mark_editor_ready' || command === 'close_project') return
+        if (command === 'cancel_upgrade') {
+          if (pendingUpgrade?.token === args.token) pendingUpgrade = undefined
+          return
+        }
         if (command === 'list_projects') return projects.slice(0, 20)
         if (command === 'list_registered_projects') return { projects, invalidCount: 1 }
         if (command === 'list_works') return [summary]
@@ -61,12 +67,34 @@ try {
         }
         if (command === 'open_recent') {
           if (window.openMode === 'fail') throw Error('原目录不可访问。')
-          if (window.openMode === 'upgrade') throw 'VSS_UPGRADE_REQUIRED:' + args.id + ':4'
+          if (window.openMode === 'upgrade') {
+            const { from, wire = String(from) } = window.upgradeOptions
+            throw 'VSS_UPGRADE_REQUIRED:' + args.id + ':' + wire
+          }
           return { ...projects.find(item => item.id === args.id), works: [], drafts: [] }
         }
         if (command === 'prepare_upgrade') {
           const { title, path } = projects.find(item => item.id === args.projectId)
-          return { token: 'confirmed-only', title, path, from: 4, to: 6, bytes: 8192 }
+          const { from, to = 28, echo = {} } = window.upgradeOptions
+          if (from > 28) throw Error('项目数据库版本高于此程序支持的版本。')
+          pendingUpgrade = { token: crypto.randomUUID(), projectId: args.projectId, title, path, from, to, bytes: 8192 }
+          return { ...pendingUpgrade, ...echo }
+        }
+        if (command === 'apply_upgrade') {
+          if (pendingUpgrade?.token !== args.token) throw Error('确认已过期。')
+          const { projectId, from, to } = pendingUpgrade
+          const { outcome } = window.upgradeOptions
+          pendingUpgrade = undefined
+          if (outcome === 'partial') {
+            window.upgradeOptions = { from: 27 }
+            throw Error('升级中断。最后确认的数据库版本为 027，请保留迁移前备份。')
+          }
+          window.openMode = 'success'
+          const project = projects.find(item => item.id === projectId)
+          return {
+            project: { ...project, id: outcome === 'bad-receipt' ? projects[0].id : projectId, works: [], drafts: [] },
+            from, to, backupPath: 'Synthetic/pre-migration/database.sqlite',
+          }
         }
         throw Error('Unexpected ' + command)
       },
@@ -107,23 +135,78 @@ try {
   await center.getByRole('alert').filter({ hasText: '原目录不可访问。' }).waitFor()
   assert.deepEqual(await page.evaluate(() => window.calls.find(([cmd]) => cmd === 'open_recent')),
     ['open_recent', { id: projectId(26) }])
-  await page.evaluate(() => { window.openMode = 'upgrade' })
-  await center.getByRole('button', { name: '打开项目', exact: true }).click()
   const upgrade = page.getByRole('dialog', { name: '升级开发项目' })
-  await upgrade.waitFor()
-  assert.equal(await upgrade.getByRole('button', { name: '备份并升级' }).isDisabled(), true)
-  await upgrade.getByRole('button', { name: '暂不升级' }).click()
-  await center.waitFor()
+  const approve = upgrade.getByRole('button', { name: '备份并升级' })
+  const upgradeCalls = () => page.evaluate(() => window.calls.filter(([cmd]) =>
+    ['prepare_upgrade', 'apply_upgrade', 'cancel_upgrade'].includes(cmd)))
+  async function offer(options, id = 26) {
+    await page.evaluate(options => {
+      if (options) window.upgradeOptions = options
+      window.openMode = 'upgrade'
+    }, options)
+    await pick(id).click()
+    await center.getByRole('button', { name: '打开项目', exact: true }).click()
+  }
+  async function review(from) {
+    await upgrade.getByText(`从 SQLite ${String(from).padStart(3, '0')} 升级到 028`, { exact: false }).waitFor()
+    assert.equal(await approve.isDisabled(), true)
+  }
+  for (const from of [4, 5, 6, 27]) {
+    await offer({ from })
+    await review(from)
+    await upgrade.getByRole('button', { name: '暂不升级' }).click()
+    await center.waitFor()
+  }
+  const cancelled = await upgradeCalls()
+  assert.deepEqual(cancelled.map(([command]) => command), Array.from({ length: 4 }, () =>
+    ['prepare_upgrade', 'cancel_upgrade']).flat())
+  assert.ok(cancelled.filter(([command]) => command === 'prepare_upgrade').every(([, args]) =>
+    args.projectId === projectId(26)))
+  assert.equal(new Set(cancelled.filter(([command]) => command === 'cancel_upgrade').map(([, args]) => args.token)).size, 4)
+
+  await offer({ from: 4, wire: '04' })
+  await center.getByRole('alert').filter({ hasText: '无法连接到桌面服务' }).waitFor()
+  assert.deepEqual(await upgradeCalls(), cancelled)
+  for (const options of [
+    { from: 27, echo: { from: 26 } },
+    { from: 27, echo: { projectId: projectId(25) } },
+    { from: 27, to: 27 },
+  ]) {
+    await offer(options)
+    await center.getByRole('alert').filter({ hasText: '升级信息与选中的项目或版本不符' }).waitFor()
+    assert.equal(await upgrade.count(), 0)
+    assert.equal((await upgradeCalls()).at(-1)[0], 'cancel_upgrade')
+  }
+  await offer({ from: 29 })
+  await center.getByRole('alert').filter({ hasText: '高于此程序支持的版本' }).waitFor()
+  assert.equal(await upgrade.count(), 0)
+  assert.equal((await upgradeCalls()).some(([command]) => command === 'apply_upgrade'), false)
+
+  await offer({ from: 27, outcome: 'bad-receipt' }, 25)
+  await review(27)
+  await upgrade.getByRole('checkbox').check()
+  await approve.click()
+  await center.getByRole('alert').filter({ hasText: '升级可能已提交' }).waitFor()
+  assert.equal(await approve.count(), 0)
   await btn('最近打开').click()
   assert.equal(await center.locator('[data-project-id]').count(), 0)
-  assert.deepEqual(await page.evaluate(() => window.calls.filter(([cmd]) =>
-    ['prepare_upgrade', 'apply_upgrade', 'cancel_upgrade'].includes(cmd))),
-  [['prepare_upgrade', { projectId: projectId(26) }], ['cancel_upgrade', { token: 'confirmed-only' }]])
-  await page.evaluate(() => { window.openMode = 'success' })
+
   await btn('已固定').click()
   await visible(26)
-  await center.getByRole('button', { name: '打开项目', exact: true }).click()
+  await offer({ from: 26, outcome: 'partial' })
+  await review(26)
+  await upgrade.getByRole('checkbox').check()
+  await approve.click()
+  await center.getByRole('alert').filter({ hasText: '最后确认的数据库版本为 027' }).waitFor()
+  assert.equal(await approve.count(), 0)
+  await offer()
+  await review(27)
+  await upgrade.getByRole('checkbox').check()
+  await approve.click()
   await center.waitFor({ state: 'hidden' })
+  const applied = (await upgradeCalls()).filter(([command]) => command === 'apply_upgrade')
+  assert.equal(applied.length, 3)
+  assert.equal(new Set(applied.map(([, args]) => args.token)).size, 3)
   await page.getByRole('heading', { name: projects[26].title }).waitFor()
   await btn('已归档').click()
   await btn('恢复').click()
@@ -170,7 +253,7 @@ try {
   assert.deepEqual(await scans(), [['diagnose_project', { projectId: projectId(1) }]])
   assert.deepEqual(errors, [])
   console.log('PROJECT_CENTER_RENDERER', JSON.stringify({ projectCount, reopenMs, registryReadsPerReopen: 1 }))
-  console.log('Project center · real application entry, synthetic IPC, upgrade cancellation, successful open, work restoration, storage and late diagnostics passed', browser.version())
+  console.log('Project center · synthetic IPC · guarded upgrade, interrupted resume, project reopen, work restoration and diagnostics passed', browser.version())
 } finally {
   await browser?.close()
   await server.close()

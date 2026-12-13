@@ -43,7 +43,7 @@ export interface Project extends ProjectSummary {
   creativeDrafts?: CreativeDraft[]
 }
 export interface UpgradeInfo {
-  token: string; title: string; path: string; from: number; to: number; bytes: number
+  token: string; projectId: string; title: string; path: string; from: number; to: number; bytes: number
 }
 export interface UpgradeResult {
   project: Project; from: number; to: number; backupPath: string
