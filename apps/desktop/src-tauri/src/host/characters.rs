@@ -29,3 +29,16 @@ pub(crate) async fn character_commit(
         })
         .await
 }
+
+#[tauri::command]
+pub(crate) async fn read_character_context(
+    window: Window,
+    store: State<'_, Desktop>,
+    project_id: String,
+    character_id: String,
+) -> Result<crate::characters::context::Context, String> {
+    owner(&window)?;
+    store
+        .run(move |s| s.active(&project_id)?.character_context(&character_id))
+        .await
+}

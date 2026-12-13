@@ -115,7 +115,11 @@ export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate
     <PanelBoundary close={onClose}>
       <Suspense fallback={<div className="story-panel-message" role="status">正在打开{storyTools[tool]}…</div>}>
         {tool==='cast' && <Cast key={id} projectId={project.id} documentId={work.documentId}
-          initialCharacterId={id} onProtectedChange={changed} onInspectLore={key=>navigate('lore',key)}/>}
+          initialCharacterId={id} onProtectedChange={changed} onContextTarget={source=>{
+            if(source.kind==='event')navigate('events',source.id)
+            else if(source.kind==='state')navigate('arcs',source.personId,source.id)
+            else jump({projectId:project.id,type:'storyNode',id:source.id,workId:source.workId,worldId:null,name:''})
+          }} onInspectLore={key=>navigate('lore',key)}/>}
         {tool==='lore' && <Lore key={id} projectId={project.id} documentId={work.documentId}
           initialEntityId={id} onProtectedChange={changed} canJump={canJump} onJump={jump}/>}
         {tool==='boards' && <Boards {...shared} workId={work.id}
@@ -124,7 +128,7 @@ export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate
         {tool==='assets' && <Assets {...shared} workId={work.id}/>}
         {tool==='atlas' && <Atlas {...shared} workId={work.id}/>}
         {tool==='maps' && <Maps {...shared} workId={work.id}/>}
-        {tool==='arcs' && <Arcs {...shared} workId={work.id} workTitle={work.title}/>}
+        {tool==='arcs' && <Arcs {...shared} initialCharacterId={id} initialStateId={cardId} workId={work.id} workTitle={work.title}/>}
         {tool==='curves' && <Curves {...shared} workId={work.id}
           onOpenNode={node=>{if(!dirty.current && !composing.current) onNavigate(work,node)}}/>}
         {tool==='timelines' && <Timelines {...shared}/>}

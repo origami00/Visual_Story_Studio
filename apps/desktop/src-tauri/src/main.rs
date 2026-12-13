@@ -182,6 +182,7 @@ fn run() -> tauri::Result<()> {
                 host::character_arcs::read_character_arcs,
                 host::character_arcs::mutate_character_arcs,
                 host::characters::character_directory,
+                host::characters::read_character_context,
                 host::characters::character_commit,
                 host::worldbook::worldbook_directory,
                 host::worldbook::worldbook_commit,

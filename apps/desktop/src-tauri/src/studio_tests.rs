@@ -308,6 +308,11 @@ pub(crate) fn invoke(
         "structure_read" | "structure_history" | "structure_edit" => {
             crate::project::structure::test_dispatch(db, project, actor, cmd, args)
         }
+        "read_character_context" => Ok(json!(crate::characters::context::load(
+            db,
+            project,
+            args["characterId"].as_str().ok_or("COMMAND_INVALID")?
+        )?)),
         "character_directory" => Ok(json!(crate::characters::load(db, project)?)),
         "worldbook_directory" => Ok(json!(crate::worldbook::load(db, project)?)),
         "character_commit" => {
@@ -463,16 +468,25 @@ pub(crate) fn invoke(
 #[test]
 #[ignore = "interactive synthetic transport driven by node tests/studio-sqlite.mjs"]
 fn chromium_transport() {
-    run_chromium_transport(crate::asset_library::fixture::Picker::default());
+    serve_seeded(|_, _, _, _| {});
 }
 
 #[test]
 #[ignore = "interactive synthetic transport driven by node tests/studio-playback.mjs"]
 fn chromium_playback_transport() {
-    run_chromium_transport(crate::asset_library::fixture::Picker::playback());
+    run_chromium_transport(
+        crate::asset_library::fixture::Picker::playback(),
+        |_, _, _, _| {},
+    );
 }
 
-fn run_chromium_transport(mut picker: crate::asset_library::fixture::Picker) {
+pub(crate) fn serve_seeded(seed: impl FnOnce(&mut Connection, &str, &str, &manuscripts::Work)) {
+    run_chromium_transport(crate::asset_library::fixture::Picker::default(), seed);
+}
+fn run_chromium_transport(
+    mut picker: crate::asset_library::fixture::Picker,
+    seed: impl FnOnce(&mut Connection, &str, &str, &manuscripts::Work),
+) {
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("data")).unwrap();
     let path = root.path().join("data/project.sqlite3");
@@ -485,7 +499,9 @@ fn run_chromium_transport(mut picker: crate::asset_library::fixture::Picker) {
         let result = desktop_development::verify(&ctx, || Ok(())).unwrap();
         assert_eq!(result.version, desktop_development::MAXIMUM_SCHEMA);
     };
-    save::create_work(&mut db, &project, &actor, "远山", &ids::new_id().unwrap()).unwrap();
+    let first =
+        save::create_work(&mut db, &project, &actor, "远山", &ids::new_id().unwrap()).unwrap();
+    seed(&mut db, &project, &actor, &first);
     let reply = |data: Value| {
         println!("VSS_TEST {data}");
         io::stdout().flush().unwrap();
