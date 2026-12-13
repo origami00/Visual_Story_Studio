@@ -110,6 +110,21 @@ impl Project {
         Ok(result)
     }
 
+    #[cfg(windows)]
+    pub(crate) fn cli_batch_target(
+        &self,
+        profile: &Path,
+        document: &str,
+        chapter: &str,
+    ) -> Result<(Document, String), String> {
+        self.authorize(profile)?;
+        self.verify()?;
+        let target = batch::consent_target(&self.db, self.id(), document, chapter)?;
+        self.authorize(profile)?;
+        self.verify()?;
+        Ok(target)
+    }
+
     pub(crate) fn cli_batch_operate(
         &mut self,
         profile: &Path,

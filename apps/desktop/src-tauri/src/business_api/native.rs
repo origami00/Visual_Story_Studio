@@ -292,12 +292,21 @@ fn run_batch(
                 items.iter().map(|(edit, _)| edit.command_id.as_str()).collect::<Vec<_>>().join("\n")
             )),
             Purpose::Execute => items.iter().enumerate().all(|(index, (edit, snapshot))| {
+                let Ok((document, chapter_title)) = project.cli_batch_target(
+                    profile.path(), &edit.document_id, &edit.chapter_id,
+                ) else {
+                    return false;
+                };
+                if document.work_id != snapshot.work_id {
+                    return false;
+                }
                 consent(&format!(
-                    "确认批次中的第 {} / {} 项。取消任一项将取消本次全部提交。\n{}\n作品：{}\n章节：{}\n文档 ID：{}\n章节 ID：{}\n基准修订：{}\n行号：{}（UTF-8 偏移 {}）\n\n原文片段：{:?}\n替换为：{:?}\n\n批次：{}\n命令：{}\n预览指纹：{}",
-                    index + 1, items.len(), label(&binding), safe_label(&snapshot.work_title),
-                    safe_label(&snapshot.chapter_title), edit.document_id, edit.chapter_id,
-                    edit.expected_revision, snapshot.line, snapshot.offset_bytes, edit.find,
-                    edit.replace, plan_id, edit.command_id, preview_fingerprint
+                    "确认批次中的第 {} / {} 项。取消任一项将取消本次全部提交。\n{}\n作品：{}\n作品 ID：{}\n文档：{}\n章节：{}\n文档 ID：{}\n章节 ID：{}\n基准修订：{}\n行号：{}（UTF-8 偏移 {}）\n\n原文片段：{:?}\n替换为：{:?}\n\n源正文 SHA-256：{}\n修改后正文 SHA-256：{}\n\n批次：{}\n命令：{}\n预览指纹：{}",
+                    index + 1, items.len(), label(&binding), safe_label(&document.work_title),
+                    document.work_id, safe_label(&document.title), safe_label(&chapter_title),
+                    document.id, edit.chapter_id, edit.expected_revision, snapshot.line,
+                    snapshot.offset_bytes, edit.find, edit.replace, snapshot.before_sha256,
+                    snapshot.after_sha256, plan_id, edit.command_id, preview_fingerprint
                 ))
             }),
         }
