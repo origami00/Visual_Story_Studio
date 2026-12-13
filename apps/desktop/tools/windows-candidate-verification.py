@@ -45,7 +45,12 @@ def runtime(archive, candidate, legacy_path, legacy_sha, output):
         root.mkdir()
         portable.init(root)
         portable.stage(root, archive, candidate["archiveSha256"])
-        portable.select_release(root, candidate["archiveSha256"])
+        preflight = portable.preflight(root, candidate["archiveSha256"])
+        portable.require(preflight["candidateExeSha256"] == candidate["exeSha256"]
+                         and preflight["candidateOpenVersion"] == candidate["schema"],
+                         "Preflight differs from the verified candidate.")
+        portable.select_release(root, candidate["archiveSha256"],
+                                expected_pointer=preflight["expectedPointerSha256"])
         legacy = scratch / "legacy"
         legacy.mkdir()
         legacy_executable = legacy / portable.EXE
