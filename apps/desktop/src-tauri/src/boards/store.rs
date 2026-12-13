@@ -57,7 +57,7 @@ pub(super) fn load(db: &Connection, project: &str, work: &str) -> Result<Graph, 
     let assets=rows(db,"SELECT v.asset_id,v.id,i.title,v.version_no,f.availability_status FROM asset_library_versions v
         JOIN asset_library_items i ON i.asset_id=v.asset_id AND i.project_id=v.project_id
         JOIN assets f ON f.id=v.file_asset_id AND f.project_id=v.project_id
-        WHERE v.project_id=? AND f.deleted_at IS NULL AND f.asset_type='image'
+        WHERE v.project_id=? AND f.deleted_at IS NULL
         AND f.mime_type IN ('image/png','image/jpeg','image/gif','image/webp') ORDER BY i.title,v.asset_id,v.version_no DESC",
         [project],|r|Ok(Image{asset_id:r.get(0)?,version_id:r.get(1)?,title:r.get(2)?,version:r.get(3)?,availability:r.get(4)?}))?;
     Ok(Graph {

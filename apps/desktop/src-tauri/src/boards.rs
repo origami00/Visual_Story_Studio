@@ -162,11 +162,12 @@ pub(crate) fn read(db: &Connection, project: &str, work: &str) -> Result<Graph, 
     Ok(graph)
 }
 
-pub(crate) fn save(
+pub(crate) fn save<Pin>(
     db: &mut Connection,
     project: &str,
     actor: &str,
     r: &Request,
+    mut pin_image: impl FnMut(&Connection, &str, &str) -> Result<Pin, String>,
 ) -> Result<Graph, String> {
     if r.project_id != project
         || !ids::valid_id(&r.work_id)
@@ -207,6 +208,8 @@ pub(crate) fn save(
         return Err("REVISION_CONFLICT".into());
     }
     let before = graph.boards.iter().find(|b| b.id == r.board.id);
+    let mut pins = Vec::new();
+    let mut checked = HashSet::new();
     for card in &r.board.cards {
         let previous = before.and_then(|b| b.cards.iter().find(|c| c.id == card.id));
         if card.node_id.as_ref().is_some_and(|id| {
@@ -215,15 +218,17 @@ pub(crate) fn save(
         }) {
             return Err(SCOPE.into());
         }
-        if let (Some(a), Some(v)) = (&card.asset_id, &card.version_id)
-            && !graph
-                .assets
-                .iter()
-                .any(|i| &i.asset_id == a && &i.version_id == v && i.availability == "available")
+        if let (Some(asset), Some(version)) = (&card.asset_id, &card.version_id)
             && previous
                 .is_none_or(|c| c.asset_id != card.asset_id || c.version_id != card.version_id)
+            && checked.insert((asset, version))
         {
-            return Err(SCOPE.into());
+            if !graph.assets.iter().any(|i| {
+                &i.asset_id == asset && &i.version_id == version && i.availability == "available"
+            }) {
+                return Err(SCOPE.into());
+            }
+            pins.push(pin_image(&tx, asset, version)?);
         }
     }
     let now = ids::now_ms();
@@ -244,5 +249,6 @@ pub(crate) fn save(
             group: ids::new_id()?,
         },
     )?;
+    drop(pins);
     Ok(after)
 }
