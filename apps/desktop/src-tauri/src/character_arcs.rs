@@ -58,13 +58,36 @@ pub(crate) struct Arc {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ArcReference {
+    work_id: String,
+    arc_id: String,
+    history_id: String,
+    version: i64,
+    head_version: i64,
+    fields: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum Action {
-    PutState { state: State },
-    RemoveState { id: String },
-    AppendChange { change: Change },
-    PutArc { arc: Arc },
-    RemoveArc { id: String },
+    PutState {
+        state: State,
+    },
+    RemoveState {
+        id: String,
+    },
+    AppendChange {
+        change: Change,
+    },
+    PutArc {
+        arc: Arc,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reference: Option<ArcReference>,
+    },
+    RemoveArc {
+        id: String,
+    },
 }
 
 impl Action {
@@ -73,7 +96,7 @@ impl Action {
             Self::PutState { state } => ("character_state.put", "character_state", &state.id),
             Self::RemoveState { id } => ("character_state.remove", "character_state", id),
             Self::AppendChange { change } => ("state_change.append", "state_change", &change.id),
-            Self::PutArc { arc } => ("character_arc.put", "character_arc", &arc.id),
+            Self::PutArc { arc, .. } => ("character_arc.put", "character_arc", &arc.id),
             Self::RemoveArc { id } => ("character_arc.remove", "character_arc", id),
         }
     }
@@ -163,6 +186,14 @@ pub(crate) fn mutate(db: &mut Connection, actor: &str, request: &Request) -> Res
         params![project_id, expected_revision],
     ))?;
     let revision = expected_revision + 1;
+    let mut forward = json!({"entity":after,"revision":revision});
+    if let Action::PutArc {
+        reference: Some(reference),
+        ..
+    } = action
+    {
+        forward["arcReference"] = json!(reference);
+    }
     command.commit_scoped(
         tx,
         document_id,
@@ -172,7 +203,7 @@ pub(crate) fn mutate(db: &mut Connection, actor: &str, request: &Request) -> Res
         Effect {
             group: ids::new_id()?,
             result: json!({"entity_id":target_id,"revision":revision}),
-            forward: json!({"entity":after,"revision":revision}),
+            forward,
             inverse: json!({"entity":before,"revision":expected_revision}),
         },
     )?;

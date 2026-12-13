@@ -38,6 +38,9 @@ function Workspace({projectId,documentId,workId,workTitle,onClose,onDirtyChange,
   useEffect(()=>{if(!graph||!initialChangeId)return;const row=document.querySelector<HTMLElement>('[data-state-change-id="'+CSS.escape(initialChangeId)+'"]');row?.scrollIntoView({block:'center'});row?.focus({preventScroll:true})},[graph,initialChangeId])
   const term=query.trim().toLocaleLowerCase()
   const characters=graph?.characters.filter(c=>!term || c.name.toLocaleLowerCase().includes(term)) ?? []
+  const names=new Set<string>(), repeated=new Set<string>()
+  for(const c of graph?.characters??[]){if(names.has(c.name))repeated.add(c.name);names.add(c.name)}
+  const personLabel=(c:{id:string;name:string})=>repeated.has(c.name)?c.name+' · '+c.id:c.name
   const character=characters.find(c=>c.id===characterId) ?? characters[0]
   const states=graph?.states.filter(s=>s.characterId===character?.id) ?? []
   const state=states.find(s=>s.id===stateId) ?? states[0]
@@ -77,9 +80,9 @@ function Workspace({projectId,documentId,workId,workTitle,onClose,onDirtyChange,
       <div className="ev-heading"><h3><Icon name="people"/>项目人物</h3><small>{graph.characters.length}</small></div>
       <label className="ev-search"><Icon name="search" size={15}/><input aria-label="搜索人物" placeholder="搜索人物" value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <div className="ev-list">{characters.map(c=><button type="button" key={c.id} aria-pressed={c.id===character?.id}
-        onClick={()=>choose(c.id)}><span>{c.name}</span></button>)}</div>
+        onClick={()=>choose(c.id)} aria-label={personLabel(c)}><span>{c.name}</span>{repeated.has(c.name)&&<small>{c.id}</small>}</button>)}</div>
       {!!characters.length && <select className="arc-mobile" aria-label="选择人物" value={character?.id} onChange={e=>choose(e.target.value)}>
-        {characters.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>}
+        {characters.map(c=><option key={c.id} value={c.id}>{personLabel(c)}</option>)}</select>}
     </aside>
     {character?<div className="ev-detail arc-detail">
       <div className="arc-title"><small>{view==='facts'?'项目人物档案':'作品 · '+workTitle}</small><h2>{character.name}</h2></div>
@@ -101,11 +104,11 @@ function Workspace({projectId,documentId,workId,workTitle,onClose,onDirtyChange,
         {arc?<><small>v{arc.version} · {workTitle}</small><ArcProfile arc={arc}/></>:
           <p className="arc-empty">可为「{workTitle}」单独记录这个人物的信念、冲突和转变。</p>}</section>:
         <section className="arc-content"><div className="ev-heading"><h3>版本对照</h3><small>{history.length} 个版本</small></div>
-          <ArcHistory key={character.id} entries={history}/></section>}
+          <ArcHistory key={character.id} projectId={projectId} entries={history}/></section>}
     </div>:<div className="ev-empty"><Icon name="people" size={30}/><h3>{query?'未找到人物':'项目还没有人物'}</h3>
       {query?<button type="button" onClick={()=>setQuery('')}>清除搜索</button>:<p>在人物档案中建立项目人物后，即可记录状态与弧光。</p>}</div>}
     </div>}
-    {draft && graph && <ArcEditor initial={draft} graph={graph} projectId={projectId} workId={workId} documentId={documentId}
+    {draft && graph && <ArcEditor initial={draft} graph={graph} projectId={projectId} workTitle={workTitle} workId={workId} documentId={documentId}
       onDirtyChange={onDirtyChange} dismiss={()=>setDraft(null)} refresh={setGraph} saved={saved}/>}
   </section>
 }
