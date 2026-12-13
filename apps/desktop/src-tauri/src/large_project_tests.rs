@@ -228,7 +228,11 @@ fn snapshot_validates_the_catalog_and_every_script_and_preserves_prose() {
         view.works.iter().map(|w| w.chapters.len()).sum::<usize>(),
         6
     );
-    assert!(reads.load(Ordering::Relaxed) > 0);
+    assert_eq!(
+        reads.load(Ordering::Relaxed),
+        1,
+        "every script uses the same validated catalog"
+    );
     let broken = &view.scripts.last().unwrap().document_id;
     f.db.execute(
         "UPDATE documents SET settings_json='{}' WHERE id=?",
@@ -236,8 +240,28 @@ fn snapshot_validates_the_catalog_and_every_script_and_preserves_prose() {
     )
     .unwrap();
     assert!(f.project_view().is_err());
-    f.db.execute("UPDATE documents SET settings_json='{\"vss_screenplay\":1}',editor_type='unknown' WHERE id=?",[broken]).unwrap();
+    f.db.execute(
+        "UPDATE documents SET settings_json='{\"vss_screenplay\":1}' WHERE id=?",
+        [broken],
+    )
+    .unwrap();
+    let tx = f.db.transaction().unwrap();
+    tx.execute(
+        "UPDATE content_blocks SET content_json='{}' WHERE owner_document_id=?",
+        [broken],
+    )
+    .unwrap();
+    tx.commit().unwrap();
     assert!(f.project_view().is_err());
+    f.db.execute(
+        "UPDATE documents SET editor_type='unknown' WHERE id=?",
+        [broken],
+    )
+    .unwrap();
+    assert_eq!(
+        f.project_view().err().as_deref(),
+        Some(crate::documents::UNSUPPORTED)
+    );
 }
 #[test]
 #[ignore = "on-disk large project profile, run explicitly with --ignored --nocapture --exact"]

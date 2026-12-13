@@ -259,10 +259,15 @@ fn read(
     Ok(results)
 }
 
-pub fn list(db: &Connection, project: &str) -> Result<Vec<Work>, String> {
+/// Classify all live documents once, including siblings the prose editor cannot
+/// display. The project opener reuses these exact entries in the same transaction.
+pub fn list(
+    db: &Connection,
+    project: &str,
+) -> Result<(Vec<Work>, Vec<crate::documents::Entry>), String> {
     require_project(db, project)?;
-    crate::documents::list(db, project)?;
-    read(db, project, None, false)
+    let catalog = crate::documents::list(db, project)?;
+    Ok((read(db, project, None, false)?, catalog))
 }
 
 pub fn get(db: &Connection, project: &str, document: &str) -> Result<Work, String> {
