@@ -174,6 +174,30 @@ impl Fixture {
             body_bytes,
         }
     }
+    /// Hash the placement identity, order and raw stored JSON of every prose
+    /// chapter outside the active edit. CRLF and non-BMP text remain exact.
+    fn untouched_prose(&self) -> Vec<u8> {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        let mut stmt=self.db.prepare(
+            "SELECT i.document_id,i.id,s.sort_order,b.content_json FROM document_items i
+             JOIN document_sections s ON s.id=i.section_id AND s.document_id=i.document_id
+             JOIN content_blocks b ON b.id=i.standalone_content_block_id AND b.owner_document_id=i.document_id
+             JOIN documents d ON d.id=i.document_id JOIN works w ON w.id=d.work_id
+             WHERE w.project_id=?1 AND b.block_type='vss.plain_text.v1' AND i.id<>?2
+             ORDER BY i.document_id,s.sort_order,i.id"
+        ).unwrap();
+        let mut rows = stmt.query(params![self.project, self.first]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            for column in [0, 1, 3] {
+                let value = row.get_ref(column).unwrap().as_str().unwrap().as_bytes();
+                hash.update((value.len() as u64).to_le_bytes());
+                hash.update(value);
+            }
+            hash.update(row.get::<_, i64>(2).unwrap().to_le_bytes());
+        }
+        hash.finalize().to_vec()
+    }
     fn summary(&self) -> project::Summary {
         project::Summary {
             id: self.project.clone(),
@@ -185,6 +209,11 @@ impl Fixture {
         project::project_view(&self.db, self.summary(), &self.actor)
     }
     fn reopen(&mut self) {
+        // Release the file connection before verifying lineage and opening a new one.
+        drop(std::mem::replace(
+            &mut self.db,
+            Connection::open_in_memory().unwrap(),
+        ));
         let ctx = bootstrap::context(self._dir.path(), &self.path, &self.project).unwrap();
         vss_migration_runner::desktop_development::verify(&ctx, || Ok(())).unwrap();
         self.db = studio_tests::connect(&self.path);
@@ -309,6 +338,7 @@ fn native_profile() {
 fn chromium_transport() {
     let (works, chapters, scripts) = load_shape();
     let mut f = Fixture::new(works, chapters, scripts, true);
+    let untouched = f.untouched_prose();
     let reply = |v: Value| {
         println!("VSS_TEST {v}");
         io::stdout().flush().unwrap()
@@ -333,4 +363,17 @@ fn chromium_transport() {
         out["nativeMs"] = json!(ms(start));
         reply(out);
     }
+    f.reopen();
+    assert_eq!(
+        f.untouched_prose(),
+        untouched,
+        "untouched chapter bytes or placements changed"
+    );
+    assert!(
+        !f.db
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
 }
