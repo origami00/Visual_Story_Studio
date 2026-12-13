@@ -55,6 +55,7 @@ export function useWriter() {
   const transition = useRef(false)
   const queuedExit = useRef(false)
   const pendingChapterName = useRef(false)
+  const pendingPlanning = useRef(false)
   const quitConfirmed = useRef(false)
   const close = useRef<() => void>(() => {})
 
@@ -325,6 +326,12 @@ export function useWriter() {
       return true
     }, after)
   }
+  function openPlanning(after:()=>void) {
+    return run('正在保存正文并打开故事规划', async () => {
+      if (!session.current?.work || !await flush(true)) return false
+      return true
+    }, after)
+  }
   function selectChapter(id:string, after:()=>void) {
     return run('正在切换章节', async () => {
       const current = session.current
@@ -524,6 +531,10 @@ export function useWriter() {
       setMessage('请先完成或取消作品编辑。')
       return
     }
+    if (pendingPlanning.current) {
+      setMessage('请先完成或取消故事规划中的编辑，再关闭故事规划窗口。')
+      return
+    }
     if (pendingHistory.current) {
       setMessage('请先完成版本操作或关闭对话框，再退出。')
       return
@@ -544,7 +555,8 @@ export function useWriter() {
     checkpoint, historyRefresh, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
     undo: saving.status === 'clean' && reversible?.view===view && reversible.revision===work?.revision ? reversible.action : undefined,
     markHistoryDialog: (open:boolean) => { pendingHistory.current = open },
-    open, run, select, selectChapter, editChapter, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary,
+    open, run, select, selectChapter, editChapter, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary, openPlanning,
+    markPlanningDialog: (open:boolean) => { pendingPlanning.current = open },
     markChapterName: (pending:boolean) => { pendingChapterName.current = pending },
     clearError: () => setError(''), fail: setError, notice: setMessage,
     cancelExit: () => { setBlockedExit(null); setError('') },

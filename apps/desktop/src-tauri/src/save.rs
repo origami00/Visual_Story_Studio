@@ -186,7 +186,7 @@ impl<'a> Command<'a> {
         }
         let (target_type, target_id) = if matches!(
             self.kind,
-            "work.create" | "work.rename" | "work.archive" | "work.restore"
+            "work.create" | "work.rename" | "work.archive" | "work.restore" | "structure.edit"
         ) {
             ("work", &work.id)
         } else {
