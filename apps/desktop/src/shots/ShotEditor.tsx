@@ -18,7 +18,7 @@ export function ShotEditor({projectId,graph,shot,seconds,duration,change,locked}
   return <div className="sh-editor">
     <fieldset disabled={locked}><legend>镜头信息</legend>
       <label>镜头名称<input maxLength={150} value={shot.title} onChange={e=>change({...shot,title:e.target.value})}/></label>
-      <div className="sh-pair"><label>预计时长（秒）<input type="text" inputMode="decimal" aria-label="预计时长（秒）"
+      <div className="sh-pair"><label>预计时长（秒）<input type="text" maxLength={24} inputMode="decimal" aria-label="预计时长（秒）"
         placeholder="待定" value={seconds} onChange={e=>duration(e.target.value)}/></label>
         <label>制作状态<select aria-label="制作状态" value={shot.productionStatus} onChange={e=>change({...shot,productionStatus:e.target.value as Shot['productionStatus']})}>
           {Object.entries(statusLabels).map(([key,s])=><option key={key} value={key}>{s}</option>)}</select></label></div>

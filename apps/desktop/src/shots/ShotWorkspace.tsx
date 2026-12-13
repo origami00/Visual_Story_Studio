@@ -23,6 +23,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   const [conflict,setConflict]=useState(false)
   const [confirm,setConfirm]=useState<''|'remove'|'discard'|'close'>('')
   const [closing,setClosing]=useState(false)
+  const [composing,setComposing]=useState(false)
   const [origin,setOrigin]=useState('')
   const lock=useRef(false),live=useRef(false)
   const notify=useRef(onDirtyChange);notify.current=onDirtyChange
@@ -30,7 +31,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   const shot=draft??stored
   const secondsShown=draft?seconds:durationText(stored?.durationMs??null)
   const changed=!!draft && (!stored || JSON.stringify(draft)!==JSON.stringify(stored) || seconds!==durationText(stored.durationMs))
-  const guarded=changed || busy || !!pending || !!confirm
+  const guarded=changed || composing || busy || !!pending || !!confirm
   const locked=busy || !!pending || conflict || !!confirm
   const scheduleRows=graph?schedule(graph.shots):[]
   const index=graph?.shots.findIndex(s=>s.id===selected)??-1
@@ -61,7 +62,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   }
   function select(id:string){setSelected(id);setDraft(null);setNotice('');setError('')}
   function close(){
-    if(busy || pending)return
+    if(busy || composing || pending)return
     if(changed || conflict){setConfirm('close');return}
     onClose()
   }
@@ -87,7 +88,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
     }finally{lock.current=false;if(live.current)setBusy(false)}
   }
   function save(){
-    if(!shot || locked || lock.current)return
+    if(!shot || composing || locked || lock.current)return
     const ms=parseDuration(secondsShown)
     const errors=issues(shot,ms)
     if(errors.length || ms===undefined){setError(errors.join(' '));return}
@@ -120,7 +121,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
     try{
       const latest=await readShots(projectId,workId)
       if(!live.current)return
-      setGraph(latest);setDraft(null)
+      setGraph(latest);setDraft(null);setSelected(id=>latest.shots.some(s=>s.id===id)?id:latest.shots[0]?.id??'')
       if(!latest.shots.length){setError('镜头表为空，无法生成交付单。');return}
       const path=await native.export(latest.workTitle+' - 镜头交付单',delivery(latest))
       if(live.current)setNotice(path?'已导出镜头交付单 · '+path:'已取消导出')
@@ -137,7 +138,8 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
     }
   }
   const uiDisabled=changed || locked || loading
-  return <section className="ev-shell sh-shell" aria-label="分镜与镜头管理" onKeyDown={keys}>
+  return <section className="ev-shell sh-shell" aria-label="分镜与镜头管理" onKeyDown={keys}
+    onCompositionStartCapture={()=>setComposing(true)} onCompositionEndCapture={()=>setComposing(false)}>
     <header className="ev-top"><span className="ev-app-icon"><Icon name="film" size={20}/></span><h2>分镜与镜头管理</h2>
       <span className="ev-grow"/><span className="ev-status" role="status">{busy?'正在处理…':notice || (changed?'有未保存的镜头更改':'')}</span>
       <button className="ev-icon-btn" type="button" aria-label="关闭镜头管理" disabled={busy || !!pending} onClick={close}><Icon name="close"/></button></header>

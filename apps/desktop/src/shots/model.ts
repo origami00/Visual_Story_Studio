@@ -35,7 +35,9 @@ export function parseDuration(value:string):number|null|undefined {
   if(!value.trim())return null
   if(!/^\d+(?:\.\d{1,3})?$/.test(value.trim()))return undefined
   const [seconds,fraction='']=value.trim().split('.')
-  const ms=BigInt(seconds)*1000n+BigInt(fraction.padEnd(3,'0'))
+  const significant=seconds.replace(/^0+/,'')
+  if(significant.length>13)return undefined
+  const ms=BigInt(significant||'0')*1000n+BigInt(fraction.padEnd(3,'0'))
   return ms>0n && ms<=BigInt(Number.MAX_SAFE_INTEGER)?Number(ms):undefined
 }
 export function timecode(ms:bigint|null) {
