@@ -106,3 +106,10 @@
 .tl-proof .tl-finding.conflict{border-color:var(--negative)}
 .tl-proof .tl-finding.uncertain{border-color:var(--orange)}
 .tl-proof pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.tl-order-audit { margin-top: 16px; border-top: 1px solid var(--rule); min-width: 0 }
+.tl-order-audit select { width: min(100%,36rem); margin: 0 6px; min-width: 0 }
+.tl-order-audit article { overflow-wrap: anywhere }
+.tl-order-audit article h5 { margin: 12px 0 6px }
+.tl-order-audit ol { padding-left: 25px }
+.tl-order-audit ol li { margin-bottom: 10px }
+.tl-order-audit code { display: block; font-size: 11px; color: var(--soft) }

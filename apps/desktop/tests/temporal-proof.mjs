@@ -61,7 +61,7 @@ await runStudio(async({page,open,commands})=>{
   await open()
   await show()
   scope=await tab('矛盾核查')
-  await scope.getByText('当前范围没有发现可证的顺序矛盾。',{exact:true}).waitFor()
+  await scope.getByText('当前范围未发现直接标注冲突或严格先后成环。',{exact:true}).waitFor()
   scope=await tab('时空规则')
   const rule=scope.locator('article').filter({hasText:'潮钟计整点'})
   await rule.getByText('已登记条件与结果',{exact:true}).click()

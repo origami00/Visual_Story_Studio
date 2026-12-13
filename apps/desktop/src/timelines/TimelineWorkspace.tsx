@@ -48,7 +48,9 @@ function Workspace({projectId,documentId,onDirtyChange,onClose,onOpenEvent,onOpe
     const target = snapshot?.timelines.find(t => t.id === id)
     if (target) { setWorld(target.worldId);setLine(id);setStatus('') }
   }
-  function edit(action:TimelineEdit) { if (ready) { setDraft(action);setStatus('') } }
+  function edit(action:TimelineEdit,snapshot?:TimelineGraph) {
+    if (ready) { if (snapshot) setGraph(snapshot); setDraft(action); setStatus('') }
+  }
   function createLine() {
     if (!world) return
     edit({kind:'putTimeline',timeline:{id:crypto.randomUUID(),worldId:world.id,name:'',description:'',
