@@ -77,14 +77,14 @@ function Studio() {
     activate(last => ({ sequence: last.sequence + 1, find }))
   }
   useLayoutEffect(() => {
-    if (!work) return
+    if (!work || overview) return
     const frame = requestAnimationFrame(() => {
       const box = activation.find && document.querySelector<HTMLInputElement>('.find-bar input')
       if (box) { box.focus(); box.select() }
       else writer.field.current?.focus({preventScroll:true})
     })
     return () => cancelAnimationFrame(frame)
-  }, [activation, work?.documentId, chapter?.id, writer.field])
+  }, [activation, overview, work?.documentId, chapter?.id, writer.field])
   function open(kind:Popup) {
     if (busy || writer.composing.current) return
     writer.clearError()
@@ -289,7 +289,7 @@ function Studio() {
     <div className="stage" inert={!!busy}>
       {!project && <Library writer={writer} create={create} help={()=>open('help')} openCenter={openProjectCenter}/>}
       {project && (overview || !work) && <WorkCenter key={project.id} project={project} onOpen={visit}
-        onCreate={create} onChanged={writer.reloadProject} onBackup={()=>void writer.prepareBackups()}/>}
+        onCreate={create} onChanged={() => { browse(true); return writer.reloadProject() }} onBackup={()=>void writer.prepareBackups()}/>}
       {work && <div className="workspace-host" hidden={overview} inert={overview}>
         <EditorActivation.Provider value={activation.sequence}>
           <Writing chapterAction={chapterAction} visitChapter={visitChapter} moveChapter={moveChapter} writer={writer} prefs={prefs} set={set} create={create} focus={focus} blocked={modal||!!busy||find}

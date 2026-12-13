@@ -1,8 +1,8 @@
 # Explicit Development candidate migration
 
-P0-06-DB-B04; status review. This module is a separate native migration action,
-not an implicit upgrade on ordinary open. Its parent module declaration and UI
-integration belong to A01.
+P0-06-MANAGEMENT · status review. The native action is available from the
+Development desktop confirmation dialog. Ordinary open verifies the existing
+database and requests explicit confirmation for 004 or 005.
 
 - The source must be a closed, registered desktop Development project. Native
   binding, Project ID, marker, pinned directory/database identity, existing lock,
@@ -14,6 +14,11 @@ integration belong to A01.
 - A source 004 database receives a verified online 004 backup before 005 writes.
   Existing backups and business rows are preserved. DDL, lineage registration,
   integrity/FK/shape checks and user_version commit in the existing transaction.
+- The confirmation binds the verified source version and database SHA-256.
+  The runner rechecks the source before backup and inside the first
+  `BEGIN IMMEDIATE` transaction. A same-schema SQLite edit after confirmation
+  requires a fresh confirmation. A published backup and the last confirmed
+  version are reported if a failure occurs after backup.
 - A precommit failure rolls back the candidate step and retains the backup. A
   commit error uses existing runner reconciliation. Failure of final native
   admission returns an indeterminate-commit diagnostic with backup evidence;
@@ -49,8 +54,8 @@ assignment, and inferring it would change business semantics.
 Candidate migration-backup creation/restore uses the explicit 006 admission
 limit and supports 004/005/006 offline files. Stable RestoreService still refuses
 005/006. Restoration remains a new offline file outside the original project;
-it does not enroll the recovered identity. A01 must separately adapt desktop
-project backup/full-package verification before exposing 006 package backups.
+it does not enroll the recovered identity. Desktop preservation bundles verify
+the independently copied 004–006 payload using the same fixed candidate lineage.
 
 `initialize(directory, project_id, title)` is exclusively for Project::create
 after reservation of its new marker and empty data folder. It first establishes
@@ -61,10 +66,14 @@ in the caller after successful initialization. Existing files cannot be reused.
 Additional synthetic tests cover actual 004→006, 006 precommit failure leaving
 005, 005 retry with a separate backup, 004/005/006 offline restore compatibility,
 explicit rejection of old StoryNodes, archived Work lifecycle, FK corruption,
-and fresh initialization without registration. All remain unexecuted here.
+and fresh initialization without registration.
 
 Tests are isolated synthetic fixtures covering 004 upgrade/backup/idempotence,
 stable admission remaining at 004, foreign environments, candidate labels,
 managed markers, logs, missing lock, registration rejection, precommit rollback,
-schema drift, foreign identity and unknown future schemas. No tests or builds
-were run by this subtask; A01 owns execution. Real power loss is not validated.
+schema drift, foreign identity and unknown future schemas. The Linux runner suite
+uses synthetic fixtures and covers the SQL path with `cargo test --locked
+--features desktop-development-006` in `crates/migration-runner`. Windows native
+file identity, NTFS, WebView2 and recovery interruption checks are documented in
+the [desktop validation instructions](../../../README.md). Real power loss is
+outside these exercises.

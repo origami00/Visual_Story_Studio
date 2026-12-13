@@ -57,8 +57,8 @@ export function WorkCenter({ project, onOpen, onCreate, onBackup, onChanged }: P
   async function changed(row: WorkSummary) {
     setRows(current => current.map(item => item.id === row.id ? row : item))
     setNotice('已' + (edit?.kind === 'rename' ? '更新作品' : row.archived ? '归档作品' : '恢复作品') + '《' + row.title + '》。')
-    setEdit(null)
     await sync()
+    setEdit(null)
   }
   return <main className="overview scroll work-center" aria-labelledby={heading}>
     <div className="overview-content">
