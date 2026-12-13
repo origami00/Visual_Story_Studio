@@ -4,6 +4,7 @@ import os
 from hashlib import file_digest
 from pathlib import Path
 import platform
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -95,7 +96,7 @@ def command_plan(ctx):
     fmt = RUST + ("fmt",)
     yield "package-tools", (sys.executable, "-B", "-m", "unittest", "discover", "-s", "tools", "-p", "test_*.py"), ("python",)
     yield "web-typecheck", npm + ("typecheck",), ("node", "pnpm")
-    yield "web-tests", npm + ("test", "src"), ("node", "pnpm")
+    yield "web-tests", npm + ("test",), ("node", "pnpm")
     yield "web-build", npm + ("build",), ("node", "pnpm")
     yield "rust-format", fmt + desktop + ("--", "--check"), ("cargo",)
     yield "desktop-services", cargo_test + desktop, ("cargo",)
@@ -138,6 +139,26 @@ def command(ctx, args, stream):
     stream.flush()
     subprocess.run(args, cwd=ctx["desktop"], env=ctx["env"], stdin=subprocess.DEVNULL,
                    stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=5400)
+
+
+def tracked_test_config(ctx):
+    names = subprocess.check_output(
+        ["git", "ls-files", "-z", "--", "src", "tests"], cwd=ctx["desktop"],
+    ).decode("utf-8").split("\0")
+    tests = [name for name in names if re.search(r"\.(?:test|spec)\.[cm]?[jt]sx?$", name)]
+    portable.require(tests and all(re.fullmatch(r"(?:src|tests)/[A-Za-z0-9_./-]+", name) for name in tests),
+                     "Tracked Vitest paths must be explicit, nonempty source paths.")
+    config = ctx["out"] / "vitest-tracked.mjs"
+    portable.write_bytes(config, b"export default " + portable.json_bytes({
+        "root": str(ctx["desktop"]), "test": {"include": tests},
+    }))
+    return config
+
+
+def run_static_step(ctx, name, cmd, stream):
+    if name == "web-tests":
+        cmd = (*cmd, "--config", str(tracked_test_config(ctx)))
+    command(ctx, cmd, stream)
 
 
 def reuse_step(ctx, name, key, previous, directory):
@@ -188,7 +209,9 @@ def static_steps(ctx, args, report):
             "largeProjectScale": ctx["env"].get("VSS_LARGE_PROJECT_SCALE"),
         }))
         reused = reuse_step(ctx, name, key, previous, args.reuse) if name in reusable else None
-        report["steps"][name] = reused or capture(ctx, name, lambda stream: command(ctx, cmd, stream), key)
+        report["steps"][name] = reused or capture(
+            ctx, name, lambda stream: run_static_step(ctx, name, cmd, stream), key,
+        )
 
 
 def action_command(ctx, action, flags, stream):
@@ -202,6 +225,8 @@ def package_flags(role, archive, digest, commit):
 def package_steps(ctx, args, report):
     steps = report["steps"]
     selected = set(args.only or ALL_STEPS)
+    if selected.intersection(WINDOWS_STEPS):
+        selected.add("candidate-archive")
     for name in WINDOWS_STEPS:
         steps[name] = skipped("not selected" if name not in selected else "required input or prerequisite unavailable")
     if "candidate-archive" not in selected:

@@ -14,7 +14,7 @@ from candidate_evidence import (
     RETRY_UPGRADE, RUNS, identity, manual_template, runtime_proof, validate,
 )
 from candidate_exercise import EXERCISE_FORMAT, STEPS, create_project, exercise, portable, project_fingerprint, release
-from candidate_local import STATIC_STEPS, WINDOWS_STEPS, admission, reuse_step
+from candidate_local import STATIC_STEPS, WINDOWS_STEPS, admission, reuse_step, tracked_test_config
 from test_windows_portable import ROWS, archive_for
 
 OBSERVED = "2026-12-13T08:00:00.000Z"
@@ -249,6 +249,21 @@ class CandidateVerificationTests(unittest.TestCase):
         (prior / "web-tests.log").write_bytes(b"changed log")
         self.assertIsNone(reuse_step({"out": destination}, "web-tests", fingerprint, previous, prior))
         self.assertFalse(copy.exists())
+
+    def test_local_vitest_config_only_scans_tracked_source_fixtures(self):
+        desktop = self.folder / "test-allowlist"
+        desktop.mkdir()
+        subprocess.run(["git", "init", "--quiet"], cwd=desktop, check=True)
+        for name in ("src/writer.test.ts", "tests/adapter.test.ts", "src-tauri/target/src/scratch.test.ts",
+                     "src/untracked.test.ts"):
+            path = desktop / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("synthetic test", encoding="utf-8")
+        subprocess.run(["git", "add", "--", "src/writer.test.ts", "tests/adapter.test.ts",
+                        "src-tauri/target/src/scratch.test.ts"], cwd=desktop, check=True)
+        config = tracked_test_config({"desktop": desktop, "out": self.folder})
+        data = portable.strict_json(config.read_bytes().removeprefix(b"export default "))
+        self.assertEqual(data["test"]["include"], ["src/writer.test.ts", "tests/adapter.test.ts"])
 
     def test_manual_record_cannot_skip_a_review_or_reference_another_binary(self):
         self.make_reports()
