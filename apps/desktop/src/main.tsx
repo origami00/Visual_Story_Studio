@@ -9,6 +9,9 @@ import { CommandList, Dialog, Help, Menu, type Action } from './UI'
 import { Empty, Library, NewProject, NewWork } from './Library'
 import { Writing, saveLabels } from './Writing'
 import { EditorActivation } from './Desk'
+import { useWritingStats } from './writingStats/useWritingStats'
+import { readWritingActivity } from './writingStats/activity'
+import { WorkSearchDialog } from './WorkSearchDialog'
 import { RecoveryDialog } from './RecoveryDialog'
 import type { StructuralChange } from './historyApi'
 import './studio.css'
@@ -23,6 +26,7 @@ function Studio() {
   const [popup,show] = useState<Popup>()
   const [focus, solo] = useState(false)
   const [find, search] = useState(false)
+  const [workSearch, showWorkSearch] = useState(false)
   const [reset, resetKey] = useState(0)
   const [activation, activate] = useState({ sequence: 0, find: false })
   const [overview, browse] = useState(false)
@@ -31,10 +35,11 @@ function Studio() {
   const [structure, setStructure] = useState<StructuralChange>()
   const [historyVisible, showHistory] = useState(false)
   const [historyIntent, requestHistory] = useState<'toggle'|'show'|'name'>()
+  const writingStats = useWritingStats(writer, writer.markHistoryDialog, readWritingActivity)
   const draft = project?.drafts?.[0]
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft
+  const modal = writingStats.visible || workSearch || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft
   function historyAction(intent:'toggle'|'name') {
     if (!work || busy || writer.composing.current ||
         (popup !== 'commands' && (modal || document.querySelector('dialog[open]')))) return
@@ -120,6 +125,25 @@ function Studio() {
     search(next)
     activateEditor(next)
   }
+  function openWorkSearch() {
+    if (!work || busy || writer.composing.current) return
+    showWorkSearch(true)
+    writer.markHistoryDialog(true)
+  }
+  function closeWorkSearch() {
+    showWorkSearch(false)
+    writer.markHistoryDialog(false)
+  }
+  function locateWorkHit(id:string, start:number, end:number) {
+    void writer.selectChapter(id, () => {
+      search(false)
+      activateEditor()
+      requestAnimationFrame(() => {
+        const field = writer.field.current
+        if (field?.dataset.document === id) { field.focus(); field.setSelectionRange(start, end) }
+      })
+    })
+  }
   function leaveProject() {
     void writer.leave('library')
   }
@@ -159,6 +183,8 @@ function Studio() {
   const view:Action[]=[
     {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work},
     {label:'在正文中查找',icon:'search',key:'Ctrl F',execute:()=>findInText(true),disabled:!work},
+    {label:'写作统计',icon:'book',execute:()=>requestAnimationFrame(writingStats.open),disabled:!work},
+    {label:'跨章节查找与替换',icon:'search',execute:openWorkSearch,disabled:!work},
     {label:'增大字号',icon:'plus',key:'Ctrl +',execute:()=>set({font:limit(prefs.font+1,14,30)}),disabled:!work||prefs.font>=30,separate:true},
     {label:'减小字号',icon:'minus',key:'Ctrl −',execute:()=>set({font:limit(prefs.font-1,14,30)}),disabled:!work||prefs.font<=14},
     {label:prefs.light?'切换深色主题':'切换浅色主题',icon:prefs.light?'moon':'sun',execute:()=>set({light:!prefs.light})},
@@ -201,8 +227,8 @@ function Studio() {
         if (e.ctrlKey && !e.altKey && !e.shiftKey && code==='KeyH') execute=()=>historyAction('toggle')
         if (e.ctrlKey && e.altKey && code==='KeyZ') execute=confirmStructure
         if (e.ctrlKey && code==='KeyF') execute=()=>findInText(true)
-        if (e.ctrlKey && ['Equal','NumpadAdd'].includes(code)) execute=view[2].execute
-        if (e.ctrlKey && ['Minus','NumpadSubtract'].includes(code)) execute=view[3].execute
+        if (e.ctrlKey && ['Equal','NumpadAdd'].includes(code)) execute=()=>set({font:limit(prefs.font+1,14,30)})
+        if (e.ctrlKey && ['Minus','NumpadSubtract'].includes(code)) execute=()=>set({font:limit(prefs.font-1,14,30)})
         if (e.altKey && e.shiftKey && code==='KeyF') execute=focusWriting
         if (code==='Escape' && !e.defaultPrevented && !document.querySelector('.desk-menu')) {
           if (find) execute=()=>findInText(false)
@@ -289,6 +315,9 @@ function Studio() {
       <span className="scope">vss　·　版本历史开发版</span>
     </footer>
 
+    {writingStats.dialog}
+    {workSearch && work && <WorkSearchDialog work={work} onClose={closeWorkSearch}
+      onLocate={locateWorkHit} onReplace={writer.replaceChapters}/>}
     {draft && recoveryWork && recoveryChapter && <RecoveryDialog draft={draft} work={recoveryWork}
       chapter={recoveryChapter} busy={!!busy} onResolve={writer.resolveDraft} onLater={leaveProject}/>}
     {structure && work && <Dialog title={(structure.redo?'重做':'撤销')+structure.name} busy={!!busy}

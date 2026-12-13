@@ -38,6 +38,11 @@ export interface Project extends ProjectSummary {
   works: Work[]
   drafts?: RecoveryDraft[]
 }
+export interface ReplaceTarget { chapterId: string; sha256: string; count: number }
+export interface ReplaceRequest {
+  workId: string; documentId: string; expectedRevision: number; commandId: string
+  query: string; replacement: string; targets: ReplaceTarget[]
+}
 export interface Choice { selection: string; name: string; path: string }
 
 const explanations: Record<string, string> = {
@@ -75,6 +80,8 @@ export const native = {
     invoke<boolean>('check_document_save', { request: { projectId, documentId, chapterId, expectedRevision, text, commandId }, previous }),
   editChapters: (projectId: string, documentId: string, expectedRevision: number, chapterId: string, action: ChapterAction, commandId: string) =>
     invoke<{work: Work; selectedId: string}>('edit_chapters', {projectId, documentId, expectedRevision, chapterId, action, commandId}),
+  replaceChapters: (projectId: string, request: ReplaceRequest) =>
+    invoke<Work>('replace_chapters', { projectId, request }),
   export: (title: string, text: string) => invoke<string | null>('export_draft', { title, text }),
   requestExit: () => invoke<void>('request_exit'),
   closeReady: () => invoke<void>('confirm_close'),

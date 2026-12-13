@@ -166,10 +166,24 @@ impl<'a> Command<'a> {
         tx: Transaction<'_>,
         work: &Work,
         now: i64,
+        effect: Effect,
+    ) -> Result<(), String> {
+        self.record(&tx, work, now, effect)?;
+        tx.commit()
+            .map_err(|_| "MIGRATION_COMMIT_UNKNOWN".to_owned())
+    }
+
+    /// Record a started command without committing its caller's transaction.
+    /// A batch may contain several individually replayable chapter saves.
+    pub(crate) fn record(
+        self,
+        tx: &Transaction<'_>,
+        work: &Work,
+        now: i64,
         mut effect: Effect,
     ) -> Result<(), String> {
         if self.kind.starts_with("chapter.") && self.kind != "chapter.save" {
-            crate::structure_undo::seal::bind(&tx, work, &mut effect)?;
+            crate::structure_undo::seal::bind(tx, work, &mut effect)?;
         }
         let Effect {
             result,
@@ -239,9 +253,7 @@ impl<'a> Command<'a> {
             "UPDATE edit_sessions SET status='closed', closed_at=?1, revision=revision+1
              WHERE id=?2 AND status='open'",
             params![now, session],
-        ))?;
-        tx.commit()
-            .map_err(|_| "MIGRATION_COMMIT_UNKNOWN".to_owned())
+        ))
     }
 }
 
@@ -332,7 +344,7 @@ impl<'a> Edit<'a> {
         Ok(())
     }
 
-    fn prepare(self, project: &'a str, actor: &str) -> Result<Command<'a>, String> {
+    pub(crate) fn prepare(self, project: &'a str, actor: &str) -> Result<Command<'a>, String> {
         if !ids::valid_id(self.document)
             || self.chapter.is_some_and(|id| !ids::valid_id(id))
             || !(1..=MAX_REVISION).contains(&self.expected)

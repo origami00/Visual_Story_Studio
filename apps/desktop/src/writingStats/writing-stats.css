@@ -1,0 +1,84 @@
+.ws-dialog {
+  width: min(774px, calc(100vw - 32px));
+  max-height: min(836px, calc(100dvh - 32px));
+  padding: 0; margin: auto; border-radius: 6px; overflow: hidden;
+  border: 1px solid var(--rule); color: var(--ink); background: var(--canvas);
+  box-shadow: 0 18px 64px var(--shadow); font-variant-numeric: tabular-nums;
+}
+.ws-dialog[open] { display: flex; flex-direction: column }
+.ws-dialog::backdrop { background: #0006 }
+.ws-dialog h2, .ws-dialog h3 { margin: 0; font-size: 14px; color: var(--strong); font-weight: 600 }
+.ws-dialog button:not(.tool) {
+  border: 1px solid var(--rule); padding: 4px 10px; color: var(--ink); background: var(--raised);
+}
+.ws-dialog button:not(.tool):enabled:hover { background: var(--hover); border-color: var(--soft) }
+.ws-dialog .ws-line .ws-primary { background: var(--blue); color: var(--on-blue); border-color: var(--blue) }
+.ws-dialog .ws-line .ws-primary:enabled:hover { background: var(--select); color: var(--on-blue) }
+.ws-dialog input {
+  display: block; padding: 6px 9px; min-width: 0; width: 100%; border: 1px solid var(--rule);
+  border-radius: 3px; color: var(--strong); background: var(--input); margin-top: 5px;
+}
+.ws-dialog [role=alert] { color: var(--negative); margin-top: 8px; overflow-wrap: anywhere }
+.ws-title, .ws-line { display: flex; align-items: center; gap: 10px }
+.ws-title {
+  flex: none; background: var(--bar); padding: 7px 14px; border-bottom: 1px solid var(--line);
+}
+.ws-title > span, .ws-current {
+  color: var(--soft); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0;
+}
+.ws-title h2, .ws-line h3 { white-space: nowrap }
+.ws-title button { margin-left: auto }
+.ws-content { overflow: auto; min-height: 0; overscroll-behavior: contain; scrollbar-gutter: stable }
+.ws-section { padding: 14px 20px 15px; border-bottom: 1px solid var(--rule) }
+.ws-line { color: var(--soft); min-height: 26px; margin-bottom: 10px; flex-wrap: wrap }
+.ws-line span { flex: 1 }
+.ws-line span[role=status] { color: var(--green); text-align: right }
+.ws-line time { color: var(--soft); font-size: 12px }
+.ws-goals { display: grid; grid-template-columns: 1fr 1fr; background: var(--panel); border: 1px solid var(--rule); border-radius: 4px }
+.ws-goal { padding: 14px 16px; min-width: 0; overflow-wrap: anywhere }
+.ws-goal + .ws-goal { border-left: 1px solid var(--rule) }
+.ws-goal h3 { display: flex; justify-content: space-between; color: var(--soft); font-size: 13px; font-weight: 400 }
+.ws-goal h3 span { color: var(--ring) }
+.ws-amount { color: var(--soft); margin-top: 2px; font-size: 13px }
+.ws-amount b { color: var(--strong); font-size: 25px; font-weight: 550 }
+.ws-goal progress, .ws-track {
+  display: block; width: 100%; height: 5px; margin: 9px 0 8px; border: 0;
+  background: var(--line); border-radius: 1px; accent-color: var(--ring);
+}
+.ws-goal progress::-webkit-progress-bar { background: var(--line) }
+.ws-goal progress::-webkit-progress-value { background: var(--ring) }
+.ws-form { padding: 12px; background: var(--panel); border: 1px solid var(--rule); border-radius: 4px }
+.ws-fields { display:grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px }
+.ws-fields label { color: var(--soft); min-width: 0 }
+.ws-form .ws-line { margin: 12px 0 0; justify-content: flex-end }
+.ws-form .ws-line span { min-width: 135px; font-size: 12px }
+.ws-dialog table { table-layout: fixed; width: 100%; border-collapse: collapse; user-select: text }
+.ws-dialog th, .ws-dialog td {
+  text-align: right; font-weight: 400; padding: 5px 10px; overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--rule);
+}
+.ws-dialog thead th { color: var(--soft); background: var(--panel); font-size: 12px }
+.ws-dialog th:first-child { width: 26%; text-align: left }
+.ws-dialog td.ws-net { color: var(--green) }
+.ws-dialog td.ws-negative { color: var(--orange) }
+.ws-help { color: var(--soft); margin-top: 7px; font-size: 12px }
+.ws-chapters { border-bottom: none }
+.ws-chapters summary { cursor: pointer; color: var(--strong); padding: 3px 0 }
+.ws-chapters table, .ws-chapters button { margin-top: 10px }
+@media (max-width: 650px) {
+  .ws-section { padding: 10px 12px }
+  .ws-goals { grid-template-columns: 1fr }
+  .ws-goal { padding: 9px 12px }
+  .ws-goal + .ws-goal { border-left: 0; border-top: 1px solid var(--rule) }
+  .ws-amount b { font-size: 20px }
+  .ws-fields { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px }
+  .ws-fields label:last-child { grid-column: 1 / -1 }
+  .ws-dialog th, .ws-dialog td { padding: 5px 4px; font-size: 12px }
+}
+@media (max-width: 440px) {
+  .ws-dialog { width: calc(100vw - 14px) }
+  .ws-line { gap: 6px }
+  .ws-line span[role=status]:empty { display: none }
+  .ws-line button { margin-left: auto }
+  .ws-dialog th:first-child { width: 23% }
+}

@@ -4,10 +4,12 @@ import {
 } from 'react'
 import {
   GAP, adjacent, arrange, clamp, fits, joinViews, leaves, maxViews, projected, removeView,
-  replace, resize, splitView, uid, validLayout,
+  replace, resize, splitView, uid,
   type Axis, type Gutter, type Node, type Rect, type Region, type View,
 } from './layout'
 import { Icon, type IconName } from './Icons'
+import { initial, LayoutStore, names, type Layouts } from './layoutTemplates'
+import { LayoutTemplateDialog } from './LayoutTemplateDialog'
 import './desk.css'
 
 export type Pane = View['kind']
@@ -23,28 +25,9 @@ type Props = {
   render: (kind: Pane, id: string, toolbar: boolean, openName?: number) => ReactNode
   history: HistoryControl
   resetKey: number
+  onDialog?: (open:boolean) => void
 }
-const names = { tree: '作品目录', script: '正文', properties: '属性', preview: '对照阅读', history: '版本历史' }
 const icons: Record<Pane, IconName> = { tree: 'outline', script: 'pen', properties: 'settings', preview: 'book', history: 'history' }
-const storageKey = 'vss.writer.areas.v1'
-const initial: Node = {
-  id: 'left', axis: 'x', ratio: .19, first: { id: 'tree', kind: 'tree' },
-  second: {
-    id: 'right', axis: 'x', ratio: .6 / .81,
-    first: { id: 'script', kind: 'script' }, second: { id: 'properties', kind: 'properties' },
-  },
-}
-
-function loadLayout(): Node {
-  try {
-    const stored = localStorage.getItem(storageKey)
-    if (stored && stored.length < 16384) {
-      const layout: unknown = JSON.parse(stored)
-      if (validLayout(layout)) return layout
-    }
-  } catch { /* Invalid or inaccessible storage starts with the default layout. */ }
-  return initial
-}
 
 const kindOf = (v: View) => v.kind
 const box = (r: Rect) => ({ left: r.x, top: r.y, width: r.width, height: r.height })
@@ -114,14 +97,25 @@ function DeskPopup({ popup, close }: { popup: Popup; close: () => void }) {
 type Cue = { rect: Rect; label: string; join?: boolean; accept?: () => void }
 type Drag = { handle: HTMLElement; id: number; update: (e: ReactPointerEvent, finish: boolean) => void }
 
-export function Desk({ focus, blocked, render, resetKey, history }: Props) {
+export function Desk({ focus, blocked, render, resetKey, history, onDialog }: Props) {
   const activation = useContext(EditorActivation)
   const desk = useRef<HTMLElement>(null)
   const previousReset = useRef(resetKey)
   const hovered = useRef('')
   const active = useRef('script')
   const gesture = useRef<Drag | null>(null)
-  const [root, change] = useState(loadLayout)
+  const [store] = useState(() => new LayoutStore())
+  const [layouts, setLayouts] = useState(store.initial)
+  const [warning, warn] = useState(store.warning)
+  const [templates, showTemplates] = useState(false)
+  const focusAfterSwitch = useRef(false)
+  const dialogGuard = useRef(onDialog)
+  useLayoutEffect(() => { dialogGuard.current = onDialog }, [onDialog])
+  useLayoutEffect(() => {
+    dialogGuard.current?.(templates)
+    return () => dialogGuard.current?.(false)
+  }, [templates])
+  const root = layouts.active
   const [naming, nameIn] = useState<string>()
   const [bounds, setBounds] = useState({ width: 0, height: 0 })
   const [solo, maximize] = useState<string>()
@@ -135,6 +129,33 @@ export function Desk({ focus, blocked, render, resetKey, history }: Props) {
     : projected(layout, width, height, 'script', focus ? 'script' : solo)
   const { areas, gutters } = arrange(visible, width, height)
   const historyArea = areas.find(a => a.view.kind === 'history')?.view
+
+  // A failed preference write must never prevent ordinary desk operations.
+  function change(active: Node) {
+    const next = { ...layouts, active }
+    setLayouts(next)
+    void store.write(next).then(() => warn(undefined), () => warn(store.warning ?? '本次布局调整仅在当前窗口生效。'))
+  }
+  async function saveLayouts(next: Layouts) {
+    // Explicit template operations only take effect after the full preference is saved.
+    await store.write(next)
+    setLayouts(next)
+    warn(undefined)
+    if (next.active !== root) {
+      focusAfterSwitch.current = true
+      showTemplates(false)
+      maximize(undefined)
+      hovered.current = ''
+      active.current = 'script'
+    }
+  }
+  // Wait for React to remove the modal and reveal the manuscript, even on a slow frame.
+  useLayoutEffect(() => {
+    if (!focusAfterSwitch.current || templates) return
+    focusAfterSwitch.current = false
+    if (!blocked && !document.querySelector('dialog[open]'))
+      desk.current?.querySelector<HTMLTextAreaElement>('[data-kind=script] textarea')?.focus({ preventScroll: true })
+  }, [templates, blocked])
 
   function stopDrag() {
     const drag = gesture.current
@@ -159,6 +180,7 @@ export function Desk({ focus, blocked, render, resetKey, history }: Props) {
   useLayoutEffect(() => {
     stopDrag()
     show(undefined)
+    if (focus || blocked || previousReset.current !== resetKey) showTemplates(false)
     if (focus) maximize(undefined)
     if (previousReset.current !== resetKey) {
       previousReset.current = resetKey
@@ -207,9 +229,6 @@ export function Desk({ focus, blocked, render, resetKey, history }: Props) {
       })
     }
   }, [history.intent, width, focus, naming])
-  useEffect(() => {
-    try { localStorage.setItem(storageKey, JSON.stringify(root)) } catch { /* Use in-memory layout. */ }
-  }, [root])
 
   function toggle(id: string) {
     hovered.current = ''
@@ -277,6 +296,8 @@ export function Desk({ focus, blocked, render, resetKey, history }: Props) {
       items.push({ label: '合并' + side + '侧 · ' + names[kindOf(other.view)] + suffix, icon: 'merge', divider: index === 0,
         hint: other.view.kind === 'script' ? '保留正文' : undefined, run: () => join(area, other).accept?.() })
     })
+    items.push({ label: '布局模板', icon: 'panels', divider: true, hint: '保存与切换',
+      run: () => showTemplates(true) })
     if (view.kind !== 'script') items.push({ label: '关闭区域', icon: 'close', divider: true, run: () => show({
       title: '关闭区域', text: '关闭「' + names[kindOf(view)] + '」区域。作品内容不受影响。', accept: '确认关闭',
       run: () => { change(removeView(root, view.id)); maximize(undefined); active.current = 'script' },
@@ -286,7 +307,7 @@ export function Desk({ focus, blocked, render, resetKey, history }: Props) {
 
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
-      if (blocked || focus || popup || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat) return
+      if (blocked || focus || popup || templates || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat) return
       if (e.ctrlKey && e.code === 'Space' && e.target instanceof HTMLElement &&
         (e.target.isContentEditable || e.target.closest('textarea, input, select'))) return
       if (gesture.current) {
@@ -432,6 +453,11 @@ export function Desk({ focus, blocked, render, resetKey, history }: Props) {
                 const rect = e.currentTarget.getBoundingClientRect()
                 if (area) operations(area, rect.left, rect.bottom + 3)
               }}>{names[kind]}</button>}
+          {kind === 'script' && !focus && <button type="button" className="tool layout-launch"
+            title={warning ?? '布局模板 · 保存与切换'} aria-label="布局模板" aria-haspopup="dialog"
+            disabled={blocked} onClick={() => showTemplates(true)}>
+            <Icon name={warning ? 'warning' : 'panels'} size={15}/>
+          </button>}
           <div className="desk-tools">{render(kind, id, true)}</div>
           {solo && !focus && <button type="button" disabled={blocked} className="desk-restore"
             title="还原区域 · Ctrl+Space" aria-label="还原区域" onClick={() => toggle(id)}><Icon name="unfocus"/></button>}
@@ -445,5 +471,7 @@ export function Desk({ focus, blocked, render, resetKey, history }: Props) {
     {gutters.map(separator)}
     {cue && <div className="desk-cue" data-join={cue.join} style={box(cue.rect)}><span>{cue.label}</span></div>}
     {popup && <DeskPopup popup={popup} close={() => show(undefined)}/>}
+    {templates && <LayoutTemplateDialog layouts={layouts} bounds={bounds} warning={warning}
+      save={saveLayouts} close={() => showTemplates(false)}/>}
   </main>
 }

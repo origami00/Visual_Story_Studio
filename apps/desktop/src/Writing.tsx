@@ -1,9 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
+import { ContinuousReader } from './ContinuousReader'
+import { ProseStyle, proseVariables, useProseStyle } from './ProseStylePanel'
+import type { ProsePreferences } from './proseStyle'
 import { Manuscript } from './Manuscript'
 import { editorText } from './lineEndings'
 import { FindBar } from './FindBar'
 import { Icon } from './Icons'
-import { Desk, type Pane, type HistoryControl } from './Desk'
+import { Desk, EditorActivation, type Pane, type HistoryControl } from './Desk'
 import { HistoryPane } from './HistoryPane'
 import { explain, type Chapter, type ChapterDialogKind, type Work } from './native'
 import { count, stamp, type Preferences } from './settings'
@@ -45,7 +48,7 @@ function chapterCount(item: Chapter) {
 function total(work:Work) {
   return work.chapters.reduce((sum,c)=>c.archived ? sum : sum+chapterCount(c).characters,0)
 }
-function Stats({writer, prefs, set}: Pick<Props,'writer'|'prefs'|'set'>) {
+function Stats({writer, prefs, set, prose, setProse}: Pick<Props,'writer'|'prefs'|'set'> & {prose:ProsePreferences; setProse:(style:ProsePreferences)=>void}) {
   const work = writer.work!
   const item = writer.chapter!
   const numbers = chapterCount(item)
@@ -83,25 +86,19 @@ function Stats({writer, prefs, set}: Pick<Props,'writer'|'prefs'|'set'>) {
         <label className="check"><input type="checkbox" checked={prefs.stats} onChange={e=>set({stats:e.target.checked})}/>显示正文状态栏</label>
       </div>
     </details>
+    <ProseStyle style={prose} onChange={setProse}/>
     <button className="subtle export" onClick={()=>void writer.exportDraft()}><Icon name="download" size={15}/>另存本章副本</button>
   </div>
 }
-function Reference({project,initial}: {project:Work[];initial:string}) {
+function Reference({projectId, works, initial, style}: {projectId:string;works:Work[];initial:string;style:ProsePreferences}) {
   const [selected, select] = useState(initial)
-  const item = project.find(w=>w.chapters.some(c=>c.id===selected && !c.archived)) ?? project.find(w=>w.chapters.some(c=>c.id===initial)) ?? project[0]
-  const active=item.chapters.filter(c=>!c.archived)
-  const chapter=active.find(c=>c.id===selected) ?? active.find(c=>c.id===initial) ?? active[0]
+  const item = works.find(w => w.id === selected) ?? works.find(w=>w.chapters.some(c=>c.id===initial)) ?? works[0]
+  const chapter = item.chapters.find(c=>c.id===initial && !c.archived) ?? item.chapters.find(c=>!c.archived)
   return <div className="reference pane-fill">
-    <div className="reading-selectors">
-      <select aria-label="对照作品" value={item.id} onChange={e=>{
-        const target=project.find(w=>w.id===e.target.value)?.chapters.find(c=>!c.archived)
-        if (target) select(target.id)
-      }}>{project.map(w=><option key={w.id} value={w.id}>{w.title}</option>)}</select>
-      <select aria-label="对照章节" value={chapter.id} onChange={e=>select(e.target.value)}>
-        {active.map((c,i)=><option key={c.id} value={c.id}>{i+1} · {c.title}</option>)}
-      </select>
-    </div>
-    <article key={chapter.id} className="scroll" tabIndex={0}>{chapter.text || '这一章还没有正文。'}</article>
+    <select aria-label="对照作品" value={item.id} onChange={e=>select(e.target.value)}>
+      {works.map(w=><option key={w.id} value={w.id}>{w.title}</option>)}
+    </select>
+    <ContinuousReader key={item.id} projectId={projectId} work={item} currentId={chapter?.id ?? ''} style={style} slot="reference"/>
   </div>
 }
 function Overview({ writer, choose, create }: Pick<Props,'writer'|'choose'|'create'>) {
@@ -126,6 +123,10 @@ export function Writing(props:Props) {
   const { writer, prefs, set, create, focus, blocked, reset, find, search, onFocus, choose } = props
   const work = writer.work!
   const project = writer.project!
+  const [prose, setProse] = useProseStyle()
+  const [reading, read] = useState(false)
+  const activation = useContext(EditorActivation)
+  useEffect(() => { read(false) }, [activation, find])
   const [cursor,position] = useState({line:1,column:1,selected:0})
   const chapter = writer.chapter!
   const active = work.chapters.filter(c=>!c.archived)
@@ -149,6 +150,11 @@ export function Writing(props:Props) {
           </select>
         </label>
         <span className="spacer"/>
+        <button className="tool" aria-label={reading?'返回写作':'阅读作品'} aria-pressed={reading} onClick={()=>{
+          if (writer.composing.current || writer.busy) return
+          read(!reading)
+          if (reading) requestAnimationFrame(()=>writer.field.current?.focus())
+        }}><Icon name={reading?'pen':'book'} size={15}/></button>
         <button className="tool" aria-label="从光标拆分" title="从光标拆分章节　Ctrl+Shift+Enter"
           onClick={()=>props.chapterAction('split',chapter.id)}><Icon name="splitY" size={15}/></button>
         <button className="tool" aria-label="在正文中查找" title="查找正文   Ctrl+F" aria-pressed={find} onClick={()=>search(!find)}><Icon name="search" size={14}/></button>
@@ -159,13 +165,15 @@ export function Writing(props:Props) {
     if (kind==='tree') return <ChapterList work={work} works={project.works} currentId={chapter.id}
       disabled={!!writer.busy} modified={writer.saving.status!=='clean'} onSelect={props.visitChapter}
       onAction={props.chapterAction} onMove={props.moveChapter} onSwitchWork={choose} onNewWork={create}/>
-    if (kind==='properties') return <Stats writer={writer} prefs={prefs} set={set}/>
-    if (kind==='preview') return <Reference key={id} project={project.works} initial={chapter.id}/>
+    if (kind==='properties') return <Stats writer={writer} prefs={prefs} set={set} prose={prose} setProse={setProse}/>
+    if (kind==='preview') return <Reference key={id} projectId={project.id} works={project.works} initial={chapter.id} style={prose}/>
     if (kind==='history') return <HistoryPane projectId={project.id} works={project.works}
       work={work} chapter={chapter} text={chapter.text} busy={!!writer.busy}
       refresh={writer.historyRefresh} openName={openName} onName={writer.nameVersion}
       onRestore={writer.restoreVersion} onStar={writer.starVersion} onDialog={writer.markHistoryDialog}/>
-    return <div className="paper pane-fill">
+    return <div className="paper pane-fill prose-styled" style={proseVariables(prose)}>
+      {reading && <ContinuousReader projectId={project.id} work={work} currentId={chapter.id} style={prose}/>}
+      <div className="writing-manuscript pane-fill" hidden={reading}>
       {find && <FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>}
       <div className="manuscript-head">
         <div className="work-path"><Icon name="book" size={14}/><span>{work.title}</span><Icon name="right" size={12}/>
@@ -181,7 +189,7 @@ export function Writing(props:Props) {
         </div>
       </div>
       <Manuscript key={writer.view} id={chapter.id} view={writer.view} field={writer.field} value={inputText} fontSize={prefs.font}
-        onChange={writer.change} onComposition={writer.composition} onCursor={position}/>
+        onChange={writer.change} onComposition={writer.composition} onCursor={position} layoutKey={JSON.stringify(prose)}/>
       {writer.saving.status==='error' && <div className="save-alert" role="alert">
         <Icon name="warning"/><span>{explain(writer.saving.error)}</span>
         <button onClick={()=>void writer.saveNow()}>重试</button>
@@ -193,8 +201,9 @@ export function Writing(props:Props) {
         <span className="spacer"/>
         <span>行 {cursor.line}　列 {cursor.column}</span>
       </div>}
+      </div>
     </div>
   }
   if (props.overview) return <Overview writer={writer} choose={choose} create={create}/>
-  return <Desk focus={focus} blocked={blocked} resetKey={reset} render={render} history={props.history}/>
+  return <Desk focus={focus} blocked={blocked} resetKey={reset} render={render} history={props.history} onDialog={writer.markHistoryDialog}/>
 }
