@@ -1,7 +1,7 @@
 use super::*;
 
-fn replace(raw: &str, query: &str, replacement: &str, count: usize) -> Result<String, String> {
-    let request = ReplaceRequest {
+fn literal_request(query: &str, replacement: &str) -> ReplaceRequest {
+    ReplaceRequest {
         work_id: String::new(),
         document_id: String::new(),
         command_id: String::new(),
@@ -9,7 +9,11 @@ fn replace(raw: &str, query: &str, replacement: &str, count: usize) -> Result<St
         query: query.into(),
         replacement: replacement.into(),
         targets: vec![],
-    };
+    }
+}
+
+fn replace(raw: &str, query: &str, replacement: &str, count: usize) -> Result<String, String> {
+    let request = literal_request(query, replacement);
     let mut remaining = MAX_GROWTH;
     Literal::new(&request)?.apply(raw, count, &mut remaining)
 }
@@ -37,6 +41,51 @@ fn non_overlapping_literal_splices_preserve_every_unmatched_byte() {
         hash("abc"),
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
+}
+
+#[test]
+fn independent_line_breaks_survive_deletions_and_both_edges_of_an_insert() {
+    for (raw, replacement, count, expected) in [
+        ("甲\rX\n丙", "", 1, "甲\r\n\n丙"),
+        ("\rXX\n", "", 2, "\r\n\n"),
+        ("序\n甲\rX尾", "\n乙", 1, "序\n甲\r\n\n乙尾"),
+        ("甲\rX\n尾", "乙\n", 1, "甲\r乙\r\n\n尾"),
+        ("序\r\n甲\rX\n尾", "\n乙\n", 1, "序\r\n甲\r\r\n乙\r\n\n尾"),
+        ("甲\r\nX\n尾", "", 1, "甲\r\n\n尾"),
+        ("X\n甲\rX", "\r\n", 2, "\n\n甲\r\n\n"),
+    ] {
+        assert_eq!(replace(raw, "X", replacement, count).unwrap(), expected);
+    }
+}
+
+#[test]
+fn replacing_in_the_editor_view_matches_the_stored_result_for_mixed_endings() {
+    let view = |s: &str| s.replace("\r\n", "\n").replace('\r', "\n");
+    for left in ["", "\r", "\n", "\r\n", "\n\r", "\r\n\r"] {
+        for right in ["", "\r", "\n", "\r\n", "\n\r"] {
+            let raw = format!("𠮷{left}XX{right}🌊");
+            for insert in ["", "\n", "\r\n甲", "乙\n", "\n丙\n"] {
+                let result = replace(&raw, "X", insert, 2).unwrap();
+                assert_eq!(view(&result), view(&raw).replace('X', &view(insert)));
+            }
+        }
+    }
+}
+
+#[test]
+fn boundary_bytes_count_towards_the_shared_growth_budget() {
+    let request = literal_request("X", "B\n");
+    let literal = Literal::new(&request).unwrap();
+    let mut remaining = 3;
+    assert_eq!(literal.apply("甲\rX\n尾", 1, &mut remaining).unwrap(), "甲\rB\r\n\n尾");
+    assert_eq!(remaining, 1);
+    assert!(literal.apply("\rX\n", 1, &mut remaining).unwrap_err().contains("64 MiB"));
+    assert_eq!(remaining, 1);
+    assert_eq!(literal.apply("X", 1, &mut remaining).unwrap(), "B\n");
+    assert_eq!(remaining, 0);
+    let deletion = literal_request("X", "");
+    assert_eq!(Literal::new(&deletion).unwrap().apply("\rXX\n", 2, &mut remaining).unwrap(), "\r\n\n");
+    assert_eq!(remaining, 0);
 }
 
 #[test]
@@ -157,6 +206,41 @@ mod desktop {
                 .unwrap()
         })
         .collect()
+    }
+
+    #[test]
+    fn replay_never_silently_accepts_or_rewrites_a_legacy_collapsed_line() {
+        let (_temp, mut p, work) = fixture();
+        let raw = "首\r\n甲\rX\n乙";
+        p.save_chapter(&work.document_id, &work.chapters[0].id, work.revision, raw, &id()).unwrap();
+        let work = p.current_work(&work.document_id).unwrap();
+        let mut req = request(&work);
+        req.query = "X".into();
+        req.replacement.clear();
+        req.targets.truncate(1);
+        req.targets[0].count = 1;
+
+        // Reproduce the former collapsed bytes with the real snapshot, delta
+        // and receipt writers. Keep the original request and idempotency key.
+        let collapsed = ReplaceRequest {
+            query: "\nX\n".into(),
+            replacement: "\n".into(),
+            ..req.clone()
+        };
+        let batch = Batch {
+            project: p.id(),
+            actor: &p.binding.actor,
+            request: &req,
+            literal: Literal::new(&collapsed).unwrap(),
+        };
+        let parent = req.command(batch.project, batch.actor).unwrap();
+        let tx = Transaction::new_unchecked(&p.db, TransactionBehavior::Immediate).unwrap();
+        let written = batch.apply(&tx, parent, work, &[0]).unwrap();
+        assert_eq!(written.chapters[0].text, "首\r\n甲\r\n乙");
+        tx.commit().unwrap();
+        let before = state(&p);
+        assert_eq!(p.replace_chapters(&req).unwrap_err(), INVALID);
+        assert_eq!(state(&p), before);
     }
 
     #[test]
