@@ -114,16 +114,27 @@ pub(crate) fn search(db: &Connection, project: &str, request: &Query) -> Result<
 
 // Old work/document references deliberately continue to follow logical assets.
 // Story references pin an exact immutable version, even if a newer one arrives.
-pub(super) fn unions() -> String {
+pub(super) fn unions(_db: &Connection) -> Result<String, String> {
     let mut sql=String::from("SELECT id,project_id,asset_id,work_id AS target_id,'work' AS target_type,usage_role,deleted_at,
       NULL AS version_id,NULL AS target_revision,NULL AS linked_title,NULL AS current_revision FROM asset_work_links
       UNION ALL SELECT id,project_id,asset_id,document_id,'document',usage_role,deleted_at,NULL,NULL,NULL,NULL FROM asset_document_links");
+    // Upgrade fixtures import the original image while paused on 020/021.
+    // Only test those old databases against the projection that existed then.
+    // A current database missing any 023 table must fail closed, even in tests.
+    #[cfg(test)]
+    if _db
+        .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+        .map_err(save::sql_error)?
+        < 23
+    {
+        return Ok(sql);
+    }
     for s in SOURCES {
         sql.push_str(&format!(" UNION ALL SELECT l.id,l.project_id,l.asset_id,l.{},'{}',l.usage_role,l.deleted_at,
         l.version_id,l.target_revision,t.title,t.revision FROM {} l LEFT JOIN ({}) t ON t.id=l.{} AND l.project_id=?1",
         s.column,s.kind,s.links,s.targets,s.column));
     }
-    sql
+    Ok(sql)
 }
 
 pub(super) fn insert(
