@@ -83,7 +83,7 @@ fn seed(db: &mut Connection, p: &str, actor: &str, first: &Work) {
         valid_from_event_id,valid_to_event_id,status,created_at,updated_at) VALUES(?,?,?,?,'领航约定',?,?,'ended',1,1)",
         params![id(71),p,id(1),id(3),id(11),id(13)]).unwrap();
     tx.execute("INSERT INTO structure_templates(id,project_id,name,created_at,updated_at) VALUES(?,?,'合成结构',1,1)",params![id(81),p]).unwrap();
-    tx.execute("INSERT INTO structure_levels(id,template_id,level_index,level_name,created_at,updated_at) VALUES(?,?,0,'章',1,1)",params![id(82),id(81)]).unwrap();
+    tx.execute("INSERT INTO structure_levels(id,template_id,level_index,level_name,node_type,allow_children,created_at,updated_at) VALUES(?,?,1,'章','terminal',0,1,1)",params![id(82),id(81)]).unwrap();
     tx.execute(
         "UPDATE works SET structure_template_id=? WHERE id=?",
         params![id(81), first.id],
@@ -98,6 +98,15 @@ fn seed(db: &mut Connection, p: &str, actor: &str, first: &Work) {
     }
     tx.execute("INSERT INTO inciting_incident_profiles(event_id,project_id,protagonist_id,created_at,updated_at) VALUES(?,?,?,1,1)",params![id(11),p,id(1)]).unwrap();
     tx.commit().unwrap();
+    let tree = crate::project::structure::test_dispatch(
+        db,
+        p,
+        actor,
+        "structure_read",
+        &json!({"workId":first.id,"documentId":first.document_id}),
+    )
+    .unwrap();
+    assert_eq!(tree["nodes"][0]["id"], id(83));
 }
 
 #[test]
