@@ -1,3 +1,5 @@
+mod review_tests;
+mod review_ui;
 use super::*;
 use crate::{ids, save, studio_tests};
 use serde_json::{Value, json};
@@ -60,7 +62,7 @@ fn rejects_unapproved_fields_capabilities_and_incompatible_contract() {
         "EXTENSION_INCOMPATIBLE"
     );
     incompatible["hostRequirement"] = json!("^0.1");
-    incompatible["contractVersion"] = json!(2);
+    incompatible["contractVersion"] = json!(3);
     assert!(Manifest::parse(&serde_json::to_vec(&incompatible).unwrap()).is_err());
     let mut broad = valid;
     broad["capabilities"] = json!(["readSavedChapter", "writeChapter"]);

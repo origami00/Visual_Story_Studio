@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 pub(super) const MAX_MANIFEST: usize = 64 * 1024;
 pub(super) const INVALID: &str = "EXTENSION_INVALID";
-const CONTRACT_VERSION: u16 = 1;
+const CONTRACT_VERSION: u16 = 2;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,12 +21,32 @@ pub(super) enum Severity {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub(super) enum Rule {
     Literal {
         id: String,
         label: String,
         needle: String,
+        severity: Severity,
+    },
+    Terminology {
+        id: String,
+        label: String,
+        preferred: String,
+        variants: Vec<String>,
+        match_mode: TermMode,
+        severity: Severity,
+    },
+    PairedPunctuation {
+        id: String,
+        label: String,
+        pairs: Vec<PunctuationPair>,
+        across_lines: bool,
         severity: Severity,
     },
     MaxLineLength {
@@ -51,9 +71,49 @@ impl Rule {
                 label,
                 severity,
                 ..
+            }
+            | Self::Terminology {
+                id,
+                label,
+                severity,
+                ..
+            }
+            | Self::PairedPunctuation {
+                id,
+                label,
+                severity,
+                ..
             } => (id, label, *severity),
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum TermMode {
+    Literal,
+    Word,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PunctuationPair {
+    pub open: String,
+    pub close: String,
+}
+const PAIRS: &[(&str, &str)] = &[
+    ("(", ")"),
+    ("[", "]"),
+    ("{", "}"),
+    ("（", "）"),
+    ("【", "】"),
+    ("《", "》"),
+    ("〈", "〉"),
+    ("「", "」"),
+    ("『", "』"),
+    ("“", "”"),
+];
+fn term(text: &str) -> bool {
+    bounded(text, 80) && text.len() <= 300
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -143,7 +203,7 @@ impl Manifest {
             Version::parse(&self.version).is_ok_and(|v| v.build.is_empty() && v.pre.is_empty());
         let host_ok =
             self.host_requirement.len() <= 80 && VersionReq::parse(&self.host_requirement).is_ok();
-        if self.contract_version != CONTRACT_VERSION
+        if !(1..=CONTRACT_VERSION).contains(&self.contract_version)
             || !valid_extension_id(&self.extension_id)
             || !version_ok
             || !host_ok
@@ -160,22 +220,57 @@ impl Manifest {
                 return Err(INVALID.into());
             }
             let mut ids = BTreeSet::new();
+            let mut needles = 0;
             for rule in rules {
+                if self.contract_version == 1
+                    && matches!(
+                        rule,
+                        Rule::Terminology { .. } | Rule::PairedPunctuation { .. }
+                    )
+                {
+                    return Err(INVALID.into());
+                }
                 let (id, label, _) = rule.info();
                 if !label_id(id) || !ids.insert(id) || !bounded(label, 160) {
                     return Err(INVALID.into());
                 }
                 let valid = match rule {
                     Rule::Literal { needle, .. } => {
+                        needles += 1;
                         !needle.trim().is_empty()
                             && needle.len() <= 300
                             && !needle.chars().any(char::is_control)
                     }
                     Rule::MaxLineLength { characters, .. } => (1..=1000).contains(characters),
+                    Rule::Terminology {
+                        preferred,
+                        variants,
+                        ..
+                    } => {
+                        needles += variants.len() + 1;
+                        let mut forms = BTreeSet::from([preferred]);
+                        term(preferred)
+                            && !variants.is_empty()
+                            && variants.len() <= 8
+                            && variants.iter().all(|v| term(v) && forms.insert(v))
+                    }
+                    Rule::PairedPunctuation { pairs, .. } => {
+                        let mut marks = BTreeSet::new();
+                        !pairs.is_empty()
+                            && pairs.len() <= 8
+                            && pairs.iter().all(|p| {
+                                PAIRS.contains(&(p.open.as_str(), p.close.as_str()))
+                                    && marks.insert(&p.open)
+                                    && marks.insert(&p.close)
+                            })
+                    }
                 };
                 if !valid {
                     return Err(INVALID.into());
                 }
+            }
+            if needles > 64 {
+                return Err(INVALID.into());
             }
         }
         if serde_json::to_vec(self).map_err(|_| INVALID)?.len() > MAX_MANIFEST {
