@@ -85,7 +85,24 @@ impl<'a> Literal<'a> {
         } else {
             Cow::Borrowed(self.replacement.as_ref())
         };
-        let added = insert.len().checked_mul(count).ok_or(TOO_LARGE)?;
+        // Keep independent CR/LF line breaks visible across splice boundaries,
+        // including empty replacements and adjacent deleted matches.
+        let mut last = None;
+        let mut from = 0;
+        let mut boundaries = 0usize;
+        let mut measure = |part: &str| {
+            if let Some(first) = part.as_bytes().first() {
+                if last == Some(b'\r') && *first == b'\n' { boundaries += 1; }
+                last = part.as_bytes().last().copied();
+            }
+        };
+        for span in spans.clone() {
+            measure(&raw[from..span.start]);
+            measure(&insert);
+            from = span.end;
+        }
+        measure(&raw[from..]);
+        let added = insert.len().checked_mul(count).and_then(|n| n.checked_add(boundaries)).ok_or(TOO_LARGE)?;
         *remaining = remaining
             .checked_sub(added.saturating_sub(removed))
             .ok_or(TOO_LARGE)?;
@@ -95,11 +112,16 @@ impl<'a> Literal<'a> {
             .map_err(|_| "没有足够的内存完成替换，请减少所选章节。")?;
         let mut from = 0;
         for span in spans {
-            result.push_str(&raw[from..span.start]);
-            result.push_str(&insert);
+            append(&mut result, &raw[from..span.start]);
+            append(&mut result, &insert);
             from = span.end;
         }
-        result.push_str(&raw[from..]);
+        append(&mut result, &raw[from..]);
         Ok(result)
     }
+}
+
+fn append(result: &mut String, part: &str) {
+    if result.ends_with('\r') && part.starts_with('\n') { result.push('\n'); }
+    result.push_str(part);
 }

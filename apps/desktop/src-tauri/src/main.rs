@@ -71,6 +71,7 @@ fn run() -> tauri::Result<()> {
             host::close_project,
             host::create_work,
             host::edit_chapters,
+            host::replace_chapters,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,

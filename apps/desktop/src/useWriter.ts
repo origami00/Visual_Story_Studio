@@ -4,6 +4,7 @@ import { historyApi, type DraftAction, type HistoryEntry, type StructuralChange 
 import { applyEditorChange } from './lineEndings'
 import { explain, native, type Project, type ProjectSummary, type Work, type ChapterAction } from './native'
 
+import { isWorkSearchCurrent, type WorkSearchSnapshot, type WorkSearchCount } from './workSearch'
 import { lastChapter, lastWork, rememberChapter } from './readingPosition'
 
 type Session = { project: Project; work: Work | null; chapterId: string; view: number; saver: Autosave | null }
@@ -303,6 +304,26 @@ export function useWriter() {
     choose({ ...current.project, works:current.project.works.map(w=>w.id===previous.id?updated:w) }, updated, selectedId)
   }
 
+  function replaceChapters(snapshot: WorkSearchSnapshot, replacement: string, confirmed: WorkSearchCount['chapters']) {
+    return mutateHistory('正在保留原稿并批量替换', async (s, previous) => {
+      if (!isWorkSearchCurrent(previous, snapshot)) throw new Error('正文或章节已变化，请重新查找并预览。')
+      const targets = await Promise.all(confirmed.map(async target => {
+        const chapter = snapshot.chapters.find(c => c.id === target.chapterId)
+        if (!chapter) throw new Error('替换章节已变化，请重新查找。')
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(chapter.text))
+        const sha256 = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+        return {...target, sha256}
+      }))
+      const commandId = keyFor(['replace', s.project.id, previous.documentId, snapshot.revision, snapshot.query, replacement, targets])
+      const updated = await native.replaceChapters(s.project.id, {
+        workId: snapshot.workId, documentId: snapshot.documentId, expectedRevision: snapshot.revision,
+        commandId, query: snapshot.query, replacement, targets,
+      })
+      installResult(s, previous, updated, s.chapterId, targets.length)
+      setMessage('批量替换已保存，可在版本历史恢复各章原稿。')
+    })
+  }
+
   function nameVersion(name: string, note: string) {
     return mutateHistory('正在创建命名版本', async (s, previous) => {
       const commandId = keyFor(['name', s.project.id, previous.documentId, s.chapterId, previous.revision, name, note])
@@ -442,7 +463,7 @@ export function useWriter() {
     checkpoint, historyRefresh, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
     undo: saving.status === 'clean' && reversible?.view===view && reversible.revision===work?.revision ? reversible.action : undefined,
     markHistoryDialog: (open:boolean) => { pendingHistory.current = open },
-    open, run, select, selectChapter, editChapter, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary,
+    open, run, select, selectChapter, editChapter, replaceChapters, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary,
     markChapterName: (pending:boolean) => { pendingChapterName.current = pending },
     clearError: () => setError(''), fail: setError, notice: setMessage,
     cancelExit: () => { setBlockedExit(null); setError('') },

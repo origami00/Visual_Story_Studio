@@ -318,6 +318,17 @@ pub async fn edit_chapters(
         .await
 }
 
+// The active native binding supplies permission and actor identity. Webview
+// hashes/counts are confirmation evidence; the transaction checks the raw text.
+#[tauri::command]
+pub async fn replace_chapters(
+    store: State<'_, Desktop>,
+    project_id: String,
+    request: crate::project::replace::ReplaceRequest,
+) -> Result<Work, String> {
+    store.run(move |s| s.active(&project_id)?.replace_chapters(&request)).await
+}
+
 // A replay acknowledges the original command, even if later edits have replaced
 // its result. Only tell the editor "saved" when the current draft still matches.
 fn save_current(
