@@ -10,6 +10,7 @@ import type { ScriptSnapshot } from '../screenplay/session'
 import type { CreateNodeScreenplay, NodeScreenplay } from './native'
 import {NodeScriptLifecycle} from './NodeScriptLifecycle'
 import './variants.css'
+import { VariantLineage } from './VariantLineage'
 const historyLabels:Record<string,string>={initial:'初稿',manual:'保存',pre_restore:'恢复前',post_restore:'恢复后'}
 const relationLabels:Record<string,string>={derived_from:'派生',copied_from:'复制',translated_from:'翻译',references:'引用',alternative_to:'平行版本'}
 export function VariantStudio({projectId,workId,title,initial,closeRequest,onClose,preferredVariantId,onAdvanced,onScript,onScriptsChanged}:{
@@ -19,6 +20,7 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
 }) {
   const [catalog,setCatalog]=useState(initial)
   const [lifecycle,setLifecycle]=useState(false)
+  const [lineage,setLineage]=useState<number>()
   const first=initial.nodes.find(n=>n.variants.some(v=>v.id===preferredVariantId))??initial.nodes[0]
   const [nodeId,setNode]=useState(first?.id ?? '')
   const [session,setSession]=useState(()=>{const v=first?.variants.find(v=>v.id===preferredVariantId) ?? first?.variants.find(v=>v.isPrimary) ?? first?.variants[0];return v ? new VariantSession(v,variantNative,()=>crypto.randomUUID()) : undefined})
@@ -51,7 +53,7 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
     void run(async()=>{await session?.releaseDraft();await continuation()})
   }
   useEffect(()=>{
-    if (lastClose.current!==closeRequest) {lastClose.current=closeRequest;if(!lifecycle)guard(onClose)}
+    if (lastClose.current!==closeRequest) {lastClose.current=closeRequest;if(!lifecycle&&lineage===undefined)guard(onClose)}
   },[closeRequest])
   useEffect(()=>{
     if(!session||busy||composing.current||(!session.dirty(text)&&!copy&&!touchedDraft.current))return
@@ -142,6 +144,7 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
     }
     await pendingMutation.current()
   }
+  if(lineage!==undefined&&current)return <VariantLineage openedAt={lineage} title={title} projectId={projectId} workId={workId} nodeId={current.nodeId} variantId={current.id} dirty={dirty} closeRequest={closeRequest} onClose={external=>{setLineage(undefined);if(external)guard(onClose)}}/>
   if(lifecycle)return <NodeScriptLifecycle projectId={projectId} workId={workId} title={title} closeRequest={closeRequest}
     onChanged={async()=>{const next=await variantNative.list(projectId,workId);setCatalog(next);await onScriptsChanged?.()}}
     onClose={async external=>{
@@ -197,6 +200,7 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
           <div className="variant-toolbar"><strong>{current.name}</strong><span>修订 {current.revision}</span>
             <button disabled={busy || !dirty} onClick={()=>void run(save)}>保存正文</button>
             <button disabled={busy || dirty || current.isPrimary || !!form} onClick={()=>void run(primary)}>设为主正文</button>
+            <button disabled={busy||!!form||!!session?.pending||!!pendingOperation.current} onClick={()=>{if(composing.current||operationActive.current){setError('请先完成输入或当前保存。');return}setError('');setLineage(closeRequest)}}>派生谱系与对照</button>
             <button disabled={busy || dirty} onClick={()=>void run(async()=>setVersions(await variantNative.history(projectId,workId,current.id)))}>正文历史</button>
             <button disabled={busy} onClick={()=>void run(async()=>{await native.export(current.name,text)})}>另存副本</button>
           </div>
