@@ -15,6 +15,8 @@ use vss_migration_runner::desktop_development;
 
 #[path = "sqlite_snapshot.rs"]
 mod sqlite_snapshot;
+#[path = "schema028_upgrade_tests.rs"]
+mod upgrade;
 
 fn id() -> String {
     ids::new_id().unwrap()
