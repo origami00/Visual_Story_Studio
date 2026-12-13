@@ -134,7 +134,6 @@ mod native {
         io::{Read, Seek, SeekFrom, Write},
         mem,
         os::windows::{
-            ffi::OsStrExt,
             fs::OpenOptionsExt,
             io::{AsRawHandle, FromRawHandle},
         },
@@ -287,15 +286,10 @@ mod native {
         }
         Ok(owned)
     }
-    // FILE_RENAME_INFO has architecture-dependent alignment before RootDirectory.
-    // Allocate word-aligned backing storage and use the repr(C) header's offsets.
-    #[repr(C)]
-    struct Rename {
-        replace: u32,
-        root: *mut c_void,
-        length: u32,
-        filename: [u16; 1],
-    }
+    use crate::folder::rename_new as try_rename;
+    #[cfg(test)]
+    use std::os::windows::ffi::OsStrExt;
+
     fn rename(file: &File, destination: &Path) -> Result<(), String> {
         try_rename(file, destination).map_err(rename_error)
     }
@@ -305,33 +299,6 @@ mod native {
             Some(80 | 183) => CONFLICT.into(),
             _ => io_message(error),
         }
-    }
-
-    fn try_rename(file: &File, destination: &Path) -> std::io::Result<()> {
-        let wide: Vec<u16> = destination.as_os_str().encode_wide().collect();
-        let offset = mem::offset_of!(Rename, filename);
-        let length = offset + wide.len() * 2;
-        let mut buffer = vec![0usize; length.div_ceil(mem::size_of::<usize>())];
-        let header = buffer.as_mut_ptr().cast::<Rename>();
-        // SAFETY: aligned buffer has capacity for header and exact UTF-16 payload.
-        unsafe {
-            (*header).length = (wide.len() * 2) as u32;
-            ptr::copy_nonoverlapping(
-                wide.as_ptr(),
-                buffer.as_mut_ptr().cast::<u8>().add(offset).cast(),
-                wide.len(),
-            );
-            if SetFileInformationByHandle(
-                file.as_raw_handle(),
-                3,
-                buffer.as_ptr().cast(),
-                length as u32,
-            ) == 0
-            {
-                return Err(std::io::Error::last_os_error());
-            }
-        }
-        Ok(())
     }
 
     #[repr(C)]
@@ -1019,6 +986,44 @@ mod tests {
             );
             assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
         }
+        #[test]
+        fn group_destination_handles_every_utf16_word_alignment_and_surrogate_pairs() {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();
+            let files = vec![("岸.txt".into(), b"protected".to_vec())];
+            for length in 0..8 {
+                let destination = format!("书𠮷{}", "章".repeat(length));
+                let published = publish(
+                    &folder,
+                    &files,
+                    Some(&destination),
+                    None,
+                    &AtomicBool::new(false),
+                )
+                .unwrap();
+                assert_eq!(published.path, dir.path().join(&destination));
+                assert_eq!(
+                    std::fs::read(published.path.join("岸.txt")).unwrap(),
+                    b"protected"
+                );
+                assert!(
+                    publish(
+                        &folder,
+                        &files,
+                        Some(&destination),
+                        None,
+                        &AtomicBool::new(false)
+                    )
+                    .is_err()
+                );
+                assert_eq!(
+                    std::fs::read(published.path.join("岸.txt")).unwrap(),
+                    b"protected"
+                );
+            }
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 8);
+        }
+
         #[test]
         fn hardlinks_are_rejected_without_touching_either_name() {
             let dir = tempfile::tempdir().unwrap();
