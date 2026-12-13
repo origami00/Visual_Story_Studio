@@ -191,17 +191,16 @@ impl Reader<'_> {
                 Err(STALE.into())
             };
         };
-        if let Some(cursor) = after {
-            if !ids::valid_id(cursor)
+        if let Some(cursor) = after
+            && (!ids::valid_id(cursor)
                 || !self
                     .db
                     .prepare(&format!("SELECT 1 FROM ({projection}) WHERE cursor=?2"))
                     .map_err(sql_error)?
                     .exists(params![self.project, cursor])
-                    .map_err(sql_error)?
-            {
-                return Err(STALE.into());
-            }
+                    .map_err(sql_error)?)
+        {
+            return Err(STALE.into());
         }
         let sql = format!(
             "SELECT * FROM ({projection}) WHERE (?2 IS NULL OR cursor>?2) ORDER BY cursor LIMIT ?3"
