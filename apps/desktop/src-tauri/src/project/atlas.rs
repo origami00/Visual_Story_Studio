@@ -19,20 +19,21 @@ impl Project {
         request: Request,
     ) -> Result<Response, String> {
         self.verify()?;
-        let evidence =
-            atlas::image_for_new_atlas(&self.db, self.id(), &request).and_then(|frame| {
-                if let Some((id, version)) = &frame {
-                    self.verify_asset_image(id, version)?;
-                }
-                Ok(frame)
-            });
         let result = atlas::commit(
             &mut self.db,
             &self.binding.id,
             &self.binding.actor,
             document_id,
             request,
-            evidence,
+            |tx, asset, version| {
+                crate::asset_library::pin_image(
+                    tx,
+                    &self.directory,
+                    &self.binding.id,
+                    asset,
+                    version,
+                )
+            },
         )?;
         self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
         Ok(result)

@@ -85,7 +85,17 @@ impl Picker {
 #[cfg(not(windows))]
 fn checked(root: &Path, file: &Physical) -> Result<Vec<u8>, String> {
     require(
-        ids::valid_id(&file.id) && file.relative == format!("assets/vss-{}.png", file.sha256),
+        ids::valid_id(&file.id)
+            && file.sha256.len() == 64
+            && file.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+            && file
+                .relative
+                .strip_prefix(&format!("assets/vss-{}.", file.sha256))
+                .is_some_and(|ext| {
+                    !ext.is_empty()
+                        && ext.len() <= 8
+                        && ext.bytes().all(|b| b.is_ascii_alphanumeric())
+                }),
         INVALID,
     )?;
     let bytes = std::fs::read(root.join(&file.relative)).map_err(|_| INVALID)?;
@@ -166,4 +176,32 @@ pub(crate) fn pin_image(
     version: &str,
 ) -> Result<(), String> {
     image(db, root, project, asset, Some(version)).map(drop)
+}
+
+#[cfg(windows)]
+pub(crate) fn pin_version(
+    db: &Connection,
+    root: &Path,
+    project: &str,
+    asset: &str,
+    version: &str,
+) -> Result<AssetPin, String> {
+    super::pin_version(
+        db,
+        &crate::folder::FolderGuard::open(root)?,
+        project,
+        asset,
+        version,
+    )
+}
+#[cfg(not(windows))]
+pub(crate) fn pin_version(
+    db: &Connection,
+    root: &Path,
+    project: &str,
+    asset: &str,
+    version: &str,
+) -> Result<(), String> {
+    let (_, physical) = storage::resolve(db, project, asset, Some(version))?;
+    verify(root, &physical)
 }

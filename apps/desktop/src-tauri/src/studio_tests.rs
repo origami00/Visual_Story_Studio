@@ -266,14 +266,13 @@ fn invoke(
         }
         "atlas_commit" => {
             let req = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
-            let frame = crate::atlas::image_for_new_atlas(db, project, &req).and_then(|frame| {
-                if let Some((id, version)) = &frame {
-                    fixture::image(db, root, project, id, Some(version))?;
-                }
-                Ok(frame)
-            });
             Ok(json!(crate::atlas::commit(
-                db, project, actor, document, req, frame
+                db,
+                project,
+                actor,
+                document,
+                req,
+                |tx, a, v| fixture::pin_image(tx, root, project, a, v)
             )?))
         }
         "image_map_commit" => {
@@ -290,7 +289,13 @@ fn invoke(
         }
         "read_character_arcs" => Ok(json!(crate::character_arcs::read(db, project, work_id)?)),
         "read_shot_list" => Ok(json!(crate::shots::read(db, project, work_id)?)),
-        "mutate_shot_list" => Ok(json!(crate::shots::mutate(db, project, actor, decode!())?)),
+        "mutate_shot_list" => Ok(json!(crate::shots::mutate(
+            db,
+            project,
+            actor,
+            decode!(),
+            |tx, a, v| fixture::pin_version(tx, root, project, a, v)
+        )?)),
         "read_visual_boards" => Ok(json!(crate::boards::read(db, project, work_id)?)),
         "save_visual_board" => Ok(json!(crate::boards::save(
             db,

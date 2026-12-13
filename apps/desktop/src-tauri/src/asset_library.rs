@@ -416,3 +416,15 @@ pub(crate) fn pin_image(
     let (_, physical) = storage::resolve(db, project, asset, Some(version))?;
     Ok(files::image(root, &physical)?.pin)
 }
+
+#[cfg(windows)]
+pub(crate) fn pin_version(
+    db: &Connection,
+    root: &crate::folder::FolderGuard,
+    project: &str,
+    asset: &str,
+    version: &str,
+) -> Result<AssetPin, String> {
+    let (_, physical) = storage::resolve(db, project, asset, Some(version))?;
+    pin_file(root, &physical)
+}

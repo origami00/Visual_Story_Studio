@@ -46,14 +46,13 @@ fn request(f: &Fixture, data: &Data, edit: Edit) -> Request {
 }
 fn execute(f: &Fixture, db: &mut Connection, data: &Data, edit: Edit) -> Result<Response, String> {
     let request = request(f, data, edit);
-    let frame = image_for_new_atlas(db, &f.project, &request);
     commit(
         db,
         &f.project,
         &f.actor,
         &f.primary.document_id,
         request,
-        frame,
+        |_, _, _| Ok(()),
     )
 }
 fn geography(label: &str, vertices: Vec<[f64; 2]>) -> Fields {
@@ -228,7 +227,7 @@ fn seed_preview_is_reproducible_and_only_confirmation_creates_the_batch() {
         &f.actor,
         &f.primary.document_id,
         confirmation,
-        Ok(None),
+        |_, _, _| -> Result<(), String> { panic!("unchanged atlas frame requested image access") },
     )
     .unwrap();
     assert_eq!(confirmed.data.features.len(), 4);
@@ -258,9 +257,96 @@ fn seed_preview_is_reproducible_and_only_confirmation_creates_the_batch() {
         &f.actor,
         &f.primary.document_id,
         serde_json::from_slice(&replay).unwrap(),
-        Ok(None),
+        |_, _, _| -> Result<(), String> { panic!("unchanged atlas frame requested image access") },
     )
     .unwrap();
     assert_eq!(replayed.receipt.record_id, confirmed.receipt.record_id);
     assert_eq!(replayed.data.features.len(), 4);
+}
+
+#[test]
+fn atlas_creation_holds_the_verified_current_frame_and_replays_after_the_file_is_offline() {
+    use crate::asset_library::fixture::{Picker, pin_image};
+    let (f, mut db, _) = fixture();
+    let root = f.path.parent().unwrap();
+    std::fs::create_dir_all(root.join("data")).unwrap();
+    let mut picker = Picker::default();
+    let picked = picker.choose().unwrap();
+    let import = serde_json::from_value(
+        json!({"projectId":f.project,"documentId":f.primary.document_id,
+        "token":picked["token"],"expectedRevision":0,"commandId":ids::new_id().unwrap()}),
+    )
+    .unwrap();
+    let saved =
+        serde_json::to_value(picker.import(&mut db, root, &f.actor, &import).unwrap()).unwrap();
+    let asset = saved["selectedAssetId"].as_str().unwrap();
+    let version = saved["selectedVersionId"].as_str().unwrap();
+    let map = ids::new_id().unwrap();
+    db.execute(
+        "INSERT INTO image_maps(id,project_id,asset_id,asset_version_id,name,created_at,updated_at)
+        VALUES(?1,?2,?3,?4,'合成图框',1,1)",
+        params![map, f.project, asset, version],
+    )
+    .unwrap();
+    let data = load(&db, &f.project).unwrap();
+    let r = request(
+        &f,
+        &data,
+        Edit::CreateAtlas {
+            map_id: map,
+            name: "合成地理".into(),
+        },
+    );
+    let encoded = serde_json::to_vec(&r).unwrap();
+    let rel: String = db
+        .query_row(
+            "SELECT relative_path FROM assets WHERE id=?",
+            [asset],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let path = root.join(rel);
+    let original = std::fs::read(&path).unwrap();
+    std::fs::write(&path, vec![0; original.len()]).unwrap();
+    let verify = |db: &Connection, a: &str, v: &str| {
+        assert_eq!((a, v), (asset, version));
+        pin_image(db, root, &f.project, a, v)
+    };
+    assert!(
+        commit(
+            &mut db,
+            &f.project,
+            &f.actor,
+            &f.primary.document_id,
+            r,
+            verify
+        )
+        .is_err()
+    );
+    assert_eq!(load(&db, &f.project).unwrap().snapshot, data.snapshot);
+    std::fs::write(&path, original).unwrap();
+    let saved = commit(
+        &mut db,
+        &f.project,
+        &f.actor,
+        &f.primary.document_id,
+        serde_json::from_slice(&encoded).unwrap(),
+        verify,
+    )
+    .unwrap();
+    drop(db);
+    std::fs::remove_file(path).unwrap();
+    let mut reopened = connect(&f.path);
+    let replay = commit(
+        &mut reopened,
+        &f.project,
+        &f.actor,
+        &f.primary.document_id,
+        serde_json::from_slice(&encoded).unwrap(),
+        |_, _, _| -> Result<(), String> {
+            panic!("durable atlas replay requested its historical file")
+        },
+    )
+    .unwrap();
+    assert_eq!(json!(saved.receipt), json!(replay.receipt));
 }
