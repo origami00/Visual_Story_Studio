@@ -18,6 +18,8 @@ mod storage;
 pub(crate) use files::{AssetPin, Selected};
 #[cfg(test)]
 pub(crate) mod fixture;
+#[cfg(all(test, windows))]
+mod preservation_tests;
 #[cfg(test)]
 mod tests;
 
