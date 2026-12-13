@@ -26,8 +26,15 @@ pub(super) fn context(
     .ok_or(MISSING.into())
 }
 fn template(db: &Connection, project: &str, id: &Option<String>) -> Result<(), String> {
-    if let Some(id) = id {
-        if !ids::valid_id(id)||!db.query_row("SELECT EXISTS(SELECT 1 FROM structure_templates WHERE id=?1 AND project_id=?2 AND deleted_at IS NULL)",params![id,project],|r|r.get::<_,bool>(0)).map_err(sql)? {return Err(MISSING.into())}
+    let Some(id) = id else {
+        return Ok(());
+    };
+    if !ids::valid_id(id) || !db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM structure_templates WHERE id=?1 AND project_id=?2 AND deleted_at IS NULL)",
+        params![id,project],
+        |r|r.get::<_,bool>(0),
+    ).map_err(sql)? {
+        return Err(MISSING.into());
     }
     Ok(())
 }
