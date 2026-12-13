@@ -144,14 +144,14 @@ def exercise(previous_archive, previous, candidate_archive, candidate):
         check_current(root, previous)
         pointer = root / portable.POINTER
         before = portable.read_regular(pointer, portable.MAX_JSON)
-        try:
-            with hold_pointer(pointer):
+        with hold_pointer(pointer):
+            try:
                 portable.select_release(root, new_sha)
-        except OSError as error:
-            code = getattr(error, "winerror", None)
-            portable.require(code in {5, 32}, "The Windows file-sharing guard did not produce the expected failure.")
-        else:
-            raise portable.PackageError("Activation unexpectedly replaced the locked Windows pointer.")
+            except OSError as error:
+                code = getattr(error, "winerror", None)
+                portable.require(code in {5, 32}, "The Windows file-sharing guard did not produce the expected failure.")
+            else:
+                raise portable.PackageError("Activation unexpectedly replaced the locked Windows pointer.")
         portable.require(portable.read_regular(pointer, portable.MAX_JSON) == before,
                          "The failed activation changed the current release.")
         check_current(root, previous)
@@ -160,6 +160,7 @@ def exercise(previous_archive, previous, candidate_archive, candidate):
         selected = portable.select_release(root, new_sha)
         portable.require(selected["previous"] == old_sha, "Activation failed to retain the previous candidate.")
         new_copy = check_current(root, candidate)
+        portable.require(project_fingerprint(project) == initial, "The synthetic project changed during activation.")
         portable.require(new_copy.parent == new_dir, "Activation left the separate staged directory.")
         with new_copy.open("r+b") as staged:
             staged.write(b"\x00")
@@ -172,6 +173,7 @@ def exercise(previous_archive, previous, candidate_archive, candidate):
         else:
             raise portable.PackageError("The damaged staged binary was reported as valid.")
         verify_retained(root, candidate)
+        portable.require(project_fingerprint(project) == initial, "The staged damage affected the synthetic project.")
         rollback = portable.select_release(root, None, rollback=True)
         portable.require(rollback["active"] == old_sha and rollback["previous"] == new_sha,
                          "Program rollback did not restore the verified previous candidate.")

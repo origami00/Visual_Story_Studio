@@ -179,6 +179,13 @@ class CandidateVerificationTests(unittest.TestCase):
         (project / "assets" / "synthetic.txt").write_bytes(b"changed")
         self.assertNotEqual(first, project_fingerprint(project))
 
+    def test_pointer_lock_acquisition_failure_is_not_accepted_as_failed_activation(self):
+        error = PermissionError("synthetic failure to acquire the pointer handle")
+        error.winerror = 32
+        with patch("candidate_exercise.require_windows"), patch("candidate_exercise.hold_pointer", side_effect=error):
+            with self.assertRaisesRegex(PermissionError, "acquire the pointer"):
+                exercise(self.previous_zip, self.previous, self.candidate_zip, self.candidate)
+
     @unittest.skipUnless(os.name == "nt", "The real Windows file-sharing exercise needs Windows x64 NTFS.")
     def test_native_file_sharing_blocks_failed_switch_and_preserves_project(self):
         result = exercise(self.previous_zip, self.previous, self.candidate_zip, self.candidate)
