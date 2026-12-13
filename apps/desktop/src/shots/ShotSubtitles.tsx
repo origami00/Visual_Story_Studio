@@ -104,7 +104,8 @@ export function ShotSubtitles({projectId,workId,shotRevision,onClose,onReload,on
       <summary>文本转换与格式限制</summary>
       <ul>
         <li>CRLF 和 CR 换行转换为 LF，制表符替换为四个空格，移除空白行。</li>
-        <li>若出现其他控制字符、Unicode 行或段落分隔符、部分双向文字控制符、U+FEFF 或 ASS 标记，需先修正对白。</li>
+        <li>除 CR、LF 和制表符外，控制字符以及 U+2028–U+202E、U+2066–U+2069、U+FEFF 会阻止导出。</li>
+        <li>对白含有 <code>{String.raw`{\、\N、\n、\h`}</code> 时需先修正，播放器可能将它们识别为 ASS 标记。</li>
         {format==='srt'
           ?<li>SRT 文件采用两位小时。遇到尖括号，或 & 后面直接接 ASCII 字母、数字、# 时，需改用 WebVTT 或修正对白。</li>
           :<li>WebVTT 将 <code>{'&、<、>'}</code> 编码为字符实体，在播放器中显示原字符。</li>}
