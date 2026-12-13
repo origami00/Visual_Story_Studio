@@ -330,6 +330,24 @@ export function useWriter() {
       return true
     }, after)
   }
+  function openAuxiliary(action:()=>Promise<void>) {
+    return run('正在保存并打开辅助窗口', async () => {
+      if (!session.current || !await flush(true)) return false
+      await action()
+      return true
+    })
+  }
+  function selectWorkspaceTarget(projectId:string, workId:string, chapterId:string, after:()=>void) {
+    return run('正在定位辅助窗口中的章节', async () => {
+      const current = session.current
+      if (current?.project.id !== projectId || !await flush(true)) return false
+      const next = current.project.works.find(item=>item.id===workId)
+      if (!next?.chapters.some(item=>item.id===chapterId && !item.archived))
+        throw new Error('辅助窗口中的章节已不可用。')
+      if (current.work?.id!==workId || current.chapterId!==chapterId) choose(current.project,next,chapterId)
+      return true
+    }, after)
+  }
   function openPlanning(after:()=>void) {
     return run('正在保存正文并打开故事规划', async () => {
       if (!session.current?.work || !await flush(true)) return false
@@ -605,7 +623,7 @@ export function useWriter() {
 
   return {
     storyTool, enterStory, closeStory,
-    enterOverview, prepareBackups, closeBackups, backups, applyUpgrade, dismissUpgrade, upgrade, reloadProject,
+    enterOverview, openAuxiliary, selectWorkspaceTarget, prepareBackups, closeBackups, backups, applyUpgrade, dismissUpgrade, upgrade, reloadProject,
     prepareExport, finishExport, exporting,
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit,
     checkpoint, historyRefresh, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
