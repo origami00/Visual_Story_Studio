@@ -1,4 +1,4 @@
-use super::{Edge, Key, Kind, query};
+use super::{Edge, Key, Kind, Record, primary, query};
 use Kind::{AssetVersion, BoardCard, Character, LoreEntity, MapMarker, StoryEvent, StoryNode};
 use rusqlite::Connection;
 
@@ -81,19 +81,21 @@ pub(super) fn read(
     db: &Connection,
     project: &str,
     key: &Key,
+    source: &Record,
     edges: &mut Vec<Edge>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     if key.occurrence.is_some()
         || !matches!(
             key.kind,
             MapMarker | AssetVersion | BoardCard | StoryNode | StoryEvent | Character | LoreEntity
         )
     {
-        return Ok(());
+        return Ok(false);
     }
-    let (asset, marker) = crate::project_search::media::registrations(db)?;
-    if !asset {
-        return Ok(());
+    let caps = crate::project_search::media::registrations(db)?;
+    let marker = caps.marker;
+    if !caps.asset {
+        return Ok(false);
     }
     for link in LINKS {
         if link.owner == MapMarker && !marker {
@@ -145,5 +147,30 @@ pub(super) fn read(
         )?,
         _ => {}
     }
-    Ok(())
+    if key.kind == BoardCard {
+        query(
+            db,
+            project,
+            &key.id,
+            "SELECT c.id,c.node_id,b.title,NULL FROM board_items c JOIN visual_boards b ON b.id=c.board_id AND b.project_id=c.project_id WHERE c.id=?2 AND c.project_id=?1 AND c.deleted_at IS NULL AND b.status='active' AND c.node_id IS NOT NULL",
+            StoryNode,
+            "卡片固定故事节点",
+            edges,
+        )?;
+    }
+    if matches!(key.kind, AssetVersion | StoryNode) {
+        return primary::read(
+            db,
+            project,
+            key,
+            source,
+            if key.kind == AssetVersion {
+                caps.indexed_asset
+            } else {
+                caps.indexed_node
+            },
+            edges,
+        );
+    }
+    Ok(false)
 }

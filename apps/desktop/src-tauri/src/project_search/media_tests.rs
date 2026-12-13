@@ -110,3 +110,91 @@ fn fixed_media_and_visible_markers_recheck_real_sources_and_work_scope() {
     .unwrap();
     assert!(f.search("校尺近景", vec![Kind::BoardCard]).hits.is_empty());
 }
+
+#[test]
+fn primary_pins_use_indexed_reverse_lookups_and_bounded_legacy_reads() {
+    let f = Fixture::new();
+    let pic = crate::maps::tests::asset(&f.db, &f.project, None);
+    let board = id();
+    let node = id();
+    let template = id();
+    let level = id();
+    let sought = id();
+    f.db.execute("INSERT INTO structure_templates(id,project_id,name,created_at,updated_at) VALUES(?1,?2,'合成模板',0,0)",params![template,f.project]).unwrap();
+    f.db.execute("INSERT INTO structure_levels(id,template_id,level_index,level_name,created_at,updated_at) VALUES(?1,?2,0,'场',0,0)",params![level,template]).unwrap();
+    f.db.execute("INSERT INTO story_nodes(id,work_id,template_id,level_id,title,created_at,updated_at) VALUES(?1,?2,?3,?4,'潮尺近景',0,0)",params![node,f.work.id,template,level]).unwrap();
+    f.db.execute("INSERT INTO visual_boards(id,project_id,work_id,title,board_type,settings_json,created_at,updated_at) VALUES(?1,?2,?3,'测尺板','storyboard','{}',0,0)",params![board,f.project,f.work.id]).unwrap();
+    let tx = f.db.unchecked_transaction().unwrap();
+    for n in 0..257 {
+        let linked = n == 256;
+        let card = if linked { sought.clone() } else { id() };
+        tx.execute("INSERT INTO board_items(id,project_id,board_id,work_id,node_id,asset_id,asset_version_id,x,y,width,height,z_index,display_json,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,0,0,200,110,?8,'{\"title\":\"镜次\",\"description\":\"\"}',0,0)",params![card,f.project,board,f.work.id,linked.then_some(&node),linked.then_some(&pic.asset_id),linked.then_some(&pic.asset_version_id),n]).unwrap();
+    }
+    tx.commit().unwrap();
+    let sources = [
+        (
+            Kind::AssetVersion,
+            &pic.asset_version_id,
+            "idx_board_items_asset_version",
+        ),
+        (Kind::StoryNode, &node, "idx_board_items_story_node"),
+    ];
+    let read = |kind, lookup: &str| {
+        references::read(
+            &f.db,
+            &f.project,
+            &Key {
+                kind,
+                id: lookup.into(),
+                occurrence: None,
+            },
+        )
+        .unwrap()
+    };
+    // Only this disposable database is modified. All business records remain.
+    f.db.execute_batch("DROP INDEX IF EXISTS idx_board_items_asset_version; DROP INDEX IF EXISTS idx_board_items_story_node").unwrap();
+    let mut legacy = f.query("地图图片", vec![Kind::AssetVersion]);
+    legacy.filter_work_id = Some(f.work.id.clone());
+    let legacy = capture(&f.db, legacy, &AtomicBool::new(false)).unwrap();
+    assert!(legacy.limited && legacy.hits.is_empty());
+    for (kind, lookup, _) in sources {
+        let (edges, partial) = read(kind, lookup);
+        assert!(partial);
+        assert!(!edges.iter().any(|r| r.target.id == sought));
+    }
+    f.db.execute_batch("CREATE INDEX idx_board_items_asset_version ON board_items(asset_version_id,project_id,asset_id,id) WHERE deleted_at IS NULL AND asset_version_id IS NOT NULL;
+        CREATE INDEX idx_board_items_story_node ON board_items(node_id,work_id,project_id,id) WHERE deleted_at IS NULL AND node_id IS NOT NULL;").unwrap();
+    for (kind, lookup, index) in sources {
+        let plan = format!(
+            "EXPLAIN QUERY PLAN {}",
+            references::primary::indexed_sql(kind)
+        );
+        let mut statement = f.db.prepare(&plan).unwrap();
+        let plans = statement
+            .query_map(params![f.project, lookup], |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(
+            plans
+                .iter()
+                .any(|p| p.contains(&format!("SEARCH c USING INDEX {index}"))),
+            "{plans:?}"
+        );
+        let (edges, partial) = read(kind, lookup);
+        assert!(!partial);
+        assert!(edges.iter().any(|r| r.target.id == sought));
+    }
+    let (pins, _) = read(Kind::BoardCard, &sought);
+    assert!(pins.iter().any(|r| r.target.id == pic.asset_version_id));
+    assert!(pins.iter().any(|r| r.target.id == node));
+    let mut query = f.query("地图图片", vec![Kind::AssetVersion]);
+    query.filter_work_id = Some(f.work.id.clone());
+    assert!(
+        capture(&f.db, query, &AtomicBool::new(false))
+            .unwrap()
+            .hits
+            .iter()
+            .any(|h| h.target.id == pic.asset_version_id)
+    );
+}

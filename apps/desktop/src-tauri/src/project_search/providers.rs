@@ -264,12 +264,12 @@ pub(super) fn catalog(db: &Connection, scope: &Scope) -> Result<Catalog, String>
 
 pub(super) fn available_specs(db: &Connection) -> Result<Vec<&'static Spec>, String> {
     let mut result = specs(comments(db)?).iter().collect::<Vec<_>>();
-    let (asset, marker) = media::registrations(db)?;
-    result.extend(media::specs().iter().filter(|s| {
+    let caps = media::registrations(db)?;
+    result.extend(media::specs(caps.indexed_asset).iter().filter(|s| {
         if s.kind == Kind::MapMarker {
-            marker
+            caps.marker
         } else {
-            asset
+            caps.asset
         }
     }));
     Ok(result)

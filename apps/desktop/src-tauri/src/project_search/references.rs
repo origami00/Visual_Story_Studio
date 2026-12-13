@@ -2,6 +2,7 @@
 //! is loaded through the same active-target reader before it can be followed.
 use super::*;
 mod media;
+pub(super) mod primary;
 mod time;
 mod works;
 use rusqlite::{Connection, params};
@@ -75,7 +76,7 @@ pub(super) fn read_budget(
         return Ok((Vec::new(), true));
     }
     let first_media = edges.len();
-    media::read(db, project, key, &mut edges)?;
+    let primary_limited = media::read(db, project, key, &source, &mut edges)?;
     *bytes += edges[first_media..]
         .iter()
         .map(|e| e.context.len() + e.id.len() + e.key.id.len())
@@ -429,7 +430,7 @@ pub(super) fn read_budget(
     }
     let mut seen = HashSet::new();
     let mut result = vec![];
-    let mut limited = edges.len() >= 101;
+    let mut limited = primary_limited || edges.len() >= 101;
     *bytes += source.fields.values().map(String::len).sum::<usize>();
     let started = Instant::now();
     for edge in edges {

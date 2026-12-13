@@ -1,3 +1,4 @@
+import {Fragment} from 'react'
 import type {SearchNavigationTarget as Target} from './navigation'
 
 export function mediaTitle(target:Target,title:string){
@@ -10,6 +11,6 @@ export function MediaIdentity({target}:{target:Target}){
     target.kind==='boardCard'?[['故事板',c.boardId],['卡片',target.id],['故事板版本',String(target.revision)]]:
     [['素材',c.assetId],['固定版本',target.id],['版本号',String(target.revision)]]
   return <details className="search-work-relation"><summary>查看媒体定位标识</summary><dl>
-    {rows.map(([label,id])=>id&&<div key={label} style={{display:'contents'}}><dt>{label}</dt><dd>{id}</dd></div>)}
+    {rows.map(([label,id])=>id&&<Fragment key={label}><dt>{label}</dt><dd>{id}</dd></Fragment>)}
   </dl></details>
 }

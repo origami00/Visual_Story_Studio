@@ -33,11 +33,11 @@ await runStudio(async({page,open,request})=>{
   const map=await mapEdit({kind:'createMap',fields:{name:'北湾底图',description:'',worldId:null,loreEntityId:null},image:latest})
   const layer=maps.layers.find(l=>l.mapId===map)
   const marker=await mapEdit({kind:'saveMarker',mapId:map,markerId:null,fields:{name:'双桩浮标',note:'🌊 碑旁蓝点',geometryKind:'point',vertices:[[.4,.6]],layerId:layer.id,loreEntityId:null}})
-  const markerLink=await mapEdit({kind:'linkMarker',mapId:map,markerId:marker,target:{targetType:'storyEvent',targetId:eventId,targetRevision:1,usageRole:'采样点'}})
+  await mapEdit({kind:'linkMarker',mapId:map,markerId:marker,target:{targetType:'storyEvent',targetId:eventId,targetRevision:1,usageRole:'采样点'}})
   const board=id(),card=id()
   const boards=await run('read_visual_boards',{projectId,workId})
   await run('save_visual_board',{request:{...scope,workId,expectedRevision:boards.revision,commandId:id(),board:{id:board,title:'北湾取景',workId,boardType:'storyboard',view:{x:0,y:0,zoom:100},connections:[],
-    cards:[{id:card,x:40,y:40,width:196,height:132,nodeId:null,assetId:null,versionId:null,display:{kind:'shot',title:'手写尺面',description:'🌊 近景辨字'}}]}}})
+    cards:[{id:card,x:40,y:40,width:196,height:132,nodeId:null,assetId:latest.assetId,versionId:latest.assetVersionId,display:{kind:'shot',title:'手写尺面',description:'🌊 近景辨字'}}]}}})
   async function storyLink(targetType,targetId,query,usageRole){
     const found=await run('asset_link_targets',{request:{...scope,targetType,query}})
     const target=found.items.find(t=>t.id===targetId)
@@ -80,6 +80,11 @@ await runStudio(async({page,open,request})=>{
   await page.waitForFunction(()=>window.getSelection()?.toString()==='碑旁蓝点')
   assert.equal(await page.locator('[data-entity-kind="mapMarker"]').getAttribute('data-entity-id'),marker)
   await button('返回写作').click()
+  await search('北湾采样图','assetVersion')
+  await choose('北湾采样图 · v2')
+  await detail.getByRole('button',{name:'使用此主图的故事板卡片 · 手写尺面',exact:true}).click()
+  await page.locator('[data-entity-kind="boardCard"][data-entity-id="'+card+'"][data-search-located="true"]').waitFor()
+  await button('关闭视觉故事板').click()
   await search('近景辨字','boardCard')
   await choose('手写尺面')
   await button('打开准确命中').click()
@@ -100,5 +105,5 @@ await runStudio(async({page,open,request})=>{
   await button('打开关系目标').click()
   await panel.getByRole('alert').waitFor()
   assert.equal(await page.locator('.asset-inspector').count(),0)
-  assert.ok(markerLink)
+
 },{expectedError:(cmd,error)=>cmd==='project_search_resolve'&&error==='SEARCH_STALE',timeoutMs:20000})

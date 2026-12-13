@@ -146,7 +146,7 @@ pub(crate) fn capture(
     let mut bytes = 0;
     let mut hits = vec![];
     let mut skipped = 0;
-    let mut limited = false;
+    let mut limited = media::limited_work_sample(&tx, &query)?;
     let mut specs = providers::available_specs(&tx)?;
     if query.mode == Mode::Semantic {
         specs.sort_by_key(|spec| semantic::priority(spec.kind));
