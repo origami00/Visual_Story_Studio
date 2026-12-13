@@ -1,0 +1,7 @@
+import { useLayoutEffect,useRef } from 'react'
+import { ProjectSearch,type ProjectSearchProps } from './ProjectSearch'
+export function StudioSearchDialog(props:ProjectSearchProps){
+ const ref=useRef<HTMLDialogElement>(null)
+ useLayoutEffect(()=>{const dialog=ref.current!;dialog.showModal();return()=>dialog.close()},[])
+ return <dialog ref={ref} className="studio-search-dialog" aria-label={props.mode==='semantic'?'跨作品与世界关系检索':'项目搜索与引用'} onCancel={event=>{event.preventDefault();props.onClose()}}><ProjectSearch {...props}/></dialog>
+}

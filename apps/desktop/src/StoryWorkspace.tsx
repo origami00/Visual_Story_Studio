@@ -4,6 +4,7 @@ import type { StoryInitialLocation,StoryNavigationConfirm } from './storyLocatio
 import type { DiagnosticLocation } from './narrativeDiagnostics/types'
 import type { UsageTarget } from './worldbook/types'
 import { Icon } from './Icons'
+import type { StoryInitialData } from './search/prepareLocation'
 import './storyWorkspace.css'
 
 const Diagnostics=lazy(()=>import('./narrativeDiagnostics/NarrativeDiagnosticsWorkspace').then(m=>({default:m.NarrativeDiagnosticsWorkspace})))
@@ -33,6 +34,8 @@ interface Props {
   onClose: () => void
   initialLocation?:StoryInitialLocation
   initialWorkId?:string
+  initialCastWorkId?:string
+  initialData?:StoryInitialData
   onNavigate: (work:Work, nodeId?:string,location?:StoryInitialLocation,confirm?:StoryNavigationConfirm) => void|Promise<void>
   notice: string
 }
@@ -52,10 +55,14 @@ class PanelBoundary extends Component<{children: ReactNode; close: () => void}> 
 
 type StoryPage = {tool:StoryTool;id?:string;cardId?:string;traceEventId?:string;location?:StoryInitialLocation}
 
-export function StoryWorkspace({tool:initial, project, work:activeWork, onClose, onNavigate, notice,initialLocation,initialWorkId}: Props) {
-  const work=initialWorkId&&initialWorkId!==activeWork.id?project.works.find(w=>w.id===initialWorkId)??activeWork:activeWork
-  const missingWork=!!initialWorkId&&!project.works.some(w=>w.id===initialWorkId)
+export function StoryWorkspace({tool:initial, project, work:activeWork, onClose, onNavigate, notice,initialLocation,initialWorkId,initialCastWorkId,initialData}: Props) {
+  const documentHint=initialLocation?.documentId
+  const hinted=documentHint?project.works.find(w=>w.documentId===documentHint&&(!initialWorkId||w.id===initialWorkId)):undefined
+  const work=documentHint?(hinted??activeWork):initialWorkId&&initialWorkId!==activeWork.id?project.works.find(w=>w.id===initialWorkId)??activeWork:activeWork
+  const missingWork=documentHint?!hinted:!!initialWorkId&&!project.works.some(w=>w.id===initialWorkId)
   const [{tool,id,cardId,traceEventId,location},setPage] = useState<StoryPage>({tool:initial,id:initialLocation?.id,location:initialLocation})
+  const locationKind=location?.kind
+  const seedData=tool===initial&&id===initialLocation?.id?initialData:undefined
   const ref = useRef<HTMLDialogElement>(null)
   const [opened,setOpened]=useState(false)
   const dirty = useRef(false)
@@ -149,13 +156,13 @@ export function StoryWorkspace({tool:initial, project, work:activeWork, onClose,
         {missingWork?<p className="story-panel-message" role="alert">关联作品已不可用，请返回写作区核对。</p>:<>
         {tool==='diagnostics'&&<Diagnostics {...shared} workId={work.id} onLocate={locateDiagnostic}/>}
         {tool==='cast' && <Cast key={id} projectId={project.id} documentId={work.documentId}
-          initialCharacterId={id} onProtectedChange={changed} onContextTarget={source=>{
+          initialCharacterId={id} initialWorkId={initialCastWorkId} initialData={seedData?.cast} onProtectedChange={changed} onContextTarget={source=>{
             if(source.kind==='event')navigate('events',source.id)
             else if(source.kind==='state')navigate('arcs',source.personId,source.id)
             else jump({projectId:project.id,type:'storyNode',id:source.id,workId:source.workId,worldId:null,name:''})
           }} onInspectLore={key=>navigate('lore',key)}/>}
         {tool==='lore' && <Lore key={id} projectId={project.id} documentId={work.documentId}
-          initialEntityId={id} initialEventTraceId={traceEventId} onProtectedChange={changed} canJump={canJump} onJump={jump}/>}
+          initialEntityId={locationKind==='world'||locationKind==='settingRule'?undefined:id} initialWorldId={locationKind==='world'?id:undefined} initialRuleId={locationKind==='settingRule'?id:undefined} initialEventTraceId={traceEventId} initialData={seedData?.lore} onProtectedChange={changed} canJump={canJump} onJump={jump}/>}
         {tool==='boards' && <Boards {...shared} workId={work.id}
           onOpenShots={(board,card)=>navigate('shots',board,card)}/>}
         {tool==='shots' && <Shots {...shared} workId={work.id} initialBoardId={id} initialCardId={cardId}/>}
@@ -165,9 +172,9 @@ export function StoryWorkspace({tool:initial, project, work:activeWork, onClose,
         {tool==='arcs' && <Arcs key={JSON.stringify(location)} {...shared} workId={work.id} workTitle={work.title} initialCharacterId={location?.characterId??(location?undefined:id)} initialStateId={cardId} initialArcId={location?.kind==='characterArc'?location.id:undefined} initialChangeId={location?.kind==='stateChange'?location.id:undefined}/>}
         {tool==='curves' && <Curves key={JSON.stringify(location)} {...shared} workId={work.id} initialSeriesId={location?.seriesId??(location?.kind==='curveSeries'?location.id:undefined)} initialPointId={location?.kind==='curvePoint'?location.id:undefined} initialNodeId={location?.nodeId}
           onOpenNode={node=>{if(!dirty.current && !composing.current) onNavigate(work,node)}}/>}
-        {tool==='timelines' && <Timelines {...shared} onOpenEvent={id=>navigate('events',id)}
+        {tool==='timelines' && <Timelines {...shared} initialTimelineId={id} initialData={seedData?.timelines} onOpenEvent={id=>navigate('events',id)}
           onOpenNode={(workId,id)=>jump({projectId:project.id,type:'storyNode',id,workId,worldId:null,name:''})}/>}
-        {tool==='events' && <Events {...shared} initialEventId={location?.eventId??id} initialUsageId={['eventPresentation','incitingIncident'].includes(location?.kind??'')?location?.id:undefined} initialUsageKind={location?.kind==='eventPresentation'||location?.kind==='incitingIncident'?location.kind:undefined} works={project.works} onTrace={event=>route({tool:'lore',traceEventId:event})}/>}
+        {tool==='events' && <Events {...shared} initialData={seedData?.events} initialEventId={location?.eventId??id} initialUsageId={['eventPresentation','incitingIncident'].includes(location?.kind??'')?location?.id:undefined} initialUsageKind={location?.kind==='eventPresentation'||location?.kind==='incitingIncident'?location.kind:undefined} works={project.works} onTrace={event=>route({tool:'lore',traceEventId:event})}/>}
         </>}
       </Suspense>
     </PanelBoundary>}

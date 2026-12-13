@@ -22,15 +22,15 @@ type Props = {
 }
 
 function Details({ entity }: { entity: LoreEntity }) {
-  return <article className="wb-scroll wb-page wb-details">
+  return <article className="wb-scroll wb-page wb-details" data-entity-kind="loreEntity" data-entity-id={entity.id}>
     <h3>设定描述</h3>
-    <p>{entity.description || '暂无描述'}</p>
+    <p data-search-field="description">{entity.description || '暂无描述'}</p>
     <h3>属性</h3>
-    {entity.attributes.length ? <dl>{entity.attributes.map(attribute =>
-      <div key={attribute.name}><dt>{attribute.name}</dt><dd>{attribute.value || '—'}</dd></div>)}</dl>
+    {entity.attributes.length ? <dl>{entity.attributes.map((attribute,i) =>
+      <div key={attribute.name}><dt data-search-field={'attributes/'+i+'/name'}>{attribute.name}</dt><dd data-search-field={'attributes/'+i+'/value'}>{attribute.value || '—'}</dd></div>)}</dl>
       : <small>未填写属性</small>}
     <h3>来源</h3>
-    {entity.sources.length ? <ol>{entity.sources.map(source => <li key={source}>{source}</li>)}</ol>
+    {entity.sources.length ? <ol>{entity.sources.map((source,i) => <li data-search-field={'sources/'+i} key={source}>{source}</li>)}</ol>
       : <small>暂无来源记录</small>}
   </article>
 }
@@ -49,7 +49,7 @@ export function Library({ data, guarded, disabled, readOnly, onDirtyChange, onSu
   const works = useMemo(() => data.targets.filter(t => t.type === 'work'), [data])
   const categories = useMemo(() => Array.from(new Set(data.entities.map(item => item.entityType))), [data])
   const visible = useMemo(() => searchLore(data, filter), [data, filter])
-  const item = visible.find(entry => entry.id === selected) ?? visible[0]
+  const item = visible.find(entry => entry.id === selected) ?? (initialId&&selected===initialId?undefined:visible[0])
 
   function begin(original?: LoreEntity, source?: LoreFields) {
     if (guarded || readOnly || original?.archived) return
@@ -140,8 +140,8 @@ export function Library({ data, guarded, disabled, readOnly, onDirtyChange, onSu
           onChange={fields => { setDraft({ ...draft, fields }); setProblem('') }}
           onSubmit={propose} onCancel={() => { setDraft(undefined); onDirtyChange(false) }}/>
       </> : !item ? <p className="wb-empty">{data.entities.length ? '没有符合筛选条件的设定。' : '暂无正式设定。'}</p> : <>
-        <div className="wb-heading">
-          <div><small>{worldLabel(data, item.worldId)} · {item.entityType}</small><h2>{item.name}</h2></div>
+        <div className="wb-heading" data-entity-kind="loreEntity" data-entity-id={item?.id}>
+          <div><small>{worldLabel(data,item.worldId)} · <span data-search-field="category">{item.entityType}</span></small><h2 data-search-field="title">{item.name}</h2></div>
           <span className="wb-confirmed"><Icon name="checkCircle" size={14}/>{item.archived ? '已归档' : '已确认'} · 版本 {item.revision}</span>
           {onTrace && <button type="button" disabled={guarded} onClick={()=>onTrace(item.id)}>追溯此设定</button>}
           {!readOnly && !item.archived && <button type="button" disabled={guarded} onClick={() => begin(item)}>

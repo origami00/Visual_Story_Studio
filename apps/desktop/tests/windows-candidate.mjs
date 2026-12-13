@@ -61,9 +61,14 @@ console.log('Development EXE SHA-256',result.exeSha256)
 run('node',['tests/cli-process.mjs',exe,result.exeSha256])
 run('cargo',['test','--manifest-path','../../crates/migration-runner/Cargo.toml','--locked','--target',
   target,'--features','desktop-development-story','desktop_development::'])
+// Studio's pipe fixture uses the toolchain default target, not the explicit
+// EXE target directory above. Prewarm that exact invocation before its ready timer.
+run('cargo',['test',...manifest,'--locked','--no-run','-j','2'])
 run('node',['tests/studio-sqlite.mjs'])
 run('node',['tests/studio-structure.mjs'])
 run('node',['tests/studio-worlds.mjs'])
+run('node',['tests/studio-search.mjs'])
+run('node',['tests/studio-search-node.mjs'])
 run('node',['tests/character-context.mjs'])
 run('node',['tests/narrative-diagnostics-studio.mjs'])
 run('node',['tests/narrative-diagnostics-documents.mjs'])

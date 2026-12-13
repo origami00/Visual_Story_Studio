@@ -24,6 +24,7 @@ mod interchange;
 mod maps;
 mod narrative_diagnostics;
 mod presentations;
+mod project_search;
 pub(crate) mod replace;
 mod shots;
 pub(crate) mod structure;

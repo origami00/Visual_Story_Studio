@@ -58,10 +58,36 @@ pub(crate) fn invoke(
     cmd: &str,
     args: &Value,
 ) -> Result<Value, String> {
+    invoke_with_search(
+        root,
+        picker,
+        db,
+        &crate::project_search::runtime::SearchState::default(),
+        (project, actor),
+        cmd,
+        args,
+    )
+}
+
+fn invoke_with_search(
+    root: &Path,
+    picker: &mut crate::asset_library::fixture::Picker,
+    db: &mut Connection,
+    search: &crate::project_search::runtime::SearchState,
+    identity: (&str, &str),
+    cmd: &str,
+    args: &Value,
+) -> Result<Value, String> {
     use crate::asset_library::{self, fixture};
+    let (project, actor) = identity;
     let summary = json!({"id":project,"title":"合成事件项目","path":"Synthetic"});
     let request = &args["request"];
     let scope = match cmd {
+        "project_search_catalog" => &args["scope"]["projectId"],
+        "project_search"
+        | "project_search_page"
+        | "project_search_resolve"
+        | "project_search_follow" => &request["projectId"],
         "list_projects" => return Ok(json!([summary])),
         "open_recent" => &args["id"],
         "release_asset_file" => {
@@ -126,6 +152,234 @@ pub(crate) fn invoke(
     macro_rules! decode {
         () => {
             &serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?
+        };
+    }
+    if cmd == "test_search_script_status" {
+        let document = args["documentId"].as_str().ok_or("COMMAND_INVALID")?;
+        let (variant,node):(String,String)=db.query_row("SELECT l.content_variant_id,l.node_id FROM document_node_links l JOIN documents d ON d.id=l.document_id JOIN works w ON w.id=d.work_id WHERE d.id=?1 AND w.project_id=?2 AND d.document_type='screenplay' AND json_extract(d.settings_json,'$.vss_node_screenplay')=1",rusqlite::params![document,project],|row|Ok((row.get(0)?,row.get(1)?))).map_err(|_|"TARGET_NOT_FOUND")?;
+        let status = if args["archived"] == true {
+            "archived"
+        } else {
+            "draft"
+        };
+        let tx = db.transaction().unwrap();
+        tx.execute(
+            "UPDATE documents SET status=?1,revision=revision+1 WHERE id=?2",
+            rusqlite::params![status, document],
+        )
+        .unwrap();
+        tx.execute(
+            "UPDATE content_variants SET status=?1,revision=revision+1 WHERE id=?2",
+            rusqlite::params![status, variant],
+        )
+        .unwrap();
+        tx.execute(
+            "UPDATE story_nodes SET revision=revision+1 WHERE id=?1",
+            [node],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        return Ok(Value::Null);
+    }
+    if cmd == "test_search_second_document" {
+        let work_id = args["workId"].as_str().ok_or("COMMAND_INVALID")?;
+        if !manuscripts::list(db, project)?
+            .0
+            .iter()
+            .any(|work| work.id == work_id)
+        {
+            return Err("TARGET_NOT_FOUND".into());
+        }
+        let document = ids::new_id()?;
+        let block = ids::new_id()?;
+        let item = ids::new_id()?;
+        let tx = db.transaction().unwrap();
+        tx.execute("INSERT INTO documents(id,work_id,title,created_at,updated_at) VALUES(?1,?2,'检索副稿',1,1)",rusqlite::params![document,work_id]).unwrap();
+        tx.execute("INSERT INTO content_blocks(id,origin_document_id,owner_document_id,block_type,content_json,created_at,updated_at) VALUES(?1,?2,?2,'vss.plain_text.v1',?3,1,1)",rusqlite::params![block,document,json!({"text":"🌊副稿\r\n副稿精确定位灯塔。"}).to_string()]).unwrap();
+        tx.execute("INSERT INTO document_items(id,document_id,item_type,standalone_content_block_id,created_at,updated_at) VALUES(?1,?2,'standalone_content',?3,1,1)",rusqlite::params![item,document,block]).unwrap();
+        tx.commit().unwrap();
+        return Ok(json!({"documentId":document,"chapterId":item}));
+    }
+    if cmd == "test_search_seed" {
+        let source = manuscripts::list(db, project)?
+            .0
+            .into_iter()
+            .next()
+            .ok_or("TARGET_NOT_FOUND")?;
+        let work = save::create_work(db, project, actor, "检索目标作品", &ids::new_id()?)?;
+        save::save(
+            db,
+            project,
+            actor,
+            save::Edit {
+                document: &work.document_id,
+                chapter: Some(&work.chapters[0].id),
+                expected: work.revision,
+                text: "🌊甲\r\n这里是合成检索灯塔。\n第二行仍在。",
+                command: &ids::new_id()?,
+            },
+        )?;
+        let current = manuscripts::get(db, project, &work.document_id)?;
+        crate::chapters::edit(
+            db,
+            project,
+            actor,
+            crate::chapters::Request {
+                document: &work.document_id,
+                expected: current.revision,
+                id: &current.chapters[0].id,
+                action: &crate::chapters::ChapterAction::Create {
+                    title: "可见备用章".into(),
+                },
+                command: &ids::new_id()?,
+            },
+        )?;
+        let a = ids::new_id()?;
+        let character = ids::new_id()?;
+        let world = ids::new_id()?;
+        let other_world = ids::new_id()?;
+        let lore = ids::new_id()?;
+        let other_lore = ids::new_id()?;
+        let event = ids::new_id()?;
+        let timeline = ids::new_id()?;
+        let rule = ids::new_id()?;
+        for id in [&a, &character] {
+            db.execute("INSERT INTO characters(id,project_id,name,description,character_type,metadata_json,created_at,updated_at) VALUES(?1,?2,'同名旅人',?3,'人物','{\"aliases\":[\"检索别名\"],\"profile\":{\"goal\":\"档案目标\"}}',0,0)",rusqlite::params![id,project,if id==&character{"记号🌊\r\n人物精确定位片段。"}else{"不是此处的档案。"}]).unwrap();
+        }
+        db.execute("INSERT INTO character_work_links(id,project_id,character_id,work_id,usage_role,role_description,created_at,updated_at) VALUES(?1,?2,?3,?4,'访客','在目标作品中出现',0,0)",rusqlite::params![ids::new_id()?,project,character,work.id]).unwrap();
+        for (id, name) in [(&world, "检索原世界"), (&other_world, "检索平行世界")] {
+            db.execute("INSERT INTO worlds(id,project_id,name,world_type,description,created_at,updated_at) VALUES(?1,?2,?3,'parallel','世界精确定位片段',0,0)",rusqlite::params![id,project,name]).unwrap();
+        }
+        for (id, world_id, name) in [
+            (&lore, &world, "检索设定源"),
+            (&other_lore, &other_world, "检索设定终点"),
+        ] {
+            db.execute("INSERT INTO lore_entities(id,project_id,world_id,entity_type,name,description,metadata_json,created_at,updated_at) VALUES(?1,?2,?3,'地点',?4,'设定精确定位片段','{\"attributes\":[{\"name\":\"方向\",\"value\":\"属性定位片段\"}],\"sources\":[\"来源定位片段\"]}',0,0)",rusqlite::params![id,project,world_id,name]).unwrap();
+        }
+        db.execute("INSERT INTO lore_relations(id,project_id,source_entity_id,target_entity_id,relation_type,description,created_at,updated_at) VALUES(?1,?2,?3,?4,'对应地点','有记录的跨世界对应',0,0)",rusqlite::params![ids::new_id()?,project,lore,other_lore]).unwrap();
+        db.execute("INSERT INTO story_events(id,project_id,title,description,event_category,importance,narrative_functions_json,created_at,updated_at) VALUES(?1,?2,'检索事件','事件精确定位片段','来信',3,'[]',0,0)",rusqlite::params![event,project]).unwrap();
+        db.execute("INSERT INTO timelines(id,project_id,world_id,name,time_model,description,created_at,updated_at) VALUES(?1,?2,?3,'检索时间线','linear','时间线精确定位片段',0,0)",rusqlite::params![timeline,project,world]).unwrap();
+        db.execute("INSERT INTO setting_rules(id,project_id,rule_scope,rule_set_id,name,description,inheritance_mode,created_at,updated_at) VALUES(?1,?2,'project','检索规则组','检索规则','规则精确定位片段','inherit',0,0)",rusqlite::params![rule,project]).unwrap();
+        return Ok(
+            json!({"sourceDocumentId":source.document_id,"targetWorkId":work.id,"targetDocumentId":work.document_id,"targetChapterId":work.chapters[0].id,"characterId":character,"worldId":world,"otherWorldId":other_world,"loreId":lore,"eventId":event,"timelineId":timeline,"ruleId":rule}),
+        );
+    }
+    if cmd == "test_search_fault" {
+        if args["enabled"] == true {
+            db.execute_batch("CREATE TEMP TRIGGER search_fail_update BEFORE UPDATE OF content_json ON content_blocks BEGIN SELECT RAISE(ABORT,'synthetic save failure');END;CREATE TEMP TRIGGER search_fail_insert BEFORE INSERT ON content_blocks BEGIN SELECT RAISE(ABORT,'synthetic save failure');END;").unwrap();
+        } else {
+            db.execute_batch("DROP TRIGGER IF EXISTS temp.search_fail_update;DROP TRIGGER IF EXISTS temp.search_fail_insert;").unwrap();
+        }
+        return Ok(Value::Null);
+    }
+    if cmd == "test_search_change" {
+        let work = manuscripts::get(
+            db,
+            project,
+            args["documentId"].as_str().ok_or("COMMAND_INVALID")?,
+        )?;
+        save::save(
+            db,
+            project,
+            actor,
+            save::Edit {
+                document: &work.document_id,
+                chapter: Some(&work.chapters[0].id),
+                expected: work.revision,
+                text: "🌊新的开头。\r\n合成检索灯塔已经变化。",
+                command: &ids::new_id()?,
+            },
+        )?;
+        return Ok(Value::Null);
+    }
+    if cmd == "test_search_hide" {
+        let document = args["documentId"].as_str().ok_or("COMMAND_INVALID")?;
+        let current = manuscripts::get(db, project, document)?;
+        let action = if args["enabled"] == true {
+            crate::chapters::ChapterAction::Archive
+        } else {
+            crate::chapters::ChapterAction::Restore
+        };
+        crate::chapters::edit(
+            db,
+            project,
+            actor,
+            crate::chapters::Request {
+                document,
+                expected: current.revision,
+                id: args["chapterId"].as_str().ok_or("COMMAND_INVALID")?,
+                action: &action,
+                command: &ids::new_id()?,
+            },
+        )?;
+        return Ok(Value::Null);
+    }
+    if cmd == "test_search_archive" {
+        db.execute(
+            "UPDATE works SET archived_at=?1,revision=revision+1 WHERE id=?2 AND project_id=?3",
+            rusqlite::params![
+                ids::now_ms(),
+                args["workId"].as_str().ok_or("COMMAND_INVALID")?,
+                project
+            ],
+        )
+        .unwrap();
+        return Ok(Value::Null);
+    }
+    if cmd.starts_with("project_search") {
+        use crate::project_search::{self as service, *};
+        fn encoded<T: serde::Serialize>(result: Result<T, String>) -> Result<Value, String> {
+            result.map(|data| serde_json::to_value(data).unwrap())
+        }
+        return match cmd {
+            "project_search_catalog" => encoded(service::catalog(
+                db,
+                &serde_json::from_value(args["scope"].clone()).unwrap(),
+            )),
+            "project_search" => {
+                let query: Query = serde_json::from_value(request.clone()).unwrap();
+                let ticket = search.begin(project, &query.request_id)?;
+                let _connection = search.attach(&ticket, db)?;
+                encoded(
+                    service::capture(db, query, &ticket.flag)
+                        .and_then(|data| search.publish(&ticket, data)),
+                )
+            }
+            "project_search_page" => {
+                let data = search.get(project, request["snapshotId"].as_str().unwrap())?;
+                encoded(data.page(request["offset"].as_u64().unwrap() as usize))
+            }
+            "project_search_resolve" => {
+                let data = search.get(project, request["snapshotId"].as_str().unwrap())?;
+                let _reader = search.reader(&data, db)?;
+                encoded(service::resolve(
+                    db,
+                    &data,
+                    request["hitId"].as_str().unwrap(),
+                ))
+            }
+            "project_search_follow" => {
+                let data = search.get(project, request["snapshotId"].as_str().unwrap())?;
+                let _reader = search.reader(&data, db)?;
+                encoded(service::follow(
+                    db,
+                    &data,
+                    request["hitId"].as_str().unwrap(),
+                    request["referenceId"].as_str().unwrap(),
+                ))
+            }
+            "project_search_return" => {
+                let data = search.get(project, args["snapshotId"].as_str().unwrap())?;
+                encoded(service::origin(db, &data))
+            }
+            "project_search_cancel" => {
+                encoded(search.cancel(project, args["requestId"].as_str().unwrap()))
+            }
+            "project_search_release" => {
+                search.release(project, args["snapshotId"].as_str().unwrap())?;
+                Ok(Value::Null)
+            }
+            _ => Err("UNSUPPORTED_TEST_COMMAND".into()),
         };
     }
     match cmd {
@@ -317,6 +571,11 @@ pub(crate) fn invoke(
             db,
             project,
             args["characterId"].as_str().ok_or("COMMAND_INVALID")?
+        )?)),
+        "list_works" => Ok(json!(crate::project::works::test_list(
+            db,
+            project,
+            args["query"].as_str().unwrap_or("")
         )?)),
         "character_directory" => Ok(json!(crate::characters::load(db, project)?)),
         "worldbook_trace" => Ok(json!(crate::worldbook::trace::load(
@@ -606,10 +865,12 @@ pub(crate) fn run_chromium_transport(
     };
     reply(json!({"ready":true,"schema":desktop_development::MAXIMUM_SCHEMA}));
     let mut tools = document_tools::DocumentTools::default();
+    let search = crate::project_search::runtime::SearchState::default();
     for input in io::stdin().lock().lines() {
         let msg: Value = serde_json::from_str(&input.unwrap()).unwrap();
         let cmd = msg["command"].as_str().unwrap();
         if cmd == "open_recent" {
+            search.clear().unwrap();
             picker.release();
             drop(db);
             verify();
@@ -619,12 +880,12 @@ pub(crate) fn run_chromium_transport(
         let operation = tools
             .dispatch(&mut db, &project, &actor, cmd, args)
             .unwrap_or_else(|| {
-                invoke(
+                invoke_with_search(
                     root.path(),
                     &mut picker,
                     &mut db,
-                    &project,
-                    &actor,
+                    &search,
+                    (&project, &actor),
                     cmd,
                     args,
                 )

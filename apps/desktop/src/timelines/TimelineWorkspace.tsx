@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef,useState } from 'react'
 import { Icon } from '../Icons'
 import { eventTitle, timelineName, worldName } from './model'
 import { TemporalProofView } from './TemporalProofView'
@@ -23,26 +23,28 @@ const hints: Record<TimeView,string> = {
 export function TimelineWorkspace(props:TimelineWorkspaceProps) {
   return <Workspace key={JSON.stringify([props.projectId,props.documentId])} {...props}/>
 }
-function Workspace({projectId,documentId,onDirtyChange,onClose,onOpenEvent,onOpenNode}:TimelineWorkspaceProps) {
-  const [graph,setGraph] = useState<TimelineGraph|null>(null)
+function Workspace({projectId,documentId,onDirtyChange,onClose,onOpenEvent,onOpenNode,initialTimelineId,initialData}:TimelineWorkspaceProps) {
+  const [graph,setGraph] = useState<TimelineGraph|null>(initialData??null)
   const [attempt,setAttempt] = useState(0)
-  const [loading,setLoading] = useState(true)
+  const [loading,setLoading] = useState(!initialData)
   const [failed,setFailed] = useState(false)
-  const [worldId,setWorld] = useState('')
-  const [lineId,setLine] = useState('')
+  const [worldId,setWorld] = useState(initialData?.timelines.find(t=>t.id===initialTimelineId)?.worldId??'')
+  const [lineId,setLine] = useState(initialTimelineId??'')
   const [view,setView] = useState<TimeView>('facts')
   const [draft,setDraft] = useState<TimelineEdit|null>(null)
   const [status,setStatus] = useState('')
+  const seeded=useRef(!!initialData)
   useEffect(() => {
+    if(seeded.current){seeded.current=false;return}
     let active = true
     setLoading(true);setFailed(false)
-    readTimelineGraph(projectId).then(value => { if (active) setGraph(value) })
+    readTimelineGraph(projectId).then(value => { if (active) {setGraph(value);if(initialTimelineId){const selected=value.timelines.find(t=>t.id===initialTimelineId);if(selected){setWorld(selected.worldId);setLine(selected.id)}}} })
       .catch(() => { if (active) setFailed(true) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   },[projectId,attempt])
   const world = graph?.worlds.find(w => w.id === worldId) ?? graph?.worlds[0]
   const lines = graph?.timelines.filter(t => t.worldId === world?.id) ?? []
-  const line = lines.find(t => t.id === lineId) ?? lines[0]
+  const line = lines.find(t => t.id === lineId) ?? (initialTimelineId&&lineId===initialTimelineId?undefined:lines[0])
   const ready = !!graph && !failed && !loading
   function locate(id:string,snapshot=graph) {
     const target = snapshot?.timelines.find(t => t.id === id)
@@ -120,13 +122,13 @@ function Workspace({projectId,documentId,onDirtyChange,onClose,onOpenEvent,onOpe
           {lines.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select>}</> :
         <p className="ev-hint">先在世界观中创建世界，即可添加时间线。</p>}
     </aside><div className="ev-detail tl-detail">
-      <div className="tl-title"><div><small>{world ? worldName(graph,world.id) : '项目'}</small><h2>{line?.name ?? '时间网络'}</h2></div>
+      <div className="tl-title" data-entity-kind="timeline" data-entity-id={line?.id}><div><small>{world ? worldName(graph,world.id) : '项目'}</small><h2 data-search-field="title">{line?.name ?? '时间网络'}</h2></div>
         {line && <button type="button" className="ev-text-action" disabled={!ready} onClick={() => edit({kind:'putTimeline',timeline:line})}>
           <Icon name="pen" size={14}/>编辑时间线</button>}</div>
       {line && <div className="tl-metadata"><span>{models[line.timeModel]}</span>
         {line.parentTimelineId && <button type="button" onClick={()=>locate(line.parentTimelineId!)}>母线 · {timelineName(graph,line.parentTimelineId)}</button>}
         {line.branchEventId && <span>分支事件 · {eventTitle(graph,line.branchEventId)}</span>}</div>}
-      {line?.description && <p className="tl-desc">{line.description}</p>}
+      {line?.description && <p className="tl-desc" data-entity-kind="timeline" data-entity-id={line?.id} data-search-field="description">{line.description}</p>}
       <nav className="tl-tabs" aria-label="时空视图">{(Object.keys(views) as TimeView[]).map(v =>
         <button type="button" key={v} aria-pressed={v === view} onClick={() => setView(v)}>{views[v]}</button>)}</nav>
       <section className="tl-content" aria-label={views[view]}><div className="ev-heading">

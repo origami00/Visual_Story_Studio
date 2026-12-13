@@ -104,6 +104,8 @@ export interface TimelineRequest {
   action: TimelineAction
 }
 export interface TimelineWorkspaceProps {
+  initialTimelineId?:string
+  initialData?:TimelineGraph
   projectId: string
   documentId: string
   onOpenEvent?: (id:string)=>void

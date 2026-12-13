@@ -68,6 +68,7 @@ mod narrative_diagnostics;
 mod picker;
 mod presentations;
 mod project;
+mod project_search;
 #[cfg(test)]
 mod project_tests;
 mod recovery_read;
@@ -138,6 +139,7 @@ fn run() -> tauri::Result<()> {
     let managed_backups = backups.clone();
     let result = tauri::Builder::default()
         .manage(guard)
+        .manage(project_search::runtime::SearchState::default())
         .manage(host::asset_library::AssetSelections::default())
         .manage(backups.clone())
         .manage(host::export::Jobs::default())
@@ -214,6 +216,14 @@ fn run() -> tauri::Result<()> {
                 host::timelines::read_timeline_graph,
                 host::timelines::read_temporal_proof,
                 host::timelines::mutate_timeline_graph,
+                host::project_search::project_search_catalog,
+                host::project_search::project_search,
+                host::project_search::project_search_page,
+                host::project_search::project_search_resolve,
+                host::project_search::project_search_follow,
+                host::project_search::project_search_return,
+                host::project_search::project_search_cancel,
+                host::project_search::project_search_release,
                 host::events::read_event_graph,
                 host::events::mutate_event_graph,
                 host::list_creative_drafts,

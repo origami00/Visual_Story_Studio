@@ -29,17 +29,17 @@ function RuleRow({ entry, focused, onTrace, onEdit }: { entry: RuleEntry; focuse
       ref.current.querySelector('summary')?.focus()
     }
   }, [focused])
-  return <details ref={ref} className="wb-rule" data-state={state} data-rule-id={rule.id}>
+  return <details ref={ref} className="wb-rule" data-state={state} data-rule-id={rule.id} data-entity-kind="settingRule" data-entity-id={rule.id}>
     <summary>
       <span className="wbr-scope">{scopes[rule.ruleScope]}</span>
-      <strong>{rule.name}</strong>
+      <strong data-search-field="title">{rule.name}</strong>
       <small>{modes[rule.inheritanceMode]}</small>
       <span className="wbr-state">{states[state]}</span>
     </summary>
     <div className="wbr-details">
       {onTrace && <button type="button" onClick={()=>onTrace(rule.id)}>追溯此规则</button>}
       {onEdit && <button type="button" onClick={onEdit}>编辑规则</button>}
-      {rule.description && <p>{rule.description}</p>}
+      {rule.description && <p data-search-field="description">{rule.description}</p>}
       <dl>
         <dt>来源链</dt><dd>{chain.map(label).join(' → ')}</dd>
         <dt>生效说明</dt><dd>{explanation}</dd>

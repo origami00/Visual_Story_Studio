@@ -314,3 +314,12 @@ impl Project {
 
 #[cfg(all(test, windows))]
 mod tests;
+
+#[cfg(test)]
+pub(crate) fn test_list(
+    db: &Connection,
+    project: &str,
+    query: &str,
+) -> Result<Vec<WorkSummary>, String> {
+    list(db, project, query)
+}

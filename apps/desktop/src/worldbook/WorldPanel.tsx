@@ -41,7 +41,7 @@ export function WorldPanel({ data, disabled, readOnly, onSubmit, onDirtyChange, 
   const source = draft?.base ?? data
   const rows = useMemo(() => checkedWorldRows(source), [source])
   const labels = useMemo(() => new Map(rows.map(({ world }, i) => [world.id, (i + 1) + ' · ' + world.name])), [rows])
-  const current = rows.find(r => r.world.id === selected)?.world ?? rows[0]?.world
+  const current = rows.find(r => r.world.id === selected)?.world ?? (initialId&&selected===initialId?undefined:rows[0]?.world)
   const parentOf = draft?.id ?? null
   const parents = useMemo(() => parentChoices(rows, parentOf), [rows, parentOf])
   const locked = disabled || !!draft
@@ -157,10 +157,10 @@ export function WorldPanel({ data, disabled, readOnly, onSubmit, onDirtyChange, 
             <Icon name="save" size={14}/>{draft.id ? '保存修改' : '创建世界'}
           </button>
         </div>
-      </div> : <div className="wbw-detail">
+      </div> : <div className="wbw-detail" data-entity-kind="world" data-entity-id={current?.id}>
         {current ? <>
           <div className="wbw-tools">
-            <h2>{current.name}</h2>
+            <h2 data-search-field="title">{current.name}</h2>
             {onTrace && <button type="button" disabled={disabled} onClick={()=>onTrace(current.id)}>追溯此世界</button>}
             {!readOnly && !current.archived && <button type="button" disabled={disabled} onClick={() => begin(current)}>
               <Icon name="pencil" size={14}/>编辑世界
@@ -172,7 +172,7 @@ export function WorldPanel({ data, disabled, readOnly, onSubmit, onDirtyChange, 
               {labels.get(current.parentWorldId)}
             </button>
           </div>}
-          <p>{current.description || '暂无世界简介。'}</p>
+          <p data-search-field="description">{current.description || '暂无世界简介。'}</p>
         </> : <p>项目还没有世界档案。</p>}
         <Calendars items={data.calendars} id={current?.id ?? null}/>
       </div>}
