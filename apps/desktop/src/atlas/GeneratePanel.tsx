@@ -92,7 +92,7 @@ export function GeneratePanel({data,atlasId,disabled,saving,onCandidates,onConfi
       onChange={e=>update({prefix:e.target.value})}/></label>
     {contour?<div className="atlas-analysis-body">
       <p>使用用户绘制的凸形地形区，向中心等比例收缩轮廓。海拔取值只采用下列假设参数。</p>
-      <label>来源地形区<select value={terrain.sourceFeatureId} disabled={locked}
+      <label>来源地形区<select aria-label="来源地形区" value={terrain.sourceFeatureId} disabled={locked}
         onChange={event=>parameters({sourceFeatureId:event.target.value})}>
         <option value="">选择现有地形区</option>
         {sources.map(feature=><option key={feature.id} value={feature.id}>{feature.name}</option>)}
