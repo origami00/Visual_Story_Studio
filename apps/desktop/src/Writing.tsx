@@ -2,7 +2,8 @@ import { useContext, useEffect, useMemo, useState } from 'react'
 import { ContinuousReader } from './ContinuousReader'
 import { ProseStyle, proseVariables, useProseStyle } from './ProseStylePanel'
 import type { ProsePreferences } from './proseStyle'
-import { Manuscript } from './Manuscript'
+import {useLinkedViews,SessionManuscript} from './linkedViews/useLinkedViews'
+import {LinkedPane} from './linkedViews/LinkedPane'
 import { editorText } from './lineEndings'
 import { FindBar } from './FindBar'
 import { Icon } from './Icons'
@@ -97,6 +98,7 @@ export function Writing(props:Props) {
   const work = writer.work!
   const project = writer.project!
   const [prose, setProse] = useProseStyle()
+  const linkedViews=useLinkedViews(writer)
   const [reading, read] = useState(false)
   const activation = useContext(EditorActivation)
   useEffect(() => { read(false) }, [activation, find])
@@ -123,7 +125,7 @@ export function Writing(props:Props) {
       if (kind==='tree') return <button className="tool" title="新建作品   Ctrl+N" aria-label="添加作品" onClick={create}><Icon name="plus"/></button>
       if (kind==='properties') return <button className="tool" title="切换主题" aria-label="切换主题" onClick={()=>set({light:!prefs.light})}>
         <Icon name={prefs.light?'moon':'sun'} size={15}/></button>
-      if (kind==='preview') return <small>只读</small>
+      if (kind==='preview') return <><button type="button" className="linked-toggle" aria-pressed={linkedViews.linked.has(id)} disabled={!!writer.busy||linkedViews.composing} onClick={()=>linkedViews.toggle(id)}>{linkedViews.linked.has(id)?'返回对照阅读':'联动编辑当前章节'}</button>{linkedViews.linked.has(id)&&<button className="tool" aria-label={focus?'退出专注':'专注当前视图'} onClick={()=>{if(linkedViews.session.focusPane(id))onFocus()}}><Icon name={focus?'unfocus':'focus'} size={15}/></button>}</>
       if (kind==='history') return <><small>只读预览</small>
         <button className="tool" aria-label="切换主题" title="切换主题" onClick={()=>set({light:!prefs.light})}>
           <Icon name={prefs.light?'moon':'sun'} size={15}/></button></>
@@ -153,7 +155,7 @@ export function Writing(props:Props) {
       disabled={!!writer.busy} modified={writer.saving.status!=='clean'} onSelect={props.visitChapter}
       onAction={props.chapterAction} onMove={props.moveChapter} onSwitchWork={choose} onNewWork={create}/>
     if (kind==='properties') return <Stats writer={writer} prefs={prefs} set={set} prose={prose} setProse={setProse}/>
-    if (kind==='preview') return <Reference key={id} projectId={project.id} works={project.works} initial={chapter.id} style={prose}/>
+    if (kind==='preview') return <LinkedPane key={id} pane={id} linked={linkedViews.linked.has(id)} session={linkedViews.session} source={linkedViews.source} workTitle={work.title} title={chapter.title} fontSize={prefs.font} style={prose} findBar={find&&linkedViews.activePane===id?<FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>:undefined}><Reference projectId={project.id} works={project.works} initial={chapter.id} style={prose}/></LinkedPane>
     if (kind==='history') return <HistoryPane projectId={project.id} works={project.works}
       work={work} chapter={chapter} text={chapter.text} busy={!!writer.busy}
       refresh={writer.historyRefresh} openName={openName} onName={writer.nameVersion}
@@ -161,7 +163,7 @@ export function Writing(props:Props) {
     return <div className="paper pane-fill prose-styled" style={proseVariables(prose)}>
       {reading && <ContinuousReader projectId={project.id} work={work} currentId={chapter.id} style={prose}/>}
       <div className="writing-manuscript pane-fill" hidden={reading}>
-      {find && <FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>}
+      {find && linkedViews.activePane==='script' && <FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>}
       <div className="manuscript-head">
         <div className="work-path"><Icon name="book" size={14}/><span>{work.title}</span><Icon name="right" size={12}/>
           <span className="chapter-index">{index+1} / {active.length} 章</span>
@@ -175,8 +177,7 @@ export function Writing(props:Props) {
           <button className="tool" aria-label="重命名本章" title="重命名本章　F2" onClick={()=>props.chapterAction('rename',chapter.id)}><Icon name="pencil" size={14}/></button>
         </div>
       </div>
-      <Manuscript key={writer.view} id={chapter.id} view={writer.view} field={writer.field} value={inputText} fontSize={prefs.font}
-        onChange={writer.change} onComposition={writer.composition} onCursor={position} layoutKey={JSON.stringify(prose)}/>
+      <SessionManuscript pane="script" session={linkedViews.session} source={linkedViews.source} field={linkedViews.primary} fontSize={prefs.font} onCursor={position} layoutKey={JSON.stringify(prose)}/>
       {writer.saving.status==='error' && <div className="save-alert" role="alert">
         <Icon name="warning"/><span>{explain(writer.saving.error)}</span>
         <button onClick={()=>void writer.saveNow()}>重试</button>
@@ -191,6 +192,6 @@ export function Writing(props:Props) {
       </div>
     </div>
   }
-  return <Desk focus={focus} blocked={blocked} resetKey={reset} render={render} history={props.history} onDialog={writer.markHistoryDialog}
+  return <Desk focus={focus} blocked={blocked||linkedViews.composing} editorPaneId={linkedViews.activePane} resetKey={reset} render={render} history={props.history} onDialog={writer.markHistoryDialog}
     taskWindows={{ projectId: project.id, documentId: work.documentId, capture: () => windowsApi.list(project.id), restore: restoreTaskWindows }}/>
 }
