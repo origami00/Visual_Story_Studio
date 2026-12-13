@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { EventOverview } from './EventOverview'
 import { Icon } from '../Icons'
 import type { EventRelation, StoryEvent } from './types'
 
@@ -20,6 +21,7 @@ interface Props {
 }
 
 export function EventNetwork({event, events, relations, onSelect, onEdit, onAdd, onEditEvent}: Props) {
+  const [overview, setOverview] = useState(false)
   const frame = useRef<HTMLDivElement>(null)
   const incoming = relations.filter(r => r.targetEventId === event.id)
   const outgoing = relations.filter(r => r.sourceEventId === event.id)
@@ -35,7 +37,7 @@ export function EventNetwork({event, events, relations, onSelect, onEdit, onAdd,
       el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2
       el.scrollTop = (el.scrollHeight - el.clientHeight) / 2
     }
-  }, [event.id, rows])
+  }, [event.id, rows, overview])
 
   function side(edges: EventRelation[], inbound: boolean) {
     return edges.map((edge, i) => {
@@ -69,8 +71,12 @@ export function EventNetwork({event, events, relations, onSelect, onEdit, onAdd,
 
   return <section className="ev-network" aria-label="因果网络">
     <div className="ev-heading"><h3><Icon name="graph"/>因果网络</h3>
+      <div className="ev-net-controls"><div className="ev-view-switch" role="group" aria-label="网络视图">
+        <button type="button" aria-pressed={!overview} onClick={() => setOverview(false)}>直接关系</button>
+        <button type="button" aria-pressed={overview} onClick={() => setOverview(true)}>全图</button></div>
       <button type="button" className="ev-text-action" disabled={events.size < 2} onClick={onAdd}>
-        <Icon name="link" size={14}/>连接事件</button></div>
+        <Icon name="link" size={14}/>连接事件</button></div></div>
+    {overview ? <EventOverview events={events} relations={relations} selected={event.id} onSelect={onSelect} onEdit={onEdit}/> :
     <div className="ev-chart" ref={frame} tabIndex={0} role="region" aria-label="当前事件的直接关系">
       <div className="ev-diagram">
         <div className="ev-columns" aria-hidden="true"><span>上游事件 · {incoming.length}</span>
@@ -90,7 +96,8 @@ export function EventNetwork({event, events, relations, onSelect, onEdit, onAdd,
         </div>
       </div>
     </div>
-    {incoming.length + outgoing.length === 0 && <p className="ev-hint">
+    }
+    {!overview && incoming.length + outgoing.length === 0 && <p className="ev-hint">
       {events.size < 2 ? '再创建一个事件，即可连接它们。' : '此事件还没有直接关系。可将它设为一条关系的起点或终点。'}
     </p>}
   </section>

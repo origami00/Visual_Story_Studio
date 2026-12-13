@@ -74,11 +74,11 @@ export function EventFields({draft, setDraft, graph, works, existing, addition, 
     const append = () => { setDraft(addFunction(draft, addition)); onAddition('') }
     return <>
       <label>事件名称<input autoFocus value={e.title} onChange={v => patch({title: v.target.value})}/></label>
-      <label>事实描述<textarea rows={4} value={e.description} onChange={v => patch({description: v.target.value})}/></label>
+      <label>事实描述<textarea aria-label="事实描述" rows={4} value={e.description} onChange={v => patch({description: v.target.value})}/></label>
       <div className="ev-field-pair">
-        <label>事件类别<input value={e.eventCategory} list="ev-categories" onChange={v => patch({eventCategory: v.target.value})}/>
+        <label>事件类别<input aria-label="事件类别" value={e.eventCategory} list="ev-categories" onChange={v => patch({eventCategory: v.target.value})}/>
           <datalist id="ev-categories">{['行动','发现','冲突','变化','其他'].map(c => <option key={c}>{c}</option>)}</datalist></label>
-        <label>重要性<select value={e.importance} onChange={v => patch({importance: Number(v.target.value)})}>
+        <label>重要性<select aria-label="重要性" value={e.importance} onChange={v => patch({importance: Number(v.target.value)})}>
           {[1,2,3,4,5].map(n => <option key={n} value={n}>{n} / 5</option>)}</select></label>
       </div>
       <div className="ev-functions"><label>叙事功能<input value={addition} placeholder="输入功能后按回车，可添加多项"
@@ -95,12 +95,12 @@ export function EventFields({draft, setDraft, graph, works, existing, addition, 
     const l = draft.link
     const patch = (fields: Partial<typeof l>) => setDraft({...draft, link: {...l, ...fields}})
     return <>
-      <label>使用作品<select autoFocus disabled={existing} value={l.workId} onChange={e => patch({workId: e.target.value})}>
+      <label>使用作品<select aria-label="使用作品" autoFocus disabled={existing} value={l.workId} onChange={e => patch({workId: e.target.value})}>
         {works.filter(w => (existing && w.id === l.workId) || !graph.workLinks.some(link =>
           link.eventId === l.eventId && link.workId === w.id)).map(w => <option key={w.id} value={w.id}>{w.title}</option>)}</select></label>
-      <label>使用方式<select value={l.usageRole} onChange={e => patch({usageRole: e.target.value as typeof l.usageRole})}>
+      <label>使用方式<select aria-label="使用方式" value={l.usageRole} onChange={e => patch({usageRole: e.target.value as typeof l.usageRole})}>
         {Object.entries(usageRoles).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
-      <label>作品使用说明<textarea rows={4} value={l.adaptationNote} onChange={e => patch({adaptationNote: e.target.value})}/></label>
+      <label>作品使用说明<textarea aria-label="作品使用说明" rows={4} value={l.adaptationNote} onChange={e => patch({adaptationNote: e.target.value})}/></label>
       {l.usageRole === 'adapted' && <p className="ev-hint">可在这里记录作品如何呈现同一事实。改编若改变事实，请另建事件并记录来源。</p>}
     </>
   }
@@ -109,17 +109,17 @@ export function EventFields({draft, setDraft, graph, works, existing, addition, 
   const options = graph.events.map(e => <option value={e.id} key={e.id}>{e.title}</option>)
   return <>
     <div className="ev-field-pair">
-      <label>起点事件<select autoFocus value={r.sourceEventId} onChange={e => patch({sourceEventId: e.target.value})}>{options}</select></label>
-      <label>终点事件<select value={r.targetEventId} onChange={e => patch({targetEventId: e.target.value})}>{options}</select></label>
+      <label>起点事件<select aria-label="起点事件" autoFocus value={r.sourceEventId} onChange={e => patch({sourceEventId: e.target.value})}>{options}</select></label>
+      <label>终点事件<select aria-label="终点事件" value={r.targetEventId} onChange={e => patch({targetEventId: e.target.value})}>{options}</select></label>
     </div>
-    <label>关系类型<select value={customType ? '' : r.relationType} onChange={e => {
+    <label>关系类型<select aria-label="关系类型" value={customType ? '' : r.relationType} onChange={e => {
       setCustomType(!e.target.value); patch({relationType: e.target.value})
     }}>{relationTypes.map(key => <option key={key} value={key}>{relationName(key)}</option>)}
       <option value="">自定义</option></select></label>
     {customType && <label>自定义关系类型<input value={r.relationType} onChange={e => patch({relationType: e.target.value})}/></label>}
-    <label>事实依据<select value={String(r.isCanonical)} onChange={e => patch({isCanonical: e.target.value === 'true'})}>
+    <label>事实依据<select aria-label="事实依据" value={String(r.isCanonical)} onChange={e => patch({isCanonical: e.target.value === 'true'})}>
       <option value="true">确定关系</option><option value="false">推测关系</option></select></label>
-    <label>关系说明<textarea rows={4} value={r.description} onChange={e => patch({description: e.target.value})}/></label>
+    <label>关系说明<textarea aria-label="关系说明" rows={4} value={r.description} onChange={e => patch({description: e.target.value})}/></label>
   </>
 }
 

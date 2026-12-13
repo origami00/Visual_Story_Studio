@@ -78,6 +78,7 @@ export function EventEditor({initial, graph, works, documentId, projectId, onDis
       {projectId, documentId, expectedRevision: revision.current, commandId: crypto.randomUUID(), action}
     lastRequest.current = request
     lock.current = true
+    dirtyCallback.current?.(true)
     setBusy(true)
     setError('')
     try {
@@ -104,6 +105,7 @@ export function EventEditor({initial, graph, works, documentId, projectId, onDis
   async function compare() {
     if (lock.current) return
     lock.current = true
+    dirtyCallback.current?.(true)
     setBusy(true)
     try {
       const result = await readEventGraph(projectId)
@@ -160,11 +162,11 @@ export function EventEditor({initial, graph, works, documentId, projectId, onDis
         {remove && !uncertain && !conflict && <button type="button" className="ev-delete" disabled={busy}
           onClick={() => setConfirm('remove')}><Icon name="trash" size={14}/>移除{noun}</button>}
         <button type="button" disabled={busy} onClick={requestDismiss}>取消</button>
-        {conflict ? <button type="button" className="ev-primary" disabled={busy}
-          onClick={() => latest ? acceptBase() : void compare()}>{latest ? '以此版本继续编辑' : '对照最新版本'}</button> :
-          uncertain ? <button type="button" className="ev-primary" disabled={busy}
+        {conflict ? <button key="conflict" type="button" className="ev-primary" disabled={busy}
+          onClick={e => { e.preventDefault(); if (latest) acceptBase(); else void compare() }}>{latest ? '以此版本继续编辑' : '对照最新版本'}</button> :
+          uncertain ? <button key="retry" type="button" className="ev-primary" disabled={busy}
             onClick={() => { if (lastRequest.current) void save(lastRequest.current.action) }}>核对并重试</button> :
-          <button type="submit" className="ev-primary" disabled={busy || (existing && !changed)}>
+          <button key="submit" type="submit" className="ev-primary" disabled={busy || (existing && !changed)}>
             <Icon name="saved" size={15}/>{busy ? '正在保存…' : '保存' + noun}</button>}
       </div>
     </form>}

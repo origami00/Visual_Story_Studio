@@ -155,3 +155,28 @@
   .ev-detail { padding: 11px; flex: 1 }
   .ev-empty { margin: auto }
 }
+.ev-net-controls, .ev-view-switch, .ev-zoom { display: flex; align-items: center; gap: 4px }
+.ev-net-controls { flex-wrap: wrap }
+.ev-view-switch { border: 1px solid var(--rule); background: var(--input); border-radius: 4px; gap: 0; padding: 2px }
+.ev-shell .ev-view-switch button { font-size: 11px; padding: 3px 7px; color: var(--soft) }
+.ev-shell .ev-view-switch button[aria-pressed=true] { background: var(--raised); color: var(--strong) }
+.ev-overview-frame {
+  height: clamp(180px,34vh,380px); margin-top: 9px; border: 1px solid var(--rule); border-radius: 5px;
+  overflow: auto; overscroll-behavior: contain; background: var(--input);
+  background-image: radial-gradient(color-mix(in srgb,var(--soft) 16%,transparent) .8px,transparent .9px); background-size: 14px 14px;
+}
+.ev-overview-frame svg { display: block; margin: auto }
+.ev-overview-node, .ev-overview-edge { cursor: pointer }
+.ev-overview-node rect { fill: var(--panel); stroke: var(--rule) }
+.ev-overview-node:hover rect, .ev-overview-node:focus-visible rect { stroke: var(--ring); stroke-width: 2 }
+.ev-overview-node[aria-pressed=true] rect { fill: color-mix(in srgb,var(--orange) 10%,var(--panel)); stroke: var(--orange); stroke-width: 2 }
+.ev-overview-node text { fill: var(--ink); font-size: 13px; pointer-events: none }
+.ev-overview-node .ev-svg-category { fill: var(--soft); font-size: 10px }
+.ev-overview-edge path { fill: none }
+.ev-overview-edge .ev-hit { stroke: transparent; stroke-width: 12 }
+.ev-overview-edge .ev-visible-edge { stroke: var(--ring); stroke-width: 1.6; pointer-events: none }
+.ev-overview-edge:hover .ev-visible-edge, .ev-overview-edge:focus-visible .ev-visible-edge { stroke-width: 3.5 }
+.ev-zoom { margin-top: 3px; color: var(--soft); font-size: 11px }
+.ev-zoom span { flex: 1 }
+.ev-zoom small { min-width: 36px; text-align: center }
+.ev-zoom button { padding: 4px }

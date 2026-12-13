@@ -92,7 +92,7 @@ function Workspace({projectId, documentId, works, onDirtyChange, onClose}: Event
         <button type="button" key={e.id} aria-pressed={selected?.id === e.id} onClick={() => select(e.id)}>
           <span>{e.title}</span><small>{e.eventCategory}</small></button>)}</div>
       {graph.events.length > 0 && filtered.length === 0 && <p className="ev-hint">没有符合筛选条件的事件。</p>}
-      {filtered.length > 0 && <label className="ev-mobile-picker">当前事件<select value={selected?.id}
+      {filtered.length > 0 && <label className="ev-mobile-picker">当前事件<select aria-label="当前事件" value={selected?.id}
         onChange={e => select(e.target.value)}>{filtered.map(e => <option key={e.id} value={e.id}>{e.title}</option>)}</select></label>}
     </aside>
     {selected ? <div className="ev-detail">
