@@ -3,6 +3,7 @@
 //! A preview reverses only deltas of this placement. At a split/merge boundary
 //! it follows the retained block, never the text of a different chapter.
 use super::{HistoryEntry, INVALID, NOT_FOUND};
+use crate::business_api::batch::{AppliedBatch, EditSpan, present_span};
 use crate::{
     ids,
     manuscripts::Work,
@@ -20,7 +21,7 @@ use sha2::{Digest, Sha256};
 const EVENTS: &str = "SELECT o.id,o.operation_type,o.created_at,
             json_extract(r.result_json,'$.revision') AS rev,
             json_extract(r.result_json,'$.chapter_id'),
-            json_extract(r.result_json,'$.selected_id'), o.operation_group_id, r.result_json, o.source
+            json_extract(r.result_json,'$.selected_id'), o.operation_group_id, r.result_json, o.source, o.command_id, o.transaction_id, r.request_hash
      FROM edit_operations o
      JOIN command_receipts r ON r.project_id=o.project_id AND r.environment_id=o.environment_id
         AND r.command_id=o.command_id AND r.operation_id=o.id AND r.command_type=o.operation_type
@@ -45,6 +46,8 @@ struct Delta {
     sha256: Option<String>,
     chars: Option<usize>,
     batch: Option<Value>,
+    #[serde(rename = "editSpan", default, deserialize_with = "present_span")]
+    span: Option<EditSpan>,
 }
 
 impl Delta {
@@ -400,10 +403,31 @@ fn walk(
         ) {
             let a: Delta = decode(&forward)?;
             let b: Delta = decode(&inverse)?;
-            let is_batch = match (&a.batch, &b.batch) {
-                (None, None) => false,
-                (Some(a), Some(b)) => {
+            let batch_record = match (&a.batch, &b.batch) {
+                (None, None) if a.span.is_none() && b.span.is_none() => None,
+                (Some(positive), Some(negative)) => {
                     let sealed: Value = decode(&row.get::<_, String>(7).map_err(sql_error)?)?;
+                    let linked = match (&a.span, &b.span, sealed.get("editSpan")) {
+                        (None, None, None) => true,
+                        (Some(span), Some(reverse), Some(proof)) => {
+                            span.valid()
+                                && span.inverse() == *reverse
+                                && serde_json::json!(span) == *proof
+                        }
+                        _ => false,
+                    };
+                    if !linked
+                        || sealed["command_id"] != row.get::<_, String>(9).map_err(sql_error)?
+                        || a.sha256.as_deref() != sealed["after_sha256"].as_str()
+                        || b.sha256.as_deref() != sealed["before_sha256"].as_str()
+                        || a.sha256.is_none()
+                        || b.sha256.is_none()
+                        || a.chapter_id != addressed
+                        || b.chapter_id != addressed
+                    {
+                        return Err(INVALID.into());
+                    }
+                    let (a, b) = (positive, negative);
                     if a != b
                         || *a != sealed["batch"]
                         || kind != "chapter.save"
@@ -421,10 +445,11 @@ fn walk(
                     {
                         return Err(INVALID.into());
                     }
-                    true
+                    Some(sealed)
                 }
                 _ => return Err(INVALID.into()),
             };
+            let is_batch = batch_record.is_some();
             let at = match addressed.as_deref() {
                 None if kind == "document.save"
                     && state.chapters.len() == 1
@@ -465,7 +490,36 @@ fn walk(
                     if is_batch { "system" } else { "user" },
                 )?;
             }
-            if (requested && visible && a.sha256.is_none()) || (verify.is_some() && relevant) {
+            if let Some(sealed) = &batch_record {
+                if relevant && let Some(body) = cursor.text.as_deref() {
+                    if let Some(expected) = verify.or_else(|| target.as_ref().map(|q| q.actor))
+                        && sealed["batch"]["actor_id"] != expected
+                    {
+                        return Err(INVALID.into());
+                    }
+                    if let Some(span) = &a.span {
+                        let transaction: String = row.get(10).map_err(sql_error)?;
+                        let digest: String = row.get(11).map_err(sql_error)?;
+                        span.verify(
+                            db,
+                            AppliedBatch {
+                                project,
+                                transaction: &transaction,
+                                digest: &digest,
+                                sealed,
+                                after: body,
+                                delta: (a.offset_bytes, &b.insert, &a.insert),
+                            },
+                        )?;
+                    } else if format!("{:x}", Sha256::digest(body.as_bytes()))
+                        != sealed["after_sha256"]
+                    {
+                        // Pre-span CLI history retains sealed before/after hashes.
+                        return Err(INVALID.into());
+                    }
+                }
+            } else if (requested && visible && a.sha256.is_none()) || (verify.is_some() && relevant)
+            {
                 legacy_text(
                     db,
                     project,
@@ -669,10 +723,24 @@ pub(crate) fn activity(
         let (command_id, source, forward, inverse): (String, String, String, String) = payload
             .query_row([&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
             .map_err(sql_error)?;
-        if !ids::valid_id(&command_id) || source != "user" || completed_at < 0 {
+        if !ids::valid_id(&command_id) || completed_at < 0 {
             return Err(INVALID.into());
         }
         let result: Value = decode(&row.get::<_, String>(7).map_err(sql_error)?)?;
+        // The walk above verified the transaction, payloads and canonical
+        // deltas. Neither a CLI operation nor its inverse is human typing.
+        if source == "system"
+            && kind == "chapter.save"
+            && result["batch"]["origin"] == "desktop_cli"
+            && result["batch"]["actor_id"] == actor
+            && result["command_id"] == command_id
+            && decode::<Delta>(&forward)?.batch.as_ref() == result.get("batch")
+        {
+            continue;
+        }
+        if source != "user" || result.get("batch").is_some() {
+            return Err(INVALID.into());
+        }
         let batch_id = match result.get("batch_id") {
             None | Some(Value::Null) => None,
             Some(Value::String(id)) if ids::valid_id(id) => Some(id.clone()),

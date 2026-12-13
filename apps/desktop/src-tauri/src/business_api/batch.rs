@@ -9,7 +9,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-pub(crate) use span::EditSpan;
+pub(crate) use span::{AppliedBatch, EditSpan, present_span};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_ITEMS: usize = 12;
