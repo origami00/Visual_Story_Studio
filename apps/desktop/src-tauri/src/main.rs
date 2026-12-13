@@ -70,6 +70,7 @@ mod presentations;
 mod project;
 #[cfg(test)]
 mod project_tests;
+mod prompt_tasks;
 mod recovery_read;
 mod save;
 mod screenplay;
@@ -81,6 +82,7 @@ mod structure_undo;
 mod studio_tests;
 mod timelines;
 mod variants;
+mod work_relations;
 mod worldbook;
 mod writing_activity;
 
@@ -269,6 +271,10 @@ fn run() -> tauri::Result<()> {
                 host::curves::read_curves,
                 host::curves::mutate_curves,
                 host::curves::preview_curve_history,
+                host::work_relations::work_relation_directory,
+                host::work_relations::mutate_work_relation,
+                host::prompt_tasks::prompt_task_directory,
+                host::prompt_tasks::create_prompt_task,
                 host::maps::image_map_directory,
                 host::maps::image_map_preview,
                 host::maps::image_map_commit,

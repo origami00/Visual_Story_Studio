@@ -24,10 +24,14 @@ mod interchange;
 mod maps;
 mod narrative_diagnostics;
 mod presentations;
+#[cfg(windows)]
+mod prompt_tasks;
 pub(crate) mod replace;
 mod shots;
 pub(crate) mod structure;
 mod timelines;
+#[cfg(windows)]
+mod work_relations;
 pub(crate) mod works;
 mod worldbook;
 use std::{
