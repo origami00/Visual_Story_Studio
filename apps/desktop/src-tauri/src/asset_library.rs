@@ -13,6 +13,10 @@ mod recovery;
 #[cfg(windows)]
 pub(crate) use recovery::{RecoveryList, list_candidates, select_candidate};
 mod media;
+mod playback;
+mod retrieval;
+pub(crate) use playback::{Preview as PlaybackPreview, Request as PlaybackRequest};
+pub(crate) use retrieval::Receipt as AttachmentReceipt;
 mod storage;
 #[cfg(windows)]
 pub(crate) use files::{AssetPin, Selected};
@@ -370,6 +374,40 @@ pub(crate) fn preview(
         bytes_base64: media::encode(&image.bytes),
         width: image.width,
         height: image.height,
+    })
+}
+
+#[cfg(windows)]
+pub(crate) fn preview_playback(
+    db: &Connection,
+    root: &crate::folder::FolderGuard,
+    project: &str,
+    request: &PlaybackRequest,
+) -> Result<PlaybackPreview, String> {
+    playback::preview(db, project, request, |physical| {
+        files::preview_bytes(root, physical, playback::MAX_BYTES).map(|(_pin, bytes)| bytes)
+    })
+}
+
+#[cfg(windows)]
+pub(crate) fn authorize_attachment(
+    db: &Connection,
+    project: &str,
+    request: &PlaybackRequest,
+) -> Result<(), String> {
+    retrieval::authorize(db, project, request)
+}
+
+#[cfg(windows)]
+pub(crate) fn copy_attachment(
+    db: &Connection,
+    root: &crate::folder::FolderGuard,
+    project: &str,
+    request: &PlaybackRequest,
+    destination: &crate::folder::FolderGuard,
+) -> Result<AttachmentReceipt, String> {
+    retrieval::retrieve(db, project, request, |physical, name| {
+        files::copy_attachment(root, physical, destination, name)
     })
 }
 

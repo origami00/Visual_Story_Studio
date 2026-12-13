@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../Icons'
-import { pickAssetFile, selectAssetRecovery, readAssetLibrary, releaseAssetFile, type AssetLibrary, type AssetWorkspaceProps } from './api'
+import { copyAssetAttachment, pickAssetFile, selectAssetRecovery, readAssetLibrary, releaseAssetFile, type AssetLibrary, type AssetWorkspaceProps } from './api'
 import { AssetRecovery } from './AssetRecovery'
 import { AssetEditor, imported, type AssetEdit } from './AssetEditor'
 import { AssetImage } from './AssetImage'
@@ -21,6 +21,7 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
   const [pickerError,setPickerError] = useState('')
   const [recovery,setRecovery] = useState(false)
   const [picking,setPicking] = useState(false)
+  const [copying,setCopying] = useState(false)
   const [selectedId,setAsset] = useState('')
   const [versionId,setVersion] = useState('')
   const [query,setQuery] = useState('')
@@ -65,7 +66,7 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
   const selected = matches.find(a=>a.id===selectedId) ?? matches[0]
   const version = library?.versions.find(v=>v.assetId===selected?.id && v.id===versionId) ??
     library?.versions.find(v=>v.assetId===selected?.id && v.current)
-  const ready=!!library && !readError && !loading && !picking
+  const ready=!!library && !readError && !loading && !picking && !copying
   async function chooseFile(assetId:string|null,key?:string) {
     if (!ready || pickerLock.current || editor) return
     pickerLock.current=true
@@ -86,6 +87,30 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
         setPicking(false)
         if (!retained) notify.current?.(false)
       }
+    }
+  }
+  async function copyAttachment() {
+    if (!ready || !library || !selected || !version || pickerLock.current || editor) return
+    pickerLock.current=true
+    setCopying(true);setPickerError('');setNotice('');notify.current?.(true)
+    const request={projectId,assetId:selected.id,versionId:version.id,libraryRevision:library.revision}
+    try {
+      const receipt=await copyAssetAttachment(request)
+      if (!receipt || !mounted.current) return
+      if (receipt.assetId!==selected.id || receipt.versionId!==version.id || receipt.sha256!==version.sha256) {
+        throw new Error('ASSET_FILE_CHANGED')
+      }
+      setNotice('已另存附件副本 · '+receipt.fileName)
+    } catch (cause) {
+      if (!mounted.current) return
+      const code=cause instanceof Error?cause.message:String(cause)
+      setPickerError(code==='ASSET_COPY_EXISTS'?'该文件夹已有同名文件，请选择其他位置。':
+        code==='REVISION_CONFLICT' || code==='ASSET_FILE_CHANGED' || code==='ASSET_FILE_MISSING'
+          ? '附件版本或文件已变化，请刷新资产库后重试。'
+          : '无法确认附件副本。请检查所选文件夹及项目文件状态。')
+    } finally {
+      pickerLock.current=false
+      if (mounted.current) { setCopying(false);notify.current?.(false) }
     }
   }
   function dismiss() {
@@ -115,10 +140,10 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
   return <section className="ev-shell asset-shell" aria-label="视觉资产库">
     <header className="ev-top"><span className="ev-app-icon"><Icon name="image" size={20}/></span><h2>视觉资产</h2>
       <span className="ev-top-meta">{library && library.assets.length+' 项资产'}</span><span className="ev-grow"/>
-      <span className="ev-status asset-status" data-warning={notice.includes('文件缺失') || notice.includes('内容不匹配')} role="status">{loading?'正在读取…':picking?'正在选择文件…':notice}</span>
-      <button type="button" className="ev-icon-btn" disabled={loading || picking || !!editor} aria-label="刷新资产库"
+      <span className="ev-status asset-status" data-warning={notice.includes('文件缺失') || notice.includes('内容不匹配')} role="status">{loading?'正在读取…':picking?'正在选择文件…':copying?'正在另存附件…':notice}</span>
+      <button type="button" className="ev-icon-btn" disabled={loading || picking || copying || !!editor} aria-label="刷新资产库"
         onClick={()=>{setPickerError('');setAttempt(n=>n+1)}}><Icon name="refresh"/></button>
-      <button type="button" disabled={picking} className="ev-icon-btn" aria-label="关闭视觉资产" onClick={onClose}><Icon name="close"/></button></header>
+      <button type="button" disabled={picking || copying} className="ev-icon-btn" aria-label="关闭视觉资产" onClick={onClose}><Icon name="close"/></button></header>
     {readError && <div className="ev-load-error" role="alert">无法读取项目资产库。{library && '当前显示上次读取的内容。'}
       <button type="button" onClick={()=>setAttempt(n=>n+1)}>重试读取</button></div>}
     {pickerError && <p className="ev-load-error" role="alert">{pickerError}</p>}
@@ -136,19 +161,20 @@ function Workspace({projectId,documentId,workId,onDirtyChange,onClose}:AssetWork
           const current=currentVersions.get(asset.id)
           const preview=imageFormats.includes(asset.mimeType) && (asset.availability==='available' || asset.availability==='unverified')
           return <button type="button" className="asset-card" key={asset.id} aria-label={'选择资产 · '+asset.title+' · '+asset.sha256.slice(0,8)}
-            aria-pressed={asset.id===selected?.id} onClick={()=>select(asset.id)}>
+            aria-pressed={asset.id===selected?.id} disabled={copying} onClick={()=>select(asset.id)}>
             <span className="asset-card-media">{preview?<AssetImage thumbnail projectId={projectId} assetId={asset.id} versionId={current?.id}
               refreshKey={asset.sha256} alt=""/>:<Icon name={assetIcon(asset)} size={24}/>}</span>
             <span className="asset-card-info"><strong>{asset.title}</strong><small className="asset-status" data-warning={asset.availability!=='available'}>
               {typeName(asset)} · {asset.availability==='available'?sizeLabel(asset.fileSize):statusNames[asset.availability]} · v{asset.version}</small></span>
           </button>})}</div>
-        <select className="asset-mobile-pick" aria-label="选择资产" value={selected?.id} onChange={e=>select(e.target.value)}>
+        <select className="asset-mobile-pick" aria-label="选择资产" value={selected?.id} disabled={copying} onChange={e=>select(e.target.value)}>
           {matches.map(a=><option value={a.id} key={a.id}>{a.title} · v{a.version} · {a.sha256.slice(0,8)}</option>)}</select>
       </>:<div className="asset-empty"><Icon name={library.assets.length?'search':'image'} size={28}/>
         <h3>{library.assets.length?'没有匹配的资产':'项目相册为空'}</h3>
         {library.assets.length?<button type="button" onClick={clearFilters}>清除筛选</button>:<p>导入本机图片、视频、音频或附件后，即可查看来源并关联作品。</p>}</div>}
     </section>{selected && <AssetInspector key={selected.id} projectId={projectId} library={library} asset={selected} version={version}
       selectVersion={setVersion} workId={workId} ready={ready} addVersion={()=>void chooseFile(selected.id)}
+      copyAttachment={()=>void copyAttachment()}
       edit={action=>{if(ready){setNotice('');setEditor(action)}}}/>}</div>}
     {recovery && <AssetRecovery projectId={projectId} close={()=>setRecovery(false)}
       choose={key=>{setRecovery(false);void chooseFile(null,key)}}/>}

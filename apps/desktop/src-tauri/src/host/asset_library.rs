@@ -1,4 +1,4 @@
-use super::{Desktop, owner};
+use super::{Desktop, choose, export::check_folder, owner};
 use crate::{
     asset_library::{Graph, ImportRequest, Preview, Request, Selected},
     ids, picker,
@@ -166,6 +166,52 @@ pub(crate) async fn preview_asset_image(
             state
                 .active(&project_id)?
                 .preview_asset_image(&asset_id, version_id.as_deref())
+        })
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn preview_asset_playback(
+    window: Window,
+    store: State<'_, Desktop>,
+    request: crate::asset_library::PlaybackRequest,
+) -> Result<crate::asset_library::PlaybackPreview, String> {
+    owner(&window)?;
+    store
+        .run(move |state| {
+            state
+                .active(&request.project_id)?
+                .preview_asset_playback(&request)
+        })
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn copy_asset_attachment(
+    window: Window,
+    store: State<'_, Desktop>,
+    request: crate::asset_library::PlaybackRequest,
+) -> Result<Option<crate::asset_library::AttachmentReceipt>, String> {
+    owner(&window)?;
+    let request = store
+        .run(move |state| {
+            state
+                .active(&request.project_id)?
+                .authorize_asset_attachment(&request)?;
+            Ok(request)
+        })
+        .await?;
+    let Some(destination) = choose(&window, "选择附件副本的文件夹").await? else {
+        return Ok(None);
+    };
+    store
+        .run(move |state| {
+            let folder = crate::folder::FolderGuard::open(&destination)?;
+            check_folder(&folder, state.profile.path())?;
+            state
+                .active(&request.project_id)?
+                .copy_asset_attachment(&request, &folder)
+                .map(Some)
         })
         .await
 }

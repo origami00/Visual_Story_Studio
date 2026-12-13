@@ -264,19 +264,33 @@ pub(super) fn verify(root: &FolderGuard, physical: &Physical) -> Result<(), Stri
     verify_pinned(root, physical).map(drop)
 }
 
-pub(super) fn image(root: &FolderGuard, physical: &Physical) -> Result<ImageRead, String> {
-    if physical.kind != "image" || !(1..=media::MAX_PREVIEW as i64).contains(&physical.size) {
+pub(super) fn preview_bytes(
+    root: &FolderGuard,
+    physical: &Physical,
+    limit: usize,
+) -> Result<(AssetPin, Vec<u8>), String> {
+    if !(1..=limit as i64).contains(&physical.size) {
         return Err(super::PREVIEW_INVALID.into());
     }
     let (file, parent) = recorded(root, physical)?;
-    let (size, hash, bytes) = stream(
-        file.try_clone().map_err(|_| UNAVAILABLE)?,
-        None,
-        media::MAX_PREVIEW,
-    )?;
+    let (size, hash, bytes) = stream(file.try_clone().map_err(|_| UNAVAILABLE)?, None, limit)?;
     require_match(physical, size, &hash)?;
     parent.verify()?;
     root.verify()?;
+    Ok((
+        AssetPin {
+            _file: file,
+            _parent: parent,
+        },
+        bytes,
+    ))
+}
+
+pub(super) fn image(root: &FolderGuard, physical: &Physical) -> Result<ImageRead, String> {
+    if physical.kind != "image" {
+        return Err(super::PREVIEW_INVALID.into());
+    }
+    let (pin, bytes) = preview_bytes(root, physical, media::MAX_PREVIEW)?;
     if media::identify(&bytes).mime != physical.mime || !media::static_image(&physical.mime, &bytes)
     {
         return Err(super::PREVIEW_INVALID.into());
@@ -284,14 +298,72 @@ pub(super) fn image(root: &FolderGuard, physical: &Physical) -> Result<ImageRead
     let (width, height) =
         media::dimensions(&physical.mime, &bytes).ok_or(super::PREVIEW_INVALID)?;
     Ok(ImageRead {
-        pin: AssetPin {
-            _file: file,
-            _parent: parent,
-        },
+        pin,
         bytes,
         width,
         height,
     })
+}
+
+pub(super) fn copy_attachment(
+    root: &FolderGuard,
+    physical: &Physical,
+    destination: &FolderGuard,
+    name: &str,
+) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::GENERIC_WRITE;
+    use windows_sys::Win32::Storage::FileSystem::{
+        DELETE, FILE_DISPOSITION_INFO, FileDispositionInfo,
+    };
+    let (source, parent) = recorded(root, physical)?;
+    destination.verify()?;
+    destination.require_creation_access()?;
+    let target = destination.path().join(name);
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err("ASSET_COPY_EXISTS".into());
+    }
+    let stage = destination
+        .path()
+        .join(format!(".vss-copy-{}.pending", ids::new_id()?));
+    let mut output = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .access_mode(GENERIC_WRITE | DELETE)
+        .share_mode(0)
+        .open(stage)
+        .map_err(|_| UNAVAILABLE)?;
+    let result = (|| {
+        let (size, hash, _) = stream(
+            source.try_clone().map_err(|_| UNAVAILABLE)?,
+            Some(&mut output),
+            0,
+        )?;
+        require_match(physical, size, &hash)?;
+        output.sync_all().map_err(|_| UNAVAILABLE)?;
+        parent.verify()?;
+        root.verify()?;
+        destination.verify()?;
+        rename_owned(&output, &target).map_err(|reason| {
+            if fs::symlink_metadata(&target).is_ok() {
+                "ASSET_COPY_EXISTS".into()
+            } else {
+                reason
+            }
+        })
+    })();
+    if result.is_err() {
+        let cleanup = FILE_DISPOSITION_INFO { DeleteFile: true };
+        // SAFETY: output is our exclusively opened stage and was never published.
+        unsafe {
+            SetFileInformationByHandle(
+                output.as_raw_handle(),
+                FileDispositionInfo,
+                (&raw const cleanup).cast(),
+                size_of::<FILE_DISPOSITION_INFO>() as u32,
+            );
+        }
+    }
+    result
 }
 
 fn rename_owned(file: &File, destination: &Path) -> Result<(), String> {

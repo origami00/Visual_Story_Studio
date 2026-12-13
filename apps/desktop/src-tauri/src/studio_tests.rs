@@ -69,6 +69,8 @@ pub(crate) fn invoke(
             return Ok(Value::Null);
         }
         "import_asset"
+        | "preview_asset_playback"
+        | "copy_asset_attachment"
         | "mutate_asset_library"
         | "image_map_preview"
         | "atlas_generate_preview"
@@ -269,6 +271,22 @@ pub(crate) fn invoke(
             decode!(),
             |file| fixture::verify(root, file)
         )?)),
+        "preview_asset_playback" => Ok(json!(fixture::playback(db, root, project, decode!())?)),
+        "copy_asset_attachment" => {
+            let destination = tempfile::tempdir().map_err(|_| "COMMAND_INVALID")?;
+            let result =
+                fixture::copy_attachment(db, root, project, decode!(), destination.path())?;
+            let bytes = std::fs::read(destination.path().join("合成说明.txt"))
+                .map_err(|_| "ASSET_NOT_AVAILABLE")?;
+            assert_eq!(bytes, "合成天色记录。\n".as_bytes());
+            assert_eq!(
+                fixture::copy_attachment(db, root, project, decode!(), destination.path())
+                    .err()
+                    .as_deref(),
+                Some("ASSET_COPY_EXISTS")
+            );
+            Ok(json!(result))
+        }
         "preview_asset_image" => Ok(json!(fixture::image(
             db,
             root,
@@ -377,6 +395,16 @@ pub(crate) fn invoke(
 #[test]
 #[ignore = "interactive synthetic transport driven by node tests/studio-sqlite.mjs"]
 fn chromium_transport() {
+    run_chromium_transport(crate::asset_library::fixture::Picker::default());
+}
+
+#[test]
+#[ignore = "interactive synthetic transport driven by node tests/studio-playback.mjs"]
+fn chromium_playback_transport() {
+    run_chromium_transport(crate::asset_library::fixture::Picker::playback());
+}
+
+fn run_chromium_transport(mut picker: crate::asset_library::fixture::Picker) {
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("data")).unwrap();
     let path = root.path().join("data/project.sqlite3");
@@ -395,7 +423,6 @@ fn chromium_transport() {
         io::stdout().flush().unwrap();
     };
     reply(json!({"ready":true,"schema":desktop_development::MAXIMUM_SCHEMA}));
-    let mut picker = crate::asset_library::fixture::Picker::default();
     let mut tools = document_tools::DocumentTools::default();
     for input in io::stdin().lock().lines() {
         let msg: Value = serde_json::from_str(&input.unwrap()).unwrap();
