@@ -1,5 +1,6 @@
 //! P1-06 workbench commands. Image paths and immutable versions are owned by D09.
 pub(crate) mod geometry;
+mod links;
 mod read;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -140,6 +141,16 @@ fn apply(
 ) -> Result<Change, String> {
     let project = &data.project_id;
     let change = match edit {
+        Edit::LinkMarker {
+            map_id,
+            marker_id,
+            target,
+        } => links::attach(data, tx, map_id, marker_id, target, now)?,
+        Edit::UnlinkMarker {
+            map_id,
+            marker_id,
+            link_id,
+        } => links::detach(data, tx, map_id, marker_id, link_id, now)?,
         Edit::CreateMap { fields, image } => {
             checked(label(&fields.name) && text(&fields.description))?;
             scoped(&data.worlds, fields.world_id.as_deref())?;
@@ -391,6 +402,12 @@ pub(crate) fn commit<Pin>(
                 .all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f')),
     )?;
     let (kind, target, id) = match &request.edit {
+        Edit::LinkMarker { .. } => ("map.link_marker", "image_marker_link", None),
+        Edit::UnlinkMarker { link_id, .. } => (
+            "map.unlink_marker",
+            "image_marker_link",
+            Some(link_id.as_str()),
+        ),
         Edit::CreateMap { .. } => ("map.create", "image_map", None),
         Edit::UpdateMap { map_id, .. } => ("map.edit", "image_map", Some(map_id.as_str())),
         Edit::SaveLayer { layer_id, .. } => {

@@ -58,6 +58,16 @@ pub(super) enum Edit {
         marker_id: Option<String>,
         fields: MarkFields,
     },
+    LinkMarker {
+        map_id: String,
+        marker_id: String,
+        target: super::links::Target,
+    },
+    UnlinkMarker {
+        map_id: String,
+        marker_id: String,
+        link_id: String,
+    },
     ArchiveMarker {
         map_id: String,
         marker_id: String,
@@ -166,6 +176,8 @@ pub(crate) struct Data {
     pub(super) maps: Vec<Map>,
     pub(super) layers: Vec<Layer>,
     pub(super) markers: Vec<Marker>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) story_links: Vec<super::links::Link>,
     pub(super) worlds: Vec<Choice>,
     pub(super) lore: Vec<Choice>,
 }
