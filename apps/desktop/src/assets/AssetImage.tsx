@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../Icons'
+import { statusNames } from './display'
 import { readAssetImage } from './preview'
 import './asset-image.css'
 
@@ -15,6 +16,14 @@ interface Props {
 
 let active = 0
 const queue: (() => void)[] = []
+const imageUnavailable = '无法预览这张图片'
+function previewFailure(reason:unknown) {
+  const code=reason instanceof Error ? reason.message : String(reason)
+  if (code==='ASSET_FILE_MISSING') return statusNames.missing
+  if (code==='ASSET_FILE_CHANGED') return statusNames.hash_mismatch
+  return imageUnavailable
+}
+
 function schedule(read: () => Promise<void>) {
   const start = () => {
     active++
@@ -39,7 +48,7 @@ function Image({projectId,assetId,versionId,alt,thumbnail=false,className=''}: P
   const [visible,setVisible] = useState(!thumbnail)
   const [attempt,setAttempt] = useState(0)
   const [src,setSrc] = useState('')
-  const [error,setError] = useState(false)
+  const [error,setError] = useState('')
   useEffect(() => {
     if (!thumbnail) return
     const observer = new IntersectionObserver(entries => {
@@ -51,19 +60,19 @@ function Image({projectId,assetId,versionId,alt,thumbnail=false,className=''}: P
   useEffect(() => {
     if (!visible) { setSrc(''); return }
     let mounted = true
-    setError(false)
+    setError('')
     const cancel = schedule(async () => {
       try {
         const image = await readAssetImage(projectId,assetId,versionId)
         if (mounted) setSrc(image.src)
-      } catch { if (mounted) setError(true) }
+      } catch (reason) { if (mounted) setError(previewFailure(reason)) }
     })
     return () => { mounted = false; cancel() }
   }, [projectId,assetId,versionId,visible,attempt])
   return <span ref={root} className={'asset-image ' + className}>
-    {src && !error ? <img alt={alt} src={src} draggable={false} onError={() => { setError(true);setSrc('') }}/> :
+    {src && !error ? <img alt={alt} src={src} draggable={false} onError={() => { setError(imageUnavailable);setSrc('') }}/> :
       <span className="asset-image-fallback"><Icon name="image" size={thumbnail?19:27}/>
-        {!thumbnail && <>{error?'无法预览这张图片':'正在读取图片…'}{error &&
+        {!thumbnail && <><span>{error || '正在读取图片…'}</span>{error &&
           <button type="button" onClick={() => setAttempt(n => n+1)}>重试预览</button>}</>}
       </span>}
   </span>

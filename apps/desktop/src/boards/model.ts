@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { Availability } from '../assets/api'
 
 export interface BoardView { x:number; y:number; zoom:number }
 export interface BoardCard {
@@ -11,16 +12,23 @@ export interface Board {
   id:string; workId:string|null; boardType:'storyboard'|'moodboard'; title:string
   view:BoardView; cards:BoardCard[]; connections:BoardEdge[]
 }
+export interface BoardImage {
+  assetId:string; versionId:string; title:string; sourceName:string; version:number; availability:Availability
+}
+export interface BoardReferenceImage {
+  id:string; cardId:string; assetId:string; versionId:string; usageRole:string; linkedRevision:number; boardRevision:number
+}
 export interface BoardGraph {
   revision:number; boards:Board[]; nodes:{id:string;title:string}[]
-  assets:{assetId:string;versionId:string;title:string;version:number;availability:string}[]
+  assets:BoardImage[]; referenceImages?:BoardReferenceImage[]
 }
 export interface BoardWorkspaceProps {
   projectId:string; workId:string; documentId:string; onClose:()=>void; onDirtyChange?:(dirty:boolean)=>void
   onOpenShots?:(boardId:string,cardId?:string)=>void
 }
 export interface SaveBoardRequest { projectId:string; workId:string; documentId:string; expectedRevision:number; commandId:string; board:Board }
-export const readBoards = (projectId:string,workId:string)=>invoke<BoardGraph>('read_visual_boards',{projectId,workId})
+export const readBoards = (projectId:string,workId:string,referenceBoardId?:string)=>
+  invoke<BoardGraph>('read_visual_boards',{projectId,workId,referenceBoardId})
 export const saveBoard = (request:SaveBoardRequest)=>invoke<BoardGraph>('save_visual_board',{request})
 
 export const position = (n:number)=>Math.max(-100000,Math.min(100000,Math.round(n)))

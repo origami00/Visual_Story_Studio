@@ -82,8 +82,21 @@ struct Image {
     asset_id: String,
     version_id: String,
     title: String,
+    source_name: String,
     version: i64,
     availability: String,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct ReferenceImage {
+    id: String,
+    card_id: String,
+    asset_id: String,
+    version_id: String,
+    usage_role: String,
+    linked_revision: i64,
+    board_revision: i64,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -92,6 +105,8 @@ pub(crate) struct Graph {
     boards: Vec<Board>,
     nodes: Vec<Node>,
     assets: Vec<Image>,
+    #[serde(rename = "referenceImages", skip_serializing_if = "Vec::is_empty")]
+    reference_images: Vec<ReferenceImage>,
 }
 
 #[derive(Deserialize)]
@@ -156,9 +171,20 @@ impl Board {
     }
 }
 
-pub(crate) fn read(db: &Connection, project: &str, work: &str) -> Result<Graph, String> {
+pub(crate) fn read(
+    db: &Connection,
+    project: &str,
+    work: &str,
+    reference_board: Option<&str>,
+) -> Result<Graph, String> {
     let tx = db.unchecked_transaction().map_err(sql_error)?;
-    let graph = store::load(&tx, project, work)?;
+    let mut graph = store::load(&tx, project, work)?;
+    if let Some(board_id) = reference_board {
+        if !graph.boards.iter().any(|board| board.id == board_id) {
+            return Err(SCOPE.into());
+        }
+        graph.reference_images = store::reference_images(&tx, project, board_id)?;
+    }
     tx.commit().map_err(sql_error)?;
     Ok(graph)
 }
