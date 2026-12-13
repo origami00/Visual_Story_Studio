@@ -232,6 +232,53 @@ pub(crate) fn read(db: &Connection, p: &str, w: &str) -> Result<Graph, String> {
     Ok(g)
 }
 
+pub(crate) struct BoardShot {
+    pub order: usize,
+    pub title: String,
+    pub node: Option<String>,
+    pub action: String,
+    pub start: Option<u128>,
+    pub end: Option<u128>,
+}
+
+pub(crate) fn board_handoff(
+    db: &Connection,
+    project: &str,
+    work: &str,
+    board: &str,
+) -> Result<
+    (
+        String,
+        i64,
+        std::collections::HashMap<String, Vec<BoardShot>>,
+    ),
+    String,
+> {
+    let graph = store::load(db, project, work)?;
+    let mut time = Some(0u128);
+    let mut sources: std::collections::HashMap<String, Vec<BoardShot>> =
+        std::collections::HashMap::new();
+    for (index, shot) in graph.shots.into_iter().enumerate() {
+        let end = time
+            .zip(shot.duration_ms)
+            .map(|(start, ms)| start + ms as u128);
+        if shot.source_board_id.as_deref() == Some(board)
+            && let Some(card) = shot.source_item_id
+        {
+            sources.entry(card).or_default().push(BoardShot {
+                order: index + 1,
+                title: shot.title,
+                node: shot.node_id,
+                action: shot.brief.visual,
+                start: time,
+                end,
+            });
+        }
+        time = end;
+    }
+    Ok((graph.work_title, graph.revision, sources))
+}
+
 pub(crate) fn mutate<VersionPin>(
     db: &mut Connection,
     p: &str,

@@ -1,4 +1,5 @@
 //! Visual links express composition on a board and never change narrative facts.
+pub(crate) mod handoff;
 mod store;
 #[cfg(test)]
 pub(crate) mod tests;
