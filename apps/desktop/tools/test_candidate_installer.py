@@ -41,6 +41,8 @@ class InstallerFixtureTests(TestCase):
     def test_plan_binds_archive_and_uses_a_program_only_setup_recipe(self):
         self.assertNotEqual(self.old_plan["fixtureId"], self.new_plan["fixtureId"])
         self.assertEqual(self.new_plan["candidate"]["archiveSha256"], self.new_sha)
+        self.assertEqual(self.new_plan["appId"], portable.APP_ID)
+        self.assertEqual(self.new_plan["applicationId"], portable.APPLICATION_ID)
         self.assertEqual(self.new_plan["scope"], "synthetic-program-only")
         recipe = TEMPLATE.read_bytes()
         self.assertEqual(self.new_plan["recipeSha256"], portable.full_hash(recipe))

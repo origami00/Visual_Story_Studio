@@ -25,7 +25,8 @@ def installer_plan(archive, expected_sha, commit):
     recipe = portable.read_regular(TEMPLATE, portable.MAX_JSON)
     fixture_id = portable.full_hash(b"vss-development-setup-v1\0" + bytes.fromhex(expected_sha))[:32]
     return {
-        "format": FORMAT, "applicationId": portable.APP_ID, "scope": "synthetic-program-only",
+        "format": FORMAT, "appId": portable.APP_ID, "applicationId": portable.APPLICATION_ID,
+        "scope": "synthetic-program-only",
         "applicationTarget": portable.TARGET, "context": "Development",
         "fixtureId": fixture_id, "recipeSha256": portable.full_hash(recipe),
         "compilerVersion": COMPILER_VERSION, "candidate": candidate,
