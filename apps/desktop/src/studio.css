@@ -49,7 +49,7 @@ option { color: var(--ink); background: var(--panel) }
 .pane-fill { min-width: 0; min-height: 0; width: 100%; flex: 1 }
 .tool { width: 26px; height: 26px; flex: none }
 .tool[aria-pressed=true], .tool[aria-pressed=true]:enabled:hover { background: var(--select); color: var(--on-blue) }
-.topbar, .topbar nav, .header-project, footer, .hints { display: flex; align-items: center; min-width: 0 }
+.topbar, .topbar nav, .header-project, .studio > footer, .hints { display: flex; align-items: center; min-width: 0 }
 .topbar { height: 36px; flex: none; padding: 0 7px; gap: 2px; background: var(--top); position: relative; z-index: 4 }
 .brand { height: 30px; padding-inline: 4px 11px; gap: 5px; color: var(--strong) }
 .brand b { font: 700 19px/1 'Segoe UI', sans-serif; padding-bottom: 4px; letter-spacing: -.05em }
@@ -69,11 +69,11 @@ option { color: var(--ink); background: var(--panel) }
   .topbar .header-project { display: none }
   .version-actions { margin-left: 6px; padding-left: 4px }
   .version-actions button { padding-inline: 5px }
-  footer .hints { overflow: hidden }
+  .studio > footer .hints { overflow: hidden }
 }
 @media (max-width: 790px) {
   .version-actions .revert-structure { font-size: 0; gap: 0 }
-  .studio footer .scope { display: none }
+  .studio > footer .scope { display: none }
 }
 .header-project { font-size: 12px; color: var(--soft); gap: 6px; margin-right: 12px; max-width: 35vw }
 .header-project span, .foot-message, .project-root b, .work-row span, .work-select span, .path-name, .work-path span {
@@ -101,11 +101,11 @@ option { color: var(--ink); background: var(--panel) }
   .studio .version-actions { margin-left: 1px; border-left: 0; padding-left: 0 }
 }
 .stage { min-height: 0; flex: 1; position: relative; overflow: hidden; display: flex; flex-direction: column; padding: 4px 4px 0 }
-footer {
+.studio > footer {
   height: 25px; flex: none; color: var(--soft); background: var(--top); gap: 10px; padding: 0 10px;
   font-size: 12px; margin-top: 3px; white-space: nowrap;
 }
-footer button { height: 23px; padding: 0 5px }
+.studio > footer button { height: 23px; padding: 0 5px }
 .hints { gap: 8px; color: var(--soft) }
 .hints kbd { padding: 0 4px; border: 1px solid var(--rule); border-radius: 3px }
 .foot-message { color: var(--ink); user-select:text }
@@ -293,7 +293,7 @@ button.primary:enabled:hover, .actions button.primary:enabled:hover { background
 .overview-row span small { padding-left:24px }
 .focused .stage { padding:0 }
 .focused .paper { padding-top:4vh }
-.focused footer { margin-top:0 }
+.focused > footer { margin-top:0 }
 @container desk-area (max-width:420px) {
   .manuscript-head,.desk-body .manuscript { width:calc(100% - 36px) }
   .manuscript-head { margin-top:20px; margin-bottom:14px; padding-bottom:12px }

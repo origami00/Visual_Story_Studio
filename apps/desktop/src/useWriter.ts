@@ -4,6 +4,7 @@ import { historyApi, type DraftAction, type HistoryEntry, type StructuralChange 
 import { applyEditorChange } from './lineEndings'
 import { explain, native, type UpgradeInfo, type Project, type ProjectSummary, type Work, type ChapterAction } from './native'
 
+import { isWorkSearchCurrent, type WorkSearchSnapshot, type WorkSearchCount } from './workSearch'
 import { lastChapter, lastWork, rememberChapter } from './readingPosition'
 import type { StoryTool } from './StoryWorkspace'
 import { recordProjectOpened } from './projectCenter/catalog'
@@ -38,6 +39,9 @@ export function useWriter() {
   const managing = useRef(false)
   const [storyTool, setStoryTool] = useState<StoryTool>()
   const inStory = useRef(false)
+  const [exporting, showExport] = useState(false)
+  const exportOpen = useRef(false)
+  const exportOrigin = useRef<HTMLElement | null>(null)
   const exported = useRef<{ hash:string; path:string } | undefined>(undefined)
   const [busy, setBusy] = useState('')
   const [problem, setError] = useState<string | SaveState>('')
@@ -164,7 +168,7 @@ export function useWriter() {
     }
     session.current?.saver?.setComposing(active)
   }
-  async function flush(reportFailure = false) {
+  async function flush(reportFailure = false, leaving = false) {
     if (composing.current) {
       setError(finishComposition)
       return false
@@ -175,7 +179,7 @@ export function useWriter() {
         field.current.dataset.view === String(session.current.view)) change(field.current.value)
     const saver = session.current?.saver
     if (!saver) return true
-    const saved = await saver.flush()
+    const saved = await (leaving ? saver.flushForExit() : saver.flush())
     if (!saved && saver === session.current?.saver) {
       if (saver.state.status !== 'error') setError('当前输入尚未确认，请完成输入后重试。')
       // The overview and the new-work dialog hide the editor's own save alert.
@@ -398,6 +402,26 @@ export function useWriter() {
     choose({ ...current.project, works:current.project.works.map(w=>w.id===previous.id?updated:w) }, updated, selectedId)
   }
 
+  function replaceChapters(snapshot: WorkSearchSnapshot, replacement: string, confirmed: WorkSearchCount['chapters']) {
+    return mutateHistory('正在保留原稿并批量替换', async (s, previous) => {
+      if (!isWorkSearchCurrent(previous, snapshot)) throw new Error('正文或章节已变化，请重新查找并预览。')
+      const targets = await Promise.all(confirmed.map(async target => {
+        const chapter = snapshot.chapters.find(c => c.id === target.chapterId)
+        if (!chapter) throw new Error('替换章节已变化，请重新查找。')
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(chapter.text))
+        const sha256 = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+        return {...target, sha256}
+      }))
+      const commandId = keyFor(['replace', s.project.id, previous.documentId, snapshot.revision, snapshot.query, replacement, targets])
+      const updated = await native.replaceChapters(s.project.id, {
+        workId: snapshot.workId, documentId: snapshot.documentId, expectedRevision: snapshot.revision,
+        commandId, query: snapshot.query, replacement, targets,
+      })
+      installResult(s, previous, updated, s.chapterId, targets.length)
+      setMessage('批量替换已保存，可在版本历史恢复各章原稿。')
+    })
+  }
+
   function nameVersion(name: string, note: string) {
     return mutateHistory('正在创建命名版本', async (s, previous) => {
       const commandId = keyFor(['name', s.project.id, previous.documentId, s.chapterId, previous.revision, name, note])
@@ -476,6 +500,33 @@ export function useWriter() {
     }
     return saved
   }
+  function prepareExport() {
+    const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    return run('正在确认正文已保存', async () => {
+      const current = session.current
+      if (!current?.work || !active(current) || exportOpen.current) return false
+      if (!await flush(true) || current !== session.current || composing.current) return false
+      if (current.saver?.state.status !== 'clean' || current.work.revision !== current.saver.state.revision)
+        throw new Error('正文尚未保存，请保存成功后再导出。')
+      return true
+    }, () => {
+      exportOrigin.current = origin
+      exportOpen.current = true
+      showExport(true)
+    })
+  }
+  function finishExport() {
+    exportOpen.current = false
+    showExport(false)
+    setMessage('')
+    const previous = exportOrigin.current
+    exportOrigin.current = null
+    requestAnimationFrame(() => {
+      if (transition.current || document.querySelector('dialog[open]')) return
+      const target = previous?.isConnected && previous !== document.body ? previous : field.current
+      target?.focus({preventScroll:true})
+    })
+  }
   function exportDraft() {
     return run('正在另存副本', async () => {
       const current = session.current
@@ -489,7 +540,7 @@ export function useWriter() {
   }
   async function leave(destination: Leave, discard = false) {
     return run('正在安全关闭', async () => {
-      if (!discard && !(await flush())) {
+      if (!discard && !(await flush(false, true))) {
         if (session.current?.saver?.state.status === 'error') setBlockedExit(destination)
         return false
       }
@@ -535,8 +586,12 @@ export function useWriter() {
       setMessage('请先完成或取消故事规划中的编辑，再关闭故事规划窗口。')
       return
     }
+    if (exportOpen.current) {
+      setMessage('请先完成或取消导出，关闭导出面板后再退出。')
+      return
+    }
     if (pendingHistory.current) {
-      setMessage('请先完成版本操作或关闭对话框，再退出。')
+      setMessage('请先完成当前操作或关闭对话框，再退出。')
       return
     }
     // A clean manuscript says nothing about an edited title in a modal. Keep
@@ -545,21 +600,27 @@ export function useWriter() {
       setError(chapterPending)
       return
     }
-    if (!blockedExit) void leave('quit')
+    if (!blockedExit && !session.current?.saver?.awaitingExitDecision) void leave('quit')
   }
 
   return {
     storyTool, enterStory, closeStory,
     enterOverview, prepareBackups, closeBackups, backups, applyUpgrade, dismissUpgrade, upgrade, reloadProject,
+    prepareExport, finishExport, exporting,
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit,
     checkpoint, historyRefresh, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
     undo: saving.status === 'clean' && reversible?.view===view && reversible.revision===work?.revision ? reversible.action : undefined,
     markHistoryDialog: (open:boolean) => { pendingHistory.current = open },
-    open, run, select, selectChapter, editChapter, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary, openPlanning,
+    open, run, select, selectChapter, editChapter, replaceChapters, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary, openPlanning,
     markPlanningDialog: (open:boolean) => { pendingPlanning.current = open },
     markChapterName: (pending:boolean) => { pendingChapterName.current = pending },
     clearError: () => setError(''), fail: setError, notice: setMessage,
-    cancelExit: () => { setBlockedExit(null); setError('') },
+    cancelExit: () => {
+      if (transition.current) return
+      session.current?.saver?.cancelExit()
+      setBlockedExit(null)
+      setError('')
+    },
   }
 }
 

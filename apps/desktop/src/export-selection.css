@@ -1,0 +1,60 @@
+.export-selection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  color: var(--ink);
+}
+.export-selection header, .export-selection-modes, .export-selection-tools,
+.export-selection-pages, .export-selection-row, .export-selection-order {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.export-selection header, .export-selection-pages { justify-content: space-between }
+.export-selection-modes, .export-selection-tools { flex-wrap: wrap }
+.export-selection button { min-height: 26px; padding: 2px 6px }
+.export-selection-modes button, .export-selection-tools button {
+  border: 1px solid var(--rule);
+}
+.export-selection button[aria-pressed=true] {
+  color: var(--on-blue);
+  background: var(--select);
+}
+.export-selection-tools label { display: grid; gap: 2px; color: var(--soft); font-size: 12px }
+.export-selection-tools input, .export-selection-search {
+  background: var(--input);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 3px 6px;
+}
+.export-selection-tools input { width: 9ch; max-width: 100% }
+.export-selection-tools { align-items: end }
+.export-selection-search { width: 100% }
+.export-selection-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 40vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border-block: 1px solid var(--rule);
+}
+.export-selection-row { min-height: 30px }
+.export-selection-row label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  min-height: 26px;
+}
+.export-selection-row input { flex: none; margin: 0; accent-color: var(--blue) }
+.export-selection-num, .export-selection-order small { color: var(--soft); font: 11px var(--mono) }
+.export-selection-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.export-selection-order { gap: 1px }
+.export-selection-order button { width: 24px; padding: 0 }
+.export-selection-row:hover { background: var(--hover) }

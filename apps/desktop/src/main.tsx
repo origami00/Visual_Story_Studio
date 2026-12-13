@@ -9,15 +9,22 @@ import { CommandList, Dialog, Help, Menu, type Action } from './UI'
 import { Library, NewProject, NewWork } from './Library'
 import { StoryWorkspace, storyTools } from './StoryWorkspace'
 import { WorkCenter } from './WorkCenter'
-import { BackupDialog } from './BackupDialog'
 import { UpgradeDialog } from './UpgradeDialog'
 import { ProjectCenter } from './projectCenter'
 import { Writing, saveLabels } from './Writing'
 import { EditorActivation } from './Desk'
+import { useAnnotations } from './reader/useAnnotations'
+import { useWritingStats } from './writingStats/useWritingStats'
+import { readWritingActivity } from './writingStats/activity'
 import { RecoveryDialog } from './RecoveryDialog'
-import { StructureWorkspace } from './structure/StructureWorkspace'
 import type { StructuralChange } from './historyApi'
+import { deferredDialog } from './deferredDialog'
 import './studio.css'
+
+const StructureWorkspace = deferredDialog('故事骨架', () => import('./structure/StructureWorkspace').then(m => m.StructureWorkspace))
+const ExportDialog = deferredDialog('导出作品', () => import('./ExportDialog').then(m => m.ExportDialog))
+const BackupDialog = deferredDialog('项目备份与恢复', () => import('./BackupDialog').then(m => m.BackupDialog))
+const WorkSearchDialog = deferredDialog('跨章节查找与替换', () => import('./WorkSearchDialog').then(m => m.WorkSearchDialog))
 
 type Popup = 'project' | 'work' | 'commands' | 'help' | 'reset'
 const titles = {project:'新建项目',work:'新建作品',commands:'搜索命令',help:'操作与快捷键',reset:'恢复默认布局'}
@@ -29,6 +36,7 @@ function Studio() {
   const [popup,show] = useState<Popup>()
   const [focus, solo] = useState(false)
   const [find, search] = useState(false)
+  const [workSearch, showWorkSearch] = useState(false)
   const [reset, resetKey] = useState(0)
   const [activation, activate] = useState({ sequence: 0, find: false })
   const [overview, browse] = useState(false)
@@ -40,10 +48,12 @@ function Studio() {
   const [nodeTarget, targetNode] = useState<string>()
   const [historyVisible, showHistory] = useState(false)
   const [historyIntent, requestHistory] = useState<'toggle'|'show'|'name'>()
+  const annotations = useAnnotations(writer, enterChapter, writer.markHistoryDialog)
+  const writingStats = useWritingStats(writer, writer.markHistoryDialog, readWritingActivity)
   const draft = project?.drafts?.[0]
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning
+  const modal = annotations.visible || writingStats.visible || workSearch || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning || writer.exporting
   function showWorkCenter() {
     if (busy || modal || writer.composing.current || !project) return
     void writer.enterOverview(() => { search(false); solo(false); browse(true) })
@@ -72,6 +82,9 @@ function Studio() {
     targetNode(undefined)
     writer.markPlanningDialog(false)
     activateEditor()
+  }
+  function showExport() {
+    if (work && !busy && (!modal || popup === 'commands')) void writer.prepareExport()
   }
   function historyAction(intent:'toggle'|'name') {
     if (!work || busy || writer.composing.current ||
@@ -158,6 +171,25 @@ function Studio() {
     search(next)
     activateEditor(next)
   }
+  function openWorkSearch() {
+    if (!work || busy || writer.composing.current) return
+    showWorkSearch(true)
+    writer.markHistoryDialog(true)
+  }
+  function closeWorkSearch() {
+    showWorkSearch(false)
+    writer.markHistoryDialog(false)
+  }
+  function locateWorkHit(id:string, start:number, end:number) {
+    void writer.selectChapter(id, () => {
+      search(false)
+      activateEditor()
+      requestAnimationFrame(() => {
+        const field = writer.field.current
+        if (field?.dataset.document === id) { field.focus(); field.setSelectionRange(start, end) }
+      })
+    })
+  }
   function leaveProject() {
     void writer.leave('library')
   }
@@ -181,6 +213,7 @@ function Studio() {
     ...(work ? [
       {label:'保存正文',icon:'save' as const,key:'Ctrl S',execute:()=>void writer.saveNow(), separate:true},
       {label:'创建命名版本',icon:'tag' as const,key:'Ctrl Alt S',execute:()=>historyAction('name')},
+      {label:'导出作品',icon:'download' as const,key:'Ctrl Shift E',execute:showExport},
       {label:'另存本章副本',icon:'download' as const,key:'Ctrl Shift S',execute:()=>void writer.exportDraft()},
     ] : []),
     ...(project ? [
@@ -213,6 +246,9 @@ function Studio() {
   const view:Action[]=[
     {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work},
     {label:'在正文中查找',icon:'search',key:'Ctrl F',execute:()=>findInText(true),disabled:!work},
+    {label:'书签与批注',icon:'tag',execute:()=>requestAnimationFrame(annotations.open),disabled:!work||overview},
+    {label:'写作统计',icon:'book',execute:()=>requestAnimationFrame(writingStats.open),disabled:!work},
+    {label:'跨章节查找与替换',icon:'search',execute:openWorkSearch,disabled:!work},
     {label:'增大字号',icon:'plus',key:'Ctrl +',execute:()=>set({font:limit(prefs.font+1,14,30)}),disabled:!work||prefs.font>=30,separate:true},
     {label:'减小字号',icon:'minus',key:'Ctrl −',execute:()=>set({font:limit(prefs.font-1,14,30)}),disabled:!work||prefs.font<=14},
     {label:prefs.light?'切换深色主题':'切换浅色主题',icon:prefs.light?'moon':'sun',execute:()=>set({light:!prefs.light})},
@@ -254,9 +290,10 @@ function Studio() {
         if (e.ctrlKey && code==='KeyS') execute=e.altKey?()=>historyAction('name'):e.shiftKey?()=>void writer.exportDraft():()=>void writer.saveNow()
         if (e.ctrlKey && !e.altKey && !e.shiftKey && code==='KeyH') execute=()=>historyAction('toggle')
         if (e.ctrlKey && e.altKey && code==='KeyZ') execute=confirmStructure
+        if (e.ctrlKey && e.shiftKey && !e.altKey && code==='KeyE') execute=showExport
         if (e.ctrlKey && code==='KeyF') execute=()=>findInText(true)
-        if (e.ctrlKey && ['Equal','NumpadAdd'].includes(code)) execute=view[2].execute
-        if (e.ctrlKey && ['Minus','NumpadSubtract'].includes(code)) execute=view[3].execute
+        if (e.ctrlKey && ['Equal','NumpadAdd'].includes(code)) execute=()=>set({font:limit(prefs.font+1,14,30)})
+        if (e.ctrlKey && ['Minus','NumpadSubtract'].includes(code)) execute=()=>set({font:limit(prefs.font-1,14,30)})
         if (e.altKey && e.shiftKey && code==='KeyF') execute=focusWriting
         if (code==='Escape' && !e.defaultPrevented && !document.querySelector('.desk-menu')) {
           if (find) execute=()=>findInText(false)
@@ -301,6 +338,10 @@ function Studio() {
         title="项目备份与恢复" disabled={!!busy} onClick={()=>void writer.prepareBackups()}><Icon name="saved" size={15}/></button>}
       {work && <div className="version-actions">
         <button data-testid="open-story" onClick={openStory} disabled={!!busy}><Icon name="layers" size={15}/>故事骨架</button>
+        <button className="work-export" data-testid="open-export" aria-label="导出作品"
+          title={'导出「' + work.title + '」　Ctrl+Shift+E'} onClick={showExport} disabled={!!busy}>
+          <Icon name="download" size={15}/><span>导出作品</span>
+        </button>
         <button data-testid="open-history" title="版本历史　Ctrl+H" aria-pressed={historyVisible && !overview}
           onClick={()=>historyAction('toggle')} disabled={!!busy}><Icon name="history" size={15}/>版本历史</button>
         <button className="tool" aria-label="创建命名版本" title="创建命名版本　Ctrl+Alt+S"
@@ -316,7 +357,7 @@ function Studio() {
       <button className="tool" aria-label="搜索命令" title="搜索命令　F3" onClick={()=>open('commands')}><Icon name="search"/></button>
       <button className="tool" aria-label="操作与快捷键" title="操作与快捷键　F1" onClick={()=>open('help')}><Icon name="keyboard"/></button>
     </header>}
-    <div className="stage" inert={!!busy}>
+    <div className="stage" inert={!!busy || writer.exporting}>
       {!project && <Library writer={writer} create={create} help={()=>open('help')} openCenter={openProjectCenter}/>}
       {project && (overview || !work) && <WorkCenter key={project.id} project={project} onOpen={visit}
         onCreate={create} onChanged={() => { browse(true); return writer.reloadProject() }} onBackup={()=>void writer.prepareBackups()}/>}
@@ -324,7 +365,7 @@ function Studio() {
         <EditorActivation.Provider value={activation.sequence}>
           <Writing chapterAction={chapterAction} visitChapter={visitChapter} moveChapter={moveChapter} writer={writer} prefs={prefs} set={set} create={create} focus={focus} blocked={modal||!!busy||find}
             history={{intent:historyIntent, handled:()=>requestHistory(undefined), reportVisible:showHistory}}
-            reset={reset} find={find} search={findInText} onFocus={focusWriting} choose={visit}/>
+            onAnnotations={annotations.open} reset={reset} find={find} search={findInText} onFocus={focusWriting} choose={visit}/>
         </EditorActivation.Provider>
       </div>}
     </div>
@@ -371,6 +412,12 @@ function Studio() {
         } else activateEditor()
       })}/>}
     {project && writer.backups && <BackupDialog project={project} onClose={writer.closeBackups} closeNotice={writer.message}/>}
+    {writer.exporting && project && work && chapter && <ExportDialog projectId={project.id}
+      work={work} currentId={chapter.id} closeNotice={writer.message} onClose={writer.finishExport}/>}
+    {annotations.dialog}
+    {writingStats.dialog}
+    {workSearch && work && <WorkSearchDialog work={work} onClose={closeWorkSearch}
+      onLocate={locateWorkHit} onReplace={writer.replaceChapters}/>}
     {draft && recoveryWork && recoveryChapter && <RecoveryDialog draft={draft} work={recoveryWork}
       chapter={recoveryChapter} busy={!!busy} onResolve={writer.resolveDraft} onLater={leaveProject}/>}
     {structure && work && <Dialog title={(structure.redo?'重做':'撤销')+structure.name} busy={!!busy}

@@ -1,10 +1,13 @@
 //! The Development writer never opens a managed/production package and never
 //! grants access based on a path supplied by the webview.
+mod annotations;
 #[cfg(windows)]
 pub(crate) mod backup;
 mod characters;
 mod events;
+mod export;
 mod history;
+pub(crate) mod replace;
 pub(crate) mod structure;
 mod timelines;
 pub(crate) mod works;

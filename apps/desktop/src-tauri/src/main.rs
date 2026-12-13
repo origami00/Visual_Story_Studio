@@ -8,6 +8,7 @@ compile_error!(
     "The VSS desktop executable requires Windows. Use cargo test for portable service checks."
 );
 
+mod annotations;
 mod binding;
 mod bootstrap;
 mod chapter_cut;
@@ -19,6 +20,7 @@ mod copy_text;
 mod events;
 #[cfg(windows)]
 mod exit_guard;
+mod export;
 mod folder;
 mod history;
 #[cfg(windows)]
@@ -37,6 +39,7 @@ mod structure_undo;
 mod studio_tests;
 mod timelines;
 mod worldbook;
+mod writing_activity;
 
 use folder::FolderGuard;
 use std::{fs, io, path::Path};
@@ -82,6 +85,7 @@ fn run() -> tauri::Result<()> {
     let result = tauri::Builder::default()
         .manage(guard)
         .manage(backups.clone())
+        .manage(host::export::Jobs::default())
         .on_window_event(exit_guard::on_window_event)
         .invoke_handler(tauri::generate_handler![
             host::list_projects,
@@ -122,6 +126,10 @@ fn run() -> tauri::Result<()> {
             host::structure::structure_read,
             host::structure::structure_edit,
             host::structure::structure_history,
+            host::replace_chapters,
+            host::writing_activity,
+            host::list_annotations,
+            host::change_annotation,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,
@@ -134,6 +142,12 @@ fn run() -> tauri::Result<()> {
             host::save_document,
             host::check_document_save,
             host::export_draft,
+            host::export::choose_export_directory,
+            host::export::release_export_directory,
+            host::export::preview_export,
+            host::export::write_export,
+            host::export::cancel_export,
+            host::export::reveal_export,
             host::request_exit,
             exit_guard::mark_editor_ready,
             exit_guard::confirm_close,
@@ -153,7 +167,7 @@ fn run() -> tauri::Result<()> {
             let webview_path = webview.path().to_owned();
             app.manage(webview);
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("vss  ·  写作工作台  ·  项目管理与备份开发版")
+                .title("vss  ·  写作工作台  ·  创作工作区开发版")
                 .theme(Some(Theme::Dark))
                 .inner_size(1320.0, 840.0)
                 .min_inner_size(750.0, 510.0)

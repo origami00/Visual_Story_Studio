@@ -2,6 +2,7 @@ pub(crate) mod backup;
 pub(crate) mod characters;
 pub(crate) mod diagnostics;
 pub(crate) mod events;
+pub(crate) mod export;
 pub(crate) mod history;
 pub(crate) mod management;
 pub(crate) mod structure;
@@ -29,6 +30,7 @@ pub struct Store {
     pending: Option<(String, FolderGuard)>,
     active: Option<Project>,
     upgrade: Option<management::Upgrade>,
+    export: Option<export::Destination>,
 }
 
 #[derive(Clone)]
@@ -50,6 +52,7 @@ impl Desktop {
             pending: None,
             active: None,
             upgrade: None,
+            export: None,
         }))))
     }
 
@@ -102,6 +105,7 @@ impl Store {
     fn install(&mut self, project: Project) -> Result<ProjectView, String> {
         let view = project.view()?;
         self.upgrade = None;
+        self.export = None;
         self.active = Some(project);
         self.pending = None;
         Ok(view)
@@ -247,6 +251,7 @@ pub async fn close_project(store: State<'_, Desktop>, project_id: String) -> Res
                 return Err("当前项目已变化。".into());
             }
             s.active = None;
+            s.export = None;
             Ok(())
         })
         .await
@@ -331,6 +336,62 @@ pub async fn edit_chapters(
                 &command_id,
             )
         })
+        .await
+}
+
+// The active native binding supplies permission and actor identity. Webview
+// hashes/counts are confirmation evidence; the transaction checks the raw text.
+#[tauri::command]
+pub async fn replace_chapters(
+    store: State<'_, Desktop>,
+    project_id: String,
+    request: crate::project::replace::ReplaceRequest,
+) -> Result<Work, String> {
+    store
+        .run(move |s| s.active(&project_id)?.replace_chapters(&request))
+        .await
+}
+
+#[tauri::command]
+pub async fn writing_activity(
+    store: State<'_, Desktop>,
+    request: crate::writing_activity::ActivityQuery,
+) -> Result<crate::writing_activity::ActivityReport, String> {
+    store
+        .run(move |s| {
+            s.active(&request.project_id.clone())?
+                .writing_activity(request)
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn list_annotations(
+    store: State<'_, Desktop>,
+    project_id: String,
+    work_id: String,
+    document_id: String,
+    expected_revision: i64,
+) -> Result<Vec<crate::annotations::Annotation>, String> {
+    store
+        .run(move |s| {
+            s.active(&project_id)?
+                .list_annotations(crate::annotations::Scope {
+                    work_id,
+                    document_id,
+                    expected_revision,
+                })
+        })
+        .await
+}
+#[tauri::command]
+pub async fn change_annotation(
+    store: State<'_, Desktop>,
+    project_id: String,
+    request: crate::annotations::ChangeRequest,
+) -> Result<crate::annotations::Version, String> {
+    store
+        .run(move |s| s.active(&project_id)?.change_annotation(request))
         .await
 }
 

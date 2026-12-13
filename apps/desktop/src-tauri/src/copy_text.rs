@@ -1,7 +1,7 @@
 use crate::{folder::FolderGuard, ids};
 use std::{fs::File, io, io::Write, path::Path};
 
-fn file_stem(title: &str) -> String {
+pub(crate) fn file_stem(title: &str) -> String {
     // Even 100 non-BMP characters leave room for the suffix on NTFS.
     let cleaned: String = title
         .trim()

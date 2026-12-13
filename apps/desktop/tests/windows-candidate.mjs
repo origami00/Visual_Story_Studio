@@ -61,10 +61,11 @@ run('cargo',['test','--manifest-path','../../crates/migration-runner/Cargo.toml'
 run('node',['tests/studio-sqlite.mjs'])
 run('node',['tests/studio-structure.mjs'])
 run('node',['tests/studio-worlds.mjs'])
+run('node',['tests/annotations-sqlite-ui.mjs'])
 if(mode==='--desktop') {
   // Requires an interactive Windows desktop, WebView2, Python and a fixed NTFS drive.
   for(const scenario of ['core','editing','chapters','chapter-failure','chapter-layout',
-    'history-structure','history-recovery','backup']) {
+    'history-structure','history-recovery','backup','export','export-scale','export-pdf']) {
     const before=new Set(readdirSync(evidence))
     run('node',['tests/writing-smoke.mjs',exe,evidence,'--'+scenario])
     const newRuns=readdirSync(evidence).filter(n=>!before.has(n)&&/^vss-writing-[0-9a-f-]{36}$/u.test(n))
@@ -74,6 +75,12 @@ if(mode==='--desktop') {
     assert.equal(report.complete,true)
     assert.equal(report.mode,scenario)
     assert.equal(report.exeSha256,result.exeSha256)
+    if(scenario==='export') {
+      const manifest=join(folder,'export-manifest.json')
+      const verification=run('python',['-X','utf8','-I','-B','tests/verify-export.py',manifest],true)
+      JSON.parse(verification)
+      writeFileSync(join(folder,'export-verification.json'),verification+'\n',{flag:'wx'})
+    }
     if(scenario==='backup')run('python',['-X','utf8','-I','-B','tests/verify-backup.py',folder])
   }
 }

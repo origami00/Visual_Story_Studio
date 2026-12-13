@@ -14,7 +14,7 @@ export function Library({ writer, create, help, openCenter }:
       <div className="poster">
         <img src={ferryImage} alt="" draggable={false}/>
         <div className="wordmark"><Mark/><strong>vss</strong></div>
-        <span className="dev-badge">Windows　·　项目管理与备份开发版</span>
+        <span className="dev-badge">Windows　·　创作工作区开发版</span>
       </div>
       <div className="start-content">
         <section className="start-side">
