@@ -2,9 +2,9 @@
 mod changes;
 mod read;
 mod rules;
-pub(crate) mod trace;
 #[cfg(test)]
 pub(crate) mod tests;
+pub(crate) mod trace;
 mod types;
 
 pub(crate) use types::{CommitResult, Data, Request};
