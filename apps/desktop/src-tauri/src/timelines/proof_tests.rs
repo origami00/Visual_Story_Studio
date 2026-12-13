@@ -98,6 +98,9 @@ fn proof_preserves_independent_clocks_orders_scopes_and_opaque_coordinates() {
     let request=serde_json::from_value(json!({"projectId":p,"documentId":work.document_id,"expectedRevision":0,"commandId":ids::new_id().unwrap(),
         "action":{"kind":"putEventTime","eventTime":altered}})).unwrap();
     assert!(mutate(&mut db, &actor, &request).is_err());
+    let removal=serde_json::from_value(json!({"projectId":p,"documentId":work.document_id,"expectedRevision":0,"commandId":ids::new_id().unwrap(),
+        "action":{"kind":"removeEventTime","id":id(26)}})).unwrap();
+    assert!(mutate(&mut db, &actor, &removal).is_err());
     assert_eq!(
         db.query_row(
             "SELECT json_extract(start_value_json,'$.tick') FROM event_times WHERE id=?",

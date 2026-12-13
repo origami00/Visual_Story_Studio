@@ -33,15 +33,19 @@ fn event_times(db: &Connection, project: &str) -> Result<Vec<EventTime>, String>
     };
     let start = supported("start_value_json");
     let end = supported("end_value_json");
+    let editable = format!(
+        "{start} AND {end} AND (end_value_json IS NULL OR
+        json_extract(end_value_json,'$.tick')>=json_extract(start_value_json,'$.tick'))"
+    );
     rows(
         db,
         project,
         &format!(
             "SELECT json_object('id',id,'eventId',event_id,'timelineId',timeline_id,
         'calendarId',calendar_id,'localTimeLabel',local_time_label,'precision',time_precision,
-        'coordinateReadOnly',json(CASE WHEN {start} AND {end} THEN 'false' ELSE 'true' END),
-        'start',CASE WHEN {start} AND {end} THEN json_extract(start_value_json,'$.tick') END,
-        'end',CASE WHEN {start} AND {end} THEN json_extract(end_value_json,'$.tick') END)
+        'coordinateReadOnly',json(CASE WHEN {editable} THEN 'false' ELSE 'true' END),
+        'start',CASE WHEN {editable} THEN json_extract(start_value_json,'$.tick') END,
+        'end',CASE WHEN {editable} THEN json_extract(end_value_json,'$.tick') END)
         FROM event_times WHERE project_id=?1 AND deleted_at IS NULL ORDER BY created_at,id"
         ),
     )
@@ -523,6 +527,10 @@ pub(super) fn apply(
                 .iter()
                 .find(|row| row.id == *id)
                 .ok_or(MISSING)?;
+            require(
+                !time.coordinate_read_only,
+                "该时位采用扩展历法编码，当前坐标表单无法保真修改。",
+            )?;
             let another = graph.event_times.iter().any(|row| {
                 row.id != *id
                     && row.event_id == time.event_id
