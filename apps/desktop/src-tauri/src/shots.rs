@@ -100,6 +100,12 @@ enum Action {
     Put { shot: Box<Shot> },
     #[serde(rename = "removeShot")]
     Remove { id: String },
+    #[serde(rename = "reviewShot")]
+    Review {
+        id: String,
+        production_status: String,
+        pin: Option<Pin>,
+    },
     #[serde(rename = "moveShot")]
     Move {
         id: String,
@@ -235,7 +241,7 @@ pub(crate) fn mutate<VersionPin>(
 ) -> Result<Graph, String> {
     let target = match &r.action {
         Action::Put { shot } => &shot.id,
-        Action::Remove { id } | Action::Move { id, .. } => id,
+        Action::Remove { id } | Action::Move { id, .. } | Action::Review { id, .. } => id,
     };
     if r.project_id != p
         || !ids::valid_id(&r.document_id)
@@ -294,6 +300,45 @@ pub(crate) fn mutate<VersionPin>(
                 }
             }
             store::put(&tx, p, &r.work_id, shot, now)?;
+        }
+        Action::Review {
+            id,
+            production_status,
+            pin,
+        } => {
+            let shot = old.ok_or(SCOPE)?;
+            if shot.production_status == *production_status {
+                return Err(INVALID.into());
+            }
+            match (production_status.as_str(), pin) {
+                ("approved", Some(pin)) => {
+                    let version = graph
+                        .assets
+                        .iter()
+                        .find(|asset| {
+                            asset.asset_id == pin.asset_id && asset.version_id == pin.version_id
+                        })
+                        .ok_or(SCOPE)?;
+                    if shot.duration_ms.is_none()
+                        || shot.brief.visual.trim().is_empty()
+                        || !shot.pins.contains(pin)
+                        || !matches!(
+                            version.mime_type.as_str(),
+                            "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "video/webm"
+                        )
+                    {
+                        return Err(SCOPE.into());
+                    }
+                    held.push(pin_version(&tx, &pin.asset_id, &pin.version_id)?);
+                }
+                ("filmed", None) if shot.production_status == "approved" => {}
+                _ => return Err(INVALID.into()),
+            }
+            require_one(tx.execute(
+                "UPDATE production_shots SET production_status=?1,updated_at=max(updated_at,?2)
+                WHERE id=?3 AND work_id=?4 AND project_id=?5 AND deleted_at IS NULL",
+                params![production_status, now, id, r.work_id, p],
+            ))?;
         }
         Action::Remove { id } => {
             if old.is_none() {

@@ -12,6 +12,7 @@ export interface Version {assetId:string;versionId:string;title:string;version:n
 export interface ShotGraph {revision:number;workTitle:string;shots:Shot[];nodes:{id:string;title:string}[];sources:Source[];assets:Version[]}
 export interface ShotWorkspaceProps extends Pick<BoardWorkspaceProps,'projectId'|'workId'|'documentId'|'onClose'|'onDirtyChange'> {initialBoardId?:string;initialCardId?:string}
 export type Action={kind:'putShot';shot:Shot}|{kind:'removeShot';id:string}|{kind:'moveShot';id:string;beforeId:string|null}
+  |{kind:'reviewShot';id:string;productionStatus:'approved'|'filmed';pin:Pin|null}
 export interface ShotRequest {projectId:string;documentId:string;workId:string;commandId:string;expectedRevision:number;action:Action}
 export const readShots=(projectId:string,workId:string)=>invoke<ShotGraph>('read_shot_list',{projectId,workId})
 export const mutateShots=(request:ShotRequest)=>invoke<ShotGraph>('mutate_shot_list',{request})

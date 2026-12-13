@@ -2,6 +2,7 @@ import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent} from 'reac
 import {Icon} from '../Icons'
 import {native} from '../native'
 import {ShotEditor} from './ShotEditor'
+import {ShotReview} from './ShotReview'
 import {delivery,durationText,fromSource,issues,mutateShots,newShot,parseDuration,readShots,schedule,sourceName,statusLabels,timecode,
   type Action,type Shot,type ShotGraph,type ShotRequest,type ShotWorkspaceProps} from './model'
 import '../events/events.css'
@@ -13,6 +14,7 @@ export function ShotWorkspace(props:ShotWorkspaceProps){
 function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onClose,onDirtyChange}:ShotWorkspaceProps){
   const [graph,setGraph]=useState<ShotGraph|null>(null)
   const [selected,setSelected]=useState('')
+  const [review,setReview]=useState(false)
   const [draft,setDraft]=useState<Shot|null>(null)
   const [seconds,setSeconds]=useState('')
   const [readAttempt,setReadAttempt]=useState(0)
@@ -161,7 +163,11 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
         <div><small>镜头数</small><strong>{graph.shots.length}</strong></div>
         <div><small>{missing?'已知时长':'总时长'}</small><strong>{timecode(known)}</strong>{!!missing && <small>{missing} 个镜头时长待定</small>}</div>
         <div><small>已验收</small><strong>{graph.shots.filter(s=>s.productionStatus==='approved').length}</strong></div>
-        <button disabled={uiDisabled || !graph.shots.length} onClick={()=>void exportSheet()}><Icon name="download" size={14}/>导出交付单</button></div>
+        <button type="button" disabled={uiDisabled || !graph.shots.length} onClick={()=>setReview(value=>!value)}>{review?'返回镜头表':'镜头审片'}</button>
+        <button disabled={uiDisabled || review || !graph.shots.length} onClick={()=>void exportSheet()}><Icon name="download" size={14}/>导出交付单</button></div>
+      {review?<ShotReview projectId={projectId} graph={graph} initialId={selected} locked={locked}
+        onLocate={id=>{select(id);setReview(false)}}
+        onStatus={(shot,productionStatus,pin)=>void submit({kind:'reviewShot',id:shot.id,productionStatus,pin})}/>:
       <div className="sh-body"><section className="sh-list" aria-label="镜头顺序"><div className="sh-head"><h3><Icon name="film" size={16}/>拍摄镜头</h3>
         <button className="ev-primary" disabled={uiDisabled} onClick={()=>begin(newShot())}><Icon name="plus" size={14}/>新建镜头</button></div>
         {!!availableSources.length && <div className="sh-import"><select aria-label="选择故事板分镜" disabled={uiDisabled} value={source?.itemId??''}
@@ -185,7 +191,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
           <ShotEditor key={shot.id} projectId={projectId} graph={graph} shot={shot} seconds={secondsShown} locked={locked}
             change={edit} duration={value=>{if(!draft)setDraft(shot);setSeconds(value);setError('');setNotice('')}}/></>:
           <div className="sh-empty"><Icon name="view" size={28}/><p>选择镜头后可编辑摄影、台词和制作信息。</p></div>}
-      </section></div>
+      </section></div>}
     </>}
   </section>
 }
