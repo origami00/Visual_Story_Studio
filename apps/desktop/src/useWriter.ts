@@ -9,6 +9,7 @@ import { creativeNative, type ResolveCreative } from './creativeRecovery'
 import { lastChapter, lastWork, rememberChapter } from './readingPosition'
 import type { StoryTool } from './StoryWorkspace'
 import { recordProjectOpened } from './projectCenter/catalog'
+import { isUpgradeId, matchesUpgradePlan, matchesUpgradeReceipt, parseUpgradeRequirement } from './upgradeGuard'
 
 type Session = { project: Project; work: Work | null; chapterId: string; view: number; saver: Autosave | null }
 function active(s: Session) {
@@ -232,12 +233,13 @@ export function useWriter() {
       let next:Project|null
       try { next = await action() }
       catch (error) {
-        const required = /^VSS_UPGRADE_REQUIRED:([a-f0-9-]{36}):(4|5)$/.exec(String(error))
+        const required = parseUpgradeRequirement(error)
         if (!required) throw error
-        const info = await native.upgradeInfo(required[1])
-        if (info.from !== Number(required[2])) {
-          await native.cancelUpgrade(info.token)
-          throw new Error('项目版本已发生变化，请重新打开并核对。')
+        const info = await native.upgradeInfo(required.projectId)
+        const token = info?.token
+        if (!matchesUpgradePlan(required, info)) {
+          if (isUpgradeId(token)) await native.cancelUpgrade(token).catch(() => {})
+          throw new Error('升级信息与选中的项目或版本不符。请重新诊断项目后再打开。')
         }
         offerUpgrade(info)
         return false
@@ -261,6 +263,8 @@ export function useWriter() {
     return run('正在备份、升级并校验项目', async () => {
       try {
         const result = await native.upgrade(request.token)
+        if (!matchesUpgradeReceipt(request, result)) throw new Error(
+          '无法核对升级回执，升级可能已提交。请保留项目目录和迁移备份，退出应用后重新启动并诊断项目。')
         const next = result.project
         const draft = next.drafts?.[0]
         choose(next, next.works.find(w => w.documentId === draft?.documentId) ?? lastWork(next), draft?.chapterId)

@@ -120,14 +120,15 @@ export class LayoutStore {
 
   async write(value: Layouts, restoreWindows?: () => Promise<void>) {
     if (this.warning) throw new Error(this.warning)
+    const base={raw:this.raw,legacy:this.legacyRaw,revision:this.revision}
     const layouts = structuredClone(value)
     if (!validLayouts(layouts)) throw new Error('布局中有无法保存的区域或模板。')
     const commit = async () => {
-      const revision = this.revision + 1
+      const revision = base.revision + 1
       const raw = JSON.stringify({ layout_schema_version: schemaVersion(layouts), revision, layouts })
       if (!Number.isSafeInteger(revision) || raw.length > sizeLimit) throw new Error('布局配置超出限制。')
       const storage = this.storage()
-      if (storage.getItem(key) !== this.raw || (this.raw === null && storage.getItem(legacyKey) !== this.legacyRaw))
+      if (storage.getItem(key) !== base.raw || (base.raw === null && storage.getItem(legacyKey) !== base.legacy))
         throw new Error('其他窗口已修改布局，请重新打开工作区。')
       if(storage.getItem(intentKey)!==null)throw Error('上次辅助窗口恢复尚未确认，请先打开布局恢复与诊断。')
       const intent=restoreWindows?beginIntent(storage,raw):undefined
@@ -138,9 +139,9 @@ export class LayoutStore {
         catch (cause) {
           try {
             if (storage.getItem(key) !== raw) throw new Error()
-            if (this.raw === null) storage.removeItem(key)
-            else storage.setItem(key, this.raw)
-            if(intent)clearIntent(storage,intent,this.raw)
+            if (base.raw === null) storage.removeItem(key)
+            else storage.setItem(key, base.raw)
+            if(intent)clearIntent(storage,intent,base.raw)
           } catch {
             throw new Error('辅助窗口恢复失败，布局设置已变化。请重新打开工作区检查布局。', { cause })
           }

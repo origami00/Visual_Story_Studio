@@ -211,6 +211,27 @@ export async function run(ctx) {
   await taskReference.screenshot({path:join(ctx.root,'workspace-reference.png')})
   await taskNavigator.screenshot({path:join(ctx.root,'workspace-navigator.png')})
   await locate(taskNavigator)
+
+  // Open a third WebView from a reference panel, not from the current
+  // manuscript. The chosen sibling has the same Work but another Document.
+  await ctx.button('正文区域操作').click()
+  await role(ctx.page,'menuitem','上下拆分').click()
+  const preview=ctx.page.locator('[data-kind=preview]')
+  await preview.getByLabel('对照作品',{exact:true}).selectOption(ids[0])
+  await preview.getByText(sibling,{exact:true}).waitFor()
+  const editor=await ctx.draft().elementHandle()
+  await button(preview,'移到独立窗口').click()
+  const moved=await child('独立对照')
+  await preview.waitFor({state:'detached'})
+  assert.equal(await saved(moved).textContent(),sibling)
+  assert.equal(await moved.getByLabel('文稿',{exact:true}).inputValue(),ids[0])
+  assert.equal(await ctx.draft().evaluate((el,old)=>el===old,editor),true)
+  await mainText(second)
+  assert.equal(await saved(taskNavigator).textContent(),second)
+  const movedClosed=closed(moved)
+  await button(moved,'关闭辅助窗口').click()
+  await movedClosed
+  await ctx.pass('Moving a distinct saved reference opens the third native slot and keeps the main editor and sibling views')
   const windowsClosed=Promise.all([closed(taskReference),closed(taskNavigator)])
   await ctx.button('文件').click()
   await role(ctx.page,'menuitem','退出 vss').click()

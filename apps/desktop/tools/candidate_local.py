@@ -34,7 +34,7 @@ NATIVE_TARGET = ("--target", portable.TARGET)
 def add_arguments(parser):
     parser.add_argument("--commit", required=True, help="Full SHA of the clean source checkout.")
     parser.add_argument("--evidence", required=True, type=Path, help="New directory for local logs and report.json.")
-    parser.add_argument("--cargo-target", type=Path, help="Existing build cache reserved for this checkout.")
+    parser.add_argument("--cargo-target", type=Path, help="Existing cache parent. Each source checkout and commit uses an isolated child.")
     parser.add_argument("--only", action="append", choices=ALL_STEPS, help="Run these steps and mark all others skipped.")
     parser.add_argument("--reuse", type=Path, help="Prior local evidence directory from the same checkout and tools.")
     parser.add_argument("--reuse-step", action="append", choices=REUSABLE_STEPS,
@@ -64,10 +64,27 @@ def check_checkout(root, commit):
     return portable.source_metadata(root, commit)
 
 
+def candidate_cache(parent, root, commit):
+    """Cargo may otherwise reuse same-package binaries between checkouts.
+
+    Archive timestamps can be older than the last build. Keep both final and
+    intermediate artifacts keyed by source location and immutable commit.
+    """
+    portable.require(portable.is_hex(commit, 40), "Expected full source SHA for build cache.")
+    base = portable.directory_path(parent)
+    scope = portable.full_hash(portable.json_bytes({
+        "checkout": str(portable.directory_path(root)), "commit": commit,
+    }))
+    return portable.directory_path(base / ("vss-" + scope[:32]), allow_missing_last=True)
+
+
 def offline_env(cargo_target):
     return {
-        **{key: value for key, value in os.environ.items() if key.upper() != "VSS_SERVICE_RUNNER"},
+        **{key: value for key, value in os.environ.items() if key.upper() not in {
+            "VSS_SERVICE_RUNNER", "CARGO_BUILD_TARGET_DIR", "CARGO_TARGET_DIR", "CARGO_BUILD_BUILD_DIR",
+        }},
         "CARGO_TARGET_DIR": str(cargo_target),
+        "CARGO_BUILD_BUILD_DIR": str(cargo_target),
         "CARGO_NET_OFFLINE": "true",
         "CARGO_INCREMENTAL": "0",
         "CARGO_PROFILE_DEV_DEBUG": "0",
@@ -341,7 +358,7 @@ def local(args):
         require_windows()
     except portable.PackageError:
         windows = False
-    cargo_target = portable.directory_path(args.cargo_target) if args.cargo_target else out / "cargo-target"
+    cargo_target = candidate_cache(args.cargo_target, root, args.commit) if args.cargo_target else out / "cargo-target"
     desktop = root / "apps" / "desktop"
     env = offline_env(cargo_target)
     if not windows and "CHROMIUM_PATH" not in env and shutil.which("chromium"):

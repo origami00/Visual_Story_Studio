@@ -2,6 +2,7 @@
 mod contract;
 mod execute;
 mod registry;
+mod review;
 mod selections;
 #[cfg(test)]
 mod tests;

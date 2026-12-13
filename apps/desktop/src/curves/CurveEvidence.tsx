@@ -34,8 +34,8 @@ function source(projectId:string,workId:string,f:Fact):DiagnosticLocation {
     eventId:f.eventId??undefined,characterId:f.characterId??undefined}
 }
 
-export function CurveEvidence({view,locked,onOpen,onReload,initialNodeId,origin,...chart}:ChartProps & {
-  view:CurveView;locked:boolean;onReload:()=>void;origin?:CurveOrigin;onOpen?:OpenCurveEvidence;initialNodeId?:string
+export function CurveEvidence({view,locked,onOpen,onReload,initialNodeId,focusNodeId,origin,...chart}:ChartProps & {
+  view:CurveView;locked:boolean;onReload:()=>void;origin?:CurveOrigin;onOpen?:OpenCurveEvidence;initialNodeId?:string;focusNodeId?:string
 }) {
   const [open,toggle]=useState(!!origin),[character,selectPerson]=useState(origin?.characterId??''),[node,selectNode]=useState(origin?.nodeId??initialNodeId??'')
   const [loaded,setEvidence]=useState<Evidence>(),[error,setError]=useState(''),[attempt,retry]=useState(0),[checking,setChecking]=useState(false)
@@ -62,6 +62,7 @@ export function CurveEvidence({view,locked,onOpen,onReload,initialNodeId,origin,
   },[open,projectId,documentId,workId,seriesId,character,attempt,view.revision,view.structureRevision])
   const sample=evidence?.samples.find(s=>s.nodeId===node)
   const disabled=locked||checking
+  useEffect(()=>{if(focusNodeId){++ticket.current;selectNode(focusNodeId);toggle(true);setChecking(false);retry(v=>v+1)}},[focusNodeId,seriesId])
   function refresh(){
     ++ticket.current
     retry(v=>v+1)

@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 pub(crate) mod proof;
 #[cfg(test)]
 mod proof_tests;
+mod scale;
 mod storage;
 #[cfg(test)]
 mod tests;

@@ -76,7 +76,7 @@ export async function run(ctx,legacy) {
   await ctx.pass('Candidate E created, saved and closed a bound 004 fixture with a named version')
 
   await ctx.launch()
-  const upgrade=named(ctx.page,'dialog','升级开发项目')
+  const upgrade=named(ctx.page,'dialog','升级项目')
   const openFolder=path=>ctx.folderDialog(ctx.page.getByRole('button',{name:/^打开项目/}),'打开 vss 项目文件夹',path)
   async function offer(){
     await openFolder(ctx.location)

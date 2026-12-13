@@ -3,7 +3,7 @@ import { Icon } from '../Icons'
 import { readAssetLibrary, type AssetLibrary } from '../assets/api'
 import {MarkerLinks,MarkerLinkForm} from './MarkerLinks'
 import { MapCanvas } from './MapCanvas'
-import { ImagePicker, MarkerForm, MetadataFields } from './MapForms'
+import { ImagePicker, MarkerForm, MetadataFields, type CoordinateInput } from './MapForms'
 import { Replacement } from './Replacement'
 import {
   geometryNames,mapFailure,mapNative,useMapImage,type Geometry,type ImageKey,type Layer,
@@ -11,6 +11,7 @@ import {
 } from './api'
 
 interface Props {
+  initialSearch?:{data:MapData;mapId:string;layerId:string;markerId:string}
   projectId:string
   documentId:string
   workId:string
@@ -44,17 +45,20 @@ function acknowledged(next:MapData, edit:MapEdit, id:string) {
   }
 }
 
-export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange}:Props) {
-  const [available,setData]=useState<MapData>()
+export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange,initialSearch}:Props) {
+  const [origin]=useState(initialSearch)
+  const [available,setData]=useState<MapData|undefined>(origin?.data)
   const [library,setLibrary]=useState<AssetLibrary>()
   const [error,setError]=useState('')
   const [assetsError,setAssetsError]=useState('')
   const [reloading,reload]=useState(0)
-  const [selected,setSelected]=useState('')
-  const [layerId,setLayer]=useState('')
-  const [markerId,setMarker]=useState('')
+  const [selected,setSelected]=useState(origin?.mapId??'')
+  const [layerId,setLayer]=useState(origin?.layerId??'')
+  const [markerId,setMarker]=useState(origin?.markerId??'')
   const [showArchive,showArchived]=useState(false)
   const [draft,setDraft]=useState<Draft>()
+  const [coordinates,setCoordinates]=useState<CoordinateInput>(['',''])
+  const coordinatesPending=draft?.kind==='marker'&&coordinates.some(value=>value!=='')
   const [startSnapshot,pin]=useState('')
   const [busy,markBusy]=useState(false)
   const saving=useRef(false)
@@ -64,7 +68,7 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange}
   useLayoutEffect(()=>{pickerCleanup.current?.(!!draft||busy)},[draft,busy,onDirtyChange])
   useLayoutEffect(()=>()=>pickerCleanup.current?.(false),[])
   const data=available?.projectId===projectId?available:undefined
-  const map=data?.maps.find(record=>record.id===selected)??data?.maps[0]
+  const map=data?.maps.find(record=>record.id===selected)??(origin&&selected===origin.mapId?undefined:data?.maps[0])
   const layers=data?.layers.filter(layer=>layer.mapId===map?.id)??[]
   const activeLayer=layers.find(layer=>layer.id===layerId)??layers[0]
   const markers=data?.markers.filter(marker=>marker.mapId===map?.id)??[]
@@ -79,7 +83,7 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange}
 
   useEffect(()=>{
     let alive=true
-    mapNative.read(projectId).then(next=>{
+    if(!origin||reloading>0)mapNative.read(projectId).then(next=>{
       if (next.projectId!==projectId) throw new Error('地图不属于当前项目。')
       if(alive) setData(next)
     }).catch(reason=>{if(alive) setError(mapFailure(reason))})
@@ -87,18 +91,18 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange}
       if(alive){setLibrary(next);setAssetsError('')}
     }).catch(reason=>{if(alive)setAssetsError(mapFailure(reason))})
     return ()=>{alive=false}
-  },[projectId,reloading])
+  },[projectId,reloading,origin])
 
   function begin(form:Draft) {
     if (!data||!writable||saving.current||draft) return
-    setError('');pin(data.snapshot);setDraft(form)
+    setCoordinates(['','']);setError('');pin(data.snapshot);setDraft(form)
   }
   function cancel() {
     if(saving.current) return
     setError('');setDraft(undefined)
   }
   async function commit(edit:MapEdit) {
-    if (!writable || !data || saving.current || stale) return
+    if (!writable || !data || saving.current || stale || coordinatesPending) return
     const key=JSON.stringify([documentId,workId,data.snapshot,edit])
     if (request.current?.key!==key) request.current={key,id:crypto.randomUUID()}
     const commandId=request.current.id
@@ -129,7 +133,7 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange}
     begin({kind:'marker',markerId:null,fields:{geometryKind,layerId:activeLayer.id,vertices:[],name:'',note:'',loreEntityId:null}})
   }
   function addPoint(vertex:Vertex) {
-    if (draft?.kind!=='marker'||locked) return
+    if (draft?.kind!=='marker'||locked||coordinatesPending) return
     const {fields}=draft
     const vertices=fields.geometryKind==='point'?[vertex]:[...fields.vertices,vertex]
     if (vertices.length<=512) setDraft({...draft,fields:{...fields,vertices}})
@@ -198,7 +202,7 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange}
           </div>
           <MapCanvas label={map.name+' 图面'} image={mapImage.image} unavailable={mapImage.error} retryImage={mapImage.retry}
             markers={visibleMarkers} selected={markerId} pending={draft?.kind==='marker'?draft.fields:undefined}
-            onPoint={draft?.kind==='marker'&&!locked?addPoint:undefined}/>
+            onPoint={draft?.kind==='marker'&&!locked&&!coordinatesPending?addPoint:undefined}/>
           <div className="map-draw-tools" role="group" aria-label="新增标注">
             {(['point','line','area'] as const).map(kind=><button key={kind} type="button"
               aria-pressed={draft?.kind==='marker'&&draft.fields.geometryKind===kind}
@@ -210,7 +214,7 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange}
         <aside className="map-side" aria-label="图层与标注">
           {draft?.kind==='link' ? <MarkerLinkForm projectId={projectId} documentId={documentId}
             marker={draft.marker} old={draft.old} locked={locked} busy={busy} cancel={cancel}
-            submit={edit=>void commit(edit)}/> : draft?.kind==='marker' ? <MarkerForm layers={layers} lore={data.lore} worlds={data.worlds}
+            submit={edit=>void commit(edit)}/> : draft?.kind==='marker' ? <MarkerForm input={coordinates} onInput={setCoordinates} layers={layers} lore={data.lore} worlds={data.worlds}
             fields={draft.fields} disabled={locked} onChange={fields=>setDraft({...draft,fields})}
             onSave={()=>void commit({kind:'saveMarker',mapId:map.id,markerId:draft.markerId,fields:draft.fields})} onCancel={cancel} canCancel={!busy}/> : <>
             <section className="map-layer-list">
@@ -270,11 +274,11 @@ export function MapWorkspace({projectId,documentId,workId,onClose,onDirtyChange}
 
 function MarkerDetail({marker,layers,data,edit,archive}:{marker:Marker;layers:Layer[];data:MapData;edit?:()=>void;archive?:()=>void}) {
   const entity=data.lore.find(row=>row.id===marker.loreEntityId)
-  return <div className="map-marker-detail">
-    <strong>{marker.name}</strong>
+  return <div className="map-marker-detail" data-entity-kind="mapMarker" data-entity-id={marker.id}>
+    <strong data-search-field="title">{marker.name}</strong>
     <small>{layers.find(layer=>layer.id===marker.layerId)?.name} · {marker.vertices.length} 个坐标</small>
     {entity&&<p><Icon name="link" size={14}/>{entity.name}{entity.archived?' · 已归档':''}</p>}
-    {marker.note&&<p>{marker.note}</p>}
+    {marker.note&&<p data-search-field="description">{marker.note}</p>}
     <div className="map-form-actions">
       {edit&&<button type="button" onClick={edit}>编辑标注</button>}
       {archive&&<button type="button" onClick={archive}>{marker.archived?'恢复标注':'归档标注'}</button>}

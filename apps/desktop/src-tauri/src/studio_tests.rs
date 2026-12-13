@@ -88,6 +88,12 @@ fn invoke_with_search(
     if cmd.starts_with("history_pack_") {
         return history_pack_fixture::invoke(root, db, project, cmd, args);
     }
+    if matches!(
+        cmd,
+        "preview_shot_subtitles" | "publish_shot_subtitles" | "reopen_shot_subtitles_fixture"
+    ) {
+        return crate::shots::subtitles::fixture_dispatch(root, db, project, cmd, args);
+    }
     let summary = json!({"id":project,"title":"合成事件项目","path":"Synthetic"});
     let request = &args["request"];
     let scope = match cmd {

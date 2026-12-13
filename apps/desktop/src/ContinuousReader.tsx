@@ -1,5 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { editorText } from './lineEndings'
+import type { ReadingTransfer } from './workspaceWindows/transfer'
 import type { Chapter, Work } from './native'
 import { proseVariables } from './ProseStylePanel'
 import { loadMark, readingKey, saveMark, type ProsePreferences, type ReadingMark, type ReadingMode } from './proseStyle'
@@ -10,6 +11,7 @@ interface Props {
   currentId: string
   style: ProsePreferences
   slot?: 'main' | 'reference'
+  onTransfer?: ReadingTransfer
 }
 
 const ChapterText = memo(function ChapterText({ chapter }: { chapter: Chapter }) {
@@ -53,8 +55,8 @@ function scrollToMark(view: HTMLElement, mark: ReadingMark) {
   view.scrollTop += offset - view.getBoundingClientRect().top - view.clientTop + rect.height * mark.fraction
 }
 
-function ReaderPane({ chapters, currentId, storageKey, name, follow, style }: {
-  chapters: Chapter[]; currentId: string; storageKey: string; name: string; follow: boolean; style: ProsePreferences
+function ReaderPane({ chapters, currentId, storageKey, name, follow, style, onTransfer, canMove }: {
+  chapters: Chapter[]; currentId: string; storageKey: string; name: string; follow: boolean; style: ProsePreferences; onTransfer?:ReadingTransfer; canMove?:boolean
 }) {
   const byId = useMemo(() => new Map(chapters.map((ch, i) => [ch.id, i])), [chapters])
   const [entry, setEntry] = useState(() => loadMark(storageKey, [...byId.keys()], currentId))
@@ -131,7 +133,16 @@ function ReaderPane({ chapters, currentId, storageKey, name, follow, style }: {
     })
   }
 
-  return <section className="reader-pane" aria-label={name}>
+  const [moving,setMoving]=useState(false)
+  async function transfer(move:boolean){
+    if(!onTransfer||moving||(move&&!canMove)||!view.current)return
+    const current=visibleMark(view.current,entry.mode)
+    if(!current)return
+    setMoving(true)
+    try {await onTransfer(current,move)} finally {setMoving(false)}
+  }
+
+  return <section className="reader-pane" aria-label={name} aria-busy={moving} inert={moving}>
     <div className="reader-tools">
       <select aria-label={name + '模式'} value={entry.mode} onChange={e =>
         setEntry({ ...mark.current, mode: e.target.value as ReadingMode })}>
@@ -142,6 +153,10 @@ function ReaderPane({ chapters, currentId, storageKey, name, follow, style }: {
       </select>
       <button aria-label={name + '上一章'} disabled={!active} onClick={() => navigate(chapters[active - 1].id)}>上一章</button>
       <button aria-label={name + '下一章'} disabled={active >= chapters.length - 1} onClick={() => navigate(chapters[active + 1].id)}>下一章</button>
+      {onTransfer&&<>
+        <button type="button" title="在独立窗口打开当前可见章节，保留此阅读区" onClick={()=>void transfer(false)}>另开此章</button>
+        {canMove&&<button type="button" title="独立窗口读取此章后，关闭当前对照区域" onClick={()=>void transfer(true)}>移到独立窗口</button>}
+      </>}
     </div>
     <div ref={view} className="reader-scroll" tabIndex={0} role="region" aria-label={name + '正文'} onScroll={scroll}>
       {chapters.slice(first, end).map(ch => <ChapterText key={ch.id} chapter={ch}/>)}
@@ -149,7 +164,7 @@ function ReaderPane({ chapters, currentId, storageKey, name, follow, style }: {
   </section>
 }
 
-export function ContinuousReader({ projectId, work, currentId, style, slot = 'main' }: Props) {
+export function ContinuousReader({ projectId, work, currentId, style, slot = 'main', onTransfer }: Props) {
   const active = useMemo(() => work.chapters.filter(ch => !ch.archived), [work.chapters])
   const [compare, setCompare] = useState(false)
   const key = readingKey(projectId, work.id, slot)
@@ -161,9 +176,9 @@ export function ContinuousReader({ projectId, work, currentId, style, slot = 'ma
       <button type="button" aria-pressed={compare} disabled={active.length < 2}
         onClick={() => setCompare(!compare)}>对照阅读</button></header>
     <div className="reader-panes" data-compare={compare && active.length > 1}>
-      <ReaderPane key={key} name="主阅读区" chapters={active} currentId={currentId} storageKey={key} follow={true} style={style}/>
+      <ReaderPane key={key} name="主阅读区" chapters={active} currentId={currentId} storageKey={key} follow={true} style={style} onTransfer={onTransfer} canMove={slot==='reference'&&(!compare||active.length<2)}/>
       {compare && active.length > 1 && <ReaderPane key={key + '.compare'} name="对照阅读区" chapters={active}
-        currentId={other.id} storageKey={key + '.compare'} follow={false} style={style}/>}
+        currentId={other.id} storageKey={key + '.compare'} follow={false} style={style} onTransfer={onTransfer}/>}
     </div>
   </section>
 }

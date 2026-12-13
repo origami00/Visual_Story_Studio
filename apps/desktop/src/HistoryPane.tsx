@@ -2,7 +2,7 @@ import {
   useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent, type ReactNode,
 } from 'react'
-import { HistoryCompare } from './HistoryCompare'
+import { DeferredComparison } from './DeferredComparison'
 import { historyApi, type HistoryEntry } from './historyApi'
 import { kindLabels, timelineRows, newestFirst, sourceLabel, starred, versionNameError, type VersionFilter } from './historyList'
 import { Icon } from './Icons'
@@ -163,7 +163,7 @@ function CompareDialog({ comparison, scope, onDialog, close }: {
   return <HistoryDialog title="版本对比" wide onDialog={onDialog} close={close}>
     {other.error ? <ReadIssue error={other.error} retry={other.retry}/> : right === undefined ?
       <p className="vh-message" role="status">正在读取对比正文…</p> :
-      <HistoryCompare left={comparison.left} right={right} leftLabel={comparison.leftLabel}
+      <DeferredComparison left={comparison.left} right={right} leftLabel={comparison.leftLabel}
         rightLabel={comparison.target ? optionTitle(comparison.target) : '当前正文'}/>}
   </HistoryDialog>
 }

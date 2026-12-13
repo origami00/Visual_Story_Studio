@@ -72,9 +72,9 @@ function compile(app, buildName) {
   return tests[0].executable
 }
 
-function execute(exe, sha256, name) {
+function execute(exe, sha256, name, { ignored=true }={}) {
   assert.equal(hash(exe),sha256)
-  const output=run(exe,['--ignored','--exact',name,'--nocapture'],root,
+  const output=run(exe,[...(ignored?['--ignored']:[]),'--exact',name,'--nocapture'],root,
     {env:{...env,VSS_UPGRADE_TEST_TOKEN:token},read:true})
   assert.ok(output.includes(`test ${name} ... ok`) && output.includes('1 passed'), output)
   console.log(output)
@@ -113,6 +113,9 @@ try {
   execute(oldExe,oldSha,'upgrade_service_legacy::create_source')
   const seed=JSON.parse(readFileSync(join(root,'source.json'),'utf8'))
   execute(currentExe,currentSha,'host::management::upgrade_exercise::upgrade_and_restore_copy')
+  execute(currentExe,currentSha,
+    'project::backup::schema027_tests::upgrade::populated_schema027_protects_layout_notes_and_shot_sources_across_upgrade_and_offline_restore',
+    {ignored:false})
   assert.equal(hash(join(root,'bindings',seed.project+'.dev-project.json')),seed.binding_sha)
   assert.notEqual(hash(join(root,'project','data','project.sqlite3')),seed.database_sha)
   const before=Object.fromEntries(['project','bindings','offline-004'].map(name=>[name,preservedFiles(join(root,name))]))
@@ -126,6 +129,7 @@ try {
     mode:'windows-native-upgrade-services', legacyCommit:LEGACY, candidateCommit,
     legacyTestExeSha256:oldSha, candidateTestExeSha256:currentSha,
     preservedFiles:Object.values(before).reduce((total,group)=>total+Object.keys(group).length,0), complete:true,
+    populated027Preservation:true,
   }))
 } finally {
   rmSync(root,{recursive:true,force:true})
