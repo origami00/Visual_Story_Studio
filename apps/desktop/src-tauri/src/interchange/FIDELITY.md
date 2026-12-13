@@ -28,4 +28,6 @@ The TS adapter checks digest equality, counts, status consistency and bounded ex
 - `pnpm --dir apps/desktop exec vitest run src/interchange/fidelity.test.ts --maxWorkers=1 --no-file-parallelism`: 13 passed.
 - `pnpm --dir apps/desktop run typecheck`: passed.
 
-Independent Chromium proof is `tests/studio-interchange-fidelity.mjs`; consult the final run before claiming its result. It reads only newly created synthetic export files to verify full bytes against both preview and fidelity digests, checks create-new refusal and stale-source refusal, then reopens SQLite to check original content. No full test suite or packaged Windows/Tauri/NTFS/physical IME result is implied.
+`CHROMIUM_PATH=/usr/bin/chromium RUST_TEST_THREADS=1 node apps/desktop/tests/studio-interchange-fidelity.mjs`: all three groups passed, schema 27, 27 browser-driven native requests plus direct native setup/readback/negative checks. It reads only newly created synthetic export files to verify full bytes against both preview and fidelity digests, checks create-new refusal, malformed audit rejection and stale-source refusal, then reopens SQLite to check original content and imported character-binding isolation.
+
+`pnpm --dir apps/desktop run build` passed. Vite reported a 507.25 kB main chunk against its 500 kB warning threshold; no shared entry point, split policy or threshold was changed. No full test suite or packaged Windows/Tauri/NTFS/physical IME result is implied.

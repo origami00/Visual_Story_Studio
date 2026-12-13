@@ -46,3 +46,4 @@
 .ix-workspace textarea { width: 100%; min-height: 170px; resize: vertical }
 .ix-workspace :is(button, input, select, textarea, summary):focus-visible { outline: 2px solid var(--ring) }
 .ix-error { color: var(--negative) }
+.ix-fidelity{padding:16px;border:1px solid var(--rule);border-radius:8px;margin-block:20px}.ix-fidelity>p,.ix-fidelity details>p{color:var(--muted);line-height:1.6}.ix-fidelity-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.ix-fidelity-pair>section{min-width:0;padding:12px;background:var(--input)}.ix-fidelity pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto}.ix-fidelity dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px}.ix-fidelity dd{margin:0;overflow-wrap:anywhere}.ix-fidelity article{border-top:1px solid var(--rule);padding-top:12px;margin-top:12px}@media(max-width:720px){.ix-fidelity-pair{grid-template-columns:1fr}}

@@ -1,4 +1,5 @@
 import {invoke} from '@tauri-apps/api/core'
+import type {FidelityReport} from './fidelity'
 import type {ScriptSnapshot} from '../screenplay/session'
 
 export type Format = 'fountain' | 'fdx'
@@ -13,7 +14,7 @@ export type ImportPreview = {
   warnings: string[]
 }
 export type ExportContext = {projectId: string; workId: string; documentId: string; revision: number}
-export type ExportPreview = {token: string; fileName: string; sample: string; truncated: boolean; warnings: string[]}
+export type ExportPreview = {token: string; fileName: string; sample: string; truncated: boolean; warnings: string[]; sourceSha256:string; fidelity:FidelityReport}
 
 export const interchange = {
   inspect: (projectId: string) => invoke<ImportPreview | null>('inspect_screenplay_exchange', {projectId}),

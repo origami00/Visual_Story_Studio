@@ -2,6 +2,8 @@ import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {kindLabels, type Kind} from '../screenplay/model'
 import type {ScriptSnapshot} from '../screenplay/session'
 import {exchangeError, interchange, type ExportContext, type ExportPreview, type Format, type ImportPreview} from './api'
+import {checkFidelity} from './fidelity'
+import {FidelityPreview} from './FidelityPreview'
 import './interchange.css'
 
 export type InterchangeWorkspaceProps = {
@@ -136,6 +138,7 @@ export function InterchangeWorkspace({
         return
       }
       releaseExport()
+      try {checkFidelity(preview.fidelity,preview.sourceSha256)}catch(e){await interchange.release(preview.token).catch(()=>{});throw e}
       exportGrant.current = preview
       setTarget(preview)
     })
@@ -208,7 +211,7 @@ export function InterchangeWorkspace({
         <h3 id="ix-export-preview">导出预览 · {target.fileName}</h3>
         <textarea aria-label="导出文本样本" readOnly value={target.sample}/>
         {target.truncated && <p>文件预览显示开头的部分文本。</p>}
-        <Warnings warnings={target.warnings}/>
+        <FidelityPreview report={target.fidelity}/><Warnings warnings={target.warnings}/>
         <div className="ix-actions">
           <button disabled={busy || published} onClick={publish}>选择文件夹并另存</button>
           <button disabled={busy} onClick={() => { releaseExport(); setError('') }}>{published ? '清除预览' : '放弃预览'}</button>
