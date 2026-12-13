@@ -40,6 +40,7 @@ pub(crate) fn list(db: &Connection, project: &str) -> Result<Vec<Entry>, String>
             assembly.as_str(),
         ) {
             ("notes" | "novel", "prose", "novel", "custom") => "novel",
+            ("novel", "prose", "assembly", "custom") => "assembly",
             ("screenplay", "screenplay", "screenplay", "custom") => "screenplay",
             _ => return Err(UNSUPPORTED.into()),
         };

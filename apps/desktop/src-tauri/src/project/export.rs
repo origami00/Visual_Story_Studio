@@ -13,6 +13,12 @@ const UNAVAILABLE: &str = "无法读取当前项目，请确认项目可用后�
 const DRAFT: &str = "所选章节有未处理的草稿，请先保存或处理恢复草稿，再重新导出。";
 
 impl Project {
+    pub(crate) fn export_assembly(&self, request: &crate::export::Request) -> Result<Work, String> {
+        self.verify()?;
+        let result = crate::assembly::export::project(&self.db, self.id(), request)?;
+        self.verify()?;
+        Ok(result)
+    }
     pub(crate) fn export_work(
         &self,
         work_id: &str,

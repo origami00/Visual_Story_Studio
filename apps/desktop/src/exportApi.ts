@@ -22,6 +22,7 @@ export interface ExportRequest {
   documentId: string
   revision: number
   chapterIds: string[]
+  assemblySourceHash?: string
   options: ExportOptions
 }
 export interface ExportPreview {

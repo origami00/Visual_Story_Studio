@@ -81,6 +81,8 @@ pub(crate) fn invoke(
         | "restore_screenplay"
         | "save_screenplay"
         | "check_screenplay_save"
+        | "preview_export"
+        | "save_assembly"
         | "save_variant"
         | "create_variant"
         | "check_variant_save"
@@ -159,6 +161,19 @@ pub(crate) fn invoke(
             crate::creative_recovery::resolve(db, project, actor, decode!())?;
             view(db)
         }
+        "preview_export"
+            if args["token"].is_null() && request["assemblySourceHash"].is_string() =>
+        {
+            let req: crate::export::Request =
+                serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
+            let work = crate::assembly::export::project(db, project, &req)?;
+            Ok(json!(crate::export::preview(&work, &req.options, None)?))
+        }
+        "list_assemblies" => Ok(json!(crate::assembly::list(db, project, work_id)?)),
+        "assembly_history" => Ok(json!(crate::assembly::history::list(
+            db, project, work_id, document
+        )?)),
+        "save_assembly" => Ok(json!(crate::assembly::save(db, project, actor, decode!())?)),
         "list_variants" => Ok(json!(crate::variants::list(db, project, work_id)?)),
         "variant_history" => Ok(json!(crate::variants::history(
             db,

@@ -10,6 +10,7 @@ interface Props {
   projectId: string
   work: Work
   currentId: string
+  assemblySourceHash?: string
   closeNotice: string
   onClose: () => void
 }
@@ -32,7 +33,7 @@ function FileList({ files, group }: Pick<ExportPreview, 'files' | 'group'>) {
   </details>
 }
 
-export function ExportDialog({ projectId, work, currentId, closeNotice, onClose }: Props) {
+export function ExportDialog({ projectId, work, currentId, closeNotice, onClose, assemblySourceHash }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const receiptHeading = useRef<HTMLHeadingElement>(null)
@@ -46,8 +47,8 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose 
   const [options, setOptions] = useState(loadExportOptions)
   const [folder, setFolder] = useState<ExportFolder | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const request = useMemo(() => ({ projectId, workId: work.id, documentId: work.documentId, revision: work.revision, chapterIds: ids, options }),
-    [projectId, work.id, work.documentId, work.revision, ids, options])
+  const request = useMemo(() => ({ projectId, workId: work.id, documentId: work.documentId, revision: work.revision, chapterIds: ids, options, ...(assemblySourceHash ? {assemblySourceHash} : {}) }),
+    [projectId, work.id, work.documentId, work.revision, ids, options, assemblySourceHash])
   const query = useMemo(() => ({ request, folder, attempt }), [request, folder, attempt])
   const [answer, setAnswer] = useState<{ query: typeof query; value?: ExportPreview; error?: string }>()
   const [confirmation, setConfirmation] = useState<ExportPreview>()

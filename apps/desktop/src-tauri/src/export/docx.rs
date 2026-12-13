@@ -61,7 +61,8 @@ fn document_xml(book: &Manuscript<'_>, options: &Options) -> Result<String, Stri
                 Separation::None | Separation::Page => {}
             }
         }
-        if options.include_chapter {
+        let show_title = options.include_chapter && !chapter.title.is_empty();
+        if show_title {
             let style = if options.include_work {
                 "Heading2"
             } else {
@@ -75,7 +76,7 @@ fn document_xml(book: &Manuscript<'_>, options: &Options) -> Result<String, Stri
                 &mut xml,
                 line,
                 None,
-                page_break && !options.include_chapter && line_index == 0,
+                page_break && !show_title && line_index == 0,
             )?;
         }
     }

@@ -67,6 +67,7 @@ function Studio() {
   const [script, setScript] = useState<{snapshot:ScriptSnapshot; Editor:ScreenplayEditor}>()
   const [documentUtility, setDocumentUtility] = useState<DocumentUtility>()
   const [utilityDirty, setUtilityDirty] = useState(false)
+  const [assembly,setAssembly]=useState<{workId:string;title:string;initial:import('./assembly/model').Catalog;Editor:typeof import('./assembly/AssemblyStudio').AssemblyStudio}>()
   const [variantPanel,setVariantPanel] = useState<{workId:string;title:string;catalog:VariantCatalog;Editor:typeof import('./variants/VariantStudio').VariantStudio}>()
   const [closeScriptRequest, requestScriptClose] = useState(0)
   const quitFromScript = useRef(false)
@@ -75,7 +76,7 @@ function Studio() {
   const scripts = [...(project?.scripts ?? []),...(createdScripts ?? []).filter(d=>project?.works.some(w=>w.id===d.workId) && !project?.scripts?.some(s=>s.documentId===d.documentId))]
   const workScripts = scripts.filter(item=>item.workId===work?.id)
   const workManuscripts = (project?.manuscriptDocuments ?? []).filter(item=>item.workId===work?.id)
-  writer.externalClose.current = (script || variantPanel) ? () => { quitFromScript.current = true; requestScriptClose(n=>n+1) } : null
+  writer.externalClose.current = assembly ? ()=>requestScriptClose(n=>n+1) : (script || variantPanel) ? () => { quitFromScript.current = true; requestScriptClose(n=>n+1) } : null
   function editScript(documentId?:string) {
     if (!project || busy || writer.composing.current) return
     if (!work || (documentId && !workScripts.some(item=>item.documentId===documentId))) return
@@ -99,6 +100,14 @@ function Studio() {
       setScript({snapshot,Editor:NativeScreenplay})
     })
   }
+  function editAssembly(){
+    if(!project||!work||busy||writer.composing.current)return
+    void writer.openDocument(async()=>{
+      const [{AssemblyStudio},{assemblyApi}]=await Promise.all([import('./assembly/AssemblyStudio'),import('./assembly/model')])
+      const initial=await assemblyApi.list(project.id,work.id)
+      setAssembly({workId:work.id,title:work.title,initial,Editor:AssemblyStudio})
+    })
+  }
   function editVariants() {
     if (!project || !work || busy || writer.composing.current) return
     void writer.openDocument(async()=>{
@@ -114,7 +123,7 @@ function Studio() {
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
   const modal = !!documentUtility || !!creativeDraft || annotations.visible || writingStats.visible || workSearch || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
   useWorkspaceLocation(async request=>{
-    if (request.projectId!==project?.id || modal || busy || script || variantPanel || writer.composing.current) return false
+    if (request.projectId!==project?.id || modal || busy || script || variantPanel || assembly || writer.composing.current) return false
     const {workId,documentId,chapterId}=request.target
     return writer.selectWorkspaceTarget(request.projectId,workId,documentId,chapterId,()=>windowsApi.validateLocate(request),enterChapter)
   })
@@ -313,6 +322,7 @@ function Studio() {
     {label:'本章扩展',icon:'layers',execute:()=>openDocumentUtility('extensions')},
     {label:'从文件导入剧本',icon:'folderOpen',execute:()=>openDocumentUtility('exchange')},
     {label:'正文变体',icon:'layers',execute:editVariants},
+    {label:'跨版本组稿',icon:'document',execute:editAssembly},
     {label:'新建剧本',icon:'filePlus',execute:()=>editScript()},
     ...workScripts.map((item,index)=>({
       label:'打开剧本 · '+item.title+(workScripts.some((x,i)=>i!==index && x.title===item.title)?' · '+(index+1):''),
@@ -397,7 +407,7 @@ function Studio() {
     function onKey(e:KeyboardEvent) {
       const code=e.code
       const composing = writer.composing.current || e.isComposing || e.keyCode === 229
-      if (script || variantPanel) return
+      if (script || variantPanel || assembly) return
       if (e.ctrlKey && ['KeyR','KeyP','KeyW'].includes(code) || code==='F5') {
         e.preventDefault()
         if (e.ctrlKey && code==='KeyW' && project && !busy && !modal && !composing && !e.repeat && !document.querySelector('dialog[open]'))
@@ -439,6 +449,10 @@ function Studio() {
     }
   })
 
+  if (assembly && project) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
+    <assembly.Editor projectId={project.id} workId={assembly.workId} title={assembly.title} initial={assembly.initial}
+      closeRequest={closeScriptRequest} onClose={quit=>{setAssembly(undefined);if(quit)void writer.leave('quit')}}/>
+  </div>
   if (variantPanel && project) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
     <variantPanel.Editor projectId={project.id} workId={variantPanel.workId} title={variantPanel.title} initial={variantPanel.catalog}
       closeRequest={closeScriptRequest} onClose={()=>{
