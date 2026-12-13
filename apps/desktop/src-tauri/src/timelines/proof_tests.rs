@@ -1,0 +1,117 @@
+use super::*;
+use crate::{ids, manuscripts::Work};
+
+fn id(n: usize) -> String {
+    format!("71839901-1221-4500-8899-{n:012}")
+}
+fn seed(db: &mut Connection, p: &str, actor: &str, first: &Work) {
+    let second = save::create_work(db, p, actor, "潮汐手记", &ids::new_id().unwrap()).unwrap();
+    let tx = db.transaction().unwrap();
+    for (n, name) in [(1, "北堤"), (2, "镜海")] {
+        tx.execute("INSERT INTO worlds(id,project_id,name,world_type,created_at,updated_at) VALUES(?,?,?,'parallel',1,1)",params![id(n),p,name]).unwrap();
+        tx.execute("INSERT INTO timelines(id,project_id,world_id,name,time_model,created_at,updated_at) VALUES(?,?,?,?,'linear',1,1)",
+            params![id(n+2),p,id(n),if n==1{"港钟线"}else{"回声线"}]).unwrap();
+    }
+    for (n, title) in [
+        (11, "接到潮票"),
+        (12, "寄回潮票"),
+        (13, "白钟响起"),
+        (14, "灰钟响起"),
+        (15, "黑钟响起"),
+        (16, "旧历残页"),
+    ] {
+        tx.execute("INSERT INTO story_events(id,project_id,title,event_category,created_at,updated_at) VALUES(?,?,?,'潮汐',1,1)",params![id(n),p,title]).unwrap();
+        let tick = if n == 16 {
+            json!({"schemaVersion":2,"tick":"旧历三候"})
+        } else {
+            json!({"schemaVersion":1,"tick":10*(n-10)})
+        };
+        tx.execute("INSERT INTO event_times(id,project_id,event_id,timeline_id,start_value_json,time_precision,local_time_label,created_at,updated_at)
+          VALUES(?,?,?,?,?,'exact','港钟记录',1,1)",params![id(n+10),p,id(n),id(3),tick.to_string()]).unwrap();
+    }
+    tx.execute("INSERT INTO event_times(id,project_id,event_id,timeline_id,start_value_json,time_precision,local_time_label,created_at,updated_at)
+        VALUES(?,?,?,?,'{\"schemaVersion\":1,\"tick\":2}','exact','镜海清晨',1,1)",params![id(27),p,id(12),id(4)]).unwrap();
+    for (n, from, to) in [(31, 11, 12), (32, 13, 14), (33, 14, 15), (34, 15, 13)] {
+        tx.execute("INSERT INTO time_relations(id,project_id,source_event_id,target_event_id,timeline_id,relation_type,created_at,updated_at)
+          VALUES(?,?,?,?,?,'before',1,1)",params![id(n),p,id(from),id(to),id(3)]).unwrap();
+    }
+    for (n, from, to, canonical) in [(35, 11, 12, 1), (36, 12, 11, 0)] {
+        tx.execute("INSERT INTO event_relations(id,project_id,source_event_id,target_event_id,relation_type,is_canonical,created_at,updated_at)
+         VALUES(?,?,?,?,'促成',?,1,1)",params![id(n),p,id(from),id(to),canonical]).unwrap();
+    }
+    tx.execute("INSERT INTO timeline_transfers(id,project_id,source_world_id,target_world_id,source_timeline_id,target_timeline_id,trigger_event_id,
+       transfer_type,source_event_time_id,target_event_time_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'渡回',?,?,1,1)",
+       params![id(37),p,id(1),id(2),id(3),id(4),id(12),id(22),id(27)]).unwrap();
+    tx.execute("INSERT INTO causal_loops(id,project_id,name,loop_type,description,consistency_status,origin_status,created_at,updated_at)
+       VALUES(?,?,'邮票闭环','self_consistent','同一张票','consistent','unresolved',1,1)",params![id(38),p]).unwrap();
+    for (n, event) in [(39, 11), (40, 12)] {
+        tx.execute("INSERT INTO causal_loop_events(id,loop_id,project_id,event_id,sequence_order,loop_role,created_at,updated_at) VALUES(?,?,?,?,?,'传递',1,1)",params![id(n),id(38),p,id(event),(n-38) as i64]).unwrap();
+    }
+    tx.execute("INSERT INTO temporal_rules(id,project_id,rule_scope,timeline_id,name,status,created_at,updated_at)
+       VALUES(?,?,'timeline',?,'钟线计时约定','active',1,1)",params![id(41),p,id(3)]).unwrap();
+    for (idx, work) in [first, &second].iter().enumerate() {
+        let offset = 100 * idx;
+        tx.execute("INSERT INTO structure_templates(id,project_id,name,created_at,updated_at) VALUES(?,?,'潮票结构',1,1)",params![id(50+offset),p]).unwrap();
+        tx.execute("INSERT INTO structure_levels(id,template_id,level_index,level_name,node_type,allow_children,created_at,updated_at)
+            VALUES(?,?,1,'章','terminal',0,1,1)",params![id(51+offset),id(50+offset)]).unwrap();
+        tx.execute(
+            "UPDATE works SET structure_template_id=? WHERE id=?",
+            params![id(50 + offset), work.id],
+        )
+        .unwrap();
+        for (i, event) in [11, 12].into_iter().enumerate() {
+            let node = id(53 + offset + i);
+            tx.execute("INSERT INTO story_nodes(id,work_id,template_id,level_id,title,sort_order,created_at,updated_at) VALUES(?,?,?,?,?,?,1,1)",
+                params![node,work.id,id(50+offset),id(51+offset),if i==0{"堤岸邮局"}else{"镜海码头"},i as i64]).unwrap();
+            tx.execute("INSERT INTO event_work_links(id,project_id,event_id,work_id,usage_role,created_at,updated_at) VALUES(?,?,?,?,'primary',1,1)",
+                params![id(55+offset+i),p,id(event),work.id]).unwrap();
+            tx.execute("INSERT INTO event_presentations(id,project_id,event_work_link_id,event_id,work_id,node_id,presentation_type,reveal_order,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,'书信',?,1,1)",params![id(57+offset+i),p,id(55+offset+i),id(event),work.id,node,(if idx==0{2-i}else{i+1}) as i64]).unwrap();
+        }
+    }
+    tx.commit().unwrap();
+}
+
+#[test]
+fn proof_preserves_independent_clocks_orders_scopes_and_opaque_coordinates() {
+    let (mut db, p) = crate::studio_tests::migrated_memory();
+    let actor = ids::new_id().unwrap();
+    let work = save::create_work(&mut db, &p, &actor, "远山", &ids::new_id().unwrap()).unwrap();
+    seed(&mut db, &p, &actor, &work);
+    let proof = json!(proof::read(&db, &p, &work.document_id).unwrap());
+    assert_eq!(proof["presentations"].as_array().unwrap().len(), 4);
+    assert_eq!(proof["causalEdges"].as_array().unwrap().len(), 2);
+    assert_eq!(proof["graph"]["transfers"][0]["sourceEventTimeId"], id(22));
+    assert_eq!(proof["loopDetails"][0]["origin"], "unresolved");
+    assert_eq!(proof["rules"][0]["lineId"], id(3));
+    let time = proof["graph"]["eventTimes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == id(26))
+        .unwrap();
+    assert_eq!(time["coordinateReadOnly"], true);
+    assert!(time["start"].is_null());
+    let mut altered = time.clone();
+    altered["coordinateReadOnly"] = json!(false);
+    altered["start"] = json!(8);
+    let request=serde_json::from_value(json!({"projectId":p,"documentId":work.document_id,"expectedRevision":0,"commandId":ids::new_id().unwrap(),
+        "action":{"kind":"putEventTime","eventTime":altered}})).unwrap();
+    assert!(mutate(&mut db, &actor, &request).is_err());
+    assert_eq!(
+        db.query_row(
+            "SELECT json_extract(start_value_json,'$.tick') FROM event_times WHERE id=?",
+            [id(26)],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        "旧历三候"
+    );
+    assert!(proof::read(&db, &ids::new_id().unwrap(), &work.document_id).is_err());
+}
+
+#[test]
+#[ignore = "Chromium exercises real SQLite temporal evidence and source navigation"]
+fn chromium_transport() {
+    crate::studio_tests::serve_seeded(seed);
+}

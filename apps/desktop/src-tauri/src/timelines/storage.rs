@@ -5,7 +5,11 @@ use std::collections::{BTreeMap, VecDeque};
 
 const MAX_ROWS: usize = 10_000;
 
-fn rows<T: DeserializeOwned>(db: &Connection, project: &str, sql: &str) -> Result<Vec<T>, String> {
+pub(super) fn rows<T: DeserializeOwned>(
+    db: &Connection,
+    project: &str,
+    sql: &str,
+) -> Result<Vec<T>, String> {
     let mut statement = db.prepare_cached(sql).map_err(save::sql_error)?;
     let mut records = statement.query([project]).map_err(save::sql_error)?;
     let mut items = Vec::new();
@@ -17,6 +21,30 @@ fn rows<T: DeserializeOwned>(db: &Connection, project: &str, sql: &str) -> Resul
         items.push(serde_json::from_str(&raw).map_err(|_| "时空资料格式有误，已停止读取。")?);
     }
     Ok(items)
+}
+
+fn event_times(db: &Connection, project: &str) -> Result<Vec<EventTime>, String> {
+    // Other calendar encodings remain valid project data. Their values may not
+    // be round-tripped through the v1 integer-coordinate form.
+    let supported = |column: &str| {
+        format!("({column} IS NULL OR coalesce(json_extract({column},'$.schemaVersion')=1
+        AND json_type({column},'$.tick')='integer' AND json_extract({column},'$.tick') BETWEEN -9007199254740991 AND 9007199254740991
+        AND (SELECT count(*) FROM json_each({column}))=2,0))")
+    };
+    let start = supported("start_value_json");
+    let end = supported("end_value_json");
+    rows(
+        db,
+        project,
+        &format!(
+            "SELECT json_object('id',id,'eventId',event_id,'timelineId',timeline_id,
+        'calendarId',calendar_id,'localTimeLabel',local_time_label,'precision',time_precision,
+        'coordinateReadOnly',json(CASE WHEN {start} AND {end} THEN 'false' ELSE 'true' END),
+        'start',CASE WHEN {start} AND {end} THEN json_extract(start_value_json,'$.tick') END,
+        'end',CASE WHEN {start} AND {end} THEN json_extract(end_value_json,'$.tick') END)
+        FROM event_times WHERE project_id=?1 AND deleted_at IS NULL ORDER BY created_at,id"
+        ),
+    )
 }
 
 pub(super) fn graph(db: &Connection, project: &str) -> Result<Graph, String> {
@@ -42,10 +70,7 @@ pub(super) fn graph(db: &Connection, project: &str) -> Result<Graph, String> {
             'timeModel',time_model) FROM timelines WHERE project_id=?1 AND deleted_at IS NULL ORDER BY name,id")?,
         // This order is only display order. The graph may contain incomparable
         // clocks, and its coordinates do not order events across timelines.
-        event_times: rows(db, project, "SELECT json_object('id',id,'eventId',event_id,'timelineId',timeline_id,
-            'calendarId',calendar_id,'localTimeLabel',local_time_label,'precision',time_precision,
-            'start',json_extract(start_value_json,'$.tick'),'end',json_extract(end_value_json,'$.tick'))
-            FROM event_times WHERE project_id=?1 AND deleted_at IS NULL ORDER BY created_at,id")?,
+        event_times: event_times(db,project)?,
         time_relations: rows(db, project, "SELECT json_object('id',id,'sourceEventId',source_event_id,
             'targetEventId',target_event_id,'timelineId',timeline_id,'relationType',relation_type,'description',description)
             FROM time_relations WHERE project_id=?1 AND deleted_at IS NULL ORDER BY created_at,id")?,
@@ -184,6 +209,14 @@ fn put_event_time(
                     old.event_id == row.event_id && old.timeline_id == row.timeline_id
                 }),
         SCOPE,
+    )?;
+    require(
+        !row.coordinate_read_only
+            && !graph
+                .event_times
+                .iter()
+                .any(|old| old.id == row.id && old.coordinate_read_only),
+        "该时位采用扩展历法编码，当前坐标表单无法保真修改。",
     )?;
     let encode = |tick| json!({"schemaVersion":1,"tick":tick}).to_string();
     let sort_key = if row.precision == "exact" {

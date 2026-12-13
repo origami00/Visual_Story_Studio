@@ -6,6 +6,9 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub(crate) mod proof;
+#[cfg(test)]
+mod proof_tests;
 mod storage;
 #[cfg(test)]
 mod tests;
@@ -39,6 +42,8 @@ pub(crate) struct EventTime {
     start: Option<i64>,
     end: Option<i64>,
     calendar_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    coordinate_read_only: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

@@ -166,6 +166,7 @@ fn run() -> tauri::Result<()> {
                 host::worldbook::worldbook_directory,
                 host::worldbook::worldbook_commit,
                 host::timelines::read_timeline_graph,
+                host::timelines::read_temporal_proof,
                 host::timelines::mutate_timeline_graph,
                 host::events::read_event_graph,
                 host::events::mutate_event_graph,

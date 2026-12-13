@@ -329,6 +329,7 @@ pub(crate) fn invoke(
             work_id,
             args["id"].as_str().ok_or("COMMAND_INVALID")?
         )?)),
+        "read_temporal_proof" => Ok(json!(crate::timelines::proof::read(db,project,document)?)),
         "read_timeline_graph" => Ok(json!(crate::timelines::read(db, project)?)),
         "mutate_timeline_graph" => {
             let change = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
