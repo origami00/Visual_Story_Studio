@@ -185,7 +185,7 @@ impl Settings {
     }
 
     #[cfg(test)]
-    pub(super) fn fixture(path: &Path) -> Result<Self, String> {
+    pub(crate) fn fixture(path: &Path) -> Result<Self, String> {
         create_directory(path)?;
         #[cfg(windows)]
         {

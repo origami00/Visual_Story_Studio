@@ -1,43 +1,17 @@
 use super::{Desktop, owner};
 use crate::{
-    extensions::{ChangeRequest, Manifest, Preview, RunRequest, Settings, Summary, regular_handle},
+    extensions::{
+        ChangeRequest, Manifest, Preview, RunRequest, Selection, SelectionState, Settings, Summary,
+        regular_handle,
+    },
     folder::{FolderGuard, verify_regular},
-    ids, picker,
+    picker,
 };
-use serde::Serialize;
-use std::{
-    fs::OpenOptions,
-    io::Read,
-    os::windows::fs::OpenOptionsExt,
-    path::Path,
-    sync::{Arc, Mutex},
-    time::{Duration, Instant},
-};
+use std::{fs::OpenOptions, io::Read, os::windows::fs::OpenOptionsExt, path::Path};
 use tauri::{State, Window};
 use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ};
 
 const MANIFEST_BYTES: u64 = 64 * 1024;
-const TOKEN_LIFETIME: Duration = Duration::from_secs(5 * 60);
-
-#[derive(Clone)]
-struct Pending {
-    id: String,
-    inspected: Instant,
-    manifest: Manifest,
-}
-
-#[derive(Clone, Default)]
-pub(crate) struct SelectionState(Arc<Mutex<Option<Pending>>>);
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Selection {
-    selection: String,
-    file_name: String,
-    manifest: Manifest,
-    manifest_sha256: String,
-}
-
 fn inspect_file(path: &Path) -> Result<(String, Manifest), String> {
     let file_name = path
         .file_name()
@@ -92,22 +66,7 @@ pub(crate) async fn extension_inspect(
         return Ok(None);
     };
     store
-        .run(move |_app| {
-            let id = ids::new_id()?;
-            let manifest_sha256 = manifest.digest()?;
-            let pending = Pending {
-                id: id.clone(),
-                inspected: Instant::now(),
-                manifest: manifest.clone(),
-            };
-            *authority.0.lock().map_err(|_| "EXTENSION_BUSY")? = Some(pending);
-            Ok(Some(Selection {
-                selection: id,
-                file_name,
-                manifest,
-                manifest_sha256,
-            }))
-        })
+        .run(move |_app| authority.issue(file_name, manifest).map(Some))
         .await
 }
 
@@ -118,11 +77,7 @@ pub(crate) async fn extension_release(
     token: String,
 ) -> Result<(), String> {
     owner(&window)?;
-    let mut pending = selection.inner().0.lock().map_err(|_| "EXTENSION_BUSY")?;
-    if pending.as_ref().is_some_and(|entry| entry.id == token) {
-        pending.take();
-    }
-    Ok(())
+    selection.release(&token)
 }
 
 #[tauri::command]
@@ -139,18 +94,12 @@ pub(crate) async fn extension_install(
     let authority = selection.inner().clone();
     store
         .run(move |app| {
-            let pending = authority.0.lock().map_err(|_| "EXTENSION_BUSY")?;
-            let manifest = pending
-                .as_ref()
-                .filter(|entry| entry.id == token && entry.inspected.elapsed() < TOKEN_LIFETIME)
-                .ok_or("EXTENSION_SELECTION_EXPIRED")?;
-            if manifest.manifest.digest()? != manifest_sha256 {
-                return Err("EXTENSION_CONFLICT".into());
-            }
-            Settings::open(&app.profile)?.install(
+            authority.install(
+                &Settings::open(&app.profile)?,
+                &token,
+                &manifest_sha256,
                 expected_revision,
                 &command_id,
-                manifest.manifest.clone(),
             )
         })
         .await

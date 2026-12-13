@@ -2,12 +2,14 @@
 mod contract;
 mod execute;
 mod registry;
+mod selections;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use contract::Manifest;
 pub(crate) use execute::{Preview, RunRequest, calculate};
 pub(crate) use registry::{ChangeRequest, Settings, Summary};
+pub(crate) use selections::{Selection, SelectionState};
 
 use crate::{ids, manuscripts, save::sql_error};
 use rusqlite::Connection;

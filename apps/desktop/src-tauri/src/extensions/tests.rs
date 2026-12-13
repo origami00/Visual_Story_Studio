@@ -267,3 +267,43 @@ fn a_locked_profile_cannot_revoke_or_run_until_the_other_operation_finishes() {
         "EXTENSION_PERMISSION_DENIED"
     );
 }
+
+#[test]
+fn a_native_selection_is_bound_to_its_manifest_and_does_not_survive_release() {
+    let temp = tempfile::tempdir().unwrap();
+    let settings = Settings::fixture(&temp.path().join("settings")).unwrap();
+    let selection = SelectionState::default();
+    let manifest = parsed(&rule_manifest());
+    let digest = manifest.digest().unwrap();
+    let response = serde_json::to_value(
+        selection
+            .issue("synthetic.vss-extension.json".into(), manifest)
+            .unwrap(),
+    )
+    .unwrap();
+    let token = response["selection"].as_str().unwrap();
+    let command = ids::new_id().unwrap();
+    assert_eq!(
+        selection
+            .install(&settings, "forged", &digest, 0, &command)
+            .unwrap_err(),
+        "EXTENSION_SELECTION_EXPIRED"
+    );
+    assert_eq!(
+        selection
+            .install(&settings, token, &"0".repeat(64), 0, &command)
+            .unwrap_err(),
+        "EXTENSION_CONFLICT"
+    );
+    selection.release(token).unwrap();
+    assert_eq!(
+        selection
+            .install(&settings, token, &digest, 0, &command)
+            .unwrap_err(),
+        "EXTENSION_SELECTION_EXPIRED"
+    );
+    assert_eq!(
+        serde_json::to_value(settings.list().unwrap()).unwrap()["revision"],
+        0
+    );
+}

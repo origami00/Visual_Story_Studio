@@ -28,11 +28,13 @@ mod events;
 #[cfg(windows)]
 mod exit_guard;
 mod export;
+mod extensions;
 mod folder;
 mod history;
 #[cfg(windows)]
 mod host;
 mod ids;
+mod interchange;
 mod manuscripts;
 mod maps;
 #[cfg(windows)]
@@ -100,8 +102,21 @@ fn run() -> tauri::Result<()> {
         .manage(host::asset_library::AssetSelections::default())
         .manage(backups.clone())
         .manage(host::export::Jobs::default())
+        .manage(extensions::SelectionState::default())
+        .manage(interchange::ExchangeSelections::default())
         .on_window_event(exit_guard::on_window_event)
         .invoke_handler(tauri::generate_handler![
+            host::extensions::extension_list,
+            host::extensions::extension_inspect,
+            host::extensions::extension_release,
+            host::extensions::extension_install,
+            host::extensions::extension_change,
+            host::extensions::extension_preview,
+            host::interchange::inspect_screenplay_exchange,
+            host::interchange::import_screenplay_exchange,
+            host::interchange::preview_screenplay_exchange,
+            host::interchange::publish_screenplay_exchange,
+            host::interchange::release_screenplay_exchange,
             host::boards::read_visual_boards,
             host::boards::save_visual_board,
             host::shots::read_shot_list,

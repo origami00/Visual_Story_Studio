@@ -2,65 +2,25 @@ use super::{Desktop, choose, export::check_folder, owner};
 use crate::{
     export::disk,
     folder::{FolderGuard, verify_regular},
-    ids,
-    interchange::{self, ExportPreview, ExportRequest, ImportPreview, Parsed},
+    interchange::{
+        self, ExchangeSelections, ExportPreview, ExportRequest, ImportPreview, ImportRequest,
+        Parsed,
+    },
     picker,
     screenplay::Snapshot,
 };
-use serde::Deserialize;
 use std::{
     fs::OpenOptions,
     io::Read,
     os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::Path,
-    sync::{Arc, Mutex, atomic::AtomicBool},
-    time::{Duration, Instant},
+    sync::atomic::AtomicBool,
 };
 use tauri::{State, Window};
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_DEVICE, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_REPARSE_POINT,
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
 };
-
-const EXPIRED: &str = "INTERCHANGE_PREVIEW_EXPIRED";
-const CHANGED: &str = "INTERCHANGE_CHANGED";
-const BUSY: &str = "INTERCHANGE_BUSY";
-const LIFETIME: Duration = Duration::from_secs(10 * 60);
-
-struct ImportGrant {
-    token: String,
-    project_id: String,
-    expires: Instant,
-    source: Parsed,
-}
-
-struct ExportGrant {
-    token: String,
-    expires: Instant,
-    request: ExportRequest,
-    digest: String,
-    finished: Option<String>,
-}
-
-#[derive(Default)]
-struct Grants {
-    import: Option<ImportGrant>,
-    export: Option<ExportGrant>,
-}
-
-#[derive(Default, Clone)]
-pub(crate) struct ExchangeSelections(Arc<Mutex<Grants>>);
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct ImportRequest {
-    project_id: String,
-    work_id: String,
-    token: String,
-    source_sha256: String,
-    title: String,
-    command_id: String,
-}
 
 fn inspected(path: &Path) -> Result<Parsed, String> {
     let file_name = path
@@ -120,15 +80,7 @@ pub(crate) async fn inspect_screenplay_exchange(
     store
         .run(move |state| {
             state.active(&project_id)?;
-            let token = ids::new_id()?;
-            let preview = source.preview(token.clone());
-            selections.0.lock().map_err(|_| BUSY)?.import = Some(ImportGrant {
-                token,
-                project_id,
-                expires: Instant::now() + LIFETIME,
-                source,
-            });
-            Ok(Some(preview))
+            selections.issue_import(project_id, source).map(Some)
         })
         .await
 }
@@ -145,25 +97,14 @@ pub(crate) async fn import_screenplay_exchange(
     store
         .run(move |state| {
             let project = state.active(&request.project_id)?;
-            let grants = selections.0.lock().map_err(|_| BUSY)?;
-            let grant = grants
-                .import
-                .as_ref()
-                .filter(|entry| {
-                    entry.token == request.token
-                        && entry.project_id == request.project_id
-                        && Instant::now() < entry.expires
-                })
-                .ok_or(EXPIRED)?;
-            if grant.source.source.sha256 != request.source_sha256 {
-                return Err(CHANGED.into());
-            }
-            project.import_screenplay_file(
-                &request.work_id,
-                &request.title,
-                &request.command_id,
-                &grant.source,
-            )
+            selections.import(&request, |source| {
+                project.import_screenplay_file(
+                    &request.work_id,
+                    &request.title,
+                    &request.command_id,
+                    source,
+                )
+            })
         })
         .await
 }
@@ -182,31 +123,9 @@ pub(crate) async fn preview_screenplay_exchange(
             let result = state
                 .active(&request.project_id)?
                 .render_screenplay_exchange(&request)?;
-            let token = ids::new_id()?;
-            let preview = result.preview(token.clone());
-            selections.0.lock().map_err(|_| BUSY)?.export = Some(ExportGrant {
-                token,
-                expires: Instant::now() + LIFETIME,
-                request,
-                digest: preview.source_sha256.clone(),
-                finished: None,
-            });
-            Ok(preview)
+            selections.issue_export(request, &result)
         })
         .await
-}
-
-impl Grants {
-    fn export(&mut self, project_id: &str, token: &str) -> Result<&mut ExportGrant, String> {
-        self.export
-            .as_mut()
-            .filter(|grant| {
-                grant.token == token
-                    && grant.request.project_id == project_id
-                    && Instant::now() < grant.expires
-            })
-            .ok_or_else(|| EXPIRED.into())
-    }
 }
 
 #[tauri::command]
@@ -224,8 +143,7 @@ pub(crate) async fn publish_screenplay_exchange(
     let early = store
         .run(move |state| {
             state.active(&id)?;
-            let mut grants = registry.0.lock().map_err(|_| BUSY)?;
-            Ok(grants.export(&id, &selected)?.finished.clone())
+            registry.finished_export(&id, &selected)
         })
         .await?;
     if early.is_some() {
@@ -239,28 +157,25 @@ pub(crate) async fn publish_screenplay_exchange(
         .run(move |state| {
             let folder = FolderGuard::open(&destination)?;
             check_folder(&folder, state.profile.path())?;
-            let mut grants = selections.0.lock().map_err(|_| BUSY)?;
-            let grant = grants.export(&project_id, &token)?;
-            if let Some(path) = &grant.finished {
-                return Ok(Some(path.clone()));
-            }
-            let rendered = state
-                .active(&project_id)?
-                .render_screenplay_exchange(&grant.request)?;
-            let (file_name, bytes) = rendered.into_bytes(&grant.digest)?;
-            let mut payload = Some(bytes);
-            let expected_path = folder.path().join(&file_name);
-            let held = expected_path.to_str().ok_or("INTERCHANGE_IO")?.to_owned();
-            disk::publish_rendered(
-                &folder,
-                &[file_name],
-                None,
-                None,
-                &AtomicBool::new(false),
-                |_| payload.take().ok_or_else(|| "INTERCHANGE_IO".into()),
-            )?;
-            grant.finished = Some(held.clone());
-            Ok(Some(held))
+            let project = state.active(&project_id)?;
+            selections
+                .publish(&project_id, &token, |request, digest| {
+                    let rendered = project.render_screenplay_exchange(request)?;
+                    let (file_name, bytes) = rendered.into_bytes(digest)?;
+                    let mut payload = Some(bytes);
+                    let expected_path = folder.path().join(&file_name);
+                    let held = expected_path.to_str().ok_or("INTERCHANGE_IO")?.to_owned();
+                    disk::publish_rendered(
+                        &folder,
+                        &[file_name],
+                        None,
+                        None,
+                        &AtomicBool::new(false),
+                        |_| payload.take().ok_or_else(|| "INTERCHANGE_IO".into()),
+                    )?;
+                    Ok(held)
+                })
+                .map(Some)
         })
         .await
 }
@@ -272,20 +187,5 @@ pub(crate) fn release_screenplay_exchange(
     token: String,
 ) -> Result<(), String> {
     owner(&window)?;
-    let mut grants = selections.inner().0.lock().map_err(|_| BUSY)?;
-    if grants
-        .import
-        .as_ref()
-        .is_some_and(|grant| grant.token == token)
-    {
-        grants.import = None;
-    }
-    if grants
-        .export
-        .as_ref()
-        .is_some_and(|grant| grant.token == token)
-    {
-        grants.export = None;
-    }
-    Ok(())
+    selections.release(&token)
 }

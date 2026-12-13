@@ -190,3 +190,48 @@ fn confirm_import_is_atomic_audited_and_idempotent_on_real_sqlite() {
     );
     assert_eq!(crate::documents::list(&db, &project).unwrap().len(), 2);
 }
+
+#[test]
+fn selected_import_cannot_be_retargeted_to_different_bytes_or_project() {
+    let grants = ExchangeSelections::default();
+    let project = ids::new_id().unwrap();
+    let original = parse("合成.fountain", FOUNTAIN).unwrap();
+    let digest = original.source.sha256.clone();
+    let preview = grants.issue_import(project.clone(), original).unwrap();
+    let mut request = ImportRequest {
+        project_id: ids::new_id().unwrap(),
+        work_id: ids::new_id().unwrap(),
+        token: preview.token.clone(),
+        source_sha256: digest.clone(),
+        title: "合成".into(),
+        command_id: ids::new_id().unwrap(),
+    };
+    assert_eq!(
+        grants
+            .import::<()>(&request, |_| panic!("must not commit"))
+            .unwrap_err(),
+        "INTERCHANGE_PREVIEW_EXPIRED"
+    );
+    request.project_id = project;
+    request.source_sha256 = "0".repeat(64);
+    assert_eq!(
+        grants
+            .import::<()>(&request, |_| panic!("must not commit"))
+            .unwrap_err(),
+        "INTERCHANGE_CHANGED"
+    );
+    request.source_sha256 = digest;
+    assert_eq!(
+        grants
+            .import(&request, |source| Ok(source.lines.len()))
+            .unwrap(),
+        6
+    );
+    grants.release(&request.token).unwrap();
+    assert_eq!(
+        grants
+            .import::<()>(&request, |_| panic!("must not commit"))
+            .unwrap_err(),
+        "INTERCHANGE_PREVIEW_EXPIRED"
+    );
+}
