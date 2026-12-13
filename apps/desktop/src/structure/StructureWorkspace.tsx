@@ -10,6 +10,8 @@ import { fromNativeStructure, toNativeSceneAction } from '../scenes/native'
 import { StoryUsagePanel } from '../presentations/StoryUsagePanel'
 import { storyUsage,type UsageCatalog } from '../presentations/types'
 import type {StoryInitialLocation} from '../storyLocation'
+import {NodeWritingLinks} from './NodeWritingLinks'
+import type {NodeWritingTarget} from './nodeWriting'
 import './structure.css'
 
 interface Props {
@@ -20,6 +22,7 @@ interface Props {
   initialData?:StructureView
   initialLocation?:StoryInitialLocation
   onOpenChapter: (documentId:string, chapterId:string) => void
+  onOpenWriting?: (target:NodeWritingTarget,scene:boolean)=>Promise<void>
   onClose: () => void
 }
 type Panel = {kind:'template'|'history'} | {kind:'create';parentId:string|null;levelId:string} |
@@ -28,12 +31,13 @@ type Panel = {kind:'template'|'history'} | {kind:'create';parentId:string|null;l
 export function StructureWorkspace(props:Props) {
   return <Workspace key={JSON.stringify([props.project.id,props.work.documentId])} {...props}/>
 }
-function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNodeId,initialLocation,initialData }: Props) {
+function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNodeId,initialLocation,initialData,onOpenWriting }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const choices = useRef<HTMLDivElement>(null)
   const alive = useRef(false)
   const writing = useRef(false)
+  const composing=useRef(false)
   const previousRequest = useRef<{signature:string; id:string} | undefined>(undefined)
   const drag = useRef<{id:string; pointer:number; x:number; y:number; frame:number} | null>(null)
   const titleId = useId()
@@ -50,6 +54,7 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
   const [cards, setCards] = useState(false)
   const [sceneMode, setSceneMode] = useState(false)
   const [sceneLevel, setSceneLevel] = useState('')
+  const [sceneStartNode,setSceneStartNode]=useState(initialNodeId)
   const [sceneDraftProtected, protectScene] = useState(false)
   const [usageProtected, protectUsage] = useState(false)
   const [usage,setUsage] = useState<UsageCatalog>()
@@ -104,7 +109,7 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
         setView(data)
         setSelection(initialNodeId ?? data.selectedId)
         const target=initialNodeId?data.nodes.find(n=>n.id===initialNodeId):undefined
-        if(target&&initialLocation){setArchived(target.archived);setText('');setLevelId('');setLinkedOnly(false);setFolded(new Set());if(!target.archived&&['clue','sceneCharacter'].includes(initialLocation.kind)){setSceneMode(true);setSceneLevel(target.levelId)}}
+        if(target&&initialLocation){setArchived(target.archived);setText('');setLevelId('');setLinkedOnly(false);setFolded(new Set());if(!target.archived&&['clue','sceneCharacter','scene'].includes(initialLocation.kind)){setSceneMode(true);setSceneLevel(target.levelId)}}
         if (initialNodeId && !data.nodes.some(n=>n.id===initialNodeId && (!n.archived||initialLocation?.archived))) {
           setError('关联节点已不可用，请核对故事骨架。')
         }
@@ -223,9 +228,18 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
     void commit({kind:'move',nodeId:d.id,parentId:dest.node.parentId,index}).catch(err => setError(err.message))
   }
 
+  async function openWriting(target:NodeWritingTarget,scene:boolean){
+    if(composing.current)throw Error('请先完成当前输入。')
+    if(writing.current||sceneProtected||!onOpenWriting)return
+    writing.current=true;setBusy(true);setError('')
+    try{await onOpenWriting(target,scene)}catch(e){if(alive.current)setError(explain(e));throw e}
+    finally{writing.current=false;if(alive.current)setBusy(false)}
+  }
+  function sceneToNode(nodeId:string){if(composing.current){setError('请先完成当前输入。');return}setSelection(nodeId);setSceneMode(false);setText('');setLevelId('');setLinkedOnly(false);setArchived(false);setFolded(new Set())}
   const closePanel = () => setPanel(undefined)
   const form = {commit,close:closePanel}
   return <dialog className="structure-workspace" ref={dialog} aria-labelledby={titleId}
+    onCompositionStart={()=>{composing.current=true}} onCompositionEnd={()=>{composing.current=false}}
     onCancel={e => {
       if (e.target !== e.currentTarget) return
       e.preventDefault()
@@ -247,10 +261,10 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
           <option value="">选择本作品的场景层级</option>
           {template?.levels.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select></label></div>
-        {sceneBoard ? <SceneBoard data={sceneBoard} initialNodeId={initialNodeId} initialClueId={initialLocation?.kind==='clue'?initialLocation.clueId??initialLocation.id:undefined} onProtectedChange={protectScene} onCommit={async command => {
+        {sceneBoard ? <SceneBoard key={JSON.stringify([sceneLevel,sceneStartNode])} data={sceneBoard} initialNodeId={sceneStartNode} initialClueId={initialLocation?.kind==='clue'?initialLocation.clueId??initialLocation.id:undefined} onProtectedChange={protectScene} onCommit={async command => {
           await commit(toNativeSceneAction(project.id,view,sceneLevel,command,usage))
-        }} renderAssociations={(nodeId,disabled)=><StoryUsagePanel projectId={project.id} documentId={work.documentId} nodeId={nodeId} catalog={usage} initialRecordId={nodeId===initialNodeId&&initialLocation?.kind==='sceneCharacter'?initialLocation.id:undefined} initialRecordKind={initialLocation?.kind==='sceneCharacter'?'sceneCharacter':undefined}
-          disabled={disabled||busy} onProtectedChange={protectUsage} onCatalog={usageCommitted}/> } onChapter={openLink}/> : <p className="structure-info">选择模板中的层级，即可按该层级的节点编排场序。</p>}
+        }} renderAssociations={(nodeId,disabled)=><><button disabled={disabled||busy} onClick={()=>sceneToNode(nodeId)}>在骨架查看此节点</button>{onOpenWriting&&<NodeWritingLinks projectId={project.id} workId={work.id} nodeId={nodeId} disabled={disabled||busy} onOpen={target=>openWriting(target,true)}/>}<StoryUsagePanel projectId={project.id} documentId={work.documentId} nodeId={nodeId} catalog={usage} initialRecordId={nodeId===initialNodeId&&initialLocation?.kind==='sceneCharacter'?initialLocation.id:undefined} initialRecordKind={initialLocation?.kind==='sceneCharacter'?'sceneCharacter':undefined}
+          disabled={disabled||busy} onProtectedChange={protectUsage} onCatalog={usageCommitted}/></> } onChapter={openLink}/> : <p className="structure-info">选择模板中的层级，即可按该层级的节点编排场序。</p>}
       </> : <><div className="structure-toolbar">
         <input type="search" aria-label="筛选节点" placeholder="搜索名称、摘要或备注" value={text} onChange={e => setText(e.target.value)}/>
         <select aria-label="筛选层级" value={levelId} onChange={e => setLevelId(e.target.value)}>
@@ -298,6 +312,7 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
                 (!!selected.parentId && !view.nodes.some(n => n.id === selected.parentId && !n.archived))}
                 onClick={() => setPanel({kind:'restore',node:selected})}>恢复节点</button> : <>
                 <button disabled={busy} onClick={() => setPanel({kind:'update',node:selected})}>编辑节点</button>
+                <button disabled={busy||sceneProtected} onClick={()=>{setSceneStartNode(selected.id);setSceneLevel(selected.levelId);setSceneMode(true)}}>打开场景卡</button>
                 {nextLevel && <button disabled={busy} onClick={() => setPanel({kind:'create',parentId:selected.id,levelId:nextLevel.id})}>新建子节点</button>}
                 <button disabled={busy} onClick={() => setPanel({kind:'move',node:selected})}>移动</button>
                 <button disabled={busy} onClick={() => setPanel({kind:'copy',node:selected})}>复制</button>
@@ -309,6 +324,7 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
             </dl></>}
             {selected.archived&&selected.scene?.clues.length? <section aria-label="归档节点伏笔"><h4>已保存伏笔</h4><ul>{selected.scene.clues.map(c=><li tabIndex={-1} key={c.id} data-clue-id={c.id} data-located={initialLocation?.kind==='clue'&&(initialLocation.clueId??initialLocation.id)===c.id}>{c.text}{c.targetId&&' → '+(view.nodes.find(n=>n.id===c.targetId)?.title??'目标不可用')}</li>)}</ul></section>:null}
             {selected.archived&&initialLocation?.kind==='sceneCharacter'&&<StoryUsagePanel projectId={project.id} documentId={work.documentId} nodeId={selected.id} catalog={usage} initialRecordId={initialLocation.id} initialRecordKind="sceneCharacter" onProtectedChange={protectUsage} onCatalog={usageCommitted}/>}
+            {!selected.archived&&onOpenWriting&&<NodeWritingLinks projectId={project.id} workId={work.id} nodeId={selected.id} disabled={busy} onOpen={target=>openWriting(target,false)}/>}
             <h4>关联正文</h4>
             {links.length ? <ul>{links.map(link => <li key={link.id}>
               <button disabled={busy || !canOpen(link)} onClick={() => openLink(link)}>

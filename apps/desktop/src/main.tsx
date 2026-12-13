@@ -26,6 +26,7 @@ import type { ScriptSnapshot } from './screenplay'
 import { openScreenplay, createScreenplay } from './screenplay/native'
 import { DocumentUtilityDialog } from './DocumentUtilityDialog'
 import { variantNative, type Catalog as VariantCatalog } from './variants/native'
+import {useNodeWritingNavigation} from './structure/useNodeWritingNavigation'
 import { AuxiliaryWindow } from './workspaceWindows/AuxiliaryWindow'
 import { WorkspacePanel } from './workspaceWindows/WorkspacePanel'
 import { isAuxiliaryWindow,windowsApi } from './workspaceWindows/api'
@@ -138,6 +139,14 @@ function Studio() {
     if(!project||!work||!chapter||busy||writer.composing.current)return
     void writer.openDocument(async()=>{const {AdvancedMergeStudio}=await import('./advancedHistory/AdvancedMergeStudio');const current=writer.currentDocument();if(!current)return;quitFromScript.current=false;setAdvanced({Editor:AdvancedMergeStudio,title:current.work.title,target:{kind:'novel',workId:current.work.id,documentId:current.work.documentId,chapterId:current.chapterId,expectedRevision:current.work.revision}})})
   }
+  const nodeWriting=useNodeWritingNavigation(writer,async destination=>{
+    if(!project||!work)throw Error('原作品已不可用。')
+    if(destination.kind==='variant'){
+      const {VariantStudio}=await import('./variants/VariantStudio')
+      setVariantPanel({workId:work.id,title:work.title,catalog:destination.catalog,preferredVariantId:destination.variantId,Editor:VariantStudio})
+    }else{const {NativeScreenplay}=await import('./screenplay/NativeScreenplay');setScript({snapshot:destination.snapshot,Editor:NativeScreenplay})}
+    quitFromScript.current=false;closeStory()
+  },(source,archived)=>{targetNode(source.nodeId);setNodeLocation({kind:source.scene&&!archived?'scene':'node',id:source.nodeId,nodeId:source.nodeId,documentId:source.documentId,archived});showStory(true);writer.markPlanningDialog(true)})
   const draft = project?.drafts?.[0]
   const creativeDraft = !draft ? project?.creativeDrafts?.[0] : undefined
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
@@ -252,6 +261,7 @@ function Studio() {
     if (script && quitFromScript.current) {
       quitFromScript.current = false
       setScript(undefined)
+      nodeWriting.clear()
       void writer.leave('quit')
     } else {
       setScript({snapshot, Editor})
@@ -549,7 +559,7 @@ function Studio() {
       if(outcome.kind==='novel')writer.acceptMergeWork(outcome.work,outcome.chapterId)
       else {const {VariantStudio}=await import('./variants/VariantStudio');const catalog=await variantNative.list(project.id,outcome.variant.workId);setVariantPanel({workId:outcome.variant.workId,title:advanced.title,catalog,preferredVariantId:outcome.variant.id,Editor:VariantStudio})}
       setAdvanced(undefined)
-      if(quitFromScript.current){quitFromScript.current=false;setVariantPanel(undefined);void writer.leave('quit')}
+      if(quitFromScript.current){quitFromScript.current=false;nodeWriting.clear();setVariantPanel(undefined);void writer.leave('quit')}
     }}/>
   </div>
   if (variantPanel && project) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
@@ -562,20 +572,22 @@ function Studio() {
         setCreatedScripts(items=>[...(items??[]).filter(d=>d.documentId!==snapshot.documentId),
           {documentId:snapshot.documentId,workId:snapshot.workId,title:snapshot.title,kind:'screenplay'}])
         setVariantPanel(undefined)
-        if(quitFromScript.current){quitFromScript.current=false;void writer.leave('quit');return}
+        if(quitFromScript.current){quitFromScript.current=false;nodeWriting.clear();void writer.leave('quit');return}
         setScript({snapshot,Editor:NativeScreenplay})
       }}
       onAdvanced={async target=>{if(target.workId!==variantPanel.workId)throw Error('MERGE_TARGET_MISMATCH');const {AdvancedMergeStudio}=await import('./advancedHistory/AdvancedMergeStudio');setAdvanced({target,title:variantPanel.title,Editor:AdvancedMergeStudio})}}
       closeRequest={closeScriptRequest} onClose={()=>{
         setVariantPanel(undefined)
-        if (quitFromScript.current) {quitFromScript.current=false;void writer.leave('quit')}
+        if (quitFromScript.current) {quitFromScript.current=false;nodeWriting.clear();void writer.leave('quit')}
+        else void nodeWriting.close()
       }}/>
   </div>
   if (script) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
     <script.Editor key={script.snapshot.documentId} initial={script.snapshot}
       closeRequest={closeScriptRequest} onImported={snapshot=>openImportedScript(snapshot,script.Editor)} onClose={()=>{
         setScript(undefined)
-        if (quitFromScript.current) { quitFromScript.current=false; void writer.leave('quit') }
+        if (quitFromScript.current) { quitFromScript.current=false; nodeWriting.clear();void writer.leave('quit') }
+        else void nodeWriting.close()
       }}/>
   </div>
   return <div className={'studio' + (focus?' focused':'')} data-theme={prefs.light?'light':'dark'}
@@ -641,7 +653,7 @@ function Studio() {
     </div>
     {projectSearch&&project&&work&&<StudioSearchDialog mode={projectSearch} projectId={project.id} documentId={work.documentId} workId={work.id} onClose={closeProjectSearch} onNavigate={navigateSearch}/>}
     {planning && project && work && chapter && <StructureWorkspace project={project} work={work} currentId={chapter.id} initialNodeId={nodeTarget} initialLocation={nodeLocation} initialData={searchDestination?.structure}
-      onClose={closeStory} onOpenChapter={(documentId,id) => {
+      onOpenWriting={nodeWriting.open} onClose={closeStory} onOpenChapter={(documentId,id) => {
         void writer.selectLinkedChapter(project.id,work.id,documentId,id,closeStory)
       }}/>}
     {workspaceOpen && project && work && chapter && <WorkspacePanel key={project.id} projectId={project.id} writer={writer}
