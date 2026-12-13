@@ -1,0 +1,39 @@
+name: VSS Desktop Development Windows x64
+
+on:
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'crates/migration-runner/**'
+      - '.github/workflows/vss-desktop-windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vss-desktop-windows-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  desktop-msvc:
+    runs-on: windows-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: '11.7.0'
+          run_install: false
+      - name: Install the audited MSVC toolchain
+        shell: pwsh
+        run: rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc --component rustfmt --component clippy
+      - name: Build Development, verify the native services and run the synthetic Edge flow
+        shell: pwsh
+        working-directory: apps/desktop
+        run: node tests/windows-candidate.mjs --check
