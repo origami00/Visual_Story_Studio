@@ -5,6 +5,7 @@ import { StructureForm } from './StructureForm'
 import { StructureHistory } from './StructureHistory'
 import { structures, type Action, type StoryNode, type StructureView } from './structureApi'
 import { arrange, matchRows } from './tree'
+import { SceneBoard, fromStructure, toStructureMove } from '../scenes'
 import './structure.css'
 
 interface Props {
@@ -40,6 +41,9 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter }: Props) 
   const [archived, setArchived] = useState(false)
   const [linkedOnly, setLinkedOnly] = useState(false)
   const [cards, setCards] = useState(false)
+  const [sceneMode, setSceneMode] = useState(false)
+  const [sceneLevel, setSceneLevel] = useState('')
+  const [sceneProtected, protectScene] = useState(false)
   const [folded, setFolded] = useState(() => new Set<string>())
   const [drop, setDrop] = useState<{id:string;after:boolean}|null>(null)
   const template = view?.templates.find(t => t.id === view.templateId)
@@ -56,6 +60,8 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter }: Props) 
   const nextLevel = level?.allowChildren ? template?.levels.find(l => l.index === level.index+1) : undefined
   const rootLevel = template?.levels.find(l => l.index === 1)
   const links = view?.links.filter(l => l.nodeId === selected?.id) ?? []
+  const sceneBoard = useMemo(() => view && sceneLevel && template?.levels.some(l => l.id === sceneLevel)
+    ? fromStructure(project.id,view,sceneLevel) : undefined, [project.id,view,sceneLevel,template])
 
   useLayoutEffect(() => {
     alive.current = true
@@ -180,17 +186,33 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter }: Props) 
     onCancel={e => {
       if (e.target !== e.currentTarget) return
       e.preventDefault()
-      if (!panel && !writing.current) onClose()
+      if (!panel && !writing.current && !sceneProtected) onClose()
     }}>
     <header className="structure-bar"><div><h2 id={titleId} tabIndex={-1} ref={heading}>故事骨架</h2>
       <p>{work.title}{template && ' · ' + template.name + ' v' + template.version}</p></div>
       <button disabled={busy || !view} onClick={() => setPanel({kind:'history'})}>结构历史</button>
-      <button disabled={busy || !!panel} onClick={onClose}>关闭</button>
+      <button disabled={busy || sceneProtected} aria-pressed={!sceneMode} onClick={() => setSceneMode(false)}>骨架</button>
+      <button disabled={busy || sceneProtected || !template} aria-pressed={sceneMode} onClick={() => setSceneMode(true)}>场序</button>
+      <button disabled={busy || !!panel || sceneProtected} onClick={onClose}>关闭</button>
     </header>
-    {error && <p className="structure-error" role="alert">{error} <button disabled={busy || !!panel} onClick={() => setLoad(n => n+1)}>重新读取</button></p>}
+    {error && <p className="structure-error" role="alert">{error} <button disabled={busy || !!panel || sceneProtected} onClick={() => setLoad(n => n+1)}>重新读取</button></p>}
     {!view && !error && <p role="status" className="structure-info">正在读取故事骨架…</p>}
     {view && <>
-      <div className="structure-toolbar">
+      {sceneMode ? <>
+        <div className="structure-toolbar"><label>场景层级 <select aria-label="场景层级" value={sceneLevel}
+          disabled={busy || sceneProtected} onChange={e => setSceneLevel(e.target.value)}>
+          <option value="">选择本作品的场景层级</option>
+          {template?.levels.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+        </select></label></div>
+        {sceneBoard ? <SceneBoard data={sceneBoard} onProtectedChange={protectScene} onCommit={async command => {
+          if (command.kind !== 'move') throw new Error('请从骨架编辑节点详情。')
+          const translated = toStructureMove(project.id,view,sceneLevel,command)
+          await commit(translated.action)
+        }} onChapter={link => {
+          if (link.documentId === work.documentId && !link.chapterArchived &&
+            work.chapters.some(ch => ch.id === link.chapterId && !ch.archived)) onOpenChapter(work.id,link.chapterId)
+        }}/> : <p className="structure-info">选择模板中的层级，即可按该层级的节点编排场序。</p>}
+      </> : <><div className="structure-toolbar">
         <input type="search" aria-label="筛选节点" placeholder="搜索名称、摘要或备注" value={text} onChange={e => setText(e.target.value)}/>
         <select aria-label="筛选层级" value={levelId} onChange={e => setLevelId(e.target.value)}>
           <option value="">全部层级</option>{template?.levels.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
@@ -256,7 +278,7 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter }: Props) 
             {!selected.archived && <button disabled={busy} onClick={() => setPanel({kind:'link',node:selected})}>关联正文</button>}
           </> : <p className="structure-info">选中节点可查看详情和关联正文。</p>}
         </section>
-      </div>
+      </div></>}
       {panel?.kind === 'history' && <StructureHistory projectId={project.id} view={view} close={closePanel}/>}
       {panel?.kind === 'template' && <TemplateForm {...form} view={view}/>}
       {panel?.kind === 'create' && <NodeForm {...form} level={levels.get(panel.levelId)!} parentId={panel.parentId}/>}

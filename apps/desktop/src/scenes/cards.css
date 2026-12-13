@@ -1,0 +1,98 @@
+.sc-cards {
+  container: sc-cards / inline-size;
+  flex: 1; min-height: 0; min-width: 0;
+  overflow: auto; overscroll-behavior: contain;
+  list-style: none; margin: 0; padding: 12px;
+  background: var(--canvas);
+  display: grid; gap: 10px; align-content: start;
+  grid-template-columns: repeat(auto-fill, minmax(min(224px, 100%), 1fr));
+}
+.sc-cards > li { position: relative; min-width: 0 }
+.sc-cards .sc-no-scenes {
+  grid-column: 1 / -1; padding: 32px 8px;
+  text-align: center; color: var(--soft);
+}
+.sc-cards button {
+  display: grid; text-align: left; width: 100%; min-height: 100%;
+  grid-template-columns: max-content minmax(0, 1fr) minmax(0, auto);
+  grid-template-areas: 'num parent state' 'title title title' 'summary summary summary'
+    'place place place' 'cast cast cast' 'progress progress progress';
+  gap: 5px 8px; padding: 9px 11px; border-radius: 4px;
+  background: var(--panel); box-shadow: inset 0 0 0 1px var(--rule);
+  font-size: 12px; color: var(--soft); touch-action: pan-y;
+}
+.sc-cards button:enabled:hover {
+  background: var(--bar); color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+.sc-cards button[aria-pressed=true], .sc-cards button[aria-pressed=true]:enabled:hover {
+  background: color-mix(in srgb, var(--select) 30%, var(--panel));
+  box-shadow: inset 3px 0 var(--ring), inset 0 0 0 1px var(--select);
+}
+.sc-cards button[aria-keyshortcuts] { cursor: grab }
+.sc-cards button[data-dragging] { cursor: grabbing; opacity: .54 }
+.sc-cards li[data-drop]::after {
+  content: ''; pointer-events: none; position: absolute; z-index: 1; border-radius: 2px;
+  background: var(--ring);
+}
+.sc-cards [data-drop][data-axis=x]::after { inset-block: 0; width: 3px }
+.sc-cards [data-drop=before][data-axis=x]::after { left: -6px }
+.sc-cards [data-drop=after][data-axis=x]::after { right: -6px }
+.sc-cards [data-drop][data-axis=y]::after { inset-inline: 0; height: 3px }
+.sc-cards [data-drop=before][data-axis=y]::after { top: -3px }
+.sc-cards [data-drop=after][data-axis=y]::after { bottom: -3px }
+.sc-cards :is(.sc-parent, .sc-status, strong, .sc-place > span, .sc-cast > span) {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sc-cards :is(.sc-number, .sc-place, .sc-cast, .sc-progress) {
+  min-width: 0; display: flex; align-items: center; gap: 5px;
+}
+.sc-cards .sc-number { grid-area: num; font: 600 12px var(--mono); color: var(--orange); gap: 2px }
+.sc-cards .sc-number svg { color: var(--muted); touch-action: none }
+.sc-cards .sc-parent { grid-area: parent }
+.sc-cards .sc-status { grid-area: state; justify-self: end; max-width: min(100%, 8em); color: var(--ink) }
+.sc-cards strong { grid-area: title; color: var(--strong); font-size: 15px; margin-top: 4px }
+.sc-cards .sc-summary {
+  grid-area: summary; height: 4.5em; line-height: 1.5; font-size: 13px;
+  color: var(--copy); white-space: pre-line; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  margin-bottom: 5px;
+}
+.sc-cards .sc-place { grid-area: place }
+.sc-cards .sc-cast { grid-area: cast }
+.sc-cards .sc-progress { grid-area: progress; font: 11px var(--mono); gap: 8px }
+.sc-cards .sc-progress > span {
+  flex: 1; height: 3px; background: var(--rule); border-radius: 2px; overflow: hidden;
+}
+.sc-cards .sc-progress > span > span { display: block; height: 100%; background: var(--ring) }
+.sc-cards .sc-progress[data-complete=true] > span > span { background: var(--green) }
+
+.sc-cards[data-view=list] {
+  grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 6px;
+}
+.sc-cards[data-view=list] button {
+  grid-template-columns: minmax(58px, .55fr) minmax(0, 2fr) minmax(0, 1.25fr) 85px;
+  grid-template-areas: 'num title place state' 'parent summary cast progress';
+  gap: 2px 12px; padding: 6px 10px;
+}
+.sc-cards[data-view=list] strong { font-size: 13px; margin: 0 }
+.sc-cards[data-view=list] .sc-summary {
+  margin: 0; height: auto; font-size: 12px; color: var(--soft);
+  display: block; white-space: nowrap; text-overflow: ellipsis;
+}
+@container sc-cards (max-width: 475px) {
+  .sc-cards[data-view=list] button {
+    grid-template-columns: max-content minmax(0, 1fr) minmax(0, 25%);
+    grid-template-areas: 'num title state' 'parent summary summary' 'place cast progress';
+    column-gap: 6px;
+  }
+  .sc-cards[data-view=list] :is(.sc-place, .sc-parent) { max-width: 7em }
+}
+.sc-cards[data-structure=true] button {
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-areas: 'num parent' 'title title' 'summary summary';
+}
+.sc-cards[data-structure=true][data-view=list] button {
+  grid-template-columns: minmax(56px, 20%) minmax(0, 1fr);
+  grid-template-areas: 'num title' 'parent summary';
+}

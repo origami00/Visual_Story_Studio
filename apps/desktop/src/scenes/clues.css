@@ -1,0 +1,49 @@
+.sc-clues {
+  container: sc-clues / inline-size;
+  flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto;
+  color: var(--ink); background: var(--canvas);
+}
+.sc-clues .sc-clue-compose { padding: 12px; background: var(--panel) }
+.sc-clues :is(.sc-clue-source, .sc-clue-submit, .sc-clue-filters, .sc-clue-links, .sc-clue-target) {
+  display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--soft);
+}
+.sc-clues .sc-clue-source { white-space: nowrap }
+.sc-clues .sc-clue-source strong { overflow: hidden; text-overflow: ellipsis; color: var(--strong) }
+.sc-clues :is(textarea, select) {
+  color: var(--ink); background: var(--input); border: 1px solid var(--rule); border-radius: 3px;
+}
+.sc-clues textarea {
+  display: block; margin-block: 8px; width: 100%; padding: 5px 7px; min-height: 48px; resize: vertical;
+}
+.sc-clues textarea::placeholder { color: var(--muted) }
+.sc-clues button { padding: 4px 8px; min-height: 26px }
+.sc-clues .sc-clue-submit { justify-content: end; flex-wrap: wrap; gap: 4px 9px }
+.sc-clues .sc-clue-submit small { margin-right: auto }
+.sc-clues button.sc-clue-primary { color: var(--on-blue); background: var(--blue) }
+.sc-clues button.sc-clue-primary:enabled:hover { color: var(--on-blue); background: var(--select) }
+.sc-clues .sc-clue-filters {
+  position: sticky; top: 0; z-index: 1; flex-wrap: wrap; padding: 6px 10px;
+  border-block: 1px solid var(--line); background: var(--top);
+}
+.sc-clues .sc-clue-filters button[aria-pressed=true] { background: var(--raised); color: var(--strong) }
+.sc-clues .sc-clue-empty { padding: 24px 12px; text-align: center; color: var(--soft) }
+.sc-clues .sc-clue-list { margin: 0; padding: 0; list-style: none }
+.sc-clues .sc-clue-list li { border-bottom: 1px solid var(--rule); padding: 10px 12px; scroll-margin-top: 50px }
+.sc-clues .sc-clue-copy { display: flex; align-items: baseline; gap: 12px }
+.sc-clues .sc-clue-copy span { white-space: nowrap; font-size: 12px; color: var(--green) }
+.sc-clues .sc-clue-copy span[data-open=true] { color: var(--orange) }
+.sc-clues .sc-clue-copy p { user-select: text; white-space: pre-wrap; overflow-wrap: anywhere }
+.sc-clues .sc-clue-links { flex-wrap: wrap; margin-top: 5px }
+.sc-clues .sc-clue-links button:not(.sc-clue-action) {
+  display: block; padding-inline: 3px; max-width: 33%; text-overflow: ellipsis; overflow: hidden; color: var(--ring);
+}
+.sc-clues .sc-clue-links .sc-clue-action {
+  margin-left: auto; color: var(--ink); border: 1px solid var(--rule);
+}
+.sc-clues .sc-clue-target { justify-content: end; flex-wrap: wrap; margin-top: 8px }
+.sc-clues .sc-clue-target select { flex: 1 1 140px; padding: 4px; text-overflow: ellipsis }
+@container sc-clues (max-width: 420px) {
+  .sc-clues .sc-clue-submit kbd { display: none }
+  .sc-clues .sc-clue-links button:not(.sc-clue-action) { max-width: 100% }
+  .sc-clues .sc-clue-copy { gap: 6px }
+}
