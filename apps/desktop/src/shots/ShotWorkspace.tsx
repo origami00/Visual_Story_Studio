@@ -1,11 +1,14 @@
-import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent} from 'react'
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,type KeyboardEvent} from 'react'
 import {Icon} from '../Icons'
 import {native} from '../native'
 import {ShotEditor} from './ShotEditor'
 import {EditExchange,type EditExchangeContext} from './EditExchange'
 import {ShotReview} from './ShotReview'
 import {ShotSourceReview,type ShotSourceContext} from './ShotSourceReview'
-import {delivery,durationText,fromSource,issues,mutateShots,newShot,parseDuration,readShots,reviewEvidenceLabel,schedule,sourceName,statusLabels,timecode,
+import {ShotPreflight} from './ShotPreflight'
+import {ShotQueueFilters} from './ShotQueueFilters'
+import {emptyFilters,hasFilters,productionQueue,queueIssues,visibleQueue} from './productionQueue'
+import {delivery,durationText,fromSource,issues,mutateShots,newShot,parseDuration,readShots,reviewEvidenceLabel,sourceName,statusLabels,timecode,
   type Action,type Shot,type ShotGraph,type ShotRequest,type ShotWorkspaceProps} from './model'
 import '../events/events.css'
 import './shots.css'
@@ -19,6 +22,8 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   const [review,setReview]=useState(false)
   const [exchange,setExchange]=useState<EditExchangeContext|null>(null)
   const [sourceReview,setSourceReview]=useState<ShotSourceContext|null>(null)
+  const [preflight,setPreflight]=useState(false)
+  const [filters,setFilters]=useState(emptyFilters)
   const [sourcePending,setSourcePending]=useState(false)
   const [publishing,setPublishing]=useState(false)
   const [refreshFrame,setRefreshFrame]=useState(0)
@@ -35,14 +40,18 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   const [composing,setComposing]=useState(false)
   const [origin,setOrigin]=useState('')
   const lock=useRef(false),live=useRef(false)
+  const shotList=useRef<HTMLOListElement>(null)
   const notify=useRef(onDirtyChange);notify.current=onDirtyChange
   const stored=graph?.shots.find(s=>s.id===selected)
   const shot=draft??stored
   const secondsShown=draft?seconds:durationText(stored?.durationMs??null)
   const changed=!!draft && (!stored || JSON.stringify(draft)!==JSON.stringify(stored) || seconds!==durationText(stored.durationMs))
   const guarded=changed || composing || busy || !!pending || !!confirm || publishing || sourcePending
-  const locked=busy || !!pending || conflict || !!confirm || !!exchange || !!sourceReview
-  const scheduleRows=graph?schedule(graph.shots):[]
+  const locked=busy || !!pending || conflict || !!confirm || !!exchange || !!sourceReview || preflight
+  const scheduleRows=useMemo(()=>graph?productionQueue(graph):[],[graph])
+  const visible=useMemo(()=>graph?visibleQueue(graph,scheduleRows,filters):[],[graph,scheduleRows,filters])
+  const filtered=hasFilters(filters)
+  const selectedHidden=!!stored && !visible.some(row=>row.shot.id===stored.id)
   const index=graph?.shots.findIndex(s=>s.id===selected)??-1
   const missing=graph?.shots.filter(s=>s.durationMs===null).length??0
   const known=graph?.shots.reduce((sum,s)=>sum+BigInt(s.durationMs??0),0n)??0n
@@ -71,10 +80,15 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
     setDraft(s);setError('');setNotice('')
   }
   function select(id:string){setSelected(id);setDraft(null);setNotice('');setError('')}
+  function showShot(id:string) {
+    setFilters(emptyFilters);setReview(false);select(id)
+    requestAnimationFrame(()=>shotList.current?.querySelector<HTMLButtonElement>(`[data-shot-id="${CSS.escape(id)}"]`)?.focus())
+  }
   function close(){
     if(busy || composing || pending || publishing || sourcePending)return
     if(sourceReview){setSourceReview(null);return}
     if(exchange){setExchange(null);return}
+    if(preflight){setPreflight(false);return}
     if(changed || conflict){setConfirm('close');return}
     onClose()
   }
@@ -102,14 +116,14 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
     }finally{lock.current=false;if(live.current)setBusy(false)}
   }
   function save(){
-    if(!shot || composing || locked || lock.current)return
+    if(!shot || composing || locked || selectedHidden || lock.current)return
     const ms=parseDuration(secondsShown)
     const errors=issues(shot,ms)
     if(errors.length || ms===undefined){setError(errors.join(' '));return}
     void submit({kind:'putShot',shot:{...shot,durationMs:ms}})
   }
   function shift(direction:-1|1) {
-    if(!graph || index<0 || changed || locked || lock.current)return
+    if(!graph || index<0 || changed || locked || filtered || lock.current)return
     const at=index+direction
     if(at<0 || at>=graph.shots.length)return
     const beforeId=direction<0?graph.shots[at].id:graph.shots[at+1]?.id??null
@@ -151,7 +165,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
       e.preventDefault();if(changed)save()
     }
   }
-  const uiDisabled=changed || locked || loading
+  const uiDisabled=changed || composing || locked || loading
   return <section className="ev-shell sh-shell" aria-label="分镜与镜头管理" onKeyDown={keys}
     onCompositionStartCapture={()=>setComposing(true)} onCompositionEndCapture={()=>setComposing(false)}>
     <header className="ev-top"><span className="ev-app-icon"><Icon name="film" size={20}/></span><h2>分镜与镜头管理</h2>
@@ -175,42 +189,52 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
         <div><small>{missing?'已知时长':'总时长'}</small><strong>{timecode(known)}</strong>{!!missing && <small>{missing} 个镜头时长待定</small>}</div>
         <div><small>制作已验收</small><strong>{graph.shots.filter(s=>s.productionStatus==='approved').length}</strong></div>
         <button type="button" disabled={uiDisabled || !graph.shots.length} onClick={()=>setReview(value=>!value)}>{review?'返回镜头表':'镜头审片'}</button>
+        <button type="button" disabled={uiDisabled || review || !graph.shots.length} onClick={()=>setPreflight(true)}>交付前检查</button>
         <button type="button" disabled={uiDisabled || review || !graph.shots.length}
           onClick={()=>setExchange({projectId,workId,documentId,shotRevision:graph.revision})}>剪辑时间线交换</button>
         <button disabled={uiDisabled || review || !graph.shots.length} onClick={()=>void exportSheet()}><Icon name="download" size={14}/>导出交付单</button></div>
       {review?<ShotReview projectId={projectId} graph={graph} initialId={selected} locked={locked} frameRevision={refreshFrame}
-        onLocate={id=>{select(id);setReview(false)}}
+        onLocate={showShot}
         onStatus={(shot,productionStatus,pin)=>void submit({kind:'reviewShot',id:shot.id,productionStatus,pin})}/>:
       <div className="sh-body"><section className="sh-list" aria-label="镜头顺序"><div className="sh-head"><h3><Icon name="film" size={16}/>拍摄镜头</h3>
         <button className="ev-primary" disabled={uiDisabled} onClick={()=>begin(newShot())}><Icon name="plus" size={14}/>新建镜头</button></div>
+        {!!scheduleRows.length && <ShotQueueFilters filters={filters} change={setFilters} disabled={changed || locked || loading}
+          visible={visible.length} total={scheduleRows.length}/>}
         {!!availableSources.length && <div className="sh-import"><select aria-label="选择故事板分镜" disabled={uiDisabled} value={source?.itemId??''}
           onChange={e=>setOrigin(e.target.value)}>{!source && <option value="">选择故事板分镜</option>}
           {availableSources.map(s=><option key={s.itemId} value={s.itemId}>{s.boardTitle} / {s.title}</option>)}</select>
           <button disabled={uiDisabled || !source} onClick={()=>{if(source)begin(fromSource(source,graph.assets))}}>从分镜建镜</button></div>}
-        {scheduleRows.length?<ol>{scheduleRows.map(({shot:s,start},i)=><li key={s.id}>
-          <button disabled={uiDisabled} aria-pressed={selected===s.id} aria-label={'选择镜头 · '+s.title} onClick={()=>select(s.id)}
+        {visible.length?<ol ref={shotList}>{visible.map(({shot:s,start,index:position,issues:todos})=><li key={s.id}>
+          <button data-shot-id={s.id} disabled={uiDisabled} aria-pressed={selected===s.id} aria-label={'选择镜头 · '+s.title} onClick={()=>select(s.id)}
             onKeyDown={e=>{if(!e.altKey || !['ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();if(s.id===selected)shift(e.key==='ArrowUp'?-1:1)}}>
-            <span className="sh-number">{String(i+1).padStart(3,'0')}</span>
-            <span><strong>{s.title}</strong><small>{timecode(start)} · {s.durationMs===null?'时长待定':durationText(s.durationMs)+' 秒'}</small></span>
+            <span className="sh-number">{String(position+1).padStart(3,'0')}</span>
+            <span><strong>{s.title}</strong><small>{timecode(start)} · {s.durationMs===null?'时长待定':durationText(s.durationMs)+' 秒'}</small>
+              {todos.some(todo=>todo!=='duration') && <small className="sh-queue-todos">{todos.filter(todo=>todo!=='duration').map(todo=>queueIssues[todo]).join(' · ')}</small>}</span>
             <em data-status={s.productionStatus}>{statusLabels[s.productionStatus]}</em></button></li>)}</ol>:<div className="sh-empty"><Icon name="film" size={27}/>
-              <h3>尚无制作镜头</h3><p>新建镜头，或将故事板分镜带入镜头表。</p></div>}
-        {!!graph.shots.length && <div className="sh-list-actions"><button disabled={uiDisabled || index<=0} onClick={()=>shift(-1)}><Icon name="up" size={13}/>前移镜头</button>
-          <button disabled={uiDisabled || index<0 || index>=graph.shots.length-1} onClick={()=>shift(1)}><Icon name="down" size={13}/>后移镜头</button></div>}
+              {scheduleRows.length?<h3>没有符合筛选的镜头</h3>:<><h3>尚无制作镜头</h3><p>新建镜头，或将故事板分镜带入镜头表。</p></>}</div>}
+        {!!graph.shots.length && <div className="sh-list-actions"><button disabled={uiDisabled || filtered || index<=0} onClick={()=>shift(-1)}><Icon name="up" size={13}/>前移镜头</button>
+          <button disabled={uiDisabled || filtered || index<0 || index>=graph.shots.length-1} onClick={()=>shift(1)}><Icon name="down" size={13}/>后移镜头</button>
+          {filtered && <small>清除筛选后可调整顺序</small>}</div>}
       </section><section className="sh-detail" aria-label="镜头详情">
+        {selectedHidden && <div className="sh-queue-hidden">
+          <span>当前镜头在筛选结果之外。</span><button disabled={uiDisabled} onClick={()=>showShot(stored.id)}>在完整镜头表中定位</button>
+        </div>}
         {shot?<><div className="sh-head"><div><h3>{shot.title||'新镜头'}</h3><small>{sourceName(graph,shot)}</small>
           {!changed && stored?.productionStatus==='approved' && <small className="sh-review-evidence">{reviewEvidenceLabel(graph,stored)}</small>}</div>
-          {stored?.sourceType==='board' && <button type="button" disabled={uiDisabled}
+          {stored?.sourceType==='board' && <button type="button" disabled={uiDisabled || selectedHidden}
             onClick={()=>setSourceReview({projectId,workId,documentId,shotId:stored.id})}>核对分镜来源</button>}
           <span className="ev-grow"/>{changed?<button disabled={locked} onClick={()=>setConfirm('discard')}>放弃更改</button>:
-            <button disabled={locked || !stored} onClick={()=>setConfirm('remove')}><Icon name="trash" size={13}/>移除镜头</button>}
+            <button disabled={locked || !stored || selectedHidden} onClick={()=>setConfirm('remove')}><Icon name="trash" size={13}/>移除镜头</button>}
           <button className="ev-primary" disabled={!changed || locked} onClick={save}><Icon name="saved" size={14}/>保存镜头</button></div>
-          <ShotEditor key={shot.id} projectId={projectId} graph={graph} shot={shot} seconds={secondsShown} locked={locked}
+          <ShotEditor key={shot.id} projectId={projectId} graph={graph} shot={shot} seconds={secondsShown} locked={locked || selectedHidden}
             change={edit} duration={value=>{if(!draft)setDraft(shot);setSeconds(value);setError('');setNotice('')}}/></>:
           <div className="sh-empty"><Icon name="view" size={28}/><p>选择镜头后可编辑摄影、台词和制作信息。</p></div>}
       </section></div>}
     </>}
     {exchange&&<EditExchange context={exchange} onPublishing={setPublishing} onClose={()=>{if(!publishing)setExchange(null)}}
       onReload={()=>{setExchange(null);void reload(false)}}/>}
+    {preflight && <ShotPreflight projectId={projectId} workId={workId} documentId={documentId}
+      onClose={()=>setPreflight(false)} onLocate={(snapshot,id)=>{setPreflight(false);setGraph(snapshot);showShot(id)}}/>}
     {sourceReview&&<ShotSourceReview context={sourceReview} onPending={setSourcePending}
       onClose={()=>{setSourceReview(null);if(sourcePending)void reload(false)}}
       onSaved={(updated,id)=>{
