@@ -108,7 +108,7 @@ pub(crate) struct StoryEvent {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Calendar {
     id: String,
     name: String,

@@ -192,6 +192,19 @@ fn calendar_definitions_preserve_referenced_meaning_and_ambiguous_rules() {
         .clone();
     position["calendarId"] = json!(&cal);
     mutate(&mut db, &actor, &command(1, edit_time(position.clone()))).unwrap();
+    db.execute("UPDATE calendars SET schema_version=2 WHERE id=?", [&cal])
+        .unwrap();
+    let unknown = json!(read(&db, &p).unwrap());
+    let opaque = unknown["eventTimes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == id(21))
+        .unwrap();
+    assert_eq!(opaque["coordinateReadOnly"], true);
+    assert!(opaque["start"].is_null());
+    db.execute("UPDATE calendars SET schema_version=1 WHERE id=?", [&cal])
+        .unwrap();
     let mut new_meaning = definition.clone();
     new_meaning["epoch"] = json!("{\"元年\":\"另一次回潮\"}");
     assert_eq!(

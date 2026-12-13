@@ -72,7 +72,7 @@ export function TimelineFields({draft, set, graph, existing}: {
       const t = draft.eventTime
       const patch = (v:Partial<EventTime>) => set({...draft,eventTime:{...t,...v}})
       const owner = graph.timelines.find(line => line.id === t.timelineId)?.worldId
-      const calendars = (graph.calendars ?? []).filter(c => (!c.worldId || c.worldId === owner)&&(c.id===t.calendarId||!c.status||c.status==='active')).map(c => ({id:c.id,label:c.name+(c.status==='archived'?'（归档）':'')}))
+      const calendars = (graph.calendars ?? []).filter(c => (!c.worldId || c.worldId === owner)&&(c.id===t.calendarId||(!c.status||c.status==='active')&&(c.schemaVersion===undefined||c.schemaVersion===1))).map(c => ({id:c.id,label:c.name+(c.status==='archived'?'（归档）':'')}))
       return <>
         <Pick label="发生事件" disabled={existing} value={t.eventId} options={events} change={eventId => patch({eventId})}/>
         <Pick label="所在时间线" disabled={existing} value={t.timelineId} options={tracks} change={timelineId => patch({timelineId,calendarId:null})}/>

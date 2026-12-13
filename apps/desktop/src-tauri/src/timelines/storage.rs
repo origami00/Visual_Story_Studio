@@ -33,22 +33,20 @@ fn event_times(db: &Connection, project: &str) -> Result<Vec<EventTime>, String>
     };
     let start = supported("start_value_json");
     let end = supported("end_value_json");
-    let editable = format!(
-        "{start} AND {end} AND (end_value_json IS NULL OR
-        json_extract(end_value_json,'$.tick')>=json_extract(start_value_json,'$.tick'))"
-    );
-    rows(
-        db,
-        project,
-        &format!(
-            "SELECT json_object('id',id,'eventId',event_id,'timelineId',timeline_id,
-        'calendarId',calendar_id,'localTimeLabel',local_time_label,'precision',time_precision,
-        'coordinateReadOnly',json(CASE WHEN {editable} THEN 'false' ELSE 'true' END),
-        'start',CASE WHEN {editable} THEN json_extract(start_value_json,'$.tick') END,
-        'end',CASE WHEN {editable} THEN json_extract(end_value_json,'$.tick') END)
-        FROM event_times WHERE project_id=?1 AND deleted_at IS NULL ORDER BY created_at,id"
-        ),
-    )
+    let sql=format!("WITH positions AS MATERIALIZED (
+        SELECT t.*,({start} AND {end} AND (end_value_json IS NULL OR
+          json_extract(end_value_json,'$.tick')>=json_extract(start_value_json,'$.tick'))
+          AND (t.calendar_id IS NULL OR (c.schema_version=1 AND (c.world_id IS NULL OR c.world_id=l.world_id)))) AS supported
+        FROM event_times t JOIN timelines l ON l.id=t.timeline_id AND l.project_id=t.project_id
+        LEFT JOIN calendars c ON c.id=t.calendar_id AND c.project_id=t.project_id
+        WHERE t.project_id=?1 AND t.deleted_at IS NULL)
+        SELECT json_object('id',id,'eventId',event_id,'timelineId',timeline_id,'calendarId',calendar_id,
+          'localTimeLabel',local_time_label,'precision',time_precision,
+          'coordinateReadOnly',json(CASE WHEN supported THEN 'false' ELSE 'true' END),
+          'start',CASE WHEN supported THEN json_extract(start_value_json,'$.tick') END,
+          'end',CASE WHEN supported THEN json_extract(end_value_json,'$.tick') END)
+        FROM positions ORDER BY created_at,id");
+    rows(db, project, &sql)
 }
 
 pub(super) fn graph(db: &Connection, project: &str) -> Result<Graph, String> {
@@ -204,6 +202,7 @@ fn put_event_time(
             && row.calendar_id.as_ref().is_none_or(|id| {
                 graph.calendars.iter().any(|calendar| {
                     calendar.id == *id
+                        && calendar.schema_version == 1
                         && (calendar.status == "active"
                             || graph
                                 .event_times
