@@ -50,7 +50,10 @@ type Pending = { source: WorldbookData, command: WorldbookCommand, accepted: boo
 
 export function Worldbook({ data, initialEntityId, initialWorldId, initialRuleId, initialEventTraceId, documentId, refreshDirectory, onCommit, onProtectedChange, onJump, canJump }: WorldbookProps) {
   const [section, setSection] = useState<Section>(initialEventTraceId?'trace':initialWorldId?'worlds':initialRuleId?'rules':'library')
-  const [traceStart,setTraceStart]=useState<TraceLocation>()
+  // TraceDesk chooses its first target at mount. Seed it before rendering
+  // the trace tab, including the return trip from an event's own editor.
+  const [traceStart,setTraceStart]=useState<TraceLocation|undefined>(
+    initialEventTraceId ? {kind:'event',id:initialEventTraceId} : undefined)
   const [draft, pin] = useState<WorldbookData>()
   const [sending, setSending] = useState<Pending>()
   const [generation, reset] = useState(0)
@@ -173,7 +176,7 @@ export function Worldbook({ data, initialEntityId, initialWorldId, initialRuleId
         <span>{error}</span><button type="button" aria-label="关闭提示" onClick={() => setError('')}><Icon name="close"/></button>
       </div>}
       <div className="wb-body" key={JSON.stringify([base.projectId, base.snapshot, generation])}>
-        {section === 'trace' && documentId && <TraceDesk initial={traceStart} projectId={base.projectId} documentId={documentId}
+        {section === 'trace' && documentId && <TraceDesk key={JSON.stringify(traceStart)} initial={traceStart} projectId={base.projectId} documentId={documentId}
           onJump={onJump} canJump={canJump} onOpen={async (kind,id,stillSelected) => {
             const next = refreshDirectory ? await refreshDirectory() : base
             if (!stillSelected()) return
