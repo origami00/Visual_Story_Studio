@@ -669,7 +669,7 @@ export function useWriter() {
     enterOverview, openAuxiliary, selectWorkspaceTarget, prepareBackups, closeBackups, backups, applyUpgrade, dismissUpgrade, upgrade, reloadProject,
     prepareExport, finishExport, exporting,
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit, externalClose,
-    currentDocument: () => { const s=session.current; return s?.work ? {projectId:s.project.id,work:s.work,chapterId:s.chapterId} : undefined },
+    currentDocument: () => { const s=session.current; return s?.work ? {projectId:s.project.id,work:s.work,chapterId:s.chapterId,view:s.view} : undefined },
     acceptMergeWork: (updated:Work,chapterId:string) => {
       const s=session.current; const previous=s?.work
       if(!s||!previous||updated.id!==previous.id||updated.documentId!==previous.documentId||updated.revision<previous.revision||!updated.chapters.some(c=>c.id===chapterId&&!c.archived)) throw new Error('MERGE_TARGET_MISMATCH')

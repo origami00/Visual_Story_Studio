@@ -8,7 +8,7 @@ export function useLinkedViews(writer:Writer){
  const [,render]=useState(0),[linked,setLinked]=useState<Set<string>>(()=>new Set())
  const [session]=useState(()=>new LinkedSession({
   field:writer.field,
-  current:()=>{const w=latest.current,current=w.currentDocument();if(!current)return;const chapter=current.work.chapters.find(c=>c.id===current.chapterId&&!c.archived);if(!chapter)return;return {projectId:current.projectId,workId:current.work.id,documentId:current.work.documentId,chapterId:chapter.id,view:w.view,revision:current.work.revision,text:editorText(chapter.text)}},
+  current:()=>{const w=latest.current,current=w.currentDocument();if(!current)return;const chapter=current.work.chapters.find(c=>c.id===current.chapterId&&!c.archived);if(!chapter)return;return {projectId:current.projectId,workId:current.work.id,documentId:current.work.documentId,chapterId:chapter.id,view:current.view,revision:current.work.revision,text:editorText(chapter.text)}},
   blocked:()=>!!latest.current.busy||!!latest.current.blockedExit||!!document.querySelector('dialog[open]'),
   change:text=>latest.current.change(text),composition:active=>latest.current.composition(active),notice:message=>latest.current.notice(message),changed:()=>render(n=>n+1),
   restore:(area,text,selection)=>{const top=area.scrollTop;requestAnimationFrame(()=>{if(area.isConnected&&area.value===text&&latest.current.field.current===area&&!latest.current.composing.current){area.focus({preventScroll:true});area.setSelectionRange(selection.start,selection.end,selection.direction);area.scrollTop=top}})},
@@ -24,7 +24,7 @@ interface Props {session:LinkedSession;source:Source;pane:string;field:RefObject
 export function SessionManuscript({session,source,pane,field,fontSize,layoutKey,onCursor,label='正文'}:Props){
  useLayoutEffect(()=>{const area=field.current!;session.bind(pane,area,source);return()=>session.detach(area)},[session,field,source.chapterId,source.view])
  useLayoutEffect(()=>{if(field.current)session.paint(field.current,source)})
- const control:ManuscriptControl={activate:area=>session.activate(area),beforeInput:(area,kind)=>session.beforeInput(area,kind),change:(area,value,kind)=>{session.edit(area,value,kind)},key:(area,event)=>session.key(area,event)}
+ const control:ManuscriptControl={ownsComposition:area=>session.ownsComposition(area),activate:area=>session.activate(area),beforeInput:(area,kind)=>session.beforeInput(area,kind),change:(area,value,kind)=>{session.edit(area,value,kind)},key:(area,event)=>session.key(area,event)}
  return <Manuscript key={source.view} id={source.chapterId} view={source.view} field={field} value={source.text} fontSize={fontSize}
   label={label} control={control} onChange={()=>{}} onComposition={active=>{if(field.current)session.composition(field.current,active)}} onCursor={onCursor} layoutKey={layoutKey}/>
 }

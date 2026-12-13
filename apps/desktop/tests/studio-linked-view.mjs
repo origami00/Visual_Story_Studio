@@ -50,6 +50,16 @@ await runStudio(async({page,open,schema,commands})=>{
  assert.equal(await page.evaluate(()=>window.synthetic.closed),false)
  assert.equal(await page.evaluate(()=>window.linkedProof.saves.length),savesBefore)
  await linked().dispatchEvent('compositionend',{data:'潮'})
+ // Simulate an external projection hiding the IME owner before compositionend.
+ await linked().dispatchEvent('compositionstart',{data:'收纳'})
+ await linked().evaluate(area=>area.closest('[data-pane]').hidden=true)
+ await page.setViewportSize({width:1590,height:940});await settle()
+ await button('文件').click();await page.getByRole('menu',{name:'文件',exact:true}).waitFor();await page.keyboard.press('Escape')
+ await page.locator('[data-kind=preview]').evaluate(area=>area.hidden=false)
+ await page.setViewportSize({width:1580,height:940});await settle();await linked().click()
+ await linked().dispatchEvent('compositionstart',{data:'重新组词'});await main().click()
+ assert.equal(await linked().evaluate(area=>document.activeElement===area),true,'a collected view can acquire a new IME owner')
+ await linked().dispatchEvent('compositionend',{data:'重新组词'})
  // Find and frozen prompt selection must refer to the active linked source.
  await linked().evaluate(area=>{const from=area.value.indexOf('灯塔🌊');area.focus();area.setSelectionRange(from,from+'灯塔🌊'.length)})
  await linked().press('ControlOrMeta+f')
