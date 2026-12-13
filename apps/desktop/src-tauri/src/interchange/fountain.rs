@@ -98,6 +98,9 @@ fn paragraph(
     }
     if scene_candidate(initial) {
         let (name, number) = scene_number(initial);
+        if number.is_none() && initial.ends_with('#') {
+            warnings.insert("无法确认的场号保留在标题文字中。");
+        }
         let raw = name.strip_prefix('.').unwrap_or(name);
         push(lines, heading(raw, number)?)?;
         if group.len() > 1 {
@@ -176,16 +179,16 @@ pub(super) fn parse(source: &str, warnings: &mut BTreeSet<&'static str>) -> Pars
         warnings.insert("Fountain 标题页只导入标题，其余字段保留在源文件中。");
     }
     let mut result = Vec::new();
-    let mut visible = false;
+    let mut in_hidden_block = false;
     let mut group = Vec::new();
     for line in input {
-        if line.is_empty() && !visible {
+        if line.is_empty() && !in_hidden_block {
             if !group.is_empty() {
                 paragraph(&group, warnings, &mut result)?;
                 group.clear();
             }
         } else {
-            visible = hidden_in(line, visible);
+            in_hidden_block = hidden_in(line, in_hidden_block);
             group.push(line);
         }
     }
