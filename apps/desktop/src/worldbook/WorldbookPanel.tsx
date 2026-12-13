@@ -48,15 +48,15 @@ export function WorldbookPanel({ projectId, documentId, initialEntityId, onProte
   const [version, refresh] = useState(0)
   const [data, setData] = useState<WorldbookData>()
   const [failure, setFailure] = useState('')
-  const current = useRef(false)
+  const current = useRef<symbol | null>(null)
   const pending = useRef<{ fingerprint: string; key: string } | undefined>(undefined)
   useEffect(() => {
     let active = true
-    current.current = true
+    current.current = Symbol(projectId)
     load(projectId).then(next => { if (active) setData(next) }).catch(error => {
       if (active) setFailure(explain(error))
     })
-    return () => { active = false; current.current = false }
+    return () => { active = false; current.current = null }
   }, [projectId, version])
 
   async function commit(change: WorldbookCommand) {
@@ -98,13 +98,14 @@ export function WorldbookPanel({ projectId, documentId, initialEntityId, onProte
     }
   }
 
-  async function locate(target: UsageTarget) {
+  async function locate(target: UsageTarget, stillSelected = () => true) {
+    const scope = current.current
     if (!onJump || target.archived || target.projectId !== projectId) return
     try {
       const next = await load(projectId)
       const confirmed = next.targets.find(row => row.id === target.id && row.type === target.type &&
         row.workId === target.workId && row.worldId === target.worldId && !row.archived)
-      if (!current.current) return
+      if (!scope || scope !== current.current || !stillSelected()) return
       if (!confirmed) {
         setData(next)
         setFailure('引用目的地已变化，请查看当前项目记录。')
@@ -112,7 +113,7 @@ export function WorldbookPanel({ projectId, documentId, initialEntityId, onProte
       }
       onJump(confirmed)
     } catch (error) {
-      if (current.current) setFailure(explain(error))
+      if (scope && scope === current.current && stillSelected()) setFailure(explain(error))
     }
   }
 
@@ -125,8 +126,15 @@ export function WorldbookPanel({ projectId, documentId, initialEntityId, onProte
   return <>
     {!documentId && <p className="cast-session-note">新建作品并打开正文后可以编辑世界观资料。</p>}
     {failure && <p role="alert" className="wb-notice">{failure}</p>}
-    <Worldbook data={data} initialEntityId={initialEntityId}
+    <Worldbook data={data} initialEntityId={initialEntityId} documentId={documentId}
+      refreshDirectory={async () => {
+        const scope = current.current
+        const next = await load(projectId)
+        if (!scope || scope !== current.current) throw new Error('项目已切换。')
+        setData(next)
+        return next
+      }}
       onCommit={documentId ? commit : undefined} onProtectedChange={onProtectedChange}
-      onJump={onJump ? target => void locate(target) : undefined} canJump={canJump}/>
+      onJump={onJump ? (target,stillSelected) => void locate(target,stillSelected) : undefined} canJump={canJump}/>
   </>
 }

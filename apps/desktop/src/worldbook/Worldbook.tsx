@@ -5,6 +5,7 @@ import { validateLore, worldNames } from './catalog'
 import { Library } from './Library'
 import { validateLinks } from './links'
 import { decideProposal, findPublished, validateReview } from './review'
+import { TraceDesk } from './TraceDesk'
 import { ReviewDesk } from './ReviewDesk'
 import { resolveRules } from './rules'
 import { RulePanel } from './RulePanel'
@@ -16,11 +17,13 @@ import './worldbook.css'
 export interface WorldbookProps {
   data: WorldbookData
   initialEntityId?: string
+  documentId?: string
+  refreshDirectory?: () => Promise<WorldbookData>
   /** Resolve on durable acceptance and publish a new immutable data snapshot. */
   onCommit?: (change: WorldbookCommand) => Promise<void | { createdId: string }>
   /** When true, the host must block close, project switches and pane replacement. */
   onProtectedChange?: (protectedInput: boolean) => void
-  onJump?: (target: UsageTarget) => void
+  onJump?: (target: UsageTarget, stillSelected?: () => boolean) => void
   canJump?: (target: UsageTarget) => boolean
 }
 
@@ -37,12 +40,12 @@ export function validateWorldbook(data: WorldbookData) {
 
 const sections = [
   ['library', '设定库', 'book'], ['worlds', '世界档案', 'world'],
-  ['rules', '运行规则', 'layers'], ['review', '提案中心', 'outline'],
+  ['rules', '运行规则', 'layers'], ['review', '提案中心', 'outline'], ['trace', '版本与来源', 'history'],
 ] as const
 type Section = typeof sections[number][0]
 type Pending = { source: WorldbookData, command: WorldbookCommand, accepted: boolean, createdId?: string }
 
-export function Worldbook({ data, initialEntityId, onCommit, onProtectedChange, onJump, canJump }: WorldbookProps) {
+export function Worldbook({ data, initialEntityId, documentId, refreshDirectory, onCommit, onProtectedChange, onJump, canJump }: WorldbookProps) {
   const [section, setSection] = useState<Section>('library')
   const [draft, pin] = useState<WorldbookData>()
   const [sending, setSending] = useState<Pending>()
@@ -146,7 +149,7 @@ export function Worldbook({ data, initialEntityId, onCommit, onProtectedChange, 
         }
       }}>
       <nav className="wb-tabs" aria-label="世界观视图">
-        {sections.map(([key, title, icon]) =>
+        {sections.filter(([key]) => key !== 'trace' || documentId).map(([key, title, icon]) =>
           <button type="button" key={key} aria-label={title} aria-pressed={section === key}
             disabled={protectedInput} onClick={() => { setSection(key); setError('') }}>
             <Icon name={icon} size={15}/>{title}
@@ -160,6 +163,17 @@ export function Worldbook({ data, initialEntityId, onCommit, onProtectedChange, 
         <span>{error}</span><button type="button" aria-label="关闭提示" onClick={() => setError('')}><Icon name="close"/></button>
       </div>}
       <div className="wb-body" key={JSON.stringify([base.projectId, base.snapshot, generation])}>
+        {section === 'trace' && documentId && <TraceDesk projectId={base.projectId} documentId={documentId}
+          onJump={onJump} canJump={canJump} onOpen={async (kind,id,stillSelected) => {
+            const next = refreshDirectory ? await refreshDirectory() : base
+            if (!stillSelected()) return
+            const sectionFor = { entity:'library', world:'worlds', rule:'rules', proposal:'review' } as const
+            if (kind === 'event') return
+            const records = { entity:next.entities, world:next.worlds, rule:next.rules, proposal:next.proposals }[kind]
+            if (!records.some(row => row.id===id)) throw new Error('目的档案已经变化，请重新核对。')
+            setFocus({[kind]:id})
+            setSection(sectionFor[kind])
+          }}/>}
         {section === 'library' && <Library {...common} guarded={!!draft || !!sending} onJump={onJump} canJump={canJump}
           initialId={focus.entity} initialLinks={focus.links}/>}
         {section === 'worlds' && <WorldPanel {...common} initialId={focus.world}/>}
