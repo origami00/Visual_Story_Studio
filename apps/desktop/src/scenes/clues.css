@@ -47,3 +47,5 @@
   .sc-clues .sc-clue-links button:not(.sc-clue-action) { max-width: 100% }
   .sc-clues .sc-clue-copy { gap: 6px }
 }
+
+.sc-clues [data-located=true]{outline:2px solid #83b7dc;outline-offset:3px}

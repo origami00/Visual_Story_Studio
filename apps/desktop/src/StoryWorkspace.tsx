@@ -1,9 +1,12 @@
 import { Component, lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Project, Work } from './native'
+import type { StoryInitialLocation,StoryNavigationConfirm } from './storyLocation'
+import type { DiagnosticLocation } from './narrativeDiagnostics/types'
 import type { UsageTarget } from './worldbook/types'
 import { Icon } from './Icons'
 import './storyWorkspace.css'
 
+const Diagnostics=lazy(()=>import('./narrativeDiagnostics/NarrativeDiagnosticsWorkspace').then(m=>({default:m.NarrativeDiagnosticsWorkspace})))
 const Shots = lazy(() => import('./shots/ShotWorkspace').then(m => ({default:m.ShotWorkspace})))
 const Boards = lazy(() => import('./boards/BoardWorkspace').then(m=>({default:m.BoardWorkspace})))
 const Assets = lazy(() => import('./assets/AssetWorkspace').then(m => ({default:m.AssetWorkspace})))
@@ -17,6 +20,7 @@ const Cast = lazy(() => import('./characters/CharacterPanel').then(m => ({defaul
 const Lore = lazy(() => import('./worldbook/WorldbookPanel').then(m => ({default: m.WorldbookPanel})))
 export const storyTools = {
   assets: '视觉资产', maps: '图片地图', atlas:'地理图集', boards:'故事板', shots:'镜头管理',
+  diagnostics:'结构与叙事诊断',
   arcs: '人物状态与弧光', curves: '故事曲线与分析',
   cast: '人物档案与关系', lore: '世界观与设定集', events: '故事事件与因果网络', timelines: '多世界与时间线',
 }
@@ -27,7 +31,9 @@ interface Props {
   project: Project
   work: Work
   onClose: () => void
-  onNavigate: (work:Work, nodeId?:string) => void
+  initialLocation?:StoryInitialLocation
+  initialWorkId?:string
+  onNavigate: (work:Work, nodeId?:string,location?:StoryInitialLocation,confirm?:StoryNavigationConfirm) => void|Promise<void>
   notice: string
 }
 
@@ -44,15 +50,21 @@ class PanelBoundary extends Component<{children: ReactNode; close: () => void}> 
   }
 }
 
-export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate, notice}: Props) {
-  const [{tool,id,cardId},setPage] = useState<{tool:StoryTool;id?:string;cardId?:string}>({tool:initial})
+export function StoryWorkspace({tool:initial, project, work:activeWork, onClose, onNavigate, notice,initialLocation,initialWorkId}: Props) {
+  const work=initialWorkId&&initialWorkId!==activeWork.id?project.works.find(w=>w.id===initialWorkId)??activeWork:activeWork
+  const missingWork=!!initialWorkId&&!project.works.some(w=>w.id===initialWorkId)
+  const [{tool,id,cardId,location},setPage] = useState<{tool:StoryTool;id?:string;cardId?:string;location?:StoryInitialLocation}>({tool:initial,id:initialLocation?.id,location:initialLocation})
   const ref = useRef<HTMLDialogElement>(null)
+  const [opened,setOpened]=useState(false)
   const dirty = useRef(false)
   const composing = useRef(false)
   const [warning, warn] = useState('')
   useLayoutEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
+    // Mount nested modal tools only after their host is on the top layer.
+    // Cached lazy modules otherwise open before the parent layout effect.
+    setOpened(true)
     return () => dialog.close()
   }, [])
   function requestClose() {
@@ -91,8 +103,23 @@ export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate
     const next=targetWork(target)
     if (next) onNavigate(next,target.type==='storyNode' ? target.id : undefined)
   }
+  async function locateDiagnostic(target:DiagnosticLocation,confirm?:()=>Promise<DiagnosticLocation|null>){
+    if(dirty.current||composing.current)throw new Error('请先完成当前输入或编辑。')
+    if(target.projectId!==project.id)throw new Error('关联记录不属于当前项目。')
+    const next=target.workId===work.id?work:project.works.find(w=>w.id===target.workId)
+    if(!next)throw new Error('关联作品已不可用。')
+    if(['node','clue','sceneCharacter'].includes(target.kind)){
+      const node=target.nodeId??(target.kind==='node'?target.id:undefined)
+      if(!node)throw new Error('关联节点身份缺失。')
+      await onNavigate(next,node,target,confirm?async()=>!!await confirm():undefined);return
+    }
+    const checked=confirm?await confirm():target;if(!checked)return
+    if(dirty.current||composing.current)return
+    const tool:StoryTool=checked.kind==='characterArc'||checked.kind==='stateChange'?'arcs':checked.kind==='curveSeries'||checked.kind==='curvePoint'?'curves':'events'
+    setPage({tool,id:checked.eventId??checked.characterId??checked.id,location:checked})
+  }
   const shared = {projectId:project.id, documentId:work.documentId, onDirtyChange:changed, onClose:requestClose}
-  return <dialog className="story-panel" ref={ref} aria-label={storyTools[tool]}
+  return <dialog className="story-panel" ref={ref} aria-label={tool==='diagnostics'?'叙事诊断工具':storyTools[tool]}
     onCompositionStartCapture={()=>{ composing.current = true }}
     onCompositionEndCapture={()=>{ composing.current = false }}
     onKeyDownCapture={event=>{
@@ -112,8 +139,10 @@ export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate
       <span title={project.title}>{project.title}</span>
       <button type="button" onClick={requestClose} aria-label="关闭资料面板"><Icon name="close"/></button>
     </header>}
-    <PanelBoundary close={onClose}>
+    {opened&&<PanelBoundary close={onClose}>
       <Suspense fallback={<div className="story-panel-message" role="status">正在打开{storyTools[tool]}…</div>}>
+        {missingWork?<p className="story-panel-message" role="alert">关联作品已不可用，请返回写作区核对。</p>:<>
+        {tool==='diagnostics'&&<Diagnostics {...shared} workId={work.id} onLocate={locateDiagnostic}/>}
         {tool==='cast' && <Cast key={id} projectId={project.id} documentId={work.documentId}
           initialCharacterId={id} onProtectedChange={changed} onContextTarget={source=>{
             if(source.kind==='event')navigate('events',source.id)
@@ -128,13 +157,14 @@ export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate
         {tool==='assets' && <Assets {...shared} workId={work.id}/>}
         {tool==='atlas' && <Atlas {...shared} workId={work.id}/>}
         {tool==='maps' && <Maps {...shared} workId={work.id}/>}
-        {tool==='arcs' && <Arcs {...shared} initialCharacterId={id} initialStateId={cardId} workId={work.id} workTitle={work.title}/>}
-        {tool==='curves' && <Curves {...shared} workId={work.id}
+        {tool==='arcs' && <Arcs key={JSON.stringify(location)} {...shared} workId={work.id} workTitle={work.title} initialCharacterId={location?.characterId??(location?undefined:id)} initialStateId={cardId} initialArcId={location?.kind==='characterArc'?location.id:undefined} initialChangeId={location?.kind==='stateChange'?location.id:undefined}/>}
+        {tool==='curves' && <Curves key={JSON.stringify(location)} {...shared} workId={work.id} initialSeriesId={location?.seriesId??(location?.kind==='curveSeries'?location.id:undefined)} initialPointId={location?.kind==='curvePoint'?location.id:undefined} initialNodeId={location?.nodeId}
           onOpenNode={node=>{if(!dirty.current && !composing.current) onNavigate(work,node)}}/>}
         {tool==='timelines' && <Timelines {...shared}/>}
-        {tool==='events' && <Events {...shared} initialEventId={id} works={project.works}/>}
+        {tool==='events' && <Events {...shared} initialEventId={location?.eventId??id} initialUsageId={['eventPresentation','incitingIncident'].includes(location?.kind??'')?location?.id:undefined} initialUsageKind={location?.kind==='eventPresentation'||location?.kind==='incitingIncident'?location.kind:undefined} works={project.works}/>}
+        </>}
       </Suspense>
-    </PanelBoundary>
+    </PanelBoundary>}
     {(warning || notice) && <div className="story-panel-notice" role="status">{warning || notice}</div>}
   </dialog>
 }

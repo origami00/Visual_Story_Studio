@@ -101,6 +101,7 @@ pub(crate) fn invoke(
         | "mutate_story_usage"
         | "mutate_character_arcs"
         | "mutate_curves"
+        | "recheck_narrative_diagnostic"
         | "mutate_timeline_graph"
         | "mutate_event_graph" => &request["projectId"],
         _ => &args["projectId"],
@@ -454,6 +455,15 @@ pub(crate) fn invoke(
                 actor,
                 &change,
                 || Ok(())
+            )?))
+        }
+        "read_narrative_diagnostics" => Ok(json!(crate::narrative_diagnostics::read(
+            db, project, document, work_id
+        )?)),
+        "recheck_narrative_diagnostic" => {
+            let request = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
+            Ok(json!(crate::narrative_diagnostics::recheck(
+                db, project, &request
             )?))
         }
         "read_event_graph" => Ok(json!(events::read(db, project)?)),

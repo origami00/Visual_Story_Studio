@@ -8,10 +8,10 @@ import { StoryUsagePanel } from '../presentations/StoryUsagePanel'
 import './events.css'
 
 export function EventWorkspace(props: EventWorkspaceProps) {
-  return <Workspace key={JSON.stringify([props.projectId, props.documentId])} {...props}/>
+  return <Workspace key={JSON.stringify([props.projectId, props.documentId,props.initialEventId,props.initialUsageId,props.initialUsageKind])} {...props}/>
 }
 
-function Workspace({projectId, documentId, works, onDirtyChange, onClose, initialEventId}: EventWorkspaceProps) {
+function Workspace({projectId, documentId, works, onDirtyChange, onClose, initialEventId,initialUsageId,initialUsageKind}: EventWorkspaceProps) {
   const [graph, setGraph] = useState<EventGraph | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -133,7 +133,7 @@ function Workspace({projectId, documentId, works, onDirtyChange, onClose, initia
             aria-label={'编辑作品使用 · ' + (works.find(w => w.id === link.workId)?.title ?? link.workId)}><Icon name="pen" size={14}/></button>
         </li>)}</ul> : <p className="ev-hint">尚无作品使用此事件。</p>}
       </section>
-      <StoryUsagePanel projectId={projectId} documentId={documentId} eventId={selected.id} refreshKey={graph.revision} disabled={!!editor||loading||loadError} onProtectedChange={protectUsage}/>
+      <StoryUsagePanel projectId={projectId} documentId={documentId} eventId={selected.id} initialRecordId={initialUsageId} initialRecordKind={initialUsageKind} refreshKey={graph.revision} disabled={!!editor||loading||loadError} onProtectedChange={protectUsage}/>
     </div> : <div className="ev-empty"><Icon name={graph.events.length ? 'search' : 'graph'} size={34}/>
       <h3>{graph.events.length ? '未找到事件' : '创建第一个故事事件'}</h3>
       <p>{graph.events.length ? '调整搜索内容或作品筛选。' : '记录项目里的事实，再连接它的原因与后果。'}</p>

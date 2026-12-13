@@ -7,6 +7,7 @@ import { defaultPreferences, limit, stamp, usePreferences } from './settings'
 import { Icon, Mark } from './Icons'
 import { CommandList, Dialog, Help, Menu, type Action } from './UI'
 import { Library, NewProject, NewWork } from './Library'
+import type { StoryInitialLocation } from './storyLocation'
 import { StoryWorkspace, storyTools } from './StoryWorkspace'
 import { WorkCenter } from './WorkCenter'
 import { UpgradeDialog } from './UpgradeDialog'
@@ -61,6 +62,7 @@ function Studio() {
   const [planning, showStory] = useState(false)
   const [workspaceOpen, showWorkspace] = useState(false)
   const [nodeTarget, targetNode] = useState<string>()
+  const [nodeLocation,setNodeLocation]=useState<StoryInitialLocation>()
   const [historyVisible, showHistory] = useState(false)
   const [historyIntent, requestHistory] = useState<'toggle'|'show'|'name'>()
   const annotations = useAnnotations(writer, enterChapter, writer.markHistoryDialog)
@@ -201,6 +203,7 @@ function Studio() {
   function closeStory() {
     showStory(false)
     targetNode(undefined)
+    setNodeLocation(undefined)
     writer.markPlanningDialog(false)
     activateEditor()
   }
@@ -384,6 +387,7 @@ function Studio() {
     {label:storyTools.events,icon:'graph',execute:()=>void writer.enterStory('events')},
     {label:storyTools.arcs,icon:'people',execute:()=>void writer.enterStory('arcs')},
     {label:storyTools.curves,icon:'curve',execute:()=>void writer.enterStory('curves')},
+    {label:storyTools.diagnostics,icon:'graph',execute:()=>void writer.enterStory('diagnostics')},
     {label:storyTools.timelines,icon:'clockLine',execute:()=>void writer.enterStory('timelines')},
   ]
   const visual:Action[]=[
@@ -569,7 +573,7 @@ function Studio() {
         </EditorActivation.Provider>
       </div>}
     </div>
-    {planning && project && work && chapter && <StructureWorkspace project={project} work={work} currentId={chapter.id} initialNodeId={nodeTarget}
+    {planning && project && work && chapter && <StructureWorkspace project={project} work={work} currentId={chapter.id} initialNodeId={nodeTarget} initialLocation={nodeLocation}
       onClose={closeStory} onOpenChapter={(documentId,id) => {
         void writer.selectLinkedChapter(project.id,work.id,documentId,id,closeStory)
       }}/>}
@@ -613,16 +617,17 @@ function Studio() {
     {writer.upgrade && <UpgradeDialog writer={writer} info={writer.upgrade}/>}
     {project && work && writer.storyTool && <StoryWorkspace tool={writer.storyTool} project={project} work={work}
       onClose={writer.closeStory} notice={error||writer.message}
-      onNavigate={(next,nodeId)=>void writer.select(next.documentId,()=>{
+      onNavigate={async(next,nodeId,location,confirm)=>{await writer.select(next.documentId,()=>{
         writer.closeStory()
         browse(false)
         search(false)
         if (nodeId) {
           writer.markPlanningDialog(true)
           targetNode(nodeId)
+          setNodeLocation(location)
           showStory(true)
         } else activateEditor()
-      })}/>}
+      },confirm)}}/>}
     {project && writer.backups && <BackupDialog project={project} onClose={writer.closeBackups} closeNotice={writer.message}/>}
     {writer.exporting && project && work && chapter && <ExportDialog projectId={project.id}
       work={work} currentId={chapter.id} closeNotice={writer.message} onClose={writer.finishExport}/>}

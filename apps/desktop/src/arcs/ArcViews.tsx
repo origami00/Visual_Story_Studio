@@ -3,14 +3,14 @@ import { Icon } from '../Icons'
 import { arcFields, displayValue, eventName, timeName, transferName } from './model'
 import { valueTypes, type ArcGraph, type ArcVersion, type CharacterState, type CharacterArc, type StateChange } from './types'
 
-export function StateFacts({graph,state,changes}:{
-  graph:ArcGraph;state:CharacterState;changes:(StateChange & {createdAt:number})[]
+export function StateFacts({graph,state,changes,initialChangeId}:{
+  graph:ArcGraph;state:CharacterState;changes:(StateChange & {createdAt:number})[];initialChangeId?:string
 }){
   return <>
     {state.description && <p className="arc-prose">{state.description}</p>}
     <div className="arc-definition"><span>{state.stateCategory}</span><span>{valueTypes[state.valueType]}</span><small>{changes.length} 条变化事实</small></div>
     {changes.length?<ol className="arc-facts" aria-label="变化记录，从新到旧">
-      {changes.slice().sort((a,b)=>b.createdAt-a.createdAt).map(c=><li key={c.id}><div className="arc-fact-head">
+      {changes.slice().sort((a,b)=>b.createdAt-a.createdAt).map(c=><li key={c.id} tabIndex={-1} data-state-change-id={c.id} data-located={c.id===initialChangeId}><div className="arc-fact-head">
         <h4>{eventName(graph,c.eventId)}</h4><small>重要性 {c.importance}/5</small></div>
         <div className="arc-transition"><div><small>变化前</small><pre>{displayValue(c.beforeValue)}</pre></div>
           <Icon name="arrow" size={16}/><div><small>变化后</small><pre>{displayValue(c.afterValue)}</pre></div></div>
