@@ -115,6 +115,9 @@ try {
   const good = { status: 'ok', schemaVersion: 6, fileCount: 18, databaseBytes: 1048576, totalBytes: 4194304,
     skippedCount: 0, truncated: false, message: '开发项目校验通过。' }
   await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+  await page.waitForFunction(() => document.title === 'Visual Story Studio')
+  assert.doesNotMatch(await page.locator('body').innerText(), /开发版|开发项目|仅供试用|Development/u)
+  await page.getByText('正文保存在所选文件夹', { exact: false }).waitFor()
   await open()
   await visible(0)
   assert.deepEqual(await page.evaluate(() => window.calls.filter(([cmd]) =>
@@ -135,7 +138,7 @@ try {
   await center.getByRole('alert').filter({ hasText: '原目录不可访问。' }).waitFor()
   assert.deepEqual(await page.evaluate(() => window.calls.find(([cmd]) => cmd === 'open_recent')),
     ['open_recent', { id: projectId(26) }])
-  const upgrade = page.getByRole('dialog', { name: '升级开发项目' })
+  const upgrade = page.getByRole('dialog', { name: '升级项目' })
   const approve = upgrade.getByRole('button', { name: '备份并升级' })
   const upgradeCalls = () => page.evaluate(() => window.calls.filter(([cmd]) =>
     ['prepare_upgrade', 'apply_upgrade', 'cancel_upgrade'].includes(cmd)))
@@ -148,7 +151,9 @@ try {
     await center.getByRole('button', { name: '打开项目', exact: true }).click()
   }
   async function review(from) {
-    await upgrade.getByText(`从 SQLite ${String(from).padStart(3, '0')} 升级到 028`, { exact: false }).waitFor()
+    await upgrade.getByText(`项目格式需要从 ${String(from).padStart(3, '0')} 升级到 028`, { exact: false }).waitFor()
+    await upgrade.getByText('升级后旧版无法打开此项目。', { exact: false }).waitFor()
+    await upgrade.getByText('backups/pre-migration', { exact: false }).waitFor()
     assert.equal(await approve.isDisabled(), true)
   }
   for (const from of [4, 5, 6, 27]) {

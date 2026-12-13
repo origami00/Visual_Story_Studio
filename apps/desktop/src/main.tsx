@@ -404,7 +404,7 @@ function Studio() {
       showStory(false); writer.markPlanningDialog(false)
     }
     if (project) showProjectCenter(false)
-    document.title = (chapter ? chapter.title + ' · ' : '') + (work?.title ? work.title + ' · ' : '') + (project ? project.title + ' · ' : '') + 'vss'
+    document.title = (chapter ? chapter.title + ' · ' : '') + (work?.title ? work.title + ' · ' : '') + (project ? project.title + ' · ' : '') + 'Visual Story Studio'
   },[project?.id, work?.id, chapter?.title])
   useEffect(()=>{ if(!blockedExit) askDiscard(false) },[blockedExit])
 
@@ -704,7 +704,7 @@ function Studio() {
         <span role="status">{saveLabels[saving.status]}</span>
         {saving.status==='clean' && <time>{stamp(work.updatedAt)}</time>}
       </button>}
-      <span className="scope">vss　·　创作工作区开发版</span>
+      <span className="scope">Visual Story Studio</span>
     </footer>
 
     {!project && projectCenter && !writer.upgrade && <ProjectCenter onInspect={inspectPreservation} onClose={closeProjectCenter}
