@@ -160,7 +160,8 @@ export function StoryWorkspace({tool:initial, project, work:activeWork, onClose,
         {tool==='arcs' && <Arcs key={JSON.stringify(location)} {...shared} workId={work.id} workTitle={work.title} initialCharacterId={location?.characterId??(location?undefined:id)} initialStateId={cardId} initialArcId={location?.kind==='characterArc'?location.id:undefined} initialChangeId={location?.kind==='stateChange'?location.id:undefined}/>}
         {tool==='curves' && <Curves key={JSON.stringify(location)} {...shared} workId={work.id} initialSeriesId={location?.seriesId??(location?.kind==='curveSeries'?location.id:undefined)} initialPointId={location?.kind==='curvePoint'?location.id:undefined} initialNodeId={location?.nodeId}
           onOpenNode={node=>{if(!dirty.current && !composing.current) onNavigate(work,node)}}/>}
-        {tool==='timelines' && <Timelines {...shared}/>}
+        {tool==='timelines' && <Timelines {...shared} onOpenEvent={id=>navigate('events',id)}
+          onOpenNode={(workId,id)=>jump({projectId:project.id,type:'storyNode',id,workId,worldId:null,name:''})}/>}
         {tool==='events' && <Events {...shared} initialEventId={location?.eventId??id} initialUsageId={['eventPresentation','incitingIncident'].includes(location?.kind??'')?location?.id:undefined} initialUsageKind={location?.kind==='eventPresentation'||location?.kind==='incitingIncident'?location.kind:undefined} works={project.works}/>}
         </>}
       </Suspense>

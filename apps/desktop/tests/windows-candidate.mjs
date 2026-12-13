@@ -18,7 +18,9 @@ assert.equal(process.versions.node,'22.19.0')
 const root=fileURLToPath(new URL('../',import.meta.url))
 const target='x86_64-pc-windows-msvc'
 const cargoDir=join(root,'src-tauri','target')
-const env={...process.env,CARGO_TARGET_DIR:cargoDir,RUSTUP_TOOLCHAIN:'1.100.0-'+target,
+// Keep the test-only Rust transport on the exact target already built and
+// exercised by the native test pass. Otherwise Cargo builds a second host copy.
+const env={...process.env,CARGO_BUILD_TARGET:target,CARGO_TARGET_DIR:cargoDir,RUSTUP_TOOLCHAIN:'1.100.0-'+target,
   CARGO_PROFILE_DEV_DEBUG:'0',CARGO_PROFILE_TEST_DEBUG:'0',CARGO_INCREMENTAL:'0'}
 const evidence=mkdtempSync(join(tmpdir(),'vss-candidate-'))
 const result={schema:desktopSchema,mode,platform:target,complete:false,checks:[]}
@@ -64,7 +66,10 @@ run('node',['tests/studio-structure.mjs'])
 run('node',['tests/studio-worlds.mjs'])
 run('node',['tests/character-context.mjs'])
 run('node',['tests/narrative-diagnostics-studio.mjs'])
+run('node',['tests/narrative-diagnostics-documents.mjs'])
 run('node',['tests/studio-native-cleanup.mjs'])
+run('node',['tests/temporal-proof.mjs'])
+run('node',['tests/temporal-calendars.mjs'])
 run('node',['tests/annotations-sqlite-ui.mjs'])
 run('node',['tests/studio-creative.mjs'])
 run('node',['tests/studio-document-tools.mjs'])

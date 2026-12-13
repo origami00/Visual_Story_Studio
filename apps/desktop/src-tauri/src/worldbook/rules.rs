@@ -229,20 +229,35 @@ pub(super) fn scopes(
             })
         },
     )?;
-    let calendars = list(db,
-        "SELECT id,project_id,name,world_id,epoch_definition_json,unit_definition_json,conversion_rules_json
-         FROM calendars WHERE project_id=?1 AND status='active' ORDER BY created_at,id", project, |row| {
-            let epoch: String = row.get(4).map_err(sql_error)?;
-            let units: String = row.get(5).map_err(sql_error)?;
-            let conversion: Option<String> = row.get(6).map_err(sql_error)?;
-            let conversion = conversion.as_deref().map(read_json).transpose()?.as_ref().map(display).transpose()?;
-            Ok(Calendar {
-                record: record(row).map_err(sql_error)?, name:row.get(2).map_err(sql_error)?,
-                world_id:row.get(3).map_err(sql_error)?, epoch:display(&read_json(&epoch)?)?,
-                units:display(&read_json(&units)?)?, conversion:conversion.filter(|text| !text.is_empty()),
-            })
-        },
-    )?;
+    // A calendar can hold arbitrary authored JSON, including alternate
+    // conversions and numbers that cannot be represented by the viewer.
+    // Keep the established formatting for safely representable definitions.
+    let keep_source = |column: &str| {
+        format!("EXISTS(SELECT 1 FROM json_tree({column}) j
+        WHERE j.type='real' OR (j.type='integer' AND j.atom NOT BETWEEN -9007199254740991 AND 9007199254740991))")
+    };
+    let sql=format!("SELECT id,project_id,name,world_id,epoch_definition_json,unit_definition_json,conversion_rules_json,
+        {},{},{} FROM calendars WHERE project_id=?1 AND status='active' ORDER BY created_at,id",
+        keep_source("epoch_definition_json"),keep_source("unit_definition_json"),keep_source("conversion_rules_json"));
+    let calendars = list(db, &sql, project, |row| {
+        let show = |index: usize| -> Result<String, String> {
+            let raw: String = row.get(index).map_err(sql_error)?;
+            if row.get::<_, bool>(index + 3).map_err(sql_error)? {
+                Ok(raw)
+            } else {
+                display(&read_json(&raw)?)
+            }
+        };
+        let conversion = show(6)?;
+        Ok(Calendar {
+            record: record(row).map_err(sql_error)?,
+            name: row.get(2).map_err(sql_error)?,
+            world_id: row.get(3).map_err(sql_error)?,
+            epoch: show(4)?,
+            units: show(5)?,
+            conversion: (!conversion.is_empty()).then_some(conversion),
+        })
+    })?;
     Ok((calendars, timelines))
 }
 
