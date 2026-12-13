@@ -14,3 +14,19 @@
   .atlas-layout { grid-template-columns:minmax(0,1fr) }
   .atlas-details dl { max-width:420px }
 }
+
+.atlas-analysis{border-top:1px solid var(--line);padding:12px 2px}
+.atlas-analysis summary{cursor:pointer;font-weight:650}
+.atlas-analysis-body{display:grid;gap:9px;padding:12px 0 0}
+.atlas-analysis-body h3,.atlas-analysis-body p{margin:0}
+.atlas-analysis-body h3{font-size:.93rem}
+.atlas-analysis-body label{display:grid;gap:4px;font-size:.82rem}
+.atlas-analysis-body ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.atlas-analysis-body li{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.atlas-analysis-body small,.atlas-analysis-body li span,.atlas-position{font-variant-numeric:tabular-nums;font-size:.76rem}
+.atlas-analysis-points{display:flex;gap:6px;flex-wrap:wrap}
+.atlas-position{display:block;padding:6px 10px;overflow-wrap:anywhere}
+
+.atlas-locate{display:flex;align-items:end;gap:6px;padding:8px 0}
+.atlas-locate label{display:grid;gap:3px;min-width:0;flex:1;font-size:.82rem}
+.atlas-locate select{width:100%}

@@ -10,6 +10,8 @@ pub(super) enum FeatureType {
     Lake,
     River,
     Road,
+    Terrain,
+    Boundary,
 }
 impl FeatureType {
     pub fn sql(self) -> &'static str {
@@ -20,11 +22,13 @@ impl FeatureType {
             Self::Lake => "lake",
             Self::River => "river",
             Self::Road => "road",
+            Self::Terrain => "terrain",
+            Self::Boundary => "boundary",
         }
     }
     pub fn kind(self) -> Kind {
         match self {
-            Self::Continent | Self::Island | Self::Lake => Kind::Area,
+            Self::Continent | Self::Island | Self::Lake | Self::Terrain => Kind::Area,
             _ => Kind::Line,
         }
     }
@@ -36,6 +40,8 @@ impl FeatureType {
             Self::Lake => "湖泊",
             Self::River => "河流",
             Self::Road => "道路",
+            Self::Terrain => "地形区",
+            Self::Boundary => "边界线",
         }
     }
 }

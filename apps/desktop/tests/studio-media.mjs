@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {runStudio} from './studio-native.mjs'
+import {comparePersistedGeography} from './atlas-geography.mjs'
 
 // Both generated PNGs have the same display name and dimensions but different
 // bytes. Maps must pin the selected version, even after a library change.
@@ -126,4 +127,5 @@ await runStudio(async ({page,open,commands})=>{
   await page.getByText('核验结果 · 可用',{exact:true}).waitFor()
   assert.equal(commands.filter(x=>x==='import_asset').length,2)
   assert.equal(commands.filter(x=>x==='image_map_commit').length,3)
+  await comparePersistedGeography({page,open,visual,click,field,check,commands})
 })

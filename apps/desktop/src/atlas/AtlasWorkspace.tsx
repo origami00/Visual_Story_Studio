@@ -4,6 +4,7 @@ import { MapCanvas } from '../maps/MapCanvas'
 import { mapFailure, useMapImage, type Vertex } from '../maps/api'
 import { FeatureEditor } from './FeatureEditor'
 import { GeneratePanel } from './GeneratePanel'
+import { SpatialPanel } from './SpatialPanel'
 import {
   asMarker,atlasNative,featureNames,featureTypeList,geometry,measurements,
   type AtlasData,type Edit,type Feature,type FeatureFields,type FeatureType,type Version,
@@ -19,6 +20,7 @@ type Draft =
 const paint:Record<FeatureType,{stroke:string;fill:string}>={
   continent:{stroke:'#e6cd92',fill:'#bc9b4960'},island:{stroke:'#ffd895',fill:'#dd9b4658'},
   shoreline:{stroke:'#efe9d1',fill:'#ffffff00'},lake:{stroke:'#95ddfb',fill:'#2c9ed36f'},
+  terrain:{stroke:'#bbde92',fill:'#88b66b55'},boundary:{stroke:'#e3adef',fill:'#ffffff00'},
   river:{stroke:'#69d8ff',fill:'#ffffff00'},road:{stroke:'#fda59e',fill:'#ffffff00'},
 }
 
@@ -39,6 +41,7 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
   const [failure,setFailure]=useState('')
   const [atlasId,setAtlas]=useState('')
   const [featureId,selectFeature]=useState('')
+  const [location,setLocation]=useState<{atlasId:string;featureId:string;snapshot:string;point:Vertex;label:string}>()
   const [filter,setFilter]=useState<FeatureType|''>('')
   const [archived,showArchived]=useState(false)
   const [vertex,setVertex]=useState(-1)
@@ -67,6 +70,8 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
   const obsolete=atlas&&source&&atlas.assetVersionId!==source.assetVersionId
   const features=data?.features.filter(feature=>feature.atlasId===atlas?.id)??[]
   const selected=features.find(feature=>feature.id===featureId)
+  const focus=location?.atlasId===atlas?.id&&location?.featureId===featureId&&location?.snapshot===data?.snapshot&&!draft?location:undefined
+  const visibleSelection=selected&&selected.archived===archived&&(!filter||selected.featureType===filter)
   const shown=features.filter(feature=>feature.archived===archived&&(!filter||feature.featureType===filter))
   const image=useMapImage(projectId,atlas)
   const sourceImage=useMapImage(projectId,draft?.kind==='create'?data?.maps.find(frame=>frame.id===draft.mapId):undefined)
@@ -86,7 +91,7 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
 
   function begin(next:Draft){
     if(!data||draft||waiting.current||!writable)return
-    pin(data.snapshot);setDraft(next);setFailure('');setVertex(-1)
+    setLocation(undefined);pin(data.snapshot);setDraft(next);setFailure('');setVertex(-1)
   }
   function cancel(){
     if(waiting.current)return
@@ -124,7 +129,7 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
     <header className="map-top">
       <h1><Icon name="world" size={18}/>地理编辑器</h1>
       {data&&<select aria-label="当前图册" value={atlas?.id??''} disabled={!!draft||busy}
-        onChange={e=>{setAtlas(e.target.value);selectFeature('');setFilter('')}}>
+        onChange={e=>{setAtlas(e.target.value);selectFeature('');setFilter('');setLocation(undefined)}}>
         {!atlas&&<option value="">没有图册</option>}
         {data.atlases.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
       </select>}
@@ -166,11 +171,14 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
               <button type="button" disabled={locked||!!draft||!image.image} onClick={()=>begin({kind:'generate'})}>
                 <Icon name="grid" size={15}/>种子生成</button>
             </div>
-            <MapCanvas label={atlas.name+' 图面'} markers={rendered} colors={colors} selected={featureId}
+            <MapCanvas label={atlas.name+' 图面'} markers={rendered} colors={colors} selected={featureId} focusAt={focus}
               pending={overlay?{geometryKind:geometry(overlay.featureType),vertices:overlay.vertices}:undefined}
               anchors={draft?.kind==='feature'&&draft.fields.vertices[vertex]?[draft.fields.vertices[vertex]]:[]}
               image={image.image} unavailable={image.error} retryImage={image.retry}
               onPoint={draft?.kind==='feature'&&!locked?add:undefined}/>
+            {focus&&image.image&&<output className="atlas-position" aria-live="polite">
+              {focus.label} · X {focus.point[0].toFixed(6)} · Y {focus.point[1].toFixed(6)}
+            </output>}
             <div className="map-draw-tools atlas-tools" role="group" aria-label="新增矢量地理对象">
               {featureTypeList.map(kind=><button type="button" key={kind} disabled={locked||!!draft||!image.image}
                 onClick={()=>begin({kind:'feature',id:null,fields:{
@@ -199,15 +207,15 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
               <div className="map-side-title"><h2>地理对象</h2>
                 <label className="map-inline"><input type="checkbox" checked={archived} onChange={e=>showArchived(e.target.checked)}/>已归档</label>
               </div>
-              <select aria-label="筛选地理类型" value={filter} onChange={e=>setFilter(e.target.value as FeatureType|'')}>
+              <select aria-label="筛选地理类型" value={filter} onChange={e=>{setFilter(e.target.value as FeatureType|'');setLocation(undefined)}}>
                 <option value="">全部类型</option>
                 {featureTypeList.map(type=><option key={type} value={type}>{featureNames[type]}</option>)}
               </select>
               {shown.map(feature=><button type="button" key={feature.id} aria-pressed={featureId===feature.id}
-                className="map-marker-row" onClick={()=>selectFeature(feature.id)}>
+                className="map-marker-row" onClick={()=>{setLocation(undefined);selectFeature(feature.id)}}>
                 <span>{feature.name}</span><small>{featureNames[feature.featureType]}</small></button>)}
               {!shown.length&&<p>当前范围没有地理对象。</p>}
-              {selected&&selected.archived===archived&&<Details feature={selected} image={image.image} versions={data.history.filter(v=>v.featureId===selected.id)}
+              {visibleSelection&&<Details feature={selected} image={image.image} versions={data.history.filter(v=>v.featureId===selected.id)}
                 lore={data.lore.find(lore=>lore.id===selected.loreEntityId)?.name}
                 onArchive={locked?undefined:()=>void commit({kind:'archiveFeature',atlasId:atlas.id,featureId:selected.id,archived:!selected.archived})}
                 onEdit={locked||selected.archived?undefined:()=>begin({kind:'feature',id:selected.id,fields:{
@@ -215,6 +223,8 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
                   loreEntityId:selected.loreEntityId,name:selected.name,
                 }})}
                 onRestore={locked||selected.archived?undefined:version=>begin({kind:'restore',version})}/>}
+              {visibleSelection&&!archived&&<SpatialPanel key={selected.id} current={selected} features={features}
+                image={image.image} onClear={()=>setLocation(undefined)} onLocate={(point,label)=>setLocation({atlasId:atlas.id,featureId:selected.id,snapshot:data.snapshot,point,label})}/>}
             </section>}
           </aside>
         </div>}
