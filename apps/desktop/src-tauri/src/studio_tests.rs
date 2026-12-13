@@ -121,6 +121,21 @@ fn invoke(
             let change = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
             Ok(json!(crate::timelines::mutate(db, actor, &change)?))
         }
+        "read_story_usage" => Ok(json!(crate::presentations::load(
+            db,
+            project,
+            args["documentId"].as_str().ok_or("COMMAND_INVALID")?
+        )?)),
+        "mutate_story_usage" => {
+            let change = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
+            Ok(json!(crate::presentations::mutate(
+                db,
+                project,
+                actor,
+                &change,
+                || Ok(())
+            )?))
+        }
         "read_event_graph" => Ok(json!(events::read(db, project)?)),
         "mutate_event_graph" => {
             let action = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;

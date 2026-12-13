@@ -253,6 +253,27 @@ fn dependency_checks_require_explicit_termination_and_never_delete_presentations
             .contains("呈现")
     );
     assert_eq!(f.catalog().presentations.len(), 1);
+    let directory =
+        serde_json::to_value(crate::characters::load(&f.db, &f.project).unwrap()).unwrap();
+    let person = directory["characters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == f.person)
+        .unwrap();
+    let leave = || {
+        serde_json::from_value(json!({"projectId":f.project,"commandId":id(),"expectedSnapshot":directory["snapshot"],"revisions":[{"characterId":f.person,"revision":person["revision"]}],"edit":{"kind":"leaveWork","characterId":f.person,"linkId":f.cast}})).unwrap()
+    };
+    let denied = crate::characters::commit(
+        &mut f.db,
+        &f.project,
+        &f.actor,
+        &f.work.document_id,
+        leave(),
+    )
+    .err()
+    .unwrap();
+    assert!(denied.contains("依赖"));
     f.apply(json!({"kind":"archivePresentation","id":p.record_id,"revision":1}));
     f.apply(json!({"kind":"archiveCharacterLink","id":c.record_id,"revision":1}));
     require_character_link_detachable(&f.db, &f.project, &f.cast, &f.person, &f.work.id).unwrap();
@@ -367,5 +388,84 @@ fn pre_migration_structure_and_atomic_ddl_remain_reopenable() {
             .unwrap()
             .exists([])
             .unwrap()
+    );
+}
+
+/// Fixed synthetic command whitelist: never accepts database paths or SQL.
+#[test]
+#[ignore = "interactive synthetic transport driven by node tests/presentations-flow.mjs"]
+fn chromium_transport() {
+    use std::io::{self, BufRead, Write};
+    let mut f = Fixture::new(true);
+    let reply = |v: Value| {
+        println!("VSS_USAGE {v}");
+        io::stdout().flush().unwrap();
+    };
+    reply(json!({"ready":true}));
+    for input in io::stdin().lock().lines() {
+        let msg: Value = serde_json::from_str(&input.unwrap()).unwrap();
+        let args = &msg["args"];
+        let command = msg["command"].as_str().unwrap();
+        let result: Result<Value, String> = (|| match command {
+            "story_fixture" => Ok(
+                json!({"project":{"id":f.project,"title":"合成叙事关联","path":"synthetic-only","works":[crate::manuscripts::get(&f.db,&f.project,&f.work.document_id)?,crate::manuscripts::get(&f.db,&f.project,&f.second.document_id)?]},"nodeId":f.node,"eventId":f.event}),
+            ),
+            "read_story_usage" => {
+                if args["projectId"] != f.project {
+                    return Err(INVALID.into());
+                }
+                Ok(json!(load(
+                    &f.db,
+                    &f.project,
+                    args["documentId"].as_str().ok_or(INVALID)?
+                )?))
+            }
+            "mutate_story_usage" => {
+                let r: Request =
+                    serde_json::from_value(args["request"].clone()).map_err(|_| INVALID)?;
+                Ok(json!(f.run(&r)?))
+            }
+            "structure_read" | "structure_history" | "structure_edit" => {
+                crate::project::structure::test_dispatch(&f.db, &f.project, &f.actor, command, args)
+            }
+            "read_event_graph" => Ok(json!(crate::events::read(&f.db, &f.project)?)),
+            "mutate_event_graph" => {
+                let r = serde_json::from_value(args["request"].clone()).map_err(|_| INVALID)?;
+                Ok(json!(crate::events::mutate(
+                    &mut f.db, &f.project, &f.actor, &r
+                )?))
+            }
+            "fixture_reopen" => {
+                let next = crate::characters::tests::connect(&f.path);
+                assert!(
+                    !next
+                        .prepare("PRAGMA foreign_key_check")
+                        .unwrap()
+                        .exists([])
+                        .unwrap()
+                );
+                f.db = next;
+                Ok(Value::Null)
+            }
+            _ => Err("UNSUPPORTED_TEST_COMMAND".into()),
+        })();
+        let mut result = match result {
+            Ok(v) => json!({"value":v}),
+            Err(e) => json!({"error":e}),
+        };
+        result["id"] = msg["id"].clone();
+        reply(result);
+    }
+    assert!(
+        !f.db
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+    assert_eq!(
+        f.db.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "ok"
     );
 }

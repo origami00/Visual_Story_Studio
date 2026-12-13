@@ -6,8 +6,11 @@ impl Project {
         presentations::load(&self.db, self.id(), document)
     }
     pub(crate) fn edit_story_usage(&mut self, request: &Request) -> Result<CommitResult, String> {
-        presentations::mutate(&self.db, self.id(), &self.binding.actor, request, || {
-            self.verify()
-        })
+        let result =
+            presentations::mutate(&self.db, self.id(), &self.binding.actor, request, || {
+                self.verify()
+            })?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        Ok(result)
     }
 }
