@@ -419,6 +419,7 @@ function Studio() {
     ] : []),
     ...(project ? [
       {label:'作品管理',icon:'layers' as const,execute:showWorkCenter},
+      ...(work?[{label:storyTools.relations,icon:'graph' as const,execute:()=>void writer.enterStory('relations')}]:[]),
       {label:'项目备份与恢复',icon:'download' as const,execute:()=>void writer.prepareBackups()},
     ] : []),
     ...(project ? [{label:'关闭项目',icon:'folder' as const, separate:true, execute:leaveProject}] : []),
@@ -623,7 +624,7 @@ function Studio() {
     </header>}
     <div className="stage" inert={!!busy || writer.exporting}>
       {!project && <Library writer={writer} create={create} help={()=>open('help')} openCenter={openProjectCenter}/>}
-      {project && (overview || !work) && <WorkCenter key={project.id+':'+(searchDestination?.kind==='work'?searchDestination.target.id:'')} project={project} initialRows={searchDestination?.rows} initialWorkId={searchDestination?.kind==='work'?searchDestination.target.id:undefined} onOpen={visit}
+      {project && (overview || !work) && <WorkCenter key={project.id+':'+(searchDestination?.kind==='work'?searchDestination.target.id:'')} project={project} initialRows={searchDestination?.rows} initialWorkId={searchDestination?.kind==='work'?searchDestination.target.id:undefined} onOpen={visit} onRelations={work?()=>void writer.enterStory('relations'):undefined}
         onCreate={create} onChanged={() => { browse(true); return writer.reloadProject() }} onBackup={()=>void writer.prepareBackups()}/>}
       {work && <div className="workspace-host" hidden={overview} inert={overview}>
         <EditorActivation.Provider value={activation.sequence}>

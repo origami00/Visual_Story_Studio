@@ -14,13 +14,14 @@ type Props = {
   onOpen: (id: string) => void
   onCreate: () => void
   onBackup: () => void
+  onRelations?: () => void
   onChanged: () => Promise<void>
 }
 type Operation = 'rename' | 'archive' | 'restore'
 type Edit = { kind: Operation; row: WorkSummary }
 const labels = { rename: '编辑作品', archive: '归档作品', restore: '恢复作品' }
 
-export function WorkCenter({ project, initialRows,initialWorkId,onOpen, onCreate, onBackup, onChanged }: Props) {
+export function WorkCenter({ project, initialRows,initialWorkId,onOpen, onCreate, onBackup, onRelations, onChanged }: Props) {
   const [rows, setRows] = useState<WorkSummary[]>(initialRows??[])
   const [archived, setArchived] = useState(false)
   const [query, setQuery] = useState('')
@@ -75,6 +76,7 @@ export function WorkCenter({ project, initialRows,initialWorkId,onOpen, onCreate
         <div role="group" aria-label="作品状态">{[false, true].map(state =>
           <button type="button" key={String(state)} aria-pressed={archived === state} onClick={() => setArchived(state)}>
             {state ? '已归档' : '活跃作品'}</button>)}</div>
+        {onRelations&&<button type="button" className="work-backup" disabled={!!edit} onClick={onRelations}><Icon name="graph"/>作品关系</button>}
         <input type="search" aria-label="搜索作品" placeholder="搜索名称或简介" value={query} onChange={e => setQuery(e.target.value)}/>
       </div>
       {syncError && <p className="work-feedback" role="alert">{syncError} <button onClick={() => void sync()}>重新载入项目</button></p>}

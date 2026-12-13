@@ -22,5 +22,6 @@
   [21, "shot_production", "259d0bc89fd7c8cab3adcaf38046826e00deb0937e6c7c661861b2510548170a"],
   [22, "atlas_terrain", "e4819ecb087287505bd918d43006133b85f3ce8aa5d6929408d9b4989c5f6eaa"],
   [23, "story_asset_links", "2e8bc66b006f38417a4f8458c130afb04f8600325aa5904490b72722b7c322fc"],
-  [24, "image_marker_story_links", "064821d786c3fa3c61a9b0f2bed34ebef7f27e10e9ed3806cc7cae6e87b4ae76"]
+  [24, "image_marker_story_links", "064821d786c3fa3c61a9b0f2bed34ebef7f27e10e9ed3806cc7cae6e87b4ae76"],
+  [25, "work_relations", "91f560650a83a323c0c2f9f260702c9fcdc1304a62d927a2695994cf362a1d43"]
 ]

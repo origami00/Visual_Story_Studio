@@ -19,6 +19,7 @@ pub(crate) mod project_search;
 pub(crate) mod shots;
 pub(crate) mod structure;
 pub(crate) mod timelines;
+pub(crate) mod work_relations;
 pub(crate) mod workspace_windows;
 pub(crate) mod worldbook;
 use std::{

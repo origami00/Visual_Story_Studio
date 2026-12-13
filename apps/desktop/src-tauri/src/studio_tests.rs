@@ -136,6 +136,7 @@ fn invoke_with_search(
         | "mutate_curves"
         | "recheck_narrative_diagnostic"
         | "mutate_timeline_graph"
+        | "mutate_work_relation"
         | "mutate_event_graph" => &request["projectId"],
         _ => &args["projectId"],
     };
@@ -387,6 +388,13 @@ fn invoke_with_search(
     }
     match cmd {
         "open_recent" | "refresh_project" => view(db),
+        "work_relation_directory" => Ok(json!(crate::work_relations::load(db, project, document)?)),
+        "mutate_work_relation" => Ok(json!(crate::work_relations::commit(
+            db,
+            project,
+            actor,
+            decode!()
+        )?)),
         "merge_sources" => Ok(json!(crate::advanced_history::sources(
             db,
             project,
