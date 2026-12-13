@@ -41,12 +41,14 @@ pub(super) fn structure(b: &mut Builder, data: Structure) -> Result<(), String> 
             .collect();
         if !blank.is_empty() && blank.len() < 3 {
             b.observe(
-                "scene_planning_blanks",
+                Rule {
+                    key: "scene_planning_blanks",
+                    domain: "structure",
+                    title: "场景卡有尚未填写的规划栏位",
+                    question: "这些留白是否有意保留？可按创作需要在场景卡核对。",
+                },
                 &node.id,
-                "structure",
-                "场景卡有尚未填写的规划栏位",
                 format!("「{}」的{}仍为空。", node.title, blank.join("、")),
-                "这些留白是否有意保留？可按创作需要在场景卡核对。",
                 vec![node_evidence(
                     b,
                     node,
@@ -79,15 +81,17 @@ pub(super) fn structure(b: &mut Builder, data: Structure) -> Result<(), String> 
                 let target = nodes.get(target.as_str()).ok_or(CORRUPT)?;
                 if target.archived {
                     b.observe(
-                        "clue_archived_payoff",
+                        Rule {
+                            key: "clue_archived_payoff",
+                            domain: "structure",
+                            title: "伏笔的回收节点已归档",
+                            question: "要恢复目标节点，还是在伏笔面板明确重新安排回收？",
+                        },
                         &clue.id,
-                        "structure",
-                        "伏笔的回收节点已归档",
                         format!(
                             "「{}」仍明确指向「{}」，目标已归档；原关联没有被删除。",
                             node.title, target.title
                         ),
-                        "要恢复目标节点，还是在伏笔面板明确重新安排回收？",
                         vec![
                             evidence,
                             node_evidence(b, target, None, vec!["节点状态：已归档".into()]),
@@ -95,15 +99,17 @@ pub(super) fn structure(b: &mut Builder, data: Structure) -> Result<(), String> 
                     );
                 } else if node.parent_id == target.parent_id && node.order > target.order {
                     b.observe(
-                        "clue_earlier_payoff",
+                        Rule {
+                            key: "clue_earlier_payoff",
+                            domain: "structure",
+                            title: "回收节点位于同级叙事顺序的前方",
+                            question: "这是否是有意的倒叙或提前揭示？",
+                        },
                         &clue.id,
-                        "structure",
-                        "回收节点位于同级叙事顺序的前方",
                         format!(
                             "在当前同级节点顺序中，「{}」先于「{}」。这不代表世界内发生时间。",
                             target.title, node.title
                         ),
-                        "这是否是有意的倒叙或提前揭示？",
                         vec![
                             evidence,
                             node_evidence(
@@ -118,12 +124,14 @@ pub(super) fn structure(b: &mut Builder, data: Structure) -> Result<(), String> 
             } else {
                 open += 1;
                 b.observe(
-                    "clue_open",
+                    Rule {
+                        key: "clue_open",
+                        domain: "structure",
+                        title: "伏笔尚未指定回收节点",
+                        question: "这条伏笔需要后续回收，还是有意保持开放？",
+                    },
                     &clue.id,
-                    "structure",
-                    "伏笔尚未指定回收节点",
                     format!("「{}」保存了一条尚未绑定回收目标的伏笔。", node.title),
-                    "这条伏笔需要后续回收，还是有意保持开放？",
                     vec![evidence],
                 );
             }
@@ -190,15 +198,17 @@ pub(super) fn events(b: &mut Builder, data: &Events) -> Result<(), String> {
         .filter(|e| !connected.contains(e.id.as_str()))
     {
         b.observe(
-            "event_unconnected",
+            Rule {
+                key: "event_unconnected",
+                domain: "events",
+                title: "作品事件之间尚未记录关系",
+                question: "它是否独立成立，或需要补充原因、结果及其他语义关系？",
+            },
             &event.id,
-            "events",
-            "作品事件之间尚未记录关系",
             format!(
                 "「{}」已被此作品使用，与本作品其他已用事件之间尚无已保存关系。",
                 event.title
             ),
-            "它是否独立成立，或需要补充原因、结果及其他语义关系？",
             vec![event_evidence(
                 b,
                 event,
@@ -293,7 +303,7 @@ pub(super) fn events(b: &mut Builder, data: &Events) -> Result<(), String> {
                 event_evidence(b, event, outgoing)
             })
             .collect();
-        b.observe("event_causal_cycle",ids[group[0]],"events","存在已记录的因果环",format!("{} 个作品事件通过 {} 条已确认因果关系互相可达。因果环允许存在；这项观察不判断时间闭环是否合法。",group.len(),edges.len()),"是否需要在时间线的因果闭环、规则与事件设定中核对这个环？",evidence);
+        b.observe(Rule { key: "event_causal_cycle", domain: "events", title: "存在已记录的因果环", question: "是否需要在时间线的因果闭环、规则与事件设定中核对这个环？" }, ids[group[0]], format!("{} 个作品事件通过 {} 条已确认因果关系互相可达。因果环允许存在；这项观察不判断时间闭环是否合法。",group.len(),edges.len()), evidence);
     }
     b.count(
         "已记录因果环组",
@@ -342,7 +352,7 @@ pub(super) fn arcs(b: &mut Builder, data: &Arcs, events: Option<&Events>) -> Res
             .collect();
         count += changes.len();
         if changes.is_empty() {
-            b.observe("arc_no_work_state_evidence",&arc.id,"arcs","弧光尚无本作品事件中的状态变化依据",format!("「{}」已有作品弧光；该人物的状态变化中，没有由本作品已用事件触发的记录。项目中其他事件的事实未被当作本作依据。",person.name),"是否需要关联本作品事件并记录状态变化，或保留当前分析性弧光？",vec![arc_evidence]);
+            b.observe(Rule { key: "arc_no_work_state_evidence", domain: "arcs", title: "弧光尚无本作品事件中的状态变化依据", question: "是否需要关联本作品事件并记录状态变化，或保留当前分析性弧光？" }, &arc.id, format!("「{}」已有作品弧光；该人物的状态变化中，没有由本作品已用事件触发的记录。项目中其他事件的事实未被当作本作依据。",person.name), vec![arc_evidence]);
             continue;
         }
         let mut evidence = vec![arc_evidence];
@@ -366,7 +376,7 @@ pub(super) fn arcs(b: &mut Builder, data: &Arcs, events: Option<&Events>) -> Res
                 l,
             ));
         }
-        b.observe("arc_saved_state_evidence",&arc.id,"arcs","弧光已有可追溯的作品事件依据",format!("「{}」有 {} 条由本作品已用事件触发的状态变化。这里只列已保存事实，不根据写入顺序推断故事世界的先后。",person.name,evidence.len()-1),"这些状态事实与作者设定的初始、最终状态及变化方向是否一致？",evidence);
+        b.observe(Rule { key: "arc_saved_state_evidence", domain: "arcs", title: "弧光已有可追溯的作品事件依据", question: "这些状态事实与作者设定的初始、最终状态及变化方向是否一致？" }, &arc.id, format!("「{}」有 {} 条由本作品已用事件触发的状态变化。这里只列已保存事实，不根据写入顺序推断故事世界的先后。",person.name,evidence.len()-1), evidence);
     }
     b.count(
         "弧光关联状态依据",
@@ -447,10 +457,10 @@ pub(super) fn curves(b: &mut Builder, data: &Curves) -> Result<(), String> {
             .collect();
         stale += expired.len();
         if !absent.is_empty() {
-            b.observe("curve_missing_samples",&s.id,"curves","曲线存在尚未评分的真实采样节点",format!("「{} / {}」有 {} / {} 个直接子节点尚无评分。缺失值不会补零，也不会跨过空缺连接走势。",d.name,s.name,absent.len(),a.samples.len()),"这些节点是否需要评分，或有意保持缺失？",absent.iter().map(|n|sample_evidence(b,s,n)).collect());
+            b.observe(Rule { key: "curve_missing_samples", domain: "curves", title: "曲线存在尚未评分的真实采样节点", question: "这些节点是否需要评分，或有意保持缺失？" }, &s.id, format!("「{} / {}」有 {} / {} 个直接子节点尚无评分。缺失值不会补零，也不会跨过空缺连接走势。",d.name,s.name,absent.len(),a.samples.len()), absent.iter().map(|n|sample_evidence(b,s,n)).collect());
         }
         if !expired.is_empty() {
-            b.observe("curve_stale_samples",&s.id,"curves","曲线包含来源已变化的派生采样",format!("「{}」的 {} 个有效评分未通过当前来源校验，本次走势排除这些值。原人工值和锁定信息保留。",s.name,expired.len()),"是否需要到曲线工作区核对来源并重新汇总？",expired.iter().map(|n|sample_evidence(b,s,n)).collect());
+            b.observe(Rule { key: "curve_stale_samples", domain: "curves", title: "曲线包含来源已变化的派生采样", question: "是否需要到曲线工作区核对来源并重新汇总？" }, &s.id, format!("「{}」的 {} 个有效评分未通过当前来源校验，本次走势排除这些值。原人工值和锁定信息保留。",s.name,expired.len()), expired.iter().map(|n|sample_evidence(b,s,n)).collect());
         }
         for n in a.samples.iter().filter(|n| {
             n.trusted
@@ -459,12 +469,14 @@ pub(super) fn curves(b: &mut Builder, data: &Curves) -> Result<(), String> {
                     .is_some_and(|p| p.is_turning_point && p.annotation.trim().is_empty())
         }) {
             b.observe(
-                "curve_turning_note",
+                Rule {
+                    key: "curve_turning_note",
+                    domain: "curves",
+                    title: "标记的关键转折尚无批注",
+                    question: "是否需要说明这个转折的叙事依据，或保留空白？",
+                },
                 &n.point.as_ref().unwrap().id,
-                "curves",
-                "标记的关键转折尚无批注",
                 format!("「{} / {}」由作者标记为转折，批注仍为空。", s.name, n.title),
-                "是否需要说明这个转折的叙事依据，或保留空白？",
                 vec![sample_evidence(b, s, n)],
             );
         }
@@ -487,7 +499,7 @@ pub(super) fn curves(b: &mut Builder, data: &Curves) -> Result<(), String> {
             }
             let from = w[0].point.as_ref().unwrap().value;
             let to = w[1].point.as_ref().unwrap().value;
-            b.observe("curve_adjacent_movement",&s.id,"curves","当前可信采样中的最大相邻变化",format!("「{} / {}」从「{}」的 {} 到「{}」的 {}，占该量表跨度 {:.2}%。只比较本系列相邻且可信的实际采样；没有据此评价故事好坏。",d.name,s.name,w[0].title,from,w[1].title,to,fraction*100.0),"这个走势是否符合作者对该指标的意图？",vec![sample_evidence(b,s,&w[0]),sample_evidence(b,s,&w[1])]);
+            b.observe(Rule { key: "curve_adjacent_movement", domain: "curves", title: "当前可信采样中的最大相邻变化", question: "这个走势是否符合作者对该指标的意图？" }, &s.id, format!("「{} / {}」从「{}」的 {} 到「{}」的 {}，占该量表跨度 {:.2}%。只比较本系列相邻且可信的实际采样；没有据此评价故事好坏。",d.name,s.name,w[0].title,from,w[1].title,to,fraction*100.0), vec![sample_evidence(b,s,&w[0]),sample_evidence(b,s,&w[1])]);
         }
         // Keep the actual series parent/revision available for precise empty-series navigation.
         if a.samples.is_empty() {
@@ -495,15 +507,17 @@ pub(super) fn curves(b: &mut Builder, data: &Curves) -> Result<(), String> {
             l.node_id = Some(s.parent_node_id.clone());
             l.series_id = Some(s.id.clone());
             b.observe(
-                "curve_no_active_samples",
+                Rule {
+                    key: "curve_no_active_samples",
+                    domain: "curves",
+                    title: "曲线父节点暂时没有活动直接子节点",
+                    question: "是否继续搭建这个父节点的结构，或保留空系列？",
+                },
                 &s.id,
-                "curves",
-                "曲线父节点暂时没有活动直接子节点",
                 format!(
                     "「{}」系列版本 {} 没有可采样的活动直接子节点。",
                     s.name, s.revision
                 ),
-                "是否继续搭建这个父节点的结构，或保留空系列？",
                 vec![b.evidence(&s.name, vec!["未推测评分，也未创建新节点。".into()], l)],
             );
         }

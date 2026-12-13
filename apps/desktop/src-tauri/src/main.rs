@@ -120,7 +120,18 @@ fn profile_dirs(base: &Path, exercise: Option<&str>) -> io::Result<(FolderGuard,
 }
 
 #[cfg(windows)]
+mod exercise_catalog;
+
+#[cfg(windows)]
+fn exercise_marker(stage: &str) {
+    if std::env::args().any(|arg| arg.strip_prefix("--exercise=").is_some_and(ids::valid_id)) {
+        eprintln!("VSS_EXERCISE {stage}");
+    }
+}
+
+#[cfg(windows)]
 fn run() -> tauri::Result<()> {
+    exercise_marker("builder");
     let guard = exit_guard::ExitGuard::default();
     let ready = std::sync::Arc::clone(&guard.ready);
     let backups = host::backup::BackupState::default();
@@ -291,6 +302,16 @@ fn run() -> tauri::Result<()> {
             }
             let exercise =
                 std::env::args().find_map(|arg| arg.strip_prefix("--exercise=").map(str::to_owned));
+            if exercise.as_deref().is_some_and(ids::valid_id) {
+                let runtime = tauri::webview_version().map_err(|_| {
+                    exercise_marker("runtime-unavailable");
+                    io::Error::other("WebView2 Runtime unavailable")
+                })?;
+                if !runtime.is_empty() && runtime.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
+                    eprintln!("VSS_EXERCISE runtime {runtime}");
+                }
+            }
+            exercise_marker("isolated-profile");
             let (registrations, webview) =
                 profile_dirs(&app.path().local_data_dir()?, exercise.as_deref())?;
             let desktop = host::Desktop::new(registrations.path()).map_err(io::Error::other)?;
@@ -299,24 +320,28 @@ fn run() -> tauri::Result<()> {
                 .map_err(io::Error::other)?;
             let webview_path = webview.path().to_owned();
             app.manage(webview);
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("vss  ·  写作工作台  ·  创作工作区开发版")
-                .theme(Some(Theme::Dark))
-                .inner_size(1320.0, 840.0)
-                .min_inner_size(750.0, 510.0)
-                .center()
-                .data_directory(webview_path)
-                .disable_drag_drop_handler()
-                .on_navigation(move |url| {
-                    // Refresh would discard the webview draft without a CloseRequested event.
-                    !ready.load(std::sync::atomic::Ordering::Acquire)
-                        && matches!(
-                            (url.scheme(), url.host_str()),
-                            ("http" | "https", Some("tauri.localhost"))
-                                | ("tauri", Some("localhost"))
-                        )
-                })
-                .build()?;
+            exercise_marker("window-build");
+            let window =
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                    .title("vss  ·  写作工作台  ·  创作工作区开发版")
+                    .theme(Some(Theme::Dark))
+                    .inner_size(1320.0, 840.0)
+                    .min_inner_size(750.0, 510.0)
+                    .center()
+                    .data_directory(webview_path)
+                    .disable_drag_drop_handler()
+                    .on_navigation(move |url| {
+                        // Refresh would discard the webview draft without a CloseRequested event.
+                        !ready.load(std::sync::atomic::Ordering::Acquire)
+                            && matches!(
+                                (url.scheme(), url.host_str()),
+                                ("http" | "https", Some("tauri.localhost"))
+                                    | ("tauri", Some("localhost"))
+                            )
+                    })
+                    .build()?;
+            exercise_marker("window-built");
+            exercise_catalog::start(window, exercise.as_deref());
             Ok(())
         })
         .run(tauri::generate_context!());
@@ -351,6 +376,10 @@ fn main() {
         std::process::exit(status);
     }
     if let Err(err) = run() {
+        if std::env::args().any(|arg| arg.strip_prefix("--exercise=").is_some_and(ids::valid_id)) {
+            exercise_marker("startup-failed");
+            std::process::exit(1)
+        }
         use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
         use windows::core::HSTRING;
         let explanation = HSTRING::from(format!(
