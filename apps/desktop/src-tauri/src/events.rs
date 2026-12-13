@@ -177,6 +177,22 @@ pub(crate) fn read(db: &Connection, project: &str) -> Result<Graph, String> {
     Ok(graph)
 }
 
+// Work archiving changes the visible graph without deleting the work's facts.
+// Invalidate its optimistic read token in the same transaction as the archive.
+pub(crate) fn work_visibility_changed(
+    tx: &rusqlite::Transaction<'_>,
+    project: &str,
+    work: &str,
+) -> Result<(), String> {
+    tx.execute(
+        "UPDATE projects SET event_graph_revision=event_graph_revision+1
+         WHERE id=?1 AND deleted_at IS NULL AND EXISTS (
+             SELECT 1 FROM event_work_links WHERE project_id=?1 AND work_id=?2 AND status='active')",
+        params![project,work],
+    ).map_err(sql_error)?;
+    Ok(())
+}
+
 pub(crate) fn mutate(
     db: &mut Connection,
     project: &str,

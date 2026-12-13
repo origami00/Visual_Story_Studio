@@ -244,3 +244,69 @@ fn detects_invalid_stored_functions_instead_of_substituting_an_empty_graph() {
     .unwrap();
     assert_eq!(read(&f.db, &f.project).unwrap_err(), CORRUPT);
 }
+
+#[test]
+fn archived_endpoints_keep_the_original_links_and_cannot_be_retargeted_blindly() {
+    let mut f = Fixture::new();
+    let a = id();
+    let b = id();
+    let c = id();
+    let ab = id();
+    for item in [&a, &b, &c] {
+        f.apply(event(item, "同行者"));
+    }
+    f.apply(relation(&ab, &a, &b));
+    f.apply(link(&a, &f.work.id.clone()));
+    let initial = f.graph();
+    f.db.execute(
+        "UPDATE story_events SET status='archived' WHERE id=?1",
+        [&a],
+    )
+    .unwrap();
+    let projected = f.graph();
+    assert_eq!(projected.events.len(), 2);
+    assert!(projected.work_links.is_empty());
+    assert!(projected.relations.is_empty());
+    let attempt = f.request(relation(&ab, &b, &c));
+    assert!(f.run(&attempt).is_err());
+    f.db.execute("UPDATE story_events SET status='active' WHERE id=?1", [&a])
+        .unwrap();
+    assert_eq!(f.graph(), initial);
+}
+
+#[test]
+fn work_visibility_and_the_event_read_token_commit_or_rollback_together() {
+    let mut f = Fixture::new();
+    let a = id();
+    f.apply(event(&a, "转折"));
+    let w = save::create_work(&mut f.db, &f.project, &f.actor, "作品乙", &id()).unwrap();
+    let initial = f.apply(link(&a, &w.id));
+    let stale = f.request(event(&a, "错误地沿用初始版本"));
+    for commit in [false, true] {
+        let tx = f.db.transaction().unwrap();
+        tx.execute(
+            "UPDATE works SET archived_at=updated_at WHERE id=?1",
+            [&w.id],
+        )
+        .unwrap();
+        work_visibility_changed(&tx, &f.project, &w.id).unwrap();
+        let after = store::load(&tx, &f.project).unwrap();
+        assert_eq!(after.revision, initial.revision + 1);
+        assert!(after.work_links.is_empty());
+        if commit {
+            tx.commit().unwrap()
+        } else {
+            tx.rollback().unwrap();
+            assert_eq!(f.graph(), initial);
+        }
+    }
+    assert_eq!(f.run(&stale).unwrap_err(), CONFLICT);
+    let tx = f.db.transaction().unwrap();
+    tx.execute("UPDATE works SET archived_at=NULL WHERE id=?1", [&w.id])
+        .unwrap();
+    work_visibility_changed(&tx, &f.project, &w.id).unwrap();
+    tx.commit().unwrap();
+    let reopened = f.graph();
+    assert_eq!(reopened.revision, initial.revision + 2);
+    assert_eq!(reopened.work_links, initial.work_links);
+}

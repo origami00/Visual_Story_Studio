@@ -37,6 +37,8 @@ pub(super) fn load(db: &Connection, project: &str) -> Result<Graph, String> {
         "SELECT l.event_id,l.work_id,l.usage_role,l.adaptation_note
          FROM event_work_links l JOIN works w ON w.project_id=l.project_id AND w.id=l.work_id
          WHERE l.project_id=?1 AND l.status='active' AND w.archived_at IS NULL AND w.deleted_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM story_events e WHERE e.project_id=l.project_id
+               AND e.id=l.event_id AND (e.status='archived' OR e.deleted_at IS NOT NULL))
          ORDER BY l.sort_order,l.event_id,l.work_id"
     ).map_err(sql_error)?.query_map([project], |row| Ok(WorkLink {
         event_id:row.get(0)?, work_id:row.get(1)?, usage_role:row.get(2)?, adaptation_note:row.get(3)?,
@@ -44,7 +46,11 @@ pub(super) fn load(db: &Connection, project: &str) -> Result<Graph, String> {
     let relations = db
         .prepare(
             "SELECT id,source_event_id,target_event_id,relation_type,description,is_canonical
-         FROM event_relations WHERE project_id=?1 AND deleted_at IS NULL ORDER BY created_at,id",
+         FROM event_relations r WHERE project_id=?1 AND deleted_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM story_events e WHERE e.project_id=r.project_id
+               AND e.id IN (r.source_event_id,r.target_event_id)
+               AND (e.status='archived' OR e.deleted_at IS NOT NULL))
+         ORDER BY created_at,id",
         )
         .map_err(sql_error)?
         .query_map([project], |row| {
@@ -157,8 +163,8 @@ pub(super) fn apply(
                  ON CONFLICT(id) DO UPDATE SET source_event_id=excluded.source_event_id,target_event_id=excluded.target_event_id,
                    relation_type=excluded.relation_type,description=excluded.description,is_canonical=excluded.is_canonical,
                    updated_at=max(updated_at,excluded.updated_at)
-                 WHERE project_id=excluded.project_id AND deleted_at IS NULL",
-                params![r.id,project,r.source_event_id,r.target_event_id,r.relation_type,r.description,r.is_canonical,now],
+                 WHERE project_id=excluded.project_id AND deleted_at IS NULL AND ?9",
+                params![r.id,project,r.source_event_id,r.target_event_id,r.relation_type,r.description,r.is_canonical,now,before.is_some()],
             ))?;
             Ok(Change {
                 target_type: "event_relation",

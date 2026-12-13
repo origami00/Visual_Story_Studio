@@ -285,6 +285,9 @@ impl Project {
                 expected_updated_at, serde_jcs::MAX_SAFE_INTEGER as i64,
             ],
         ))?;
+        if current.archived_at.is_some() != archived_at.is_some() {
+            crate::events::work_visibility_changed(&tx, project, work_id)?;
+        }
         let mut updated = summary(&tx, project, work_id)?;
         updated.count(&work);
         command.commit(

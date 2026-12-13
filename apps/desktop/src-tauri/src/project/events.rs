@@ -10,7 +10,7 @@ impl Project {
     pub(crate) fn edit_event_graph(&mut self, request: &Request) -> Result<Graph, String> {
         self.verify()?;
         let result = events::mutate(&mut self.db, &self.binding.id, &self.binding.actor, request)?;
-        self.verify()?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
         Ok(result)
     }
 }
