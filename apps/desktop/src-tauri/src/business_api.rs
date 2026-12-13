@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub(crate) mod batch;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]
@@ -59,6 +60,19 @@ enum Call {
         title: String,
         expected_revision: i64,
         command_id: String,
+    },
+    BatchPreview {
+        draft: batch::Draft,
+    },
+    ListBatchChapters {
+        project_id: String,
+        document_id: String,
+    },
+    BatchApply {
+        selection: batch::Selection,
+    },
+    BatchRecover {
+        selection: batch::Selection,
     },
 }
 

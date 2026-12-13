@@ -1,15 +1,15 @@
 use super::*;
 use crate::{history, manuscripts};
 
-const PROJECT: &str = "11111111-2222-4333-8444-000000003001";
-const ACTOR: &str = "11111111-2222-4333-8444-000000003002";
+pub(super) const PROJECT: &str = "11111111-2222-4333-8444-000000003001";
+pub(super) const ACTOR: &str = "11111111-2222-4333-8444-000000003002";
 const SECOND_ACTOR: &str = "11111111-2222-4333-8444-000000003003";
 
 fn id() -> String {
     ids::new_id().unwrap()
 }
 
-fn fixture() -> (Connection, manuscripts::Work) {
+pub(super) fn fixture() -> (Connection, manuscripts::Work) {
     let mut db = Connection::open_in_memory().unwrap();
     db.execute_batch(
         "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;

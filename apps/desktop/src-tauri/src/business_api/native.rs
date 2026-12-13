@@ -202,7 +202,67 @@ fn run(call: Call, exercise: Option<&str>) -> Result<Value, String> {
             )?;
             rename(&profile, Purpose::Recover, &request)
         }
+        Call::BatchPreview { draft } => {
+            let (project, binding) = open(profile.path(), &draft.project_id)?;
+            permit_read(&binding, "生成章节批量替换预览，读取位置和校验指纹。", None)?;
+            let plan = project
+                .cli_batch_preview(profile.path(), draft)
+                .map_err(safe_error)?;
+            serde_json::to_value(plan).map_err(|_| "INTERNAL_ERROR".into())
+        }
+        Call::ListBatchChapters {
+            project_id,
+            document_id,
+        } => {
+            if !ids::valid_id(&document_id) {
+                return Err(INVALID.into());
+            }
+            let (project, binding) = open(profile.path(), &project_id)?;
+            permit_read(
+                &binding,
+                "读取可批量审阅的章节名称、ID 和文档修订。",
+                Some(&document_id),
+            )?;
+            project
+                .cli_batch_chapters(profile.path(), &document_id)
+                .map_err(safe_error)
+        }
+        Call::BatchApply { selection } => run_batch(&profile, Purpose::Execute, selection),
+        Call::BatchRecover { selection } => run_batch(&profile, Purpose::Recover, selection),
     }
+}
+
+fn run_batch(
+    profile: &FolderGuard,
+    purpose: Purpose,
+    selection: batch::Selection,
+) -> Result<Value, String> {
+    let (mut project, binding) = open(profile.path(), &selection.plan.draft.project_id)?;
+    let lease = ids::new_id().map_err(|_| DENIED)?;
+    let plan_id = selection.plan.draft.batch_id.clone();
+    let preview_fingerprint = selection.plan.fingerprint.clone();
+    let approval = batch::approve(&lease, project.cli_actor(), purpose, selection, |items| {
+        match purpose {
+            Purpose::Recover => consent(&format!(
+                "允许读取这批已选章节改写的封存收据？\n{}\n批次：{}\n预览指纹：{}\n选中命令：{}\n\n这里只读取收据。",
+                label(&binding), plan_id, preview_fingerprint,
+                items.iter().map(|(edit, _)| edit.command_id.as_str()).collect::<Vec<_>>().join("\n")
+            )),
+            Purpose::Execute => items.iter().enumerate().all(|(index, (edit, snapshot))| {
+                consent(&format!(
+                    "确认批次中的第 {} / {} 项。取消任一项将取消本次全部提交。\n{}\n作品：{}\n章节：{}\n文档 ID：{}\n章节 ID：{}\n基准修订：{}\n行号：{}（UTF-8 偏移 {}）\n\n原文片段：{:?}\n替换为：{:?}\n\n批次：{}\n命令：{}\n预览指纹：{}",
+                    index + 1, items.len(), label(&binding), safe_label(&snapshot.work_title),
+                    safe_label(&snapshot.chapter_title), edit.document_id, edit.chapter_id,
+                    edit.expected_revision, snapshot.line, snapshot.offset_bytes, edit.find,
+                    edit.replace, plan_id, edit.command_id, preview_fingerprint
+                ))
+            }),
+        }
+    })?;
+    profile.verify().map_err(|_| PROFILE)?;
+    project
+        .cli_batch_operate(profile.path(), &lease, purpose, approval)
+        .map_err(safe_error)
 }
 
 fn rename(profile: &FolderGuard, purpose: Purpose, request: &Rename) -> Result<Value, String> {
@@ -254,6 +314,9 @@ fn safe_error(error: String) -> String {
         | "MIGRATION_SQL_FAILED"
         | "HISTORY_INVALID"
         | "IDEMPOTENCY_KEY_REUSED"
+        | "BATCH_EXACT_MATCH_REQUIRED"
+        | "BATCH_DRAFT_PENDING"
+        | "BATCH_PREVIEW_MISMATCH"
         | "RESULT_LIMIT" => error,
         _ => DENIED.into(),
     }
@@ -301,7 +364,11 @@ pub(crate) fn dispatch() -> Option<i32> {
             let code = match error.as_str() {
                 INVALID | "ENVIRONMENT_MISMATCH" => 2,
                 DENIED => 3,
-                CONFLICT | "IDEMPOTENCY_KEY_REUSED" => 5,
+                CONFLICT
+                | "IDEMPOTENCY_KEY_REUSED"
+                | "BATCH_EXACT_MATCH_REQUIRED"
+                | "BATCH_PREVIEW_MISMATCH"
+                | "BATCH_DRAFT_PENDING" => 5,
                 _ => 4,
             };
             (code, json!({"ok":false,"code":error}))
@@ -318,6 +385,85 @@ pub(crate) fn dispatch() -> Option<i32> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn an_active_batch_cannot_commit_after_its_project_registration_is_replaced() {
+        let temp = tempfile::tempdir().unwrap();
+        let profile = temp.path().join("bindings");
+        let root = temp.path().join("批量合成");
+        fs::create_dir(&profile).unwrap();
+        fs::create_dir(&root).unwrap();
+        let mut project =
+            Project::create(&profile, FolderGuard::open(&root).unwrap(), "批量合成").unwrap();
+        let work = project
+            .create_work("当前作品", &ids::new_id().unwrap())
+            .unwrap();
+        let revision = project
+            .save_chapter(
+                &work.document_id,
+                &work.chapters[0].id,
+                1,
+                "旧风景。",
+                &ids::new_id().unwrap(),
+            )
+            .unwrap();
+        let command_id = ids::new_id().unwrap();
+        let draft = batch::Draft {
+            project_id: project.id().into(),
+            batch_id: ids::new_id().unwrap(),
+            items: vec![batch::Edit {
+                command_id: command_id.clone(),
+                document_id: work.document_id.clone(),
+                chapter_id: work.chapters[0].id.clone(),
+                expected_revision: revision,
+                find: "旧风景".into(),
+                replace: "新风景".into(),
+            }],
+        };
+        let plan = project.cli_batch_preview(&profile, draft).unwrap();
+        let selection = batch::Selection {
+            plan,
+            selected_command_ids: vec![command_id],
+        };
+        let lease = ids::new_id().unwrap();
+        let approval = batch::approve(
+            &lease,
+            project.cli_actor(),
+            Purpose::Execute,
+            selection.clone(),
+            |_| true,
+        )
+        .unwrap();
+        let registration = profile.join(format!("{}.dev-project.json", project.id()));
+        let original = fs::read(&registration).unwrap();
+        let mut changed: Value = serde_json::from_slice(&original).unwrap();
+        changed["actor"] = json!(ids::new_id().unwrap());
+        fs::write(&registration, serde_json::to_vec(&changed).unwrap()).unwrap();
+        assert!(
+            project
+                .cli_batch_operate(&profile, &lease, Purpose::Execute, approval)
+                .is_err()
+        );
+        fs::write(&registration, original).unwrap();
+        assert_eq!(
+            project.current_work(&work.document_id).unwrap().chapters[0].text,
+            "旧风景。"
+        );
+        let recover = batch::approve(
+            &lease,
+            project.cli_actor(),
+            Purpose::Recover,
+            selection,
+            |_| true,
+        )
+        .unwrap();
+        assert_eq!(
+            project
+                .cli_batch_operate(&profile, &lease, Purpose::Recover, recover)
+                .unwrap()["outcome"],
+            "notCommitted"
+        );
+    }
 
     #[test]
     fn changing_the_native_registration_revokes_a_prepared_request() {

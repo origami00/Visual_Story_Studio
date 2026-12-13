@@ -72,6 +72,22 @@ impl<'a> Command<'a> {
         )
     }
 
+    pub(crate) fn new_cli_save(
+        project: &'a str,
+        actor: &str,
+        id: &'a str,
+        transaction: &str,
+        payload: Value,
+    ) -> Result<Self, String> {
+        if !ids::valid_id(transaction) {
+            return Err("COMMAND_INVALID".into());
+        }
+        let mut command =
+            Self::new_bound(project, actor, id, "chapter.save", payload, "desktop_cli")?;
+        command.transaction = transaction.into();
+        Ok(command)
+    }
+
     fn new_bound(
         project: &'a str,
         actor: &str,

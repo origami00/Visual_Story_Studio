@@ -64,7 +64,11 @@ pub(crate) fn list(
     items.extend(
         events::list(&tx, project, &work, chapter)?
             .into_iter()
-            .filter(|item| item.kind != "automatic" || !saved.contains(&item.revision)),
+            .filter(|item| {
+                item.kind != "automatic"
+                    || item.source == "system"
+                    || !saved.contains(&item.revision)
+            }),
     );
     let marks = stars::states(&tx, project, document, chapter)?;
     tx.commit().map_err(sql_error)?;

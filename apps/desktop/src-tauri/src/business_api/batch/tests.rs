@@ -1,0 +1,324 @@
+use super::*;
+use crate::{
+    business_api::tests::{ACTOR, PROJECT, fixture},
+    chapters::{self, ChapterAction},
+};
+
+fn id() -> String {
+    ids::new_id().unwrap()
+}
+
+fn setup() -> (Connection, manuscripts::Work, Draft) {
+    let (mut db, original) = fixture();
+    let document = original.document_id;
+    for title in ["第二章", "第三章"] {
+        let work = manuscripts::get(&db, PROJECT, &document).unwrap();
+        chapters::edit(
+            &mut db,
+            PROJECT,
+            ACTOR,
+            chapters::Request {
+                document: &document,
+                expected: work.revision,
+                id: &work.chapters.last().unwrap().id,
+                action: &ChapterAction::Create {
+                    title: title.into(),
+                },
+                command: &id(),
+            },
+        )
+        .unwrap();
+    }
+    for (index, text) in [
+        "第一章 𠮷岸下雨。\n下一行。",
+        "第二章 旧纸船。",
+        "第三章 旧车站。",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let work = manuscripts::get(&db, PROJECT, &document).unwrap();
+        save::save(
+            &mut db,
+            PROJECT,
+            ACTOR,
+            save::Edit {
+                document: &document,
+                chapter: Some(&work.chapters[index].id),
+                expected: work.revision,
+                text,
+                command: &id(),
+            },
+        )
+        .unwrap();
+    }
+    let work = manuscripts::get(&db, PROJECT, &document).unwrap();
+    let edits = [
+        ("𠮷岸下雨", "𠮷岸放晴"),
+        ("旧纸船", "蓝色纸船"),
+        ("旧车站", "新车站"),
+    ];
+    let draft = Draft {
+        project_id: PROJECT.into(),
+        batch_id: id(),
+        items: work
+            .chapters
+            .iter()
+            .zip(edits)
+            .map(|(chapter, (find, replace))| Edit {
+                command_id: id(),
+                document_id: document.clone(),
+                chapter_id: chapter.id.clone(),
+                expected_revision: work.revision,
+                find: find.into(),
+                replace: replace.into(),
+            })
+            .collect(),
+    };
+    (db, work, draft)
+}
+
+fn invoke(db: &mut Connection, purpose: Purpose, selection: Selection) -> Result<Value, String> {
+    let lease = id();
+    let authorization = approve(&lease, ACTOR, purpose, selection, |_| true)?;
+    operate(db, PROJECT, &lease, ACTOR, purpose, authorization)
+}
+
+fn batch_counts(db: &Connection) -> (i64, i64, i64) {
+    db.query_row(
+        "SELECT count(*),count(DISTINCT o.transaction_id),count(DISTINCT o.operation_group_id)
+         FROM edit_operations o JOIN command_receipts r ON r.operation_id=o.id
+         AND r.transaction_id=o.transaction_id AND r.operation_group_id=o.operation_group_id
+         JOIN edit_sessions s ON s.id=o.session_id AND s.status='closed'
+         WHERE o.source='system' AND o.operation_type='chapter.save'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )
+    .unwrap()
+}
+
+#[test]
+fn selected_chapters_commit_as_one_group_with_consecutive_revisions_and_sealed_recovery() {
+    let (mut db, before, draft) = setup();
+    let targets = chapter_targets(&db, PROJECT, &before.document_id).unwrap();
+    assert_eq!(targets["revision"], before.revision);
+    assert_eq!(
+        targets["chapters"][0],
+        json!({"id":before.chapters[0].id,"title":"第一章"})
+    );
+    assert!(!targets.to_string().contains("𠮷岸下雨"));
+    let plan = preview(&db, PROJECT, draft.clone()).unwrap();
+    assert_eq!(plan.snapshots[0].offset_bytes, "第一章 ".len());
+    assert_eq!(plan.snapshots[0].line, 1);
+    assert_eq!(
+        plan.snapshots[0].before_sha256,
+        hash_bytes(before.chapters[0].text.as_bytes())
+    );
+    assert_eq!(batch_counts(&db), (0, 0, 0));
+    let mut selection = Selection {
+        plan,
+        selected_command_ids: vec![
+            draft.items[1].command_id.clone(),
+            draft.items[0].command_id.clone(),
+        ],
+    };
+    let recovered = invoke(&mut db, Purpose::Recover, selection.clone()).unwrap();
+    assert_eq!(recovered["outcome"], "notCommitted");
+    assert_eq!(recovered["receipts"], json!([]));
+
+    let first = invoke(&mut db, Purpose::Execute, selection.clone()).unwrap();
+    assert_eq!(first["outcome"], "committed");
+    assert_eq!(batch_counts(&db), (2, 1, 1));
+    let updated = manuscripts::get(&db, PROJECT, &before.document_id).unwrap();
+    assert_eq!(updated.revision, before.revision + 2);
+    assert_eq!(updated.chapters[0].text, "第一章 𠮷岸放晴。\n下一行。");
+    assert_eq!(updated.chapters[1].text, "第二章 蓝色纸船。");
+    assert_eq!(updated.chapters[2], before.chapters[2]);
+    for i in 0..2 {
+        let final_json = first["receipts"][i]["resultJson"].as_str().unwrap();
+        let receipt: Value = serde_json::from_str(final_json).unwrap();
+        assert_eq!(receipt["revision"], before.revision + 1 + i as i64);
+        assert_eq!(receipt["command_id"], draft.items[i].command_id);
+        assert_eq!(
+            receipt["after_sha256"],
+            hash_bytes(updated.chapters[i].text.as_bytes())
+        );
+        let rows =
+            history::list(&db, PROJECT, &before.document_id, &before.chapters[i].id).unwrap();
+        let op = rows
+            .iter()
+            .find(|row| row.entry.name == "Codex 批量修改")
+            .unwrap();
+        assert_eq!(op.entry.source, "system");
+        assert_eq!(
+            history::preview(
+                &db,
+                PROJECT,
+                ACTOR,
+                &before.document_id,
+                &before.chapters[i].id,
+                &op.entry.id
+            )
+            .unwrap(),
+            updated.chapters[i].text
+        );
+    }
+    // Reordering selectors does not change the approved plan order.
+    selection.selected_command_ids.reverse();
+    for purpose in [Purpose::Execute, Purpose::Recover] {
+        let replay = invoke(&mut db, purpose, selection.clone()).unwrap();
+        assert_eq!(replay["outcome"], "replayed");
+        for i in 0..2 {
+            assert_eq!(
+                replay["receipts"][i]["resultJson"],
+                first["receipts"][i]["resultJson"]
+            );
+            assert_eq!(replay["receipts"][i]["replayed"], true);
+        }
+    }
+    assert_eq!(batch_counts(&db), (2, 1, 1));
+    selection.selected_command_ids.pop();
+    assert_eq!(
+        invoke(&mut db, Purpose::Recover, selection).unwrap_err(),
+        "IDEMPOTENCY_KEY_REUSED"
+    );
+}
+
+#[test]
+fn deny_cancel_and_mid_batch_failure_preserve_all_bytes_and_retry_original_selection() {
+    let (mut db, before, draft) = setup();
+    let plan = preview(&db, PROJECT, draft.clone()).unwrap();
+    let selection = Selection {
+        plan,
+        selected_command_ids: draft
+            .items
+            .iter()
+            .map(|edit| edit.command_id.clone())
+            .collect(),
+    };
+    let lease = id();
+    assert_eq!(
+        approve(&lease, ACTOR, Purpose::Execute, selection.clone(), |_| {
+            false
+        })
+        .err()
+        .as_deref(),
+        Some(DENIED)
+    );
+    let approval = approve(&lease, ACTOR, Purpose::Recover, selection.clone(), |_| true).unwrap();
+    assert_eq!(
+        operate(&mut db, PROJECT, &lease, ACTOR, Purpose::Execute, approval).unwrap_err(),
+        DENIED
+    );
+    db.execute_batch(&format!(
+        "CREATE TRIGGER stop_batch BEFORE INSERT ON command_receipts
+         WHEN NEW.command_id='{}' BEGIN SELECT RAISE(ABORT,'synthetic receipt failure'); END;",
+        draft.items[1].command_id,
+    ))
+    .unwrap();
+    assert_eq!(
+        invoke(&mut db, Purpose::Execute, selection.clone()).unwrap_err(),
+        "MIGRATION_SQL_FAILED"
+    );
+    let after = manuscripts::get(&db, PROJECT, &before.document_id).unwrap();
+    assert_eq!(after.revision, before.revision);
+    assert_eq!(after.chapters, before.chapters);
+    assert_eq!(batch_counts(&db), (0, 0, 0));
+    assert_eq!(
+        invoke(&mut db, Purpose::Recover, selection.clone()).unwrap()["outcome"],
+        "notCommitted"
+    );
+    db.execute_batch("DROP TRIGGER stop_batch").unwrap();
+    assert_eq!(
+        invoke(&mut db, Purpose::Execute, selection).unwrap()["outcome"],
+        "committed"
+    );
+    assert_eq!(batch_counts(&db), (3, 1, 1));
+    assert!(
+        !db.prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+}
+
+#[test]
+fn draft_checkpoint_stale_scope_and_ambiguous_matches_fail_closed() {
+    let (mut db, work, mut draft) = setup();
+    draft.items.truncate(1);
+    let plan = preview(&db, PROJECT, draft.clone()).unwrap();
+    let mut selection = Selection {
+        plan,
+        selected_command_ids: vec![draft.items[0].command_id.clone()],
+    };
+    let fragment = selection.plan.draft.items[0].replace.clone();
+    selection.plan.draft.items[0].replace = "替换已审阅内容".into();
+    assert_eq!(
+        invoke(&mut db, Purpose::Execute, selection.clone()).unwrap_err(),
+        "BATCH_PREVIEW_MISMATCH"
+    );
+    selection.plan.draft.items[0].replace = fragment;
+    checkpoints::stage(
+        &mut db,
+        PROJECT,
+        ACTOR,
+        save::Edit {
+            document: &work.document_id,
+            chapter: Some(&work.chapters[2].id),
+            expected: work.revision,
+            text: "第三章有未处理草稿",
+            command: &id(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        invoke(&mut db, Purpose::Execute, selection.clone()).unwrap_err(),
+        DRAFT_PENDING
+    );
+    assert_eq!(
+        checkpoints::pending(&db, PROJECT, ACTOR, &work).unwrap()[0].text,
+        "第三章有未处理草稿"
+    );
+    save::save(
+        &mut db,
+        PROJECT,
+        ACTOR,
+        save::Edit {
+            document: &work.document_id,
+            chapter: Some(&work.chapters[2].id),
+            expected: work.revision,
+            text: "完成第三章",
+            command: &id(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        invoke(&mut db, Purpose::Execute, selection).unwrap_err(),
+        CONFLICT
+    );
+    assert_eq!(batch_counts(&db), (0, 0, 0));
+
+    let other = id();
+    db.execute(
+        "INSERT INTO projects(id,name,created_at,updated_at) VALUES(?1,'隔离项目乙',1,1)",
+        [&other],
+    )
+    .unwrap();
+    let other_work = save::create_work(&mut db, &other, ACTOR, "其他项目", &id()).unwrap();
+    assert!(chapter_targets(&db, PROJECT, &other_work.document_id).is_err());
+    let mut foreign = draft.clone();
+    foreign.items[0].document_id = other_work.document_id;
+    foreign.items[0].chapter_id = other_work.chapters[0].id.clone();
+    assert!(preview(&db, PROJECT, foreign).is_err());
+    db.execute("INSERT INTO documents(id,work_id,title,editor_type,created_at,updated_at) VALUES(?1,?2,'派生稿','script',1,1)",
+        rusqlite::params![id(),work.id]).unwrap();
+    assert!(preview(&db, PROJECT, draft.clone()).is_err());
+
+    let mut chapter = work.chapters[0].clone();
+    chapter.text = "𠮷𠮷𠮷".into();
+    draft.items[0].find = "𠮷𠮷".into();
+    assert_eq!(
+        patch(&chapter, &draft.items[0]).unwrap_err(),
+        EXACT_MATCH_REQUIRED
+    );
+}

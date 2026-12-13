@@ -1,5 +1,6 @@
 use super::Project;
-use crate::business_api::{self, Approval, Document, Purpose, Rename, RenameReply};
+use crate::business_api::{self, Approval, Document, Purpose, Rename, RenameReply, batch};
+use serde_json::Value;
 use std::path::Path;
 
 impl Project {
@@ -40,6 +41,61 @@ impl Project {
             &self.binding.actor,
             purpose,
             request,
+            approval,
+        )?;
+        self.authorize(profile)
+            .and_then(|()| self.verify())
+            .map_err(|_| {
+                if purpose == Purpose::Execute {
+                    "MIGRATION_COMMIT_UNKNOWN"
+                } else {
+                    "COMMAND_PERMISSION_DENIED"
+                }
+            })?;
+        Ok(result)
+    }
+
+    pub(crate) fn cli_batch_preview(
+        &self,
+        profile: &Path,
+        draft: batch::Draft,
+    ) -> Result<batch::Plan, String> {
+        self.authorize(profile)?;
+        self.verify()?;
+        let result = batch::preview(&self.db, self.id(), draft)?;
+        self.authorize(profile)?;
+        self.verify()?;
+        Ok(result)
+    }
+
+    pub(crate) fn cli_batch_chapters(
+        &self,
+        profile: &Path,
+        document: &str,
+    ) -> Result<Value, String> {
+        self.authorize(profile)?;
+        self.verify()?;
+        let result = batch::chapter_targets(&self.db, self.id(), document)?;
+        self.authorize(profile)?;
+        self.verify()?;
+        Ok(result)
+    }
+
+    pub(crate) fn cli_batch_operate(
+        &mut self,
+        profile: &Path,
+        lease: &str,
+        purpose: Purpose,
+        approval: batch::Approval,
+    ) -> Result<Value, String> {
+        self.authorize(profile)?;
+        self.verify()?;
+        let result = batch::operate(
+            &mut self.db,
+            &self.binding.id,
+            lease,
+            &self.binding.actor,
+            purpose,
             approval,
         )?;
         self.authorize(profile)
