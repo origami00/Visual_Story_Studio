@@ -1,4 +1,5 @@
 pub(crate) mod revert;
+mod span;
 use super::{CONFLICT, DENIED, INVALID, MAX_REVISION, Purpose, display_control};
 use crate::{
     history, ids, manuscripts,
@@ -8,6 +9,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+pub(crate) use span::EditSpan;
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_ITEMS: usize = 12;
@@ -526,6 +528,9 @@ fn persist_change(
     let (mut forward, mut inverse) = save::changes(chapter, value);
     forward["batch"] = trace.clone();
     inverse["batch"] = trace.clone();
+    let span = EditSpan::approved(entry.edit, entry.snapshot);
+    forward["editSpan"] = json!(span);
+    inverse["editSpan"] = json!(span.inverse());
     history::on_save(tx, project, work, chapter, transaction, now, &forward)?;
     let result = sealed_result(entry.edit, entry.snapshot, revision, trace);
     entry.command.start(tx, work, now)?;
@@ -553,6 +558,7 @@ fn sealed_result(edit: &Edit, snapshot: &Snapshot, revision: i64, trace: &Value)
         "before_sha256": snapshot.before_sha256,
         "after_sha256": snapshot.after_sha256,
         "batch": trace,
+        "editSpan": EditSpan::approved(edit,snapshot),
     })
 }
 
@@ -634,7 +640,15 @@ fn sealed_group(
             {
                 let result: Value =
                     serde_json::from_str(&receipt.result_json).map_err(|_| INVALID_HISTORY)?;
-                if result != sealed_result(entry.edit, entry.snapshot, entry.revision, trace)
+                let mut expected = sealed_result(entry.edit, entry.snapshot, entry.revision, trace);
+                span::verify_operations(tx, project, entry, &result, trace)?;
+                if result.get("editSpan").is_none() {
+                    expected
+                        .as_object_mut()
+                        .ok_or(INVALID_HISTORY)?
+                        .remove("editSpan");
+                }
+                if result != expected
                     || !ids::valid_id(&receipt.transaction_id)
                     || !ids::valid_id(&receipt.operation_group_id)
                     || !groups.insert(receipt.operation_group_id)
