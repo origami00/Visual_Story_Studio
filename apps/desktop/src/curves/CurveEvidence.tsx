@@ -42,7 +42,7 @@ export function CurveEvidence({view,locked,onOpen,onReload,initialNodeId,origin,
   const ticket=useRef(0),guard=useRef(locked)
   guard.current=locked
   const {projectId,documentId,workId}=view, seriesId=chart.series.id
-  const evidence=loaded?.seriesId===seriesId && loaded.characterId===(character||null) ? loaded : undefined
+  const evidence=open && loaded?.seriesId===seriesId && loaded.characterId===(character||null) ? loaded : undefined
   async function read() {
     const data=await invoke<Evidence>('read_curve_evidence',{projectId,documentId,workId,seriesId,characterId:character||null})
     if(data.projectId!==projectId||data.documentId!==documentId||data.workId!==workId||data.seriesId!==seriesId||
@@ -62,6 +62,10 @@ export function CurveEvidence({view,locked,onOpen,onReload,initialNodeId,origin,
   },[open,projectId,documentId,workId,seriesId,character,attempt,view.revision,view.structureRevision])
   const sample=evidence?.samples.find(s=>s.nodeId===node)
   const disabled=locked||checking
+  function refresh(){
+    ++ticket.current
+    retry(v=>v+1)
+  }
   function changeNode(id:string){++ticket.current;selectNode(id);setError('');setChecking(false)}
   async function go(target:DiagnosticLocation,exists:(fresh:Evidence)=>boolean) {
     if(!onOpen||disabled||!sample)return
@@ -101,11 +105,11 @@ export function CurveEvidence({view,locked,onOpen,onReload,initialNodeId,origin,
     </article>
   }
   return <>
-    <button className="curve-evidence-toggle" type="button" aria-pressed={open} disabled={locked} onClick={()=>toggle(v=>!v)}>人物与事件证据</button>
+    <button className="curve-evidence-toggle" type="button" aria-pressed={open} disabled={locked} onClick={()=>{++ticket.current;toggle(v=>!v)}}>人物与事件证据</button>
     <CurveChart {...chart} markers={markers} onMarker={locked?undefined:changeNode}/>
     {open && <section className="curve-evidence" aria-label="采样证据">
-      <header><h3>采样证据</h3><button type="button" disabled={locked} onClick={()=>retry(v=>v+1)}>刷新证据</button></header>
-      {error && <div role="alert"><p>{error}</p><button type="button" disabled={locked} onClick={()=>{onReload();retry(v=>v+1)}}>重新读取曲线与证据</button></div>}
+      <header><h3>采样证据</h3><button type="button" disabled={locked} onClick={refresh}>刷新证据</button></header>
+      {error && <div role="alert"><p>{error}</p><button type="button" disabled={locked} onClick={()=>{onReload();refresh()}}>重新读取曲线与证据</button></div>}
       {character && !evidence && error && <button type="button" onClick={()=>selectPerson('')}>查看全部人物</button>}
       {!evidence && !error && <p role="status">正在核对场景记录…</p>}
       {evidence && <><div className="curve-evidence-controls">
