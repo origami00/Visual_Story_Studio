@@ -404,105 +404,168 @@ impl Project {
         bundle: &FolderGuard,
         flag: &AtomicBool,
     ) -> Result<BackupReport, String> {
-        cancelled(flag)?;
         self.authorize(profile)?;
         self.verify()?;
+        let checked = verify_preservation(bundle, self.id(), None, flag)?;
+        self.authorize(profile)?;
+        self.verify()?;
+        Ok(checked.report)
+    }
+}
+
+/// A read-only preservation copy. This never calls Binding::register, changes
+/// activation, opens the faulted package or acquires its migration lock.
+pub(crate) struct VerifiedBundle {
+    pub(crate) report: BackupReport,
+    pub(crate) db: Connection,
+    _index_file: File,
+    payload: FolderGuard,
+    inventory: Inventory,
+}
+impl VerifiedBundle {
+    pub(crate) fn revalidate(&self, bundle: &FolderGuard, flag: &AtomicBool) -> Result<(), String> {
         bundle.verify()?;
-        let mut bytes = Vec::new();
-        let index_file = regular(&bundle.path().join(INDEX), false)?;
-        (&index_file)
-            .take(32 * 1024 * 1024 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| invalid())?;
-        if bytes.len() > 32 * 1024 * 1024 {
-            return Err(invalid().into());
-        }
-        let index: Index = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-        if index.format != BACKUP_FORMAT
-            || !(4..=ACTIVE_SCHEMA).contains(&index.schema)
-            || index.project_id != self.id()
-            || !ids::valid_id(&index.id)
-            || ![DATABASE, MARKER, MIGRATION_LOCK]
-                .iter()
-                .all(|required| index.files.iter().any(|file| file.path == *required))
-        {
-            return Err(invalid().into());
-        }
+        self.payload.verify()?;
         let top: BTreeSet<_> = fs::read_dir(bundle.path())
-            .map_err(|_| invalid())?
-            .map(|e| e.map(|e| e.file_name()))
+            .map_err(|_| INVALID)?
+            .map(|entry| entry.map(|e| e.file_name()))
             .collect::<Result<_, _>>()
-            .map_err(|_| invalid())?;
+            .map_err(|_| INVALID)?;
         if top != [INDEX.into(), PAYLOAD.into()].into() {
-            return Err(invalid().into());
+            return Err(INVALID.into());
         }
-        let payload = FolderGuard::open(&bundle.path().join(PAYLOAD))?;
-        let actual = inventory(&payload, false, flag)?;
+        let actual = inventory(&self.payload, false, flag)?;
         if actual
-            .directories
+            .files
+            .iter()
+            .map(|x| &x.0)
+            .ne(self.inventory.files.iter().map(|x| &x.0))
+            || actual.directories.iter().map(|x| &x.0).ne(self
+                .inventory
+                .directories
+                .iter()
+                .map(|x| &x.0))
+        {
+            return Err(INVALID.into());
+        }
+        Ok(())
+    }
+}
+pub(crate) fn verify_preservation(
+    bundle: &FolderGuard,
+    project: &str,
+    expected_manifest: Option<&str>,
+    flag: &AtomicBool,
+) -> Result<VerifiedBundle, String> {
+    cancelled(flag)?;
+    bundle.verify()?;
+    let mut bytes = Vec::new();
+    let index_file = regular(&bundle.path().join(INDEX), false)?;
+    (&index_file)
+        .take(32 * 1024 * 1024 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| invalid())?;
+    if bytes.len() > 32 * 1024 * 1024 {
+        return Err(invalid().into());
+    }
+    let manifest_sha256 = format!("{:x}", Sha256::digest(&bytes));
+    if expected_manifest.is_some_and(|expected| expected != manifest_sha256) {
+        return Err("RECOVERY_COPY_STALE".into());
+    }
+    let index: Index = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    if index.format != BACKUP_FORMAT
+        || !(4..=ACTIVE_SCHEMA).contains(&index.schema)
+        || index.project_id != project
+        || !ids::valid_id(&index.id)
+        || ![DATABASE, MARKER, MIGRATION_LOCK]
+            .iter()
+            .all(|required| index.files.iter().any(|file| file.path == *required))
+    {
+        return Err(invalid().into());
+    }
+    let top: BTreeSet<_> = fs::read_dir(bundle.path())
+        .map_err(|_| invalid())?
+        .map(|e| e.map(|e| e.file_name()))
+        .collect::<Result<_, _>>()
+        .map_err(|_| invalid())?;
+    if top != [INDEX.into(), PAYLOAD.into()].into() {
+        return Err(invalid().into());
+    }
+    let payload = FolderGuard::open(&bundle.path().join(PAYLOAD))?;
+    let actual = inventory(&payload, false, flag)?;
+    if actual
+        .directories
+        .iter()
+        .map(|e| &e.0)
+        .ne(index.directories.iter())
+        || actual
+            .files
             .iter()
             .map(|e| &e.0)
-            .ne(index.directories.iter())
-            || actual
-                .files
-                .iter()
-                .map(|e| &e.0)
-                .ne(index.files.iter().map(|e| &e.path))
-        {
-            return Err(invalid().into());
-        }
-        let mut total = 0u64;
-        for ((_, input), expected) in actual.files.iter().zip(&index.files) {
-            let (bytes, hash) = digest(input, None, flag)?;
-            if bytes != expected.bytes || hash != expected.sha256 {
-                return Err(invalid().into());
-            }
-            total = total.checked_add(bytes).ok_or(INVALID)?;
-        }
-        // Reject WAL/recovery headers before opening SQLite: even a read-only
-        // WAL connection can otherwise create shared-memory sidecars.
-        let mut header = [0u8; 72];
-        regular(&payload.path().join(DATABASE), false)?
-            .read_exact(&mut header)
-            .map_err(|_| invalid())?;
-        if &header[..16] != b"SQLite format 3\0"
-            || header[18..20] != [1, 1]
-            || header[68..72]
-                != vss_migration_runner::Environment::Development
-                    .product_application_id()
-                    .to_be_bytes()
-        {
-            return Err(invalid().into());
-        }
-        let db = Connection::open_with_flags(
-            payload.path().join(DATABASE),
-            OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .map_err(|_| invalid())?;
-        db.execute_batch("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;")
-            .map_err(|_| invalid())?;
-        cancelled(flag)?;
-        validate_db(&db, payload.path(), self.id(), index.schema)?;
-        verify_asset_entries(&db, self.id(), index.schema, &index.files)?;
-        cancelled(flag)?;
-        let marker = read_manifest(&regular(&payload.path().join(MARKER), false)?)?;
-        if marker.project_id != self.id() {
-            return Err(invalid().into());
-        }
-        self.authorize(profile)?;
-        self.verify()?;
-        Ok(BackupReport {
-            id: index.id,
-            project_id: index.project_id,
-            created_at: index.created_at,
-            schema: index.schema,
-            files: index.files.len(),
-            bytes: total,
-            path: bundle.path().to_owned(),
-            manifest_sha256: format!("{:x}", Sha256::digest(&bytes)),
-        })
+            .ne(index.files.iter().map(|e| &e.path))
+    {
+        return Err(invalid().into());
     }
+    let mut total = 0u64;
+    for ((_, input), expected) in actual.files.iter().zip(&index.files) {
+        let (bytes, hash) = digest(input, None, flag)?;
+        if bytes != expected.bytes || hash != expected.sha256 {
+            return Err(invalid().into());
+        }
+        total = total.checked_add(bytes).ok_or(INVALID)?;
+    }
+    // Reject WAL/recovery headers before opening SQLite: even a read-only
+    // WAL connection can otherwise create shared-memory sidecars.
+    let mut header = [0u8; 72];
+    regular(&payload.path().join(DATABASE), false)?
+        .read_exact(&mut header)
+        .map_err(|_| invalid())?;
+    if &header[..16] != b"SQLite format 3\0"
+        || header[18..20] != [1, 1]
+        || header[68..72]
+            != vss_migration_runner::Environment::Development
+                .product_application_id()
+                .to_be_bytes()
+    {
+        return Err(invalid().into());
+    }
+    let db = Connection::open_with_flags(
+        payload.path().join(DATABASE),
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .map_err(|_| invalid())?;
+    db.execute_batch("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;")
+        .map_err(|_| invalid())?;
+    cancelled(flag)?;
+    validate_db(&db, payload.path(), project, index.schema)?;
+    verify_asset_entries(&db, project, index.schema, &index.files)?;
+    cancelled(flag)?;
+    let marker = read_manifest(&regular(&payload.path().join(MARKER), false)?)?;
+    if marker.project_id != project {
+        return Err(invalid().into());
+    }
+    let report = BackupReport {
+        id: index.id,
+        project_id: index.project_id,
+        created_at: index.created_at,
+        schema: index.schema,
+        files: index.files.len(),
+        bytes: total,
+        path: bundle.path().to_owned(),
+        manifest_sha256,
+    };
+    Ok(VerifiedBundle {
+        report,
+        db,
+        _index_file: index_file,
+        payload,
+        inventory: actual,
+    })
 }
 
 #[cfg(all(test, windows))]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "backup/inspection_tests.rs"]
+mod inspection_tests;

@@ -38,6 +38,7 @@ mod picker;
 mod project;
 #[cfg(test)]
 mod project_tests;
+mod recovery_read;
 mod save;
 mod screenplay;
 mod screenplay_history;
