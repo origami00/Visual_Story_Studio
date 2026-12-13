@@ -216,10 +216,14 @@ fn chromium_transport() {
                     && a["assetId"] == s.f.asset
                     && a["versionId"] == s.f.version =>
             {
-                Ok(
-                    json!({"assetId":s.f.asset,"versionId":s.f.version,"mimeType":"image/png","width":1,"height":1,
-                    "bytesBase64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="}),
+                crate::asset_library::fixture::image(
+                    &s.f.db,
+                    s.f.root.path(),
+                    &s.f.project,
+                    &s.f.asset,
+                    Some(&s.f.version),
                 )
+                .map(|image| json!(image))
             }
             // Linux tests substitute only the native directory picker / guarded
             // Windows file publication with a fixed, private temporary location.

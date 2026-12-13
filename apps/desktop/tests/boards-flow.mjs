@@ -52,7 +52,7 @@ try {
   await field('镜头说明').fill('清晨的山路。')
   await field('作品节点').selectOption({label:'抵达山顶'})
   await field('图片版本').selectOption({label:'山色 · v1'})
-  await page.locator('.bd-canvas-card img').evaluate(async img=>{await img.decode();if(img.naturalWidth!==1)throw Error('Failed raster decode')})
+  await page.locator('.bd-canvas-card img').evaluate(async img=>{await img.decode();if(img.naturalWidth!==48 || img.naturalHeight!==32)throw Error('Failed raster decode')})
   await button('添加分镜').click();await field('卡片标题').fill('鞋底近景')
   await button('添加连线').click();await field('连线标签').fill('反打')
   await button('前移卡片').click()

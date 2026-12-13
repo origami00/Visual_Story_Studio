@@ -74,7 +74,7 @@ impl Fixture {
             VALUES(?,?,'reference','山色.png',?,'image/png',?,?,'available',1,1)",params![asset,project,relative,image.len() as i64,hash]).unwrap();
         db.execute("INSERT INTO asset_library_items(asset_id,project_id,title,created_at,updated_at) VALUES(?,?,'山色',1,1)",params![asset,project]).unwrap();
         db.execute("INSERT INTO asset_library_versions(id,asset_id,project_id,file_asset_id,version_no,source_name,width,height,created_at)
-            VALUES(?,?,?,?,1,'山色.png',1,1,1)",params![version,asset,project,asset]).unwrap();
+            VALUES(?,?,?,?,1,'山色.png',48,32,1)",params![version,asset,project,asset]).unwrap();
         Self {
             root,
             db,
@@ -284,10 +284,14 @@ fn chromium_transport() {
                     && args["assetId"] == f.asset
                     && args["versionId"] == f.version =>
             {
-                Ok(
-                    json!({"assetId":f.asset,"versionId":f.version,"mimeType":"image/png","width":1,"height":1,
-                    "bytesBase64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="}),
+                crate::asset_library::fixture::image(
+                    &f.db,
+                    f.root.path(),
+                    &f.project,
+                    &f.asset,
+                    Some(&f.version),
                 )
+                .map(|image| json!(image))
             }
             _ => Err(SCOPE.into()),
         };

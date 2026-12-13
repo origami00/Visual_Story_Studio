@@ -73,7 +73,7 @@ try{
   await button('选择镜头 · 岭上回望').click();assert.equal(await field('台词').inputValue(),'甲：听。\n乙：是回声。')
   assert.equal(await field('预计时长（秒）').inputValue(),'2.375');assert.equal(await field('运镜').inputValue(),'跟拍')
   await page.locator('.sh-pin').first().scrollIntoViewIfNeeded()
-  await page.locator('.sh-pin img').first().evaluate(async img=>{await img.decode();if(img.naturalWidth!==1)throw Error('Synthetic raster decode failed')})
+  await page.locator('.sh-pin img').first().evaluate(async img=>{await img.decode();if(img.naturalWidth!==48 || img.naturalHeight!==32)throw Error('Synthetic raster decode failed')})
   await field('制作状态').selectOption('approved');await button('保存镜头').click();await clean()
   await button('导出交付单').click();await page.getByText(/已导出镜头交付单/).waitFor()
   assert.equal(exports.length,1);assert.match(exports[0].text,/001  谷底答复/)
