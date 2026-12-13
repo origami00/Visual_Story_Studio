@@ -21,13 +21,15 @@ function edges(shape:Shape):Edge[] {
 
 const cross=(ax:number,ay:number,bx:number,by:number)=>ax*by-ay*bx
 const clamp=(value:number)=>Math.max(0,Math.min(1,value))
-function along(a:Vertex,b:Vertex,t:number):Vertex {
+export function along(a:Vertex,b:Vertex,t:number):Vertex {
+  if(t===0)return a
+  if(t===1)return b
   return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]
 }
 
 // The source geometries use normalized map coordinates. Intersection is affine-
 // invariant; Euclidean distances below are measured in the fixed image pixels.
-function intersection([a,b]:Edge,[c,d]:Edge):Contact|undefined {
+export function intersection([a,b]:Edge,[c,d]:Edge):Contact|undefined {
   const rx=b[0]-a[0], ry=b[1]-a[1], sx=d[0]-c[0], sy=d[1]-c[1]
   const cx=c[0]-a[0], cy=c[1]-a[1]
   const det=cross(rx,ry,sx,sy)
@@ -46,7 +48,7 @@ function intersection([a,b]:Edge,[c,d]:Edge):Contact|undefined {
   return {kind:high-low>epsilon?'overlap':'touch',point:along(a,b,clamp((low+high)/2))}
 }
 
-function project(point:Vertex,[a,b]:Edge,width:number,height:number):Gap {
+export function project(point:Vertex,[a,b]:Edge,width:number,height:number):Gap {
   const dx=(b[0]-a[0])*width, dy=(b[1]-a[1])*height
   const length=dx*dx+dy*dy
   const t=length?clamp(((point[0]-a[0])*width*dx+(point[1]-a[1])*height*dy)/length):0

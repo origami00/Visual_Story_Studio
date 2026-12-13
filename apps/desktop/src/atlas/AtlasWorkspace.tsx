@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../Icons'
 import { MapCanvas } from '../maps/MapCanvas'
 import { mapFailure, useMapImage, type Vertex } from '../maps/api'
+import { PrecisionGeometry } from './PrecisionGeometry'
+import { changedGeometry,sameVertices,stepGeometry,type GeometryHistory } from './geometryEdit'
 import { FeatureEditor } from './FeatureEditor'
 import { GeneratePanel } from './GeneratePanel'
 import { SpatialPanel } from './SpatialPanel'
@@ -29,7 +31,8 @@ function written(next:AtlasData,edit:Edit,id:string){
   switch(edit.kind){
     case 'createAtlas':return next.atlases.some(item=>item.id===id&&item.mapId===edit.mapId)
     case 'saveFeature':return(!edit.featureId||edit.featureId===id)&&next.features.some(item=>
-      item.id===id&&item.atlasId===edit.atlasId&&item.name===edit.fields.name)
+      item.id===id&&item.atlasId===edit.atlasId&&item.name===edit.fields.name&&item.vertices.length===edit.fields.vertices.length&&
+      item.vertices.every((p,i)=>p.every((v,j)=>Math.abs(v-edit.fields.vertices[i][j])<=Number.EPSILON)))
     case 'archiveFeature':return edit.featureId===id&&next.features.some(item=>item.id===id&&item.archived===edit.archived)
     case 'restoreVersion':return edit.featureId===id&&next.features.some(item=>item.id===id)
     case 'confirmGeneration':return next.features.filter(item=>item.atlasId===edit.atlasId&&item.generationId===id).length===edit.recipe.count
@@ -46,6 +49,16 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
   const [filter,setFilter]=useState<FeatureType|''>('')
   const [archived,showArchived]=useState(false)
   const [vertex,setVertex]=useState(-1)
+  const [history,setHistory]=useState<GeometryHistory>({past:[],future:[]})
+  const [coordinatesPending,setCoordinatesPending]=useState(false)
+  const [guide,setGuide]=useState<Vertex>()
+  const [verifying,setVerifying]=useState(false)
+  const checkLock=useRef(false)
+  const scope=JSON.stringify([projectId,documentId,workId])
+  const latestScope=useRef(scope)
+  useLayoutEffect(()=>{latestScope.current=scope},[scope])
+  const alive=useRef(false)
+  useLayoutEffect(()=>{alive.current=true;return ()=>{alive.current=false}},[])
   const [draft,setDraft]=useState<Draft>()
   const [pinned,pin]=useState('')
   const [candidates,setCandidates]=useState<FeatureFields[]>([])
@@ -78,7 +91,7 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
   const sourceImage=useMapImage(projectId,draft?.kind==='create'?data?.maps.find(frame=>frame.id===draft.mapId):undefined)
   const writable=!!documentId&&!!workId
   const stale=!!draft&&pinned!==data?.snapshot
-  const locked=!writable||busy||stale
+  const locked=!writable||busy||stale||verifying
   const overlay=draft?.kind==='feature'?draft.fields:draft?.kind==='restore'?draft.version.fields:undefined
   const rendered=features.filter(feature=>!feature.archived&&(!filter||feature.featureType===filter))
     .map(feature=>asMarker(feature,feature.id,feature.atlasId))
@@ -92,14 +105,15 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
 
   function begin(next:Draft){
     if(!data||draft||waiting.current||!writable)return
+    setHistory({past:[],future:[]});setCoordinatesPending(false);setGuide(undefined)
     setLocation(undefined);pin(data.snapshot);setDraft(next);setFailure('');setVertex(-1)
   }
   function cancel(){
-    if(waiting.current)return
+    if(waiting.current||checkLock.current)return
     setDraft(undefined);setCandidates([]);setVertex(-1);setFailure('')
   }
   async function commit(edit:Edit){
-    if(!data||!writable||waiting.current||stale)return
+    if(!data||!writable||waiting.current||checkLock.current||stale)return
     const key=JSON.stringify([documentId,workId,data.snapshot,edit])
     if(recovery.current?.key!==key)recovery.current={key,id:crypto.randomUUID()}
     const id=recovery.current.id
@@ -118,15 +132,51 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
       if((error instanceof Error?error.message:String(error))==='REVISION_CONFLICT')retry(n=>n+1)
     }finally{waiting.current=false;markBusy(false)}
   }
+  function updateGeometry(vertices:Vertex[],nextVertex:number){
+    if(draft?.kind!=='feature'||waiting.current||stale||sameVertices(draft.fields.vertices,vertices))return
+    setHistory(h=>changedGeometry(h,{vertices:draft.fields.vertices,vertex}))
+    setDraft(current=>current?.kind==='feature'?{...current,fields:{...current.fields,vertices}}:current)
+    setVertex(nextVertex);setGuide(undefined)
+  }
+  function historyStep(redo:boolean){
+    if(draft?.kind!=='feature'||locked||coordinatesPending)return
+    const next=stepGeometry(history,{vertices:draft.fields.vertices,vertex},redo)
+    if(!next)return
+    setHistory(next.history);setVertex(next.restored.vertex);setGuide(undefined)
+    setDraft({...draft,fields:{...draft.fields,vertices:next.restored.vertices}})
+  }
+  async function verifyTarget(target:Feature){
+    if(!data||!atlas||draft?.kind!=='feature'||locked||waiting.current||checkLock.current)return false
+    checkLock.current=true;setVerifying(true)
+    try{
+      const fresh=await atlasNative.read(projectId)
+      if(!alive.current||latestScope.current!==scope)return false
+      if(fresh.projectId!==projectId)throw Error('来源图册不属于当前项目。')
+      const frame=fresh.atlases.find(a=>a.id===atlas.id)
+      if(fresh.snapshot!==pinned||!frame||frame.assetId!==atlas.assetId||frame.assetVersionId!==atlas.assetVersionId||
+        !fresh.features.some(f=>f.id===target.id&&f.atlasId===atlas.id&&!f.archived&&f.revision===target.revision)){
+        publish(fresh);setFailure('参照对象或固定底图已变化，草稿保留在窗口中。');return false
+      }
+      return true
+    }catch(error){if(alive.current&&latestScope.current===scope)setFailure(mapFailure(error));return false}
+    finally{checkLock.current=false;if(alive.current)setVerifying(false)}
+  }
   function add(point:Vertex){
     if(draft?.kind!=='feature'||locked)return
     const existing=draft.fields.vertices
     if(vertex<0&&existing.length>=512)return
     const vertices=vertex<0?[...existing,point]:existing.map((item,i)=>i===vertex?point:item)
-    setDraft({...draft,fields:{...draft.fields,vertices}})
+    updateGeometry(vertices,vertex)
   }
 
-  return <section className="map-workspace atlas-workspace" aria-label="高级地理编辑器" onKeyDown={event=>event.stopPropagation()}>
+  return <section className="map-workspace atlas-workspace" aria-label="高级地理编辑器" onKeyDown={event=>{
+    event.stopPropagation()
+    const el=event.target as HTMLElement
+    if(draft?.kind!=='feature'||event.nativeEvent.isComposing||event.repeat||(!event.ctrlKey&&!event.metaKey)||
+       el.closest('input,textarea,select,[contenteditable=true]'))return
+    const key=event.key.toLowerCase()
+    if(key==='z'||key==='y'){event.preventDefault();historyStep(key==='y'||event.shiftKey)}
+  }}>
     <header className="map-top">
       <h1><Icon name="world" size={18}/>地理编辑器</h1>
       {data&&<select aria-label="当前图册" value={atlas?.id??''} disabled={!!draft||busy}
@@ -174,9 +224,9 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
             </div>
             <MapCanvas label={atlas.name+' 图面'} markers={rendered} colors={colors} selected={featureId} focusAt={focus}
               pending={overlay?{geometryKind:geometry(overlay.featureType),vertices:overlay.vertices}:undefined}
-              anchors={draft?.kind==='feature'&&draft.fields.vertices[vertex]?[draft.fields.vertices[vertex]]:[]}
+              anchors={draft?.kind==='feature'?[draft.fields.vertices[vertex],guide].filter((v):v is Vertex=>!!v):[]}
               image={image.image} unavailable={image.error} retryImage={image.retry}
-              onPoint={draft?.kind==='feature'&&!locked?add:undefined}/>
+              onPoint={draft?.kind==='feature'&&!locked&&!coordinatesPending?add:undefined}/>
             {focus&&image.image&&<output className="atlas-position" aria-live="polite">
               {focus.label} · X {focus.point[0].toFixed(6)} · Y {focus.point[1].toFixed(6)}
             </output>}
@@ -189,8 +239,14 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
           </div>
           <aside className="map-side" aria-label="地理对象和分析">
             {draft?.kind==='feature'?<FeatureEditor data={data} fields={draft.fields} vertex={vertex} onVertex={setVertex}
-              disabled={locked} saving={busy} onChange={fields=>setDraft({...draft,fields})} onCancel={cancel}
-              onSave={()=>void commit({kind:'saveFeature',atlasId:atlas.id,featureId:draft.id,fields:draft.fields})}/>:
+              disabled={locked} saving={busy||verifying} onGeometry={updateGeometry} coordinatesPending={coordinatesPending} previewPending={!!guide} onPending={setCoordinatesPending} onChange={fields=>setDraft({...draft,fields})} onCancel={cancel}
+              onSave={()=>void commit({kind:'saveFeature',atlasId:atlas.id,featureId:draft.id,fields:draft.fields})}>
+              <div className="atlas-geometry-history" role="group" aria-label="草稿几何历史">
+                <button type="button" disabled={locked||coordinatesPending||!history.past.length} onClick={()=>historyStep(false)}>撤销顶点修改</button>
+                <button type="button" disabled={locked||coordinatesPending||!history.future.length} onClick={()=>historyStep(true)}>重做顶点修改</button></div>
+              <PrecisionGeometry fields={draft.fields} vertex={vertex} targets={features.filter(f=>f.id!==draft.id&&!f.archived)}
+                size={image.image} imageVersion={atlas.assetVersionId} disabled={locked||coordinatesPending}
+                update={updateGeometry} guide={setGuide} verify={verifyTarget}/></FeatureEditor>:
             draft?.kind==='generate'?<GeneratePanel data={data} atlasId={atlas.id} disabled={locked} saving={busy}
               onCandidates={setCandidates} onCancel={cancel}
               onConfirm={(recipe,token)=>void commit({kind:'confirmGeneration',atlasId:atlas.id,recipe,token})}/>:

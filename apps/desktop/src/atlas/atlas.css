@@ -30,3 +30,10 @@
 .atlas-locate{display:flex;align-items:end;gap:6px;padding:8px 0}
 .atlas-locate label{display:grid;gap:3px;min-width:0;flex:1;font-size:.82rem}
 .atlas-locate select{width:100%}
+.atlas-geometry-history { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 6px }
+.atlas-precision { margin-block: 8px; border-block: 1px solid var(--rule); padding-block: 7px; overflow-wrap: anywhere }
+.atlas-precision summary { cursor: pointer }
+.atlas-precision fieldset { border: 0; padding: 5px 0; margin: 0; min-width: 0 }
+.atlas-precision fieldset label { display: grid; gap: 3px }
+.atlas-precision select { max-width: 100%; min-width: 0 }
+.atlas-precision code { font-size: 11px }
