@@ -14,6 +14,7 @@ mod recovery;
 pub(crate) use recovery::{RecoveryList, list_candidates, select_candidate};
 mod media;
 mod playback;
+pub(crate) mod restore;
 mod retrieval;
 pub(crate) use playback::{Preview as PlaybackPreview, Request as PlaybackRequest};
 pub(crate) use retrieval::Receipt as AttachmentReceipt;

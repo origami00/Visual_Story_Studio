@@ -109,18 +109,10 @@ impl Selected {
     }
 
     pub(super) fn copy_to(&self, root: &FolderGuard, physical: &Physical) -> Result<(), String> {
-        root.verify()?;
-        let asset_dir = root.path().join("assets");
-        match fs::create_dir(&asset_dir) {
-            Ok(()) => {}
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-            Err(_) => return Err(UNAVAILABLE.into()),
-        }
-        let assets = FolderGuard::open(&asset_dir)?;
+        let (parent, path) = asset_destination(root, physical)?;
         let data = FolderGuard::open(&root.path().join("data"))?;
-        assets.require_creation_access()?;
+        parent.require_creation_access()?;
         data.require_creation_access()?;
-        let path = root.path().join(&physical.relative);
         match fs::symlink_metadata(&path) {
             Ok(_) => return verify(root, physical),
             Err(error) if error.kind() == ErrorKind::NotFound => {}
@@ -140,7 +132,7 @@ impl Selected {
             let (size, hash, _) = stream(self.reader()?, Some(&mut file), 0)?;
             require_match(physical, size, &hash)?;
             file.sync_all().map_err(|_| UNAVAILABLE)?;
-            assets.verify()?;
+            parent.verify()?;
             data.verify()?;
             self.parent.verify()?;
             Ok::<_, String>(())
@@ -168,6 +160,58 @@ impl Selected {
         drop(file);
         Ok(())
     }
+
+    pub(super) fn restore_to(
+        &self,
+        root: &FolderGuard,
+        physical: &Physical,
+    ) -> Result<AssetPin, String> {
+        use super::restore::{SOURCE_MISMATCH, TARGET_OCCUPIED};
+        if self.recovered || Some(self.size) != u64::try_from(physical.size).ok() {
+            return Err(SOURCE_MISMATCH.into());
+        }
+        let (size, hash, _) = stream(self.reader()?, None, 0)?;
+        require_match(physical, size, &hash).map_err(|_| SOURCE_MISMATCH)?;
+        match verify_pinned(root, physical) {
+            Ok(pin) => return Ok(pin),
+            Err(reason) if reason == CHANGED => return Err(TARGET_OCCUPIED.into()),
+            Err(reason) if reason == super::MISSING => {}
+            Err(reason) => return Err(reason),
+        }
+        self.copy_to(root, physical).map_err(|reason| {
+            if reason == CHANGED {
+                TARGET_OCCUPIED.into()
+            } else {
+                reason
+            }
+        })?;
+        verify_pinned(root, physical)
+    }
+}
+
+fn asset_destination(
+    root: &FolderGuard,
+    physical: &Physical,
+) -> Result<(FolderGuard, PathBuf), String> {
+    use vss_migration_runner::windows_host::asset_path_components;
+    let components = asset_path_components(&physical.relative).map_err(|_| UNAVAILABLE)?;
+    let (file, ancestors) = components.split_last().ok_or(UNAVAILABLE)?;
+    let mut parent = FolderGuard::open(root.path())?;
+    root.verify()?;
+    for part in std::iter::once(&"assets").chain(ancestors) {
+        let path = parent.path().join(part);
+        if fs::symlink_metadata(&path).is_err_and(|error| error.kind() == ErrorKind::NotFound) {
+            parent.require_creation_access()?;
+            match fs::create_dir(&path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                Err(_) => return Err(UNAVAILABLE.into()),
+            }
+        }
+        parent = FolderGuard::open(&path)?;
+    }
+    let path = parent.path().join(file);
+    Ok((parent, path))
 }
 
 fn require_match(physical: &Physical, size: u64, hash: &str) -> Result<(), String> {
@@ -424,5 +468,41 @@ mod tests {
         fs::hard_link(&file, &alias).unwrap();
         assert!(Selected::open(alias).is_err());
         assert_eq!(fs::read(file).unwrap(), b"isolated");
+    }
+
+    #[test]
+    fn exact_restore_recreates_nested_legacy_path_without_replacing_a_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("合成项目");
+        fs::create_dir_all(root.join("data")).unwrap();
+        let original = temp.path().join("原件.bin");
+        let wrong = temp.path().join("同大小异内容.bin");
+        fs::write(&original, b"original").unwrap();
+        fs::write(&wrong, b"modified").unwrap();
+        let selected = Selected::open(original).unwrap();
+        let other = Selected::open(wrong).unwrap();
+        let physical = Physical {
+            id: ids::new_id().unwrap(),
+            relative: "assets/legacy/海岸.bin".into(),
+            kind: "attachment".into(),
+            mime: "application/octet-stream".into(),
+            size: 8,
+            sha256: format!("{:x}", Sha256::digest(b"original")),
+        };
+        let destination = root.join(&physical.relative);
+        let root = FolderGuard::open(&root).unwrap();
+        assert_eq!(
+            other.restore_to(&root, &physical).err().unwrap(),
+            super::super::restore::SOURCE_MISMATCH,
+        );
+        assert!(!root.path().join("assets").exists());
+        drop(selected.restore_to(&root, &physical).unwrap());
+        assert_eq!(fs::read(&destination).unwrap(), b"original");
+        fs::write(&destination, b"occupied").unwrap();
+        assert_eq!(
+            selected.restore_to(&root, &physical).err().unwrap(),
+            super::super::restore::TARGET_OCCUPIED,
+        );
+        assert_eq!(fs::read(&destination).unwrap(), b"occupied");
     }
 }

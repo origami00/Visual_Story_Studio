@@ -16,11 +16,12 @@ interface Props {
   selectVersion:(id:string)=>void
   edit:(draft:AssetEdit)=>void
   addVersion:()=>void
+  restoreVersion:(versionId:string)=>void
   copyAttachment:()=>void
   workId:string
   ready:boolean
 }
-export function AssetInspector({projectId,library,asset,version,selectVersion,edit,addVersion,copyAttachment,workId,ready}:Props) {
+export function AssetInspector({projectId,library,asset,version,selectVersion,edit,addVersion,restoreVersion,copyAttachment,workId,ready}:Props) {
   const [tab,setTab] = useState<'source'|'references'>('source')
   const versions = library.versions.filter(v=>v.assetId===asset.id).sort((a,b)=>b.version-a.version)
   const references = library.references.filter(r=>r.assetId===asset.id)
@@ -54,7 +55,7 @@ export function AssetInspector({projectId,library,asset,version,selectVersion,ed
     {tab==='source' ? <section className="asset-section" aria-label="来源与版本">
       {versions.length>0 && <label className="asset-version-select">查看版本<select aria-label="查看资产版本" value={version?.id ?? ''} disabled={!ready}
         onChange={e=>selectVersion(e.target.value)}>{versions.map(v=><option key={v.id} value={v.id}>v{v.version}
-          {v.current?' · 当前':''} · {v.sourceName}</option>)}</select></label>}
+          {v.current?' · 当前':''} · {v.sourceName}{v.availability==='available'?'':' · '+statusNames[v.availability]}</option>)}</select></label>}
       <dl className="asset-meta"><div><dt>源文件名</dt><dd>{source}</dd></div>
         <div><dt>文件类型</dt><dd>{mime}</dd></div><div><dt>大小</dt><dd>{sizeLabel(version?.fileSize ?? asset.fileSize)}</dd></div>
         {version?.width && version.height ? <div><dt>尺寸</dt><dd>{version.width} × {version.height} 像素</dd></div>:null}
@@ -62,6 +63,8 @@ export function AssetInspector({projectId,library,asset,version,selectVersion,ed
         <div><dt>文件状态</dt><dd className="asset-status" data-warning={status!=='available'}>{statusNames[status]}</dd></div>
         <div><dt>SHA-256</dt><dd><code>{version?.sha256 ?? asset.sha256}</code></dd></div></dl>
       <div className="asset-actions">
+        {version?.availability==='missing' && <button type="button" className="ev-text-action" disabled={!ready}
+          onClick={()=>restoreVersion(version.id)}><Icon name="refresh" size={14}/>选择原件恢复</button>}
         {asset.assetType==='attachment' && version && <button type="button" className="ev-text-action"
           disabled={!ready || !available} onClick={copyAttachment}><Icon name="download" size={14}/>另存附件副本</button>}
         <button type="button" className="ev-text-action" disabled={!ready} onClick={()=>edit({kind:'verifyAsset',id:asset.id,versionId:version?.id ?? null})}>

@@ -74,6 +74,11 @@ export interface AssetImportRequest extends CommandContext {
   token: string
   assetId?: string | null
 }
+export interface AssetRestoreRequest extends CommandContext {
+  token: string
+  assetId: string
+  versionId: string
+}
 export interface ImportedAssets extends AssetLibrary {
   selectedAssetId: string
   selectedVersionId: string
@@ -99,6 +104,8 @@ export const releaseAssetFile = (token: string) =>
   invoke<void>('release_asset_file', {token})
 export const importAsset = (request: AssetImportRequest) =>
   invoke<ImportedAssets>('import_asset', {request})
+export const restoreAssetFile = (request: AssetRestoreRequest) =>
+  invoke<ImportedAssets>('restore_asset_file', {request})
 export const mutateAssetLibrary = (request: AssetMutation) =>
   invoke<AssetLibrary>('mutate_asset_library', {request})
 

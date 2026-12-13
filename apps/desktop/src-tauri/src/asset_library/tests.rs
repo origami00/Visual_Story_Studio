@@ -80,6 +80,91 @@ fn files(
 }
 
 #[test]
+fn restores_a_missing_version_once_and_checks_scope_before_touching_files() {
+    let mut db = fixture();
+    let original = b"original registered asset";
+    let stored = RefCell::new(BTreeMap::new());
+    let imported = import(
+        &mut db,
+        ACTOR,
+        &importing(0, None),
+        &input(original),
+        |file, create| files(&stored, file, create, original),
+    )
+    .unwrap();
+    let asset = imported.selected_asset_id.unwrap();
+    let version = imported.selected_version_id.unwrap();
+    stored.borrow_mut().clear();
+    let verify = editing(
+        1,
+        json!({"kind":"verifyAsset","id":asset,"versionId":version}),
+    );
+    let missing = mutate(&mut db, ACTOR, &verify, |physical| {
+        files(&stored, physical, false, b"")
+    })
+    .unwrap();
+    assert_eq!(missing.versions[0]["availability"], "missing");
+    let command = ids::new_id().unwrap();
+    let mut payload = json!({
+        "projectId":PROJECT,"documentId":DOCUMENT,"expectedRevision":2,"commandId":command,
+        "assetId":asset,"versionId":version,"token":ids::new_id().unwrap()
+    });
+    fn restore_request(payload: &Value) -> restore::Request {
+        serde_json::from_value(payload.clone()).unwrap()
+    }
+    let request = restore_request(&payload);
+    payload["projectId"] = json!(FOREIGN);
+    assert_eq!(
+        restore::restore(&mut db, ACTOR, &restore_request(&payload), |_| panic!())
+            .err()
+            .unwrap(),
+        SCOPE
+    );
+    payload["projectId"] = json!(PROJECT);
+    payload["expectedRevision"] = json!(1);
+    assert_eq!(
+        restore::restore(&mut db, ACTOR, &restore_request(&payload), |_| panic!())
+            .err()
+            .unwrap(),
+        "REVISION_CONFLICT"
+    );
+
+    db.execute_batch("CREATE TEMP TRIGGER reject_restore BEFORE INSERT ON command_receipts
+        WHEN NEW.command_type='asset.restore_file' BEGIN SELECT RAISE(ABORT,'simulated write failure'); END;").unwrap();
+    let restore_bytes = |file: &Physical| files(&stored, file, true, original);
+    assert!(restore::restore(&mut db, ACTOR, &request, restore_bytes).is_err());
+    let interrupted = read(&db, PROJECT).unwrap();
+    assert_eq!(interrupted.revision, 2);
+    assert_eq!(interrupted.versions, missing.versions);
+    assert_eq!(stored.borrow().len(), 1);
+
+    db.execute_batch("DROP TRIGGER reject_restore;").unwrap();
+    let completed = restore::restore(&mut db, ACTOR, &request, restore_bytes).unwrap();
+    assert_eq!(completed.revision, 3);
+    assert_eq!(completed.versions, imported.versions);
+    assert_eq!(
+        restore::restore(&mut db, ACTOR, &request, |_| panic!())
+            .unwrap()
+            .revision,
+        3
+    );
+    payload["commandId"] = json!(ids::new_id().unwrap());
+    payload["expectedRevision"] = json!(3);
+    assert_eq!(
+        restore::restore(&mut db, ACTOR, &restore_request(&payload), |_| panic!())
+            .err()
+            .unwrap(),
+        "ASSET_RESTORE_NOT_MISSING"
+    );
+    let operations: i64 = db.query_row(
+        "SELECT count(*) FROM edit_operations WHERE target_type='asset_version' AND target_id=?1 AND operation_type='asset.restore_file'",
+        [version],
+        |row| row.get(0)
+    ).unwrap();
+    assert_eq!(operations, 1);
+}
+
+#[test]
 fn same_names_distinct_bytes_and_repeated_content_reuse_immutable_files() {
     let mut db = fixture();
     let stored = RefCell::new(BTreeMap::new());

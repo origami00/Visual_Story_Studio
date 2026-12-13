@@ -89,7 +89,7 @@ pub(crate) async fn pick_asset_file(
         .run(move |state| state.active(&id).map(|_| ()))
         .await?;
     let Some(source) = tauri::async_runtime::spawn_blocking(move || {
-        picker::choose_file(hwnd, "选择要导入的素材")?
+        picker::choose_file(hwnd, "选择素材文件")?
             .map(Selected::open)
             .transpose()
     })
@@ -164,6 +164,24 @@ pub(crate) async fn mutate_asset_library(
             state
                 .active(&request.project_id)?
                 .mutate_asset_library(&request)
+        })
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn restore_asset_file(
+    window: Window,
+    store: State<'_, Desktop>,
+    selections: State<'_, AssetSelections>,
+    request: crate::asset_library::restore::Request,
+) -> Result<Graph, String> {
+    owner(&window)?;
+    let selections = selections.inner().clone();
+    store
+        .run(move |state| {
+            let project = state.active(&request.project_id)?;
+            let source = selections.get(&request.token, &request.project_id)?;
+            project.restore_asset_file(&request, &source)
         })
         .await
 }
