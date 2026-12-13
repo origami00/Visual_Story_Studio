@@ -98,7 +98,7 @@ function Workspace({projectId,documentId,onDirtyChange,onClose,onOpenEvent,onOpe
     if (action.kind === 'putEventTime') locate(action.eventTime.timelineId,snapshot)
     if (action.kind === 'putTimeRelation' && action.relation.timelineId) locate(action.relation.timelineId,snapshot)
     if (action.kind === 'putTransfer') locate(action.transfer.sourceTimelineId,snapshot)
-    setStatus(action.kind.startsWith('remove') ? '已移除' : '已保存到项目')
+    setStatus(action.kind==='archiveCalendar'?'历法已归档':action.kind.startsWith('remove') ? '已移除' : '已保存到项目')
   }
   return <section className="ev-shell tl-shell" aria-label="多世界与时间线">
     <header className="ev-top"><span className="tl-symbol"><Icon name="clockLine" size={20}/></span>
@@ -132,7 +132,7 @@ function Workspace({projectId,documentId,onDirtyChange,onClose,onOpenEvent,onOpe
       <section className="tl-content" aria-label={views[view]}><div className="ev-heading">
         <h3>{views[view]}</h3>{view!=='proof'&&<button type="button" disabled={!canCreate()} className="ev-text-action" onClick={create}>
           <Icon name="plus" size={14}/>{actionNames[view]}</button>}</div><p className="tl-hint">{hints[view]}</p>
-        {view === 'proof' && <TemporalProofView projectId={projectId} documentId={documentId} revision={graph.revision} refresh={attempt} lineId={line?.id??''}
+        {view === 'proof' && <TemporalProofView projectId={projectId} documentId={documentId} revision={graph.revision} refresh={attempt} lineId={line?.id??''} worldId={world?.id??''}
           onOpenEvent={onOpenEvent} onOpenNode={onOpenNode} onEdit={edit}/>}
         {view === 'network' && <WorldNetwork graph={graph} selected={line?.id} locate={locate} edit={edit}/>}
         {view === 'facts' && <TimelineFacts graph={graph} line={line} edit={edit}/>}

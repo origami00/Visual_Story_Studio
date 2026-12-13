@@ -1,4 +1,5 @@
 import { Icon } from '../Icons'
+import {CalendarDefinitionFields} from './CalendarDefinitionFields'
 import { calendarName, coordinates, descendants, worldName } from './model'
 import { loopTypes, models, precisions, relationTypes, type EventTime, type TimelineEdit, type TimelineGraph } from './types'
 
@@ -30,6 +31,8 @@ export function TimelineFields({draft, set, graph, existing}: {
     .map(t => ({id:t.id,label:[t.localTimeLabel || precisions[t.precision],coordinates(t),calendarName(graph,t.calendarId)].filter(Boolean).join(' · ')}))
 
   switch (draft.kind) {
+    case 'putCalendar': return <CalendarDefinitionFields calendar={draft.calendar} worlds={graph.worlds}
+      used={graph.eventTimes.some(t=>t.calendarId===draft.calendar.id)} set={calendar=>set({kind:'putCalendar',calendar})}/>
     case 'putTemporalRule': {
       const r=draft.rule,patch=(v:Partial<typeof r>)=>set({...draft,rule:{...r,...v}})
       return <>
@@ -69,7 +72,7 @@ export function TimelineFields({draft, set, graph, existing}: {
       const t = draft.eventTime
       const patch = (v:Partial<EventTime>) => set({...draft,eventTime:{...t,...v}})
       const owner = graph.timelines.find(line => line.id === t.timelineId)?.worldId
-      const calendars = (graph.calendars ?? []).filter(c => !c.worldId || c.worldId === owner).map(c => ({id:c.id,label:c.name}))
+      const calendars = (graph.calendars ?? []).filter(c => (!c.worldId || c.worldId === owner)&&(c.id===t.calendarId||!c.status||c.status==='active')).map(c => ({id:c.id,label:c.name+(c.status==='archived'?'（归档）':'')}))
       return <>
         <Pick label="发生事件" disabled={existing} value={t.eventId} options={events} change={eventId => patch({eventId})}/>
         <Pick label="所在时间线" disabled={existing} value={t.timelineId} options={tracks} change={timelineId => patch({timelineId,calendarId:null})}/>

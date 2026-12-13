@@ -1,15 +1,16 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {calendarName,coordinates} from './model'
 import {diagnose,readProof,type TemporalProof} from './proof'
-import {loopTypes,precisions,relationTypes,type TimelineEdit} from './types'
+import {calendarText} from './CalendarDefinitionFields'
+import {completeCalendar,loopTypes,precisions,relationTypes,type TimelineEdit} from './types'
 
 interface Props {
-  projectId:string;documentId:string;lineId:string;revision:number;refresh:number
+  projectId:string;documentId:string;lineId:string;worldId:string;revision:number;refresh:number
   onOpenEvent?:(id:string)=>void;onOpenNode?:(workId:string,nodeId:string)=>void
   onEdit:(edit:TimelineEdit)=>void
 }
-type Target={kind:'event'|'relation'|'loop'|'time'|'rule';id:string}|{kind:'node';id:string;workId:string;eventId:string;nodeId:string}
-const panels={actual:'实际时序',narrative:'作品呈现',causal:'事件因果',loops:'穿越与闭环',checks:'矛盾核查',rules:'时空规则'} as const
+type Target={kind:'event'|'relation'|'loop'|'time'|'rule'|'calendar'|'copyCalendar';id:string}|{kind:'node';id:string;workId:string;eventId:string;nodeId:string}
+const panels={actual:'实际时序',narrative:'作品呈现',causal:'事件因果',loops:'穿越与闭环',checks:'矛盾核查',rules:'时空规则',calendars:'历法定义'} as const
 type Panel=keyof typeof panels
 const knownStatus:Record<string,string>={active:'生效',draft:'草稿',archived:'归档',unresolved:'待确定',consistent:'自洽',inconsistent:'不一致',known:'已知',unknown:'未知'}
 function label(s:string){return knownStatus[s]??s}
@@ -39,6 +40,12 @@ export function TemporalProofView(props:Props){
       if(target.kind==='event'&&fresh.graph.events.some(e=>e.id===target.id&&!e.archived))props.onOpenEvent?.(target.id)
       else if(target.kind==='node'&&fresh.presentations.some(p=>p.id===target.id&&p.nodeId===target.nodeId&&p.workId===target.workId&&p.eventId===target.eventId))
         props.onOpenNode?.(target.workId,target.nodeId)
+      else if(target.kind==='calendar'||target.kind==='copyCalendar'){
+        const c=fresh.graph.calendars?.find(r=>r.id===target.id&&r.schemaVersion===1)
+        if(!c||!completeCalendar(c))throw Error('历法版本已变化或不可编辑。')
+        props.onEdit({kind:'putCalendar',calendar:target.kind==='calendar'?c:{...c,id:crypto.randomUUID(),name:'',status:'draft'}})
+        return
+      }
       else if(target.kind==='rule'){const row=fresh.graph.rules?.find(r=>r.id===target.id&&r.schemaVersion===1);if(row){props.onEdit({kind:'putTemporalRule',rule:row});return}throw Error('规则版本已变化或不可编辑。')}
       else if(target.kind==='relation'){const row=fresh.graph.timeRelations.find(r=>r.id===target.id);if(row){props.onEdit({kind:'putTimeRelation',relation:row});return}throw Error('时间关系已变化。')}
       else if(target.kind==='loop'){const row=fresh.graph.loops.find(r=>r.id===target.id);if(row){props.onEdit({kind:'putLoop',loop:row});return}throw Error('闭环已变化。')}
@@ -50,11 +57,11 @@ export function TemporalProofView(props:Props){
   return <div className="tl-proof" aria-label="时序证据">
     {error&&<p role="alert">{error} <button type="button" onClick={()=>retry(x=>x+1)}>重读证据</button></p>}
     {!data&&!error&&<p role="status">正在读取同一项目快照…</p>}
-    {data&&<Evidence data={data} lineId={lineId} follow={follow} pending={pending}
+    {data&&<Evidence data={data} lineId={lineId} worldId={props.worldId} follow={follow} pending={pending}
       cancelNavigation={cancelNavigation} onEdit={props.onEdit} eventsEnabled={!!props.onOpenEvent} nodesEnabled={!!props.onOpenNode}/>}
   </div>
 }
-function Evidence({data,lineId,follow,pending,eventsEnabled,nodesEnabled,onEdit,cancelNavigation}:{cancelNavigation:()=>void;onEdit:Props['onEdit'];data:TemporalProof;lineId:string;follow:(t:Target)=>void;
+function Evidence({data,lineId,worldId,follow,pending,eventsEnabled,nodesEnabled,onEdit,cancelNavigation}:{cancelNavigation:()=>void;onEdit:Props['onEdit'];data:TemporalProof;lineId:string;worldId:string;follow:(t:Target)=>void;
   pending:boolean;eventsEnabled:boolean;nodesEnabled:boolean}){
   const graph=data.graph
   const [panel,setPanel]=useState<Panel>('actual'),[selected,select]=useState(''),[workId,chooseWork]=useState(data.workId)
@@ -79,7 +86,7 @@ function Evidence({data,lineId,follow,pending,eventsEnabled,nodesEnabled,onEdit,
   }
   const findings=useMemo(()=>diagnose(graph,lineId,selected||undefined),[graph,lineId,selected])
   const works=data.presentations.filter(p=>p.workId===workId&&match(p.eventId))
-  const rules=(graph.rules??[]).filter(r=>r.scope==='project'||r.lineId===lineId||r.worldId&&r.worldId===line?.worldId)
+  const rules=(graph.rules??[]).filter(r=>r.scope==='project'||r.lineId===lineId||r.worldId&&r.worldId===worldId)
   const sourceIds=(label:string,ids:string[])=><details><summary>{label}</summary>{ids.map((id,i)=><code key={i}>{id}</code>)}</details>
   return <>
     <div className="tl-proof-toolbar"><label>跟踪事件<select value={selected} onChange={e=>{cancelNavigation();select(e.target.value);setLimit(50)}}>
@@ -123,7 +130,17 @@ function Evidence({data,lineId,follow,pending,eventsEnabled,nodesEnabled,onEdit,
         {f.relations.map(id=><button key={id} type="button" disabled={pending} onClick={()=>follow({kind:'relation',id})}>核对标注 {id.slice(-6)}</button>)}
         {f.positions.map(id=><button key={id} type="button" disabled={pending} onClick={()=>follow({kind:'time',id})}>核对时位 {id.slice(-6)}</button>)}
         {sourceIds('证据 ID',[...f.relations,...f.positions])}</article>,'当前范围没有发现可证的顺序矛盾。')}</>}
-    {panel==='rules'&&<><h4>适用于{line?route(lineId):'项目'}的规则</h4><button type="button" onClick={()=>onEdit({kind:'putTemporalRule',rule:{id:crypto.randomUUID(),scope:line?'timeline':'project',lineId:line?.id??null,
+    {panel==='calendars'&&<><h4>{worlds.get(worldId)??'项目'}的历法定义</h4>
+      <button type="button" onClick={()=>onEdit({kind:'putCalendar',calendar:{id:crypto.randomUUID(),name:'',worldId:worldId||null,status:'active',
+        schemaVersion:1,epoch:'{}',units:'{}',conversion:'{}'}})}>添加历法</button>
+      {page((graph.calendars??[]).filter(c=>!c.worldId||c.worldId===worldId),c=><article key={c.id}><strong>{c.name}</strong>
+        <p>{c.worldId?worlds.get(c.worldId):'项目通用'} · {label(c.status??'active')}</p>
+        {completeCalendar(c)&&<><dl>{([['纪元',c.epoch,'未定义纪元'],['单位',c.units,'未定义单位'],['换算',c.conversion,'未提供换算规则']] as const).map(([term,raw,empty])=>
+          <div key={term}><dt>{term}</dt><dd><pre>{calendarText(raw,empty)}</pre></dd></div>)}</dl>
+          {c.schemaVersion===1?<><button type="button" disabled={pending} onClick={()=>follow({kind:'calendar',id:c.id})}>编辑历法 {c.name}</button>
+            <button type="button" disabled={pending} onClick={()=>follow({kind:'copyCalendar',id:c.id})}>复制为新历法</button></>:<small>扩展版本 {c.schemaVersion} · 只读</small>}</>}
+        {sourceIds('历法 ID',[c.id])}</article>,'此范围还没有历法。')}</>}
+    {panel==='rules'&&<><h4>{line?route(lineId):'项目'}登记的规则</h4><button type="button" onClick={()=>onEdit({kind:'putTemporalRule',rule:{id:crypto.randomUUID(),scope:line?'timeline':'project',lineId:line?.id??null,
       worldId:null,status:'draft',name:'',priority:0,schemaVersion:1,description:'',conditions:'{}',consequences:'{}'}})}>添加时空规则</button>{page(rules,r=><article key={r.id}><strong>{r.name}</strong><p>{r.scope==='project'?'项目':r.scope==='world'?'世界':'时间线'} · {label(r.status)} · 优先级 {r.priority}</p>
       {r.description&&<p>{r.description}</p>}{(r.conditions!=='{}'||r.consequences!=='{}')&&<details><summary>已登记条件与结果</summary><p>条件</p><pre>{r.conditions}</pre><p>结果</p><pre>{r.consequences}</pre></details>}
       {r.schemaVersion===1?<button type="button" disabled={pending} onClick={()=>follow({kind:'rule',id:r.id})}>编辑规则 {r.name}</button>:<small>扩展版本 {r.schemaVersion} · 只读</small>}{sourceIds('规则 ID',[r.id])}</article>,'该范围还没有登记时空规则。')}</>}

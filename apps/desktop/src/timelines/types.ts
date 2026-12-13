@@ -61,6 +61,14 @@ export interface CausalLoop {
   description: string
   events: {eventId: string; role: string}[]
 }
+export interface CalendarDefinition {
+  id:string;name:string;worldId:string|null;schemaVersion:number;status:'draft'|'active'|'archived'
+  epoch:string;units:string;conversion:string
+}
+export type CalendarRecord=Pick<CalendarDefinition,'id'|'name'|'worldId'>&Partial<CalendarDefinition>
+export function completeCalendar(c:CalendarRecord):c is CalendarDefinition {
+  return typeof c.epoch==='string'&&typeof c.units==='string'&&typeof c.conversion==='string'&&c.schemaVersion!==undefined&&c.status!==undefined
+}
 export interface TemporalRule {
   id:string;scope:'project'|'world'|'timeline';worldId:string|null;lineId:string|null;name:string
   description:string;status:'draft'|'active'|'unresolved'|'archived';priority:number;schemaVersion:number
@@ -70,7 +78,7 @@ export interface TimelineGraph {
   revision: number
   worlds: {id: string; name: string}[]
   events: {id: string; title: string;archived?:boolean}[]
-  calendars?: {id: string; name: string; worldId: string | null}[]
+  calendars?: CalendarRecord[]
   timelines: Timeline[]
   eventTimes: EventTime[]
   timeRelations: TimeRelation[]
@@ -85,8 +93,9 @@ export type TimelineEdit =
   | {kind: 'putTransfer'; transfer: TimelineTransfer}
   | {kind: 'putLoop'; loop: CausalLoop}
   | {kind:'putTemporalRule';rule:TemporalRule}
+  | {kind:'putCalendar';calendar:CalendarDefinition}
 
-export type TimelineAction = TimelineEdit | {kind: 'removeTimeline' | 'removeEventTime' | 'removeTimeRelation' | 'removeTransfer' | 'removeLoop' | 'removeTemporalRule'; id: string}
+export type TimelineAction = TimelineEdit | {kind: 'removeTimeline' | 'removeEventTime' | 'removeTimeRelation' | 'removeTransfer' | 'removeLoop' | 'removeTemporalRule' | 'archiveCalendar'; id: string}
 export interface TimelineRequest {
   projectId: string
   documentId: string
