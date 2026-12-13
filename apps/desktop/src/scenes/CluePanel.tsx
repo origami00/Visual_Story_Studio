@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect,useMemo, useRef, useState } from 'react'
 import { Icon } from '../Icons'
 import { clueCommand, validClueText, type ClueRequest } from './clues'
 import type { ClueChange, SceneBoardData, SceneNode } from './types'
 import './clues.css'
 
 interface Props {
+  initialClueId?:string
   board: SceneBoardData
   scenes: readonly SceneNode[]
   node: SceneNode
@@ -15,8 +16,10 @@ interface Props {
   disabled: boolean
 }
 
-export function CluePanel({ board, scenes, node, text, onTextChange, onSelect, onSubmit, disabled }: Props) {
-  const [all, setAll] = useState(false)
+export function CluePanel({ board, scenes, node, text, onTextChange, onSelect, onSubmit, disabled,initialClueId }: Props) {
+  const [all, setAll] = useState(!!initialClueId)
+  const root=useRef<HTMLElement>(null)
+  useEffect(()=>{if(!initialClueId)return;const row=root.current?.querySelector<HTMLElement>('[data-clue-id="'+CSS.escape(initialClueId)+'"]');row?.scrollIntoView({block:'center'});row?.focus({preventScroll:true})},[initialClueId,board.snapshot])
   const [choice, setChoice] = useState<{ snapshot: string, clueId: string, targetId: string }>()
   const composing = useRef(false)
   const labels = useMemo(() => new Map(scenes.map((scene, index) =>
@@ -42,7 +45,7 @@ export function CluePanel({ board, scenes, node, text, onTextChange, onSelect, o
       title={label} aria-label={`${action} · ${label}`}>{label}</button>
   }
 
-  return <section className="sc-clues" aria-label="线索与伏笔">
+  return <section ref={root} className="sc-clues" aria-label="线索与伏笔">
     <div className="sc-clue-compose">
       <div className="sc-clue-source">
         <Icon name="pin" size={14} /> 记录在
@@ -80,7 +83,7 @@ export function CluePanel({ board, scenes, node, text, onTextChange, onSelect, o
     </p> : <ul className="sc-clue-list">
       {rows.map(clue => {
         const picking = selection?.clueId === clue.id
-        return <li key={clue.id}>
+        return <li key={clue.id} tabIndex={-1} data-clue-id={clue.id} data-located={clue.id===initialClueId}>
           <div className="sc-clue-copy">
             <span data-open={clue.targetId === null}>{clue.targetId === null ? '未回收' : '已回收'}</span>
             <p>{clue.text}</p>

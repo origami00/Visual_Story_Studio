@@ -473,3 +473,13 @@ pub(crate) fn test_dispatch(
     tx.commit().map_err(sql)?;
     Ok(json!(result))
 }
+
+/// Content-independent, validated D02 facts in a caller-owned read transaction.
+pub(crate) fn diagnostic_view(
+    db: &Connection,
+    project: &str,
+    document: &str,
+    work: &str,
+) -> Result<Value, String> {
+    store::diagnostic_view(db, project, document, work)
+}

@@ -282,3 +282,8 @@ pub(crate) fn mutate(
     )?;
     Ok(updated)
 }
+
+/// Caller owns a consistent read transaction; do not open a nested transaction.
+pub(crate) fn diagnostic_view(db: &Connection, project: &str) -> Result<Graph, String> {
+    store::load(db, project)
+}
