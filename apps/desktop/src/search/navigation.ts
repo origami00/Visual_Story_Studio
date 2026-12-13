@@ -4,6 +4,8 @@ export type SearchKind = 'mapMarker'|'assetVersion'|'boardCard'|'work'|'document
 export interface NavigationContext {
   mapId?:string|null;layerId?:string|null;boardId?:string|null;assetId?:string|null;assetVersionId?:string|null
   workId?:string|null; documentId?:string|null; chapterId?:string|null; nodeId?:string|null
+  /** Key scoped to the freshly verified screenplay revision. */
+  screenplayKey?:string|null
   variantId?:string|null; blockId?:string|null; worldId?:string|null
   documentRevision?:number|null; blockRevision?:number|null;usageId?:string|null;usageRevision?:number|null
 }
@@ -32,3 +34,11 @@ export interface SearchReference {
  * a paragraph or chapter from a matching title.
  */
 export type SearchNavigator = (target:SearchNavigationTarget,confirm?:()=>Promise<SearchNavigationTarget>)=>void|Promise<void>
+
+// The projection digest covers the record, not the selected span within it.
+export function sameSearchHit(a: SearchNavigationTarget, b: SearchNavigationTarget) {
+  return a.projectId === b.projectId && a.kind === b.kind && a.id === b.id &&
+    a.occurrence === b.occurrence && a.revision === b.revision && a.sha256 === b.sha256 &&
+    a.selection?.field === b.selection?.field && a.selection?.text === b.selection?.text &&
+    a.selection?.start === b.selection?.start && a.selection?.end === b.selection?.end
+}

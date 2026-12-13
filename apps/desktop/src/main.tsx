@@ -32,6 +32,7 @@ import { isAuxiliaryWindow,windowsApi } from './workspaceWindows/api'
 import { useWorkspaceLocation } from './workspaceWindows/useWorkspaceLocation'
 import type { MergeTarget } from './advancedHistory/native'
 import type { SearchMode, SearchNavigationTarget, SearchNavigator } from './search/navigation'
+import { sameSearchHit } from './search/navigation'
 import { selectProse,selectEntity } from './search/locate'
 import {prepareLocation,type PreparedLocation} from './search/prepareLocation'
 import './studio.css'
@@ -87,7 +88,7 @@ function Studio() {
   const annotations = useAnnotations(writer, enterChapter, writer.markHistoryDialog)
   const promptTasks=usePromptTasks(writer,enterChapter)
   const writingStats = useWritingStats(writer, writer.markHistoryDialog, readWritingActivity)
-  const [script, setScript] = useState<{snapshot:ScriptSnapshot; Editor:ScreenplayEditor}>()
+  const [script, setScript] = useState<{snapshot:ScriptSnapshot; Editor:ScreenplayEditor; location?:import('./search/screenplayLocation').ScriptLocation}>()
   const [documentUtility, setDocumentUtility] = useState<DocumentUtility>()
   const [utilityDirty, setUtilityDirty] = useState(false)
   const [assembly,setAssembly]=useState<{workId:string;title:string;initial:import('./assembly/model').Catalog;Editor:typeof import('./assembly/AssemblyStudio').AssemblyStudio}>()
@@ -198,11 +199,31 @@ function Studio() {
         const next=await native.refreshProject(project.id)
         const location=await prepareLocation(next,current,work.documentId)
         const final=await confirm()
-        if(searchEpoch.current!==epoch||final.sha256!==current.sha256||final.id!==current.id)throw new Error('搜索已取消或目标已变化。')
+        if (searchEpoch.current !== epoch || !sameSearchHit(target, current) || !sameSearchHit(current, final))
+          throw new Error('搜索已取消或目标已变化。')
         checked=final;prepared=location
-        return {project:next,documentId:location.documentId,chapterId:location.chapterId}
+        return {project:next,documentId:location.documentId,chapterId:location.script ? chapter?.id : location.chapterId}
       }catch(error){failure=error;throw error}
-    },()=>{browse(prepared?.kind==='work');search(false);solo(false);setSearchDestination(prepared?.kind==='prose'?undefined:prepared);if(prepared?.kind==='structure'){setNodeLocation({kind:'node',id:checked!.id,nodeId:checked!.id,documentId:prepared.documentId});targetNode(checked!.id);showStory(true);writer.markPlanningDialog(true)}if(prepared?.kind==='story')writer.markPlanningDialog(true);closeProjectSearch();if(checked)setLocated(checked)})
+    },()=>{
+      if (!prepared || !checked) return
+      browse(prepared.kind === 'work')
+      search(false)
+      solo(false)
+      setSearchDestination(prepared.kind === 'prose' || prepared.script ? undefined : prepared)
+      if (prepared.kind === 'structure') {
+        setNodeLocation({kind:'node',id:checked.id,nodeId:checked.id,documentId:prepared.documentId})
+        targetNode(checked.id)
+        showStory(true)
+        writer.markPlanningDialog(true)
+      }
+      if (prepared.kind === 'story') writer.markPlanningDialog(true)
+      closeProjectSearch()
+      if (prepared.script) {
+        quitFromScript.current = false
+        setLocated(undefined)
+        setScript(prepared.script)
+      } else setLocated(checked)
+    })
     if(!ok)throw failure??new Error('当前正文尚未确认保存，已保留输入。请处理保存或输入法状态后再试。')
   }
   useLayoutEffect(()=>{
@@ -608,7 +629,7 @@ function Studio() {
       }}/>
   </div>
   if (script) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
-    <script.Editor key={script.snapshot.documentId} initial={script.snapshot}
+    <script.Editor key={script.snapshot.documentId} initial={script.snapshot} initialLocation={script.location}
       closeRequest={closeScriptRequest} onImported={snapshot=>openImportedScript(snapshot,script.Editor)} onClose={()=>{
         setScript(undefined)
         if (quitFromScript.current) { quitFromScript.current=false; nodeWriting.clear();void writer.leave('quit') }

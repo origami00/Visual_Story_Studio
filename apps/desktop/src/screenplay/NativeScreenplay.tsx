@@ -4,14 +4,21 @@ import { DocumentUtilityDialog } from '../DocumentUtilityDialog'
 import { explain } from '../native'
 import { ScreenplayStudio } from './ScreenplayStudio'
 import { useScriptCharacters } from './useScriptCharacters'
+import { editorText } from '../lineEndings'
+import type { ScriptLocation } from '../search/screenplayLocation'
 import type { ScriptGuard } from './useScriptDraft'
 import type { ScriptSnapshot } from './session'
 import { screenplayHost, screenplayHistory, restoreScreenplay, type RestoreScript, type ScriptVersion } from './native'
 const Interchange = lazy(() => import('../interchange/InterchangeWorkspace').then(module => ({default: module.InterchangeWorkspace})))
 const HistoryPack=lazy(()=>import('../historyPack/HistoryPackDialog').then(m=>({default:m.HistoryPackDialog})))
 const labels:Record<string,string>={initial:'初稿',manual:'保存',pre_restore:'恢复前',post_restore:'恢复后'}
-export function NativeScreenplay({initial,closeRequest,onClose,onImported}:{initial:ScriptSnapshot;closeRequest:number;onClose:()=>void;onImported?:(snapshot:ScriptSnapshot)=>void}){
+export function NativeScreenplay({initial,initialLocation,closeRequest,onClose,onImported}: {initial:ScriptSnapshot;initialLocation?:ScriptLocation;closeRequest:number;onClose:()=>void;onImported?:(snapshot:ScriptSnapshot)=>void}){
  const [current,setCurrent]=useState(initial)
+ const title = useRef<HTMLSpanElement>(null)
+ const titleHit = initialLocation?.kind === 'title' ? initialLocation : null
+ useEffect(() => {
+   if (titleHit) title.current?.focus()
+ }, [titleHit])
  const cast=useScriptCharacters(current.projectId)
  const [lease,setLease]=useState(0)
  const [guard,setGuard]=useState<ScriptGuard>({dirty:false,busy:false,pending:false,composing:false,revision:initial.revision})
@@ -54,13 +61,17 @@ export function NativeScreenplay({initial,closeRequest,onClose,onImported}:{init
    setError(explain(reason))
   }finally{setBusy(false)}
  }
+ const displayTitle = editorText(current.title)
+ const range = lease === 0 ? titleHit?.range : null
  return <>
-  <div className="variant-header"><span>剧本文档 · {current.title}</span><span className="spacer"/>
+  <div className="variant-header"><span ref={title} tabIndex={-1}>剧本文档 · {range ? <>
+   {displayTitle.slice(0, range.start)}<mark>{displayTitle.slice(range.start, range.end)}</mark>{displayTitle.slice(range.end)}
+  </> : displayTitle}</span><span className="spacer"/>
    <button type="button" disabled={cast.loading} onClick={cast.refresh}>刷新人物档案</button>
    <button disabled={unavailable} onClick={()=>setExchange(true)}>剧本格式交换</button>
    <button disabled={unavailable} onClick={()=>void openHistory()}>剧本历史</button><button disabled={unavailable} onClick={()=>setArchiving(true)}>历史归档副本</button></div>
   {cast.error&&<p className="story-panel-message" role="status">人物档案暂不可用，已有台本名仍可编辑。</p>}
-  <ScreenplayStudio key={lease} initial={current} characters={cast.characters} host={screenplayHost} autoSaveMs={1200} onGuardChange={setGuard} closeRequest={editorClose}
+  <ScreenplayStudio key={lease} initial={current} initialLocation={lease === 0 ? initialLocation : undefined} characters={cast.characters} host={screenplayHost} autoSaveMs={1200} onGuardChange={setGuard} closeRequest={editorClose}
    onClose={()=>{if(busy||pending.current||exchangeDirty)closeQueued.current=true;else onClose()}}/>
   {exchange&&<DocumentUtilityDialog label="剧本格式交换" dirty={exchangeDirty} onClose={()=>setExchange(false)}>
    <Suspense fallback={<p role="status" className="story-panel-message">正在打开剧本格式交换…</p>}>

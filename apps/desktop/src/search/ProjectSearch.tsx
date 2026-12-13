@@ -10,7 +10,11 @@ export interface ProjectSearchProps extends SearchScope {onClose:()=>void;onNavi
 const labels:Record<SearchKind,string>={mapMarker:'地图标记',assetVersion:'固定素材版本',boardCard:'故事板卡片',work:'作品',document:'文档',text:'正文',chapter:'章节',storyNode:'故事骨架',storyEvent:'事件',character:'人物',loreEntity:'设定',world:'世界',timeline:'时间线',settingRule:'设定规则',contentVariant:'正文变体',comment:'书签与批注'}
 const errors:Record<string,string>={SEARCH_STALE:'内容已变化，请重新搜索后打开。',SEARCH_TARGET_UNAVAILABLE:'目标已删除、归档或不再属于当前范围。',SEARCH_CANCELLED:'搜索已取消。',SEARCH_INVALID:'无法读取此搜索请求或项目记录，请刷新后重试。',SEARCH_RECORD_LIMIT:'目标超出读取上限，请缩小范围后重试。',SEARCH_REFERENCE_LIMIT:'引用语境超出读取上限，当前无法完整核对。'}
 function fieldLabel(field:string){
- const known:Record<string,string>={text:'正文',title:'名称',description:'说明',summary:'摘要',workDisplayName:'作品内人物名',workRole:'作品角色说明',quote:'摘录',body:'批注',functions:'叙事功能','scene/goal':'场景目标','scene/conflict':'场景冲突','scene/outcome':'场景结果','scene/time':'场景时间','scene/place':'场景地点'}
+ const known:Record<string,string>={
+   'scene/number':'场号','scene/setting':'内外景','scene/location':'剧本地点',
+   'speech/characterNameSnapshot':'台本名','speech/delivery':'说话方式',
+   'speech/parenthetical':'表演提示','speech/dialogueType':'对白类型',
+   text:'正文',title:'名称',description:'说明',summary:'摘要',workDisplayName:'作品内人物名',workRole:'作品角色说明',quote:'摘录',body:'批注',functions:'叙事功能','scene/goal':'场景目标','scene/conflict':'场景冲突','scene/outcome':'场景结果','scene/time':'场景时间','scene/place':'场景地点'}
  if(known[field])return known[field];if(field.startsWith('aliases/'))return '人物别名';if(field.startsWith('profile/'))return '人物档案';if(field.startsWith('scene/clues/'))return '场景线索';if(field.startsWith('attributes/'))return '自定义属性';return field
 }
 function message(error:unknown){const raw=typeof error==='string'?error:error instanceof Error?error.message:'搜索暂时不可用。';return errors[raw]??raw}
