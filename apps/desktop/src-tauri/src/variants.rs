@@ -769,3 +769,7 @@ pub(crate) fn check(
     tx.commit().map_err(sql_error)?;
     Ok(result)
 }
+
+#[cfg(test)]
+#[path = "variants_lineage_tests.rs"]
+mod lineage_tests;
