@@ -66,7 +66,7 @@ fn edit(f: &Fixture, db: &mut Connection, data: &Data, edit: Edit) -> Result<Res
         &f.actor,
         &f.primary.document_id,
         request(f, data, edit),
-        Ok(()),
+        |_, _, _| Ok(()),
     )
 }
 
@@ -215,7 +215,7 @@ fn persists_layers_shapes_and_pinned_replacement_as_one_sqlite_transaction() {
         &f.actor,
         &f.primary.document_id,
         replacement,
-        Ok(()),
+        |_, _, _| Ok(()),
     )
     .unwrap();
     assert_eq!(applied.data.maps[0].image, edition);
@@ -244,7 +244,7 @@ fn persists_layers_shapes_and_pinned_replacement_as_one_sqlite_transaction() {
         &f.actor,
         &f.primary.document_id,
         serde_json::from_slice(&retry).unwrap(),
-        Err("模拟原图片暂不可读".into()),
+        |_, _, _| -> Result<(), String> { panic!("committed replay reopened its image") },
     )
     .unwrap();
     assert_eq!(replay.data.snapshot, applied.data.snapshot);
@@ -284,7 +284,7 @@ fn rejects_foreign_assets_wrong_document_and_cross_map_layer() {
         &f.actor,
         &f.second.document_id,
         request(&f, &empty, map(local.clone())),
-        Ok(()),
+        |_, _, _| Ok(()),
     )
     .unwrap_err();
     assert_eq!(wrong, "COMMAND_PERMISSION_DENIED");

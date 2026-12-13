@@ -529,3 +529,32 @@ fn recovered_project_asset_survives_registered_reopen_and_verified_preservation_
         bytes
     );
 }
+
+#[cfg(windows)]
+#[test]
+fn verified_image_handle_remains_pinned_until_its_consumer_finishes() {
+    let temp = tempfile::tempdir().unwrap();
+    let root_path = temp.path().join("project");
+    std::fs::create_dir_all(root_path.join("data")).unwrap();
+    let source = temp.path().join("合成海岸.png");
+    let bytes = include_bytes!("../../../tests/fixtures/shoreline-1.png");
+    std::fs::write(&source, bytes).unwrap();
+    let mut db = fixture();
+    let root = crate::folder::FolderGuard::open(&root_path).unwrap();
+    let r = import_selected(
+        &mut db,
+        &root,
+        ACTOR,
+        &importing(0, None),
+        &Selected::open(source).unwrap(),
+    )
+    .unwrap();
+    let asset = r.selected_asset_id.unwrap();
+    let version = r.selected_version_id.unwrap();
+    let (_, physical) = storage::resolve(&db, PROJECT, &asset, Some(&version)).unwrap();
+    let path = root_path.join(physical.relative);
+    let hold = pin_image(&db, &root, PROJECT, &asset, &version).unwrap();
+    assert!(std::fs::OpenOptions::new().write(true).open(&path).is_err());
+    drop(hold);
+    assert!(std::fs::OpenOptions::new().write(true).open(path).is_ok());
+}

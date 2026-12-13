@@ -2,6 +2,7 @@ use super::*;
 use crate::{bootstrap, manuscripts::Work};
 use rusqlite::OpenFlags;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::io::{self, BufRead, Write};
 
 fn id() -> String {
@@ -56,6 +57,11 @@ impl Fixture {
         let node = id();
         let asset = id();
         let version = id();
+        let image = include_bytes!("../../../tests/fixtures/shoreline-1.png");
+        let hash = format!("{:x}", Sha256::digest(image));
+        let relative = format!("assets/vss-{hash}.png");
+        std::fs::create_dir_all(root.path().join("assets")).unwrap();
+        std::fs::write(root.path().join(&relative), image).unwrap();
         db.execute("INSERT INTO structure_templates(id,project_id,name,created_at,updated_at) VALUES(?,?,'合成模板',1,1)",params![template,project]).unwrap();
         db.execute("INSERT INTO structure_levels(id,template_id,level_index,level_name,created_at,updated_at) VALUES(?,?,0,'场',1,1)",params![level,template]).unwrap();
         db.execute(
@@ -65,7 +71,7 @@ impl Fixture {
         .unwrap();
         db.execute("INSERT INTO story_nodes(id,work_id,template_id,level_id,title,created_at,updated_at) VALUES(?,?,?,?,'抵达山顶',1,1)",params![node,work.id,template,level]).unwrap();
         db.execute("INSERT INTO assets(id,project_id,asset_type,file_name,relative_path,mime_type,file_size,hash,availability_status,created_at,updated_at)
-            VALUES(?,?,'image','山色.png','assets/fixture.png','image/png',68,?,'available',1,1)",params![asset,project,"1".repeat(64)]).unwrap();
+            VALUES(?,?,'reference','山色.png',?,'image/png',?,?,'available',1,1)",params![asset,project,relative,image.len() as i64,hash]).unwrap();
         db.execute("INSERT INTO asset_library_items(asset_id,project_id,title,created_at,updated_at) VALUES(?,?,'山色',1,1)",params![asset,project]).unwrap();
         db.execute("INSERT INTO asset_library_versions(id,asset_id,project_id,file_asset_id,version_no,source_name,width,height,created_at)
             VALUES(?,?,?,?,1,'山色.png',1,1,1)",params![version,asset,project,asset]).unwrap();
@@ -138,7 +144,21 @@ impl Fixture {
         }
     }
     fn save(&mut self, r: &Request) -> Result<Graph, String> {
-        save(&mut self.db, &self.project, &self.actor, r)
+        save(
+            &mut self.db,
+            &self.project,
+            &self.actor,
+            r,
+            |tx, asset, version| {
+                crate::asset_library::fixture::pin_image(
+                    tx,
+                    self.root.path(),
+                    &self.project,
+                    asset,
+                    version,
+                )
+            },
+        )
     }
 }
 
@@ -271,4 +291,74 @@ fn chromium_transport() {
             Err(error) => json!({"id":msg["id"],"error":error}),
         });
     }
+}
+
+#[test]
+fn new_board_images_require_real_bytes_while_replays_and_unrelated_edits_retain_history() {
+    let mut f = Fixture::new();
+    let original = f.request();
+    let relative: String =
+        f.db.query_row(
+            "SELECT relative_path FROM assets WHERE id=?",
+            [&f.asset],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let path = f.root.path().join(relative);
+    let bytes = std::fs::read(&path).unwrap();
+    std::fs::write(&path, vec![0; bytes.len()]).unwrap();
+    assert!(f.save(&original).is_err());
+    assert_eq!(read(&f.db, &f.project, &f.work.id).unwrap().revision, 0);
+    std::fs::write(&path, bytes).unwrap();
+    let saved = f.save(&original).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(f.save(&original).unwrap(), saved);
+    let mut edit = original;
+    edit.command_id = id();
+    edit.expected_revision = 1;
+    edit.board.title = "仍可编辑的旧板".into();
+    let retained = f.save(&edit).unwrap();
+    assert_eq!(retained.revision, 2);
+    edit.command_id = id();
+    edit.expected_revision = 2;
+    let mut new_card = edit.board.cards[0].clone();
+    new_card.id = id();
+    edit.board.cards.push(new_card);
+    assert!(f.save(&edit).is_err());
+    assert_eq!(read(&f.db, &f.project, &f.work.id).unwrap().revision, 2);
+}
+#[test]
+fn pin_is_acquired_once_and_released_only_after_the_receipt_becomes_visible() {
+    use std::{cell::Cell, rc::Rc};
+    struct Pin {
+        reader: Connection,
+        visible: Rc<Cell<usize>>,
+    }
+    impl Drop for Pin {
+        fn drop(&mut self) {
+            let count = self
+                .reader
+                .query_row(
+                    "SELECT count(*) FROM command_receipts WHERE command_type='visual_board.save'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            self.visible.set(count);
+        }
+    }
+    let mut f = Fixture::new();
+    let original = f.request();
+    let visible = Rc::new(Cell::new(0));
+    let mut calls = 0;
+    save(&mut f.db, &f.project, &f.actor, &original, |_, _, _| {
+        calls += 1;
+        Ok(Pin {
+            reader: Connection::open(f.root.path().join("boards.sqlite")).unwrap(),
+            visible: visible.clone(),
+        })
+    })
+    .unwrap();
+    assert_eq!(calls, 1);
+    assert_eq!(visible.get(), 1);
 }

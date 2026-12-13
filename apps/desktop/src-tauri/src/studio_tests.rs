@@ -278,16 +278,24 @@ fn invoke(
         "image_map_commit" => {
             let req: crate::maps::Request =
                 serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
-            let verified = req.image_version().map_or(Ok(()), |(asset, version)| {
-                fixture::image(db, root, project, asset, Some(version)).map(drop)
-            });
             Ok(json!(crate::maps::commit(
-                db, project, actor, document, req, verified
+                db,
+                project,
+                actor,
+                document,
+                req,
+                |tx, asset, version| fixture::pin_image(tx, root, project, asset, version)
             )?))
         }
         "read_character_arcs" => Ok(json!(crate::character_arcs::read(db, project, work_id)?)),
         "read_visual_boards" => Ok(json!(crate::boards::read(db, project, work_id)?)),
-        "save_visual_board" => Ok(json!(crate::boards::save(db, project, actor, decode!())?)),
+        "save_visual_board" => Ok(json!(crate::boards::save(
+            db,
+            project,
+            actor,
+            decode!(),
+            |tx, asset, version| fixture::pin_image(tx, root, project, asset, version)
+        )?)),
         "mutate_character_arcs" => Ok(json!(crate::character_arcs::mutate(db, actor, decode!())?)),
         "read_curves" => Ok(json!(crate::curves::read(db, project, document, work_id)?)),
         "mutate_curves" => Ok(json!(crate::curves::mutate(
