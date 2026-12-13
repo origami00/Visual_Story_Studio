@@ -127,6 +127,7 @@ fn invoke_with_search(
         | "save_assembly"
         | "save_variant"
         | "create_variant"
+        | "variant_origin"
         | "mutate_node_screenplay_lifecycle"
         | "create_node_screenplay"
         | "check_variant_save"
@@ -524,6 +525,12 @@ fn invoke_with_search(
         )?)),
         "save_assembly" => Ok(json!(crate::assembly::save(db, project, actor, decode!())?)),
         "list_variants" => Ok(json!(crate::variants::list(db, project, work_id)?)),
+        "variant_origin" => {
+            let tx = db.unchecked_transaction().map_err(crate::save::sql_error)?;
+            let result = crate::variants::origins::inspect(&tx, project, decode!())?;
+            tx.commit().map_err(crate::save::sql_error)?;
+            Ok(json!(result))
+        }
         "variant_history" => Ok(json!(crate::variants::history(
             db,
             project,

@@ -630,6 +630,15 @@ pub async fn list_variants(
         .await
 }
 #[tauri::command]
+pub async fn variant_origin(
+    store: State<'_, Desktop>,
+    request: crate::variants::origins::Request,
+) -> Result<crate::variants::origins::Inspection, String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.variant_origin(&request))
+        .await
+}
+#[tauri::command]
 pub async fn variant_history(
     store: State<'_, Desktop>,
     project_id: String,

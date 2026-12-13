@@ -280,6 +280,7 @@ fn run() -> tauri::Result<()> {
                 host::assembly_history,
                 host::list_variants,
                 host::variant_history,
+                host::variant_origin,
                 host::create_variant,
                 host::create_node_screenplay,
                 host::node_screenplays::list_node_screenplays,
