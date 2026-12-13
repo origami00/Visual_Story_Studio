@@ -6,6 +6,7 @@ import type { UsageTarget } from './worldbook/types'
 import { Icon } from './Icons'
 import './storyWorkspace.css'
 
+const WorkRelations=lazy(()=>import('./workRelations/WorkRelations').then(m=>({default:m.WorkRelations})))
 const Diagnostics=lazy(()=>import('./narrativeDiagnostics/NarrativeDiagnosticsWorkspace').then(m=>({default:m.NarrativeDiagnosticsWorkspace})))
 const Shots = lazy(() => import('./shots/ShotWorkspace').then(m => ({default:m.ShotWorkspace})))
 const Boards = lazy(() => import('./boards/BoardWorkspace').then(m=>({default:m.BoardWorkspace})))
@@ -19,6 +20,7 @@ const Events = lazy(() => import('./events/EventWorkspace').then(m => ({default:
 const Cast = lazy(() => import('./characters/CharacterPanel').then(m => ({default: m.CharacterPanel})))
 const Lore = lazy(() => import('./worldbook/WorldbookPanel').then(m => ({default: m.WorldbookPanel})))
 export const storyTools = {
+  relations:'作品关系',
   assets: '视觉资产', maps: '图片地图', atlas:'地理图集', boards:'故事板', shots:'镜头管理',
   diagnostics:'结构与叙事诊断',
   arcs: '人物状态与弧光', curves: '故事曲线与分析',
@@ -147,6 +149,12 @@ export function StoryWorkspace({tool:initial, project, work:activeWork, onClose,
     {opened&&<PanelBoundary close={onClose}>
       <Suspense fallback={<div className="story-panel-message" role="status">正在打开{storyTools[tool]}…</div>}>
         {missingWork?<p className="story-panel-message" role="alert">关联作品已不可用，请返回写作区核对。</p>:<>
+        {tool==='relations'&&<WorkRelations {...shared} workId={work.id} available={project.works.map(w=>w.id)}
+          onOpen={async(id,confirm)=>{
+            const target=project.works.find(w=>w.id===id)
+            if(!target||composing.current)throw new Error('WORK_RELATION_SCOPE')
+            await onNavigate(target,undefined,undefined,confirm)
+          }}/>}
         {tool==='diagnostics'&&<Diagnostics {...shared} workId={work.id} onLocate={locateDiagnostic}/>}
         {tool==='cast' && <Cast key={id} projectId={project.id} documentId={work.documentId}
           initialCharacterId={id} onProtectedChange={changed} onContextTarget={source=>{
