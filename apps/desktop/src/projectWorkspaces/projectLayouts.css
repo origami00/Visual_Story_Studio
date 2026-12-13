@@ -1,0 +1,38 @@
+.desk .pw{width:796px}
+.pw .lt-scroll{overscroll-behavior:contain}
+.pw .lt-list{min-height:210px;max-height:min(70vh,560px);border-right:1px solid var(--line)}
+.pw-grid{display:grid;grid-template-columns:minmax(176px,27%) minmax(0,1fr)}
+.pw .lt-list button{min-height:32px;justify-content:flex-start}
+.pw .lt-list button span{flex:1;text-align:start}
+.pw .lt-list button small{padding:1px;color:inherit;font-size:11px}
+.pw p{margin:0;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.pw h3{margin:0;font-size:15px}
+.pw .lt-detail{padding:15px 18px;gap:12px}
+.pw .lt-title{flex-wrap:wrap}
+.pw .lt-title h2{min-width:100px}
+.pw .lt-heading{flex-wrap:wrap}
+.pw .lt-heading strong{max-width:100%}
+.pw .lt-warning{padding:10px 18px}
+.pw .lt-actions small{min-width:0;overflow-wrap:anywhere}
+.pw button{border-radius:4px;min-height:30px;padding:5px 9px}
+.pw button:enabled:hover{background:var(--hover)}
+.pw button[aria-pressed=true],.pw button.lt-apply:enabled:hover{background:var(--select);color:var(--on-blue)}
+.pw :is(input:not([type=checkbox]),select,textarea){background:var(--canvas);color:var(--ink);border:1px solid var(--line);border-radius:4px;font:inherit;padding:6px 9px;min-width:0;max-width:100%;width:100%}
+.pw .pw-check{display:flex;align-items:center;gap:6px;line-height:1.5}
+.pw .pw-layout,.pw-form label:not(.pw-check){display:grid;gap:6px;min-width:0}
+.pw .pw-layout{grid-template-columns:auto minmax(0,1fr);align-items:center}
+.pw-tabs,.pw-row,.pw-modes{display:flex;flex-wrap:wrap;gap:6px}
+.pw .pw-tabs button{justify-content:center;flex:1;white-space:nowrap;padding-inline:5px}
+.pw-row label{flex:1 1 120px}
+.pw-modes{border-top:1px solid var(--line);padding-top:10px}
+.pw-description{max-height:110px;overflow:auto}
+.pw-form,.pw-note{display:flex;flex-direction:column;gap:10px}
+.pw-form textarea{resize:vertical}
+.pw-form p,.pw-note p,.pw-description{color:var(--soft)}
+@media(max-width:650px){
+  .pw-grid{grid-template-columns:1fr}
+  .pw .lt-list{min-height:auto;max-height:145px;border-right:none;border-bottom:1px solid var(--line)}
+  .pw .lt-detail{padding:12px}
+  .pw .lt-title,.pw .lt-actions{gap:5px;flex-wrap:wrap}
+  .pw .lt-actions small{flex-basis:100%}
+}
