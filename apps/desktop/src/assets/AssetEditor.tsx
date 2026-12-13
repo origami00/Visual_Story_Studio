@@ -150,7 +150,7 @@ export function AssetEditor({initial,chosenVersion,library,projectId,documentId,
           {draft.kind==='addReference' && <ReferenceFields projectId={projectId} documentId={documentId}
             workId={workId} chosenVersion={chosenVersion} reference={draft.reference} library={library}
             onChange={reference=>setDraft({kind:'addReference',reference})}/>}
-          {draft.kind==='removeReference' && <p>解除「{target?.title ?? '引用目标'}」对「{currentAsset?.title}」的引用。项目中的文件及版本将保留。</p>}
+          {draft.kind==='removeReference' && <p>解除「{reference?.targetTitle ?? target?.title ?? ('目标不可用 · '+reference?.targetId.slice(-8))}」对「{currentAsset?.title}」的引用。项目中的文件及版本将保留。</p>}
           {draft.kind==='verifyAsset' && <p>核验「{currentAsset?.title}」{version && ' v'+version.version} 的项目文件与 SHA-256。</p>}
         </fieldset>
         {error && <p className="ev-error" role="alert">{error}</p>}
