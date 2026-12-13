@@ -31,6 +31,7 @@ mod project;
 #[cfg(test)]
 mod project_tests;
 mod save;
+mod shots;
 mod snapshots;
 mod structure_undo;
 #[cfg(test)]

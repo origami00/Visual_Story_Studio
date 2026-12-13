@@ -1,7 +1,7 @@
 //! Visual links express composition on a board and never change narrative facts.
 mod store;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::{
     ids,
