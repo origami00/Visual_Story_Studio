@@ -570,6 +570,18 @@
         "command_id": { "$ref": "#/$defs/id" },
         "before_sha256": { "$ref": "#/$defs/sha256" },
         "after_sha256": { "$ref": "#/$defs/sha256" },
+        "editSpan": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["offsetBytes", "deleteBytes", "insertBytes", "removedSha256", "insertedSha256"],
+          "properties": {
+            "offsetBytes": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+            "deleteBytes": { "type": "integer", "minimum": 0, "maximum": 640 },
+            "insertBytes": { "type": "integer", "minimum": 0, "maximum": 640 },
+            "removedSha256": { "$ref": "#/$defs/sha256" },
+            "insertedSha256": { "$ref": "#/$defs/sha256" }
+          }
+        },
         "batch": {
           "type": "object", "additionalProperties": false,
           "required": ["origin", "actor_id", "batch_id", "plan_fingerprint", "selection_fingerprint"],

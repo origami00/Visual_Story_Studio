@@ -332,7 +332,6 @@ fn partial_durable_reversal_blocks_recovery_and_does_not_complete_the_other_docu
         first_inverse,
         (&plan.trace, &plan.transaction),
         &value,
-        None,
     )
     .unwrap();
     tx.commit().unwrap();

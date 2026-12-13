@@ -366,7 +366,6 @@ pub(crate) fn operate(
                         entry,
                         (&plan.trace, &plan.transaction),
                         &value,
-                        None,
                     )?;
                     Ok(result.to_string())
                 };
