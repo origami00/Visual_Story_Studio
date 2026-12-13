@@ -1,3 +1,4 @@
+mod fidelity_tests;
 use super::*;
 use crate::{ids, save, screenplay_history, studio_tests};
 

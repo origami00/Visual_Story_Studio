@@ -1,5 +1,6 @@
 //! Bounded local screenplay exchange. Parsing and rendering consume data only.
 mod fdx;
+mod fidelity;
 mod fountain;
 mod model;
 mod selections;
@@ -92,10 +93,12 @@ pub(crate) struct ExportPreview {
     truncated: bool,
     warnings: Vec<&'static str>,
     pub source_sha256: String,
+    fidelity: fidelity::Report,
 }
 
 pub(crate) struct Rendered {
     bytes: String,
+    fidelity: fidelity::Report,
     file_name: String,
     warnings: BTreeSet<&'static str>,
 }
@@ -144,6 +147,15 @@ pub(crate) fn parse(file_name: &str, bytes: &[u8]) -> Result<Parsed, String> {
         Format::Fdx => fdx::parse(text, &mut warnings)?,
     };
     empty_or_overlong(&lines)?;
+    if lines.iter().any(|line| {
+        line.kind == "character_cue"
+            || line
+                .speech
+                .as_ref()
+                .is_some_and(|s| s.character_name_snapshot.is_some())
+    }) {
+        warnings.insert("导入人物名仅作为显示文本，不会自动绑定项目人物。");
+    }
     let suggested_title = title
         .as_deref()
         .and_then(|name| ids::title(name).ok())
@@ -205,7 +217,13 @@ pub(crate) fn render(snapshot: &Snapshot, format: Format) -> Result<Rendered, St
         let delivery = line
             .speech
             .iter()
-            .filter_map(|speech| speech.delivery.as_deref());
+            .flat_map(|speech| {
+                [
+                    speech.delivery.as_deref(),
+                    speech.character_name_snapshot.as_deref(),
+                ]
+            })
+            .flatten();
         for field in std::iter::once(line.text.as_str())
             .chain(scene_fields)
             .chain(delivery)
@@ -231,8 +249,19 @@ pub(crate) fn render(snapshot: &Snapshot, format: Format) -> Result<Rendered, St
     if bytes.len() > MAX_OUTPUT {
         return Err(LIMIT.into());
     }
+    let fidelity = fidelity::check(snapshot, format, &bytes);
+    match fidelity.status {
+        fidelity::Status::Differences => {
+            warnings.insert("目标格式的回读文字或段落有变化，请核对保真预检。");
+        }
+        fidelity::Status::Unavailable => {
+            warnings.insert("未能在当前限额内完成导出回读，请另行核对目标文件。");
+        }
+        fidelity::Status::Matched => {}
+    }
     Ok(Rendered {
         bytes,
+        fidelity,
         file_name: format!(
             "{}.{}",
             crate::copy_text::file_stem(&snapshot.title),
@@ -256,11 +285,12 @@ impl Rendered {
             truncated: self.bytes.chars().nth(SAMPLE).is_some(),
             warnings: self.warnings.iter().copied().collect(),
             source_sha256: self.hash(),
+            fidelity: self.fidelity.clone(),
         }
     }
 
     pub(crate) fn into_bytes(self, digest: &str) -> Result<(String, Vec<u8>), String> {
-        if self.hash() != digest {
+        if self.hash() != digest || self.fidelity.output_sha256 != digest {
             return Err("INTERCHANGE_CHANGED".into());
         }
         Ok((self.file_name, self.bytes.into_bytes()))
