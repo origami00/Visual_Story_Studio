@@ -1,5 +1,6 @@
 //! Bounded read projections from one native SQLite snapshot. Never creates an
 //! index, authoritative cache, command receipt or manuscript log.
+mod media;
 mod providers;
 mod records;
 mod references;
@@ -146,9 +147,7 @@ pub(crate) fn capture(
     let mut hits = vec![];
     let mut skipped = 0;
     let mut limited = false;
-    let mut specs = providers::specs(providers::comments(&tx)?)
-        .iter()
-        .collect::<Vec<_>>();
+    let mut specs = providers::available_specs(&tx)?;
     if query.mode == Mode::Semantic {
         specs.sort_by_key(|spec| semantic::priority(spec.kind));
     }

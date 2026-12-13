@@ -250,6 +250,11 @@ fn valid(record: &Record) -> Result<(), String> {
             .as_deref()
             .is_some_and(|s| !ids::valid_id(s))
         || [
+            c.map_id.as_deref(),
+            c.layer_id.as_deref(),
+            c.board_id.as_deref(),
+            c.asset_id.as_deref(),
+            c.asset_version_id.as_deref(),
             c.work_id.as_deref(),
             c.usage_id.as_deref(),
             c.document_id.as_deref(),
@@ -310,8 +315,8 @@ pub(super) fn filtered(
     {
         return Err(INVALID.into());
     }
-    for spec in providers::specs(providers::comments(db)?)
-        .iter()
+    for spec in providers::available_specs(db)?
+        .into_iter()
         .filter(|s| s.kind == key.kind && s.occurrence == key.occurrence.is_some())
     {
         let mut q = db.prepare_cached(&spec.lookup).map_err(sql_error)?;
@@ -332,8 +337,8 @@ pub(super) fn filtered(
 /// canonical reference reader in this same SQLite transaction. SELECT 1 prunes
 /// unused body/metadata projections rather than decoding them a second time.
 pub(super) fn allows(db: &Connection, query: &Query, target: &Target) -> Result<bool, String> {
-    for spec in providers::specs(providers::comments(db)?)
-        .iter()
+    for spec in providers::available_specs(db)?
+        .into_iter()
         .filter(|s| s.kind == target.kind && s.occurrence == target.occurrence.is_some())
     {
         let mut statement = db.prepare_cached(&spec.membership).map_err(sql_error)?;

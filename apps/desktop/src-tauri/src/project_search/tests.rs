@@ -951,3 +951,6 @@ fn retained_archived_document_hides_title_body_chapter_and_source_scope() {
 
 #[path = "work_relation_tests.rs"]
 mod work_relations;
+
+#[path = "media_tests.rs"]
+mod media_targets;
