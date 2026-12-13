@@ -1,0 +1,38 @@
+import type { Action, StructureView } from '../structure/structureApi'
+import { fromStructure, toStructureMove } from './structure'
+import type { SceneBoardData, SceneCommand } from './types'
+
+/** Native reads already validate node, chapter, clue and relation ownership. */
+export function fromNativeStructure(projectId:string, view:StructureView, levelId:string, workTitle:string):SceneBoardData {
+  const base=fromStructure(projectId,view,levelId)
+  if (!view.sceneAvailable) return base
+  const nodes=new Map(view.nodes.map(node=>[node.id,node]))
+  const statuses=new Map([['draft','草稿'],['planned','已规划'],['revised','已修订'],['complete','已完成']])
+  for (const node of view.nodes) if (node.status && !statuses.has(node.status)) statuses.set(node.status,node.status)
+  return {
+    ...base, structureOnly:undefined,
+    readOnlyReferences:['character','event','document'],
+    nodes:base.nodes.map(node=>{
+      const original=nodes.get(node.id)!
+      const scene=original.scene
+      return {...node,status:original.status??'draft',goal:scene?.goal??'',conflict:scene?.conflict??'',
+        outcome:scene?.outcome??'',time:scene?.time??'',place:scene?.place??'',progress:scene?.progress??0,
+        documentIds:[...new Set(view.links.filter(link=>link.nodeId===node.id).map(link=>link.documentId))]}
+    }),
+    statuses:[...statuses].map(([id,name])=>({id,name})),
+    documents:[{id:view.documentId,name:workTitle+' · 正文',projectId,workId:view.workId}],
+    archivedScenes:view.nodes.filter(n=>n.archived&&n.levelId===levelId).map(n=>({id:n.id,title:n.title,revision:n.revision})),
+    clues:view.nodes.filter(n=>!n.archived&&n.levelId===levelId).flatMap(n=>
+      (n.scene?.clues??[]).map(clue=>({...clue,workId:view.workId,sourceId:n.id}))),
+  }
+}
+
+/** The native request carries its own Work and node revisions, never a historical view. */
+export function toNativeSceneAction(projectId:string,view:StructureView,levelId:string,command:SceneCommand):Action {
+  if (command.kind==='move') return toStructureMove(projectId,view,levelId,command).action
+  const board=fromNativeStructure(projectId,view,levelId,'正文')
+  if (!view.sceneAvailable || command.projectId!==projectId || command.workId!==view.workId ||
+      command.templateId!==view.templateId || command.snapshot!==board.snapshot) throw new Error('故事规划版本已变化，请保留输入并重新读取。')
+  const {projectId:_project,workId:_work,templateId:_template,snapshot:_snapshot,...change}=command
+  return {kind:'scene',sceneLevelId:levelId,change}
+}

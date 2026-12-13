@@ -15,6 +15,7 @@ import { ProjectCenter } from './projectCenter'
 import { Writing, saveLabels } from './Writing'
 import { EditorActivation } from './Desk'
 import { RecoveryDialog } from './RecoveryDialog'
+import { StructureWorkspace } from './structure/StructureWorkspace'
 import type { StructuralChange } from './historyApi'
 import './studio.css'
 
@@ -35,12 +36,13 @@ function Studio() {
   const [confirmLoss, askDiscard] = useState(false)
   const [chapterForm, setForm] = useState<{kind:ChapterDialogKind;id:string;offset:number}>()
   const [structure, setStructure] = useState<StructuralChange>()
+  const [planning, showStory] = useState(false)
   const [historyVisible, showHistory] = useState(false)
   const [historyIntent, requestHistory] = useState<'toggle'|'show'|'name'>()
   const draft = project?.drafts?.[0]
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter
+  const modal = !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning
   function showWorkCenter() {
     if (busy || modal || writer.composing.current || !project) return
     void writer.enterOverview(() => { search(false); solo(false); browse(true) })
@@ -53,6 +55,21 @@ function Studio() {
   function closeProjectCenter() {
     writer.clearError()
     showProjectCenter(false)
+  }
+  function openStory() {
+    if (!work || busy || writer.composing.current || (popup !== 'commands' && modal)) return
+    void writer.openPlanning(() => {
+      show(undefined)
+      search(false)
+      browse(false)
+      writer.markPlanningDialog(true)
+      showStory(true)
+    })
+  }
+  function closeStory() {
+    showStory(false)
+    writer.markPlanningDialog(false)
+    activateEditor()
   }
   function historyAction(intent:'toggle'|'name') {
     if (!work || busy || writer.composing.current ||
@@ -146,6 +163,7 @@ function Studio() {
     if (!project) {
       browse(false); search(false); solo(false); askDiscard(false); setForm(undefined)
       showHistory(false); requestHistory(undefined); setStructure(undefined)
+      showStory(false); writer.markPlanningDialog(false)
     }
     if (project) showProjectCenter(false)
     document.title = (chapter ? chapter.title + ' · ' : '') + (work?.title ? work.title + ' · ' : '') + (project ? project.title + ' · ' : '') + 'vss'
@@ -184,6 +202,7 @@ function Studio() {
       key:'Ctrl Alt Z',execute:confirmStructure,disabled:!writer.undo,separate:true},
   ]
   const story:Action[]=[
+    {label:'故事骨架',icon:'layers',execute:openStory,disabled:!work},
     {label:storyTools.events,icon:'graph',execute:()=>void writer.enterStory('events')},
   ]
   const view:Action[]=[
@@ -276,6 +295,7 @@ function Studio() {
       {project && <button className="tool backup-entry" aria-label="项目备份" data-testid="open-backup"
         title="项目备份与恢复" disabled={!!busy} onClick={()=>void writer.prepareBackups()}><Icon name="saved" size={15}/></button>}
       {work && <div className="version-actions">
+        <button data-testid="open-story" onClick={openStory} disabled={!!busy}><Icon name="layers" size={15}/>故事骨架</button>
         <button data-testid="open-history" title="版本历史　Ctrl+H" aria-pressed={historyVisible && !overview}
           onClick={()=>historyAction('toggle')} disabled={!!busy}><Icon name="history" size={15}/>版本历史</button>
         <button className="tool" aria-label="创建命名版本" title="创建命名版本　Ctrl+Alt+S"
@@ -303,6 +323,11 @@ function Studio() {
         </EditorActivation.Provider>
       </div>}
     </div>
+    {planning && project && work && chapter && <StructureWorkspace project={project} work={work} currentId={chapter.id}
+      onClose={closeStory} onOpenChapter={(workId,id) => {
+        if (workId !== work.id) return
+        void writer.selectChapter(id,closeStory)
+      }}/>}
     {error && !modal && <div role="alert" className="notice error">
       <Icon name="warning"/><span>{error}</span><button aria-label="关闭错误提示" onClick={writer.clearError}><Icon name="close"/></button>
     </div>}

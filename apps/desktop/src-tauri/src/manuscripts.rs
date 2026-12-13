@@ -80,7 +80,6 @@ const SELECT_WORK: &str = "
             AND d.assembly_mode='custom'
             AND NOT EXISTS (SELECT 1 FROM documents other WHERE other.work_id=w.id
                             AND other.deleted_at IS NULL AND other.id IS NOT d.id)
-            AND NOT EXISTS (SELECT 1 FROM document_node_links WHERE document_id=d.id)
            ) IS TRUE AS supported
     FROM projects p
     JOIN works w ON w.project_id=p.id AND w.deleted_at IS NULL
@@ -244,7 +243,7 @@ fn read(
         {
             return Err(UNSUPPORTED.into());
         }
-        results.push(Work {
+        let work = Work {
             chapters: chapters(db, &document_id, revision, sections)?,
             sectioned: sections > 0,
             id,
@@ -252,7 +251,11 @@ fn read(
             title,
             revision,
             updated_at: row.get(4).map_err(database_error)?,
-        });
+        };
+        // Only verified navigation references are accepted alongside standalone
+        // prose. A link never grants permission to read a mixed document partially.
+        crate::project::structure::validate_links(db, project, &work)?;
+        results.push(work);
     }
     Ok(results)
 }

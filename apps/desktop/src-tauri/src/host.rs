@@ -3,6 +3,7 @@ pub(crate) mod diagnostics;
 pub(crate) mod events;
 pub(crate) mod history;
 pub(crate) mod management;
+pub(crate) mod structure;
 use std::{
     fs,
     path::{Path, PathBuf},

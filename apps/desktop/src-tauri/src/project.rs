@@ -4,6 +4,7 @@
 pub(crate) mod backup;
 mod events;
 mod history;
+pub(crate) mod structure;
 pub(crate) mod works;
 use std::{
     fs::{self, File, OpenOptions},
