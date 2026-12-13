@@ -201,12 +201,14 @@ fn previews_use_a_saved_document_revision_and_leave_its_data_unchanged() {
         "1.0.0",
         json!({"kind":"formatPreview","heading":"markdown","normalizeLineEndings":true}),
     ));
-    let request:RunRequest=serde_json::from_value(json!({
+    let mut request:RunRequest=serde_json::from_value(json!({
         "projectId":project,"documentId":work.document_id,"chapterId":chapter.id,"documentRevision":revision,
         "registryRevision":1,"extensionId":ID,"manifestSha256":manifest.digest().unwrap()
     })).unwrap();
+    let prior_changes = db.total_changes();
     let result =
         serde_json::to_value(preview_saved(&db, &project, &manifest, &request).unwrap()).unwrap();
+    assert_eq!(db.total_changes(), prior_changes);
     assert_eq!(
         result["output"]["text"],
         format!("# {}\n\n甲🪶灯\n乙", chapter.title)
@@ -214,16 +216,54 @@ fn previews_use_a_saved_document_revision_and_leave_its_data_unchanged() {
     let persisted = manuscripts::get(&db, &project, &work.document_id).unwrap();
     assert_eq!(persisted.revision, revision);
     assert_eq!(persisted.chapters[0].text, raw);
-    let older = RunRequest {
-        document_revision: revision - 1,
-        ..request
-    };
+    let current_chapter = std::mem::replace(&mut request.chapter_id, ids::new_id().unwrap());
     assert_eq!(
-        preview_saved(&db, &project, &manifest, &older).unwrap_err(),
+        preview_saved(&db, &project, &manifest, &request).unwrap_err(),
+        "EXTENSION_DOCUMENT_CHANGED"
+    );
+    request.chapter_id = current_chapter;
+    request.document_revision -= 1;
+    assert_eq!(
+        preview_saved(&db, &project, &manifest, &request).unwrap_err(),
         "EXTENSION_DOCUMENT_CHANGED"
     );
     assert_eq!(
-        preview_saved(&db, "wrong-project", &manifest, &older).unwrap_err(),
+        preview_saved(&db, "wrong-project", &manifest, &request).unwrap_err(),
+        "EXTENSION_PERMISSION_DENIED"
+    );
+}
+
+#[test]
+fn a_locked_profile_cannot_revoke_or_run_until_the_other_operation_finishes() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("shared extensions");
+    let settings = Settings::fixture(&path).unwrap();
+    let manifest = parsed(&rule_manifest());
+    let digest = manifest.digest().unwrap();
+    settings
+        .install(0, &ids::new_id().unwrap(), manifest)
+        .unwrap();
+    settings
+        .change(change(1, &ids::new_id().unwrap(), &digest, true, true))
+        .unwrap();
+    let other = Settings::fixture(&path).unwrap();
+    let revoke = ids::new_id().unwrap();
+    settings
+        .run(&request(2, &digest), |_| {
+            assert_eq!(
+                other
+                    .change(change(2, &revoke, &digest, false, false))
+                    .unwrap_err(),
+                "EXTENSION_BUSY"
+            );
+            Ok(())
+        })
+        .unwrap();
+    other
+        .change(change(2, &revoke, &digest, false, false))
+        .unwrap();
+    assert_eq!(
+        settings.run(&request(3, &digest), |_| Ok(())).unwrap_err(),
         "EXTENSION_PERMISSION_DENIED"
     );
 }
