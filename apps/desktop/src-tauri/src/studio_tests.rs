@@ -223,6 +223,7 @@ pub(crate) fn invoke(
         }
         "read_character_context" => Ok(json!(crate::characters::context::load(db,project,args["characterId"].as_str().ok_or("COMMAND_INVALID")?)?)),
         "character_directory" => Ok(json!(crate::characters::load(db, project)?)),
+        "worldbook_trace" => Ok(json!(crate::worldbook::trace::load(db,project,actor,args["documentId"].as_str().ok_or("COMMAND_INVALID")?,serde_json::from_value(args["kind"].clone()).map_err(|_| "COMMAND_INVALID")?,args["id"].as_str())?)),
         "worldbook_directory" => Ok(json!(crate::worldbook::load(db, project)?)),
         "character_commit" => {
             let change = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;

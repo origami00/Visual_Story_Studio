@@ -7,6 +7,16 @@ impl Project {
         worldbook::load(&self.db, self.id())
     }
 
+    pub(crate) fn worldbook_trace(
+        &self,
+        document: &str,
+        kind: worldbook::trace::Kind,
+        id: Option<&str>,
+    ) -> Result<worldbook::trace::Trace, String> {
+        self.verify()?;
+        worldbook::trace::load(&self.db, self.id(), &self.binding.actor, document, kind, id)
+    }
+
     pub(crate) fn worldbook_commit(
         &mut self,
         document_id: &str,
