@@ -34,9 +34,9 @@ export function PromptTasksDialog({source,label,draft,active,api,notice,onNew,on
  async function save(){
   if(!draft||!active||pending||composing.current)return
   const invalid=validateFields(draft.taskType,draft.promptText);if(invalid){setError(invalid);return}
-  setBusy(true);setError('');setMessage('')
+  ++epoch.current;setLoading(false);setBusy(true);setError('');setMessage('')
   const saving=draft.save(api);refresh()
-  try{const task=await saving;if(!live.current)return;setDirectory(draft.directory);setSelected(task.id);setEditing(false);setMessage('已保存并冻结，后续正文修改不会改写这份提示词。')}
+  try{const task=await saving;if(!live.current)return;++epoch.current;setLoading(false);setDirectory(draft.directory);setSelected(task.id);setEditing(false);setMessage('已保存并冻结，后续正文修改不会改写这份提示词。')}
   catch(error){if(live.current)setError(promptError(error))}
   finally{if(live.current){setBusy(false);refresh()}}
  }

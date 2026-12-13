@@ -9,14 +9,19 @@ export function selectionSnapshot(source:Omit<PromptSelection,'start'|'end'|'sel
  const value=editorText(raw)
  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start>end||!scalarBoundary(value,start)||!scalarBoundary(value,end))throw new Error('PROMPT_SELECTION_INVALID')
  const selectedText=value.slice(start,end)
- if(/\p{Cs}/u.test(selectedText))throw new Error('PROMPT_SELECTION_INVALID')
+ if(selectedText.includes('\0')||/\p{Cs}/u.test(selectedText))throw new Error('PROMPT_SELECTION_INVALID')
  if(scalars(selectedText)>selectionLimit)throw new Error('选区最多包含 20,000 个字符，请缩小选区。')
  return Object.freeze({...source,start,end,selectedText})
+}
+export function openingSnapshot(source:Omit<PromptSelection,'start'|'end'|'selectedText'>,raw:string,start:number,end:number,mode:'create'|'review'):PromptSelection {
+ try{const snapshot=selectionSnapshot(source,raw,start,end);if(snapshot.selectedText.trim())return snapshot;if(mode==='create')throw new Error('请先在当前章节选择非空白文字，再生成提示任务。')}
+ catch(error){if(mode==='create')throw error}
+ return Object.freeze({...source,start:0,end:0,selectedText:''})
 }
 export function defaultPrompt(source:PromptSelection){return '请根据以下选区提供写作建议，保留原意和已有事实：\n\n'+source.selectedText}
 export function validateFields(taskType:string,promptText:string):string {
  if(!taskType.trim()||scalars(taskType.trim())>typeLimit||/[\p{Cc}\p{Cs}]/u.test(taskType))return '任务类型需为 1–100 个字符的短文本。'
- if(!promptText.trim()||scalars(promptText)>promptLimit||promptText.includes('\0')||/\p{Cs}/u.test(promptText))return '完整提示词需为 1–40,000 个字符，且不能含有无效字符。'
+ if(!promptText.trim()||scalars(promptText)>promptLimit||/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/u.test(promptText)||/\p{Cs}/u.test(promptText))return '完整提示词需为 1–40,000 个字符，且不能含有无效字符。'
  return ''
 }
 export function checkedDirectory(value:PromptDirectory,scope:PromptScope):PromptDirectory {
@@ -40,7 +45,7 @@ export class PromptDraft {
  private attempt?:CreatePromptRequest
  private pending?:Promise<PromptTask>
  constructor(source:PromptSelection,private key:()=>string=()=>crypto.randomUUID()){
-  if(!source.selectedText||scalars(source.selectedText)>selectionLimit)throw new Error('PROMPT_SELECTION_INVALID')
+  if(!source.selectedText.trim()||scalars(source.selectedText)>selectionLimit)throw new Error('PROMPT_SELECTION_INVALID')
   this.source=Object.freeze({...source});this.promptText=defaultPrompt(source)
  }
  get dirty(){return this.phase!=='saved'}
