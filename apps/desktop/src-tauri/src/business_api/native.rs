@@ -408,7 +408,7 @@ fn run_revert(
                     "确认撤销第 {} / {} 项。全部确认后才追加新修订，原历史保留。\n{record}\n作品：{}\n作品 ID：{}\n文档：{}\n文档 ID：{}\n章节：{}\n章节 ID：{}\n当前修订：{}\n行号：{}（UTF-8 偏移 {}）\n\n{}\n\n当前片段：{:?}\n恢复为：{:?}\n当前正文 SHA-256：{}\n恢复后 SHA-256：{}\n撤销命令：{}",
                     index+1,rows.len(),safe_label(&document.work_title),document.work_id,
                     safe_label(&document.title),document.id,safe_label(&details.chapter_title),edit.chapter_id,
-                    edit.expected_revision,details.line,proof.offset_bytes,render_difference(&details.difference),
+                    edit.expected_revision,details.line,proof.offset_bytes,render_difference(details),
                     edit.find,edit.replace,proof.before_sha256,proof.after_sha256,edit.command_id
                 ))
             })
@@ -451,7 +451,7 @@ fn run_batch(
                     index + 1, items.len(), label(&binding), safe_label(&document.work_title),
                     document.work_id, safe_label(&document.title), safe_label(&detail.chapter_title),
                     document.id, edit.chapter_id, edit.expected_revision, detail.line,
-                    snapshot.offset_bytes, render_difference(&detail.difference),
+                    snapshot.offset_bytes, render_difference(detail),
                     edit.find, edit.replace, snapshot.before_sha256,
                     snapshot.after_sha256, plan_id, edit.command_id, preview_fingerprint
                 ))
@@ -464,7 +464,8 @@ fn run_batch(
         .map_err(|failure| batch_error(failure, failed_item))
 }
 
-fn render_difference(difference: &batch::LineDifference) -> String {
+fn render_difference(detail: &batch::ConsentItem) -> String {
+    let difference = &detail.difference;
     fn visible(text: &str) -> String {
         let mut result = String::new();
         for ch in text.chars() {
@@ -477,6 +478,21 @@ fn render_difference(difference: &batch::LineDifference) -> String {
             }
         }
         result
+    }
+    match detail.boundary {
+        Some(batch::LineBoundary::Join) => {
+            return format!(
+                "换行变化：删除片段会合并两个换行，减少一行。\n− CR [ {} ] LF\n+ CRLF",
+                visible(&difference.before)
+            );
+        }
+        Some(batch::LineBoundary::Split) => {
+            return format!(
+                "换行变化：在 CRLF 中间恢复片段，增加一行。\n− CRLF\n+ CR [ {} ] LF",
+                visible(&difference.after)
+            );
+        }
+        None => (),
     }
     let start = if difference.omitted_prefix { "…" } else { "" };
     let end = if difference.omitted_suffix { "…" } else { "" };

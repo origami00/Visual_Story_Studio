@@ -435,12 +435,53 @@ struct Pending<'a> {
     command: Command<'a>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LineBoundary {
+    Join,
+    Split,
+}
+
 #[derive(PartialEq, Eq)]
 pub(crate) struct ConsentItem {
     pub(super) document: super::Document,
     pub(super) chapter_title: String,
     pub(super) difference: LineDifference,
     pub(super) line: usize,
+    pub(super) boundary: Option<LineBoundary>,
+}
+
+impl ConsentItem {
+    fn new(
+        document: super::Document,
+        chapter: &manuscripts::Chapter,
+        offset: usize,
+        edit: &Edit,
+    ) -> Self {
+        let text = &chapter.text;
+        let adjacent =
+            text[..offset].ends_with('\r') && text[offset + edit.find.len()..].starts_with('\n');
+        let boundary = if adjacent && edit.find.is_empty() {
+            Some(LineBoundary::Split)
+        } else if adjacent && edit.replace.is_empty() {
+            Some(LineBoundary::Join)
+        } else {
+            None
+        };
+        // The original preview is part of the request fingerprint. Only the
+        // live, verified consent view needs the CRLF boundary interpretation.
+        let line = line_number(
+            text,
+            offset - usize::from(boundary == Some(LineBoundary::Split)),
+            true,
+        );
+        Self {
+            document,
+            chapter_title: chapter.title.clone(),
+            difference: line_difference(text, offset, edit),
+            line,
+            boundary,
+        }
+    }
 }
 
 pub(crate) enum Intent {
@@ -475,12 +516,7 @@ fn preflight(
                 let document = super::read_document(tx, project, &entry.edit.document_id)?;
                 let chapter = save::selected(&work, Some(&entry.edit.chapter_id))?;
                 let offset = entry.snapshot.offset_bytes;
-                descriptions.push(ConsentItem {
-                    document,
-                    chapter_title: chapter.title.clone(),
-                    difference: line_difference(&chapter.text, offset, entry.edit),
-                    line: line_number(&chapter.text, offset, true),
-                });
+                descriptions.push(ConsentItem::new(document, chapter, offset, entry.edit));
             }
             Ok(())
         };
