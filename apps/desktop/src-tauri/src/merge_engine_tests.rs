@@ -89,6 +89,16 @@ fn scalar_boundaries_and_mixed_line_endings_are_preserved_exactly() {
 }
 #[test]
 fn repeated_paragraphs_and_complex_clusters_are_not_aligned_arbitrarily() {
+    let repeated = merge("重复\n重复\n尾\n", "重复\n尾\n", "改写\n重复\n尾\n").unwrap();
+    assert!(repeated.coarse && repeated.conflicts > 0);
+    assert_eq!(
+        resolve(&repeated, &picks(&repeated, Pick::Left)).unwrap(),
+        "重复\n尾\n"
+    );
+    assert_eq!(
+        resolve(&repeated, &picks(&repeated, Pick::Right)).unwrap(),
+        "改写\n重复\n尾\n"
+    );
     let plan = merge("重复\n重复\n尾\n", "重复\n尾\n", "重复\n改写\n尾\n").unwrap();
     assert!(plan.conflicts > 0);
     assert_eq!(

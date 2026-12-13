@@ -4,13 +4,13 @@ use crate::{
     ids,
     manuscripts::{self, Work},
     merge_engine::{self, Choice, Merge},
-    save::{Command, Effect, sql_error},
+    save::{sql_error, Command, Effect},
     snapshots::{self, Capture},
     variants::{self, Variant},
 };
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{params, Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 const INVALID: &str = "MERGE_INVALID";
 const CONFLICT: &str = "REVISION_CONFLICT";
@@ -143,6 +143,7 @@ pub(crate) struct Commit {
     pub review: ReviewRequest,
     pub review_hash: String,
     pub command_id: String,
+    pub confirmed_preview: bool,
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(
@@ -573,6 +574,9 @@ pub(crate) fn commit(
         tx.commit().map_err(sql_error)?;
         return Ok(current.outcome());
     }
+    if !request.confirmed_preview {
+        return Err("MERGE_PREVIEW_REQUIRED".into());
+    }
     let (plan, before) = compute(&tx, project, &request.review.selection)?;
     match &before {
         Current::Novel(work, chapter) => {
@@ -601,7 +605,7 @@ pub(crate) fn commit(
     }
     let now = ids::now_ms();
     let group = ids::new_id()?;
-    let lineage = json!({"schema":"vss.merge-lineage.v1","base":request.review.selection.base,"incoming":request.review.selection.incoming,"base_sha256":plan.core.base.sha256,"current_sha256":plan.core.current.sha256,"incoming_sha256":plan.core.incoming.sha256,"confirmed_by_author":true,"algorithm":"vss.three-way-plan.v1","plan_hash":plan.plan_hash,"review_hash":reviewed.review_hash,"choices_sha256":seal(&request.review.choices)?});
+    let lineage = json!({"schema":"vss.merge-lineage.v1","base":request.review.selection.base,"incoming":request.review.selection.incoming,"base_sha256":plan.core.base.sha256,"current_sha256":plan.core.current.sha256,"incoming_sha256":plan.core.incoming.sha256,"confirmed_by_author":true,"preview_confirmed_by_author":true,"algorithm":"vss.three-way-plan.v1","plan_hash":plan.plan_hash,"review_hash":reviewed.review_hash,"choices_sha256":seal(&request.review.choices)?});
     match (before, target) {
         (Current::Novel(work, chapter), Target::Novel { .. }) => {
             let selected = crate::save::selected(&work, Some(&chapter))?;

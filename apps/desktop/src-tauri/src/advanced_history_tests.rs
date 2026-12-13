@@ -123,6 +123,7 @@ fn prepared(f: &Fixture, selection: Selection) -> Commit {
         review: request,
         review_hash: reviewed.review_hash,
         command_id: id(),
+        confirmed_preview: true,
     }
 }
 fn counts(db: &Connection) -> (i64, i64, i64) {
@@ -206,6 +207,13 @@ fn stale_plan_preview_acknowledgement_and_foreign_sources_never_write() {
     let selection = selection(&f);
     let plan = preview(&f.db, &f.project, &selection).unwrap();
     let before = counts(&f.db);
+    let mut unconfirmed = prepared(&f, selection.clone());
+    unconfirmed.confirmed_preview = false;
+    assert_eq!(
+        commit(&mut f.db, &f.project, &f.actor, &unconfirmed).unwrap_err(),
+        "MERGE_PREVIEW_REQUIRED"
+    );
+    assert_eq!(counts(&f.db), before);
     let mut review_request = ReviewRequest {
         selection: selection.clone(),
         plan_hash: plan.plan_hash,
@@ -221,6 +229,7 @@ fn stale_plan_preview_acknowledgement_and_foreign_sources_never_write() {
         review: review_request,
         review_hash: "0".repeat(64),
         command_id: id(),
+        confirmed_preview: true,
     };
     assert_eq!(
         commit(&mut f.db, &f.project, &f.actor, &request).unwrap_err(),
@@ -242,6 +251,7 @@ fn stale_plan_preview_acknowledgement_and_foreign_sources_never_write() {
         review: request.review,
         review_hash: request.review_hash,
         command_id: id(),
+        confirmed_preview: true,
     };
     assert_eq!(
         commit(&mut f.db, &f.project, &f.actor, &request).unwrap_err(),
@@ -429,11 +439,10 @@ fn source_pages_keep_stable_history_ids_and_reviewed_result_survives_reopen() {
         },
     )
     .unwrap();
-    assert!(
-        page.options
-            .iter()
-            .any(|o| matches!(&o.reference,Source::Novel{history_id,..}if history_id==&f.base))
-    );
+    assert!(page
+        .options
+        .iter()
+        .any(|o| matches!(&o.reference,Source::Novel{history_id,..}if history_id==&f.base)));
     let request = prepared(&f, selection(&f));
     commit(&mut f.db, &f.project, &f.actor, &request).unwrap();
     let folder = tempfile::tempdir().unwrap();
@@ -494,6 +503,7 @@ fn conflict_choices_are_bound_to_the_complete_reviewed_preview() {
         review: requested,
         review_hash: reviewed.review_hash,
         command_id: id(),
+        confirmed_preview: true,
     };
     let mut changed = proper.clone();
     changed.review.choices[0].text = Some("预览后偷换".into());

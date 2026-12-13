@@ -44,6 +44,15 @@ export interface Project extends ProjectSummary {
 export interface Choice { selection: string; name: string; path: string }
 
 const explanations: Record<string, string> = {
+  MERGE_TARGET_MISMATCH: '当前文稿身份已变化，请保留草案并重新打开。',
+  MERGE_PENDING: '合并结果尚待确认，请重试原操作或保留草案后退出。',
+  MERGE_LINEAGE_UNCONFIRMED: '请核对共同基线、输入版本和已记录的派生关系，并明确确认谱系。',
+  MERGE_PREVIEW_REQUIRED: '请先完成冲突选择并预览完整合并结果，再确认保存。',
+  MERGE_PREVIEW_INVALID: '合并预览校验失败，请保留草案并重新打开。',
+  MERGE_RECEIPT_INVALID: '合并保存回执不匹配，请保留草案并重试。',
+  MERGE_UNRESOLVED: '还有冲突未解决，请逐段选择后再预览。',
+  MERGE_INVALID: '合并信息不完整或已失效，请保留草案并重新选择版本。',
+  MERGE_BUDGET_EXCEEDED: '合并文本过大，请选择较小章节；已有版本已保留。',
   RECOVERY_INVALID: '恢复缓冲完整性校验失败，原记录已保留。请备份完整项目目录。',
   RECOVERY_PENDING: '请先处理此目标已有的恢复草稿，再继续编辑。',
   RECOVERY_NOT_FOUND: '这份恢复草稿已处理或不可用，请重新打开项目核对。',

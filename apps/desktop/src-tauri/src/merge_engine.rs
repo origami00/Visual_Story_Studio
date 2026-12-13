@@ -155,7 +155,11 @@ fn matches(a: &[Token<'_>], b: &[Token<'_>], budget: &mut Budget) -> Option<Vec<
                 budget.coarse = true;
                 return None;
             }
-            if x >= y { i += 1 } else { j += 1 }
+            if x >= y {
+                i += 1
+            } else {
+                j += 1
+            }
         }
     }
     Some(result)
@@ -260,6 +264,30 @@ fn diff(base: &str, other: &str, budget: &mut Budget) -> Vec<Edit> {
         local(base, other, 0, budget, &mut edits);
         return edits;
     };
+    // Prefix/suffix trimming cannot identify which occurrence was removed from
+    // repeated paragraphs. Preserve the complete side as one coarse edit when
+    // a nonblank paragraph's multiplicity changed.
+    let counts = |tokens: &[Token<'_>]| {
+        let mut counts = HashMap::new();
+        for token in tokens {
+            if !token.text.trim().is_empty() {
+                *counts.entry(token.text.to_owned()).or_insert(0usize) += 1;
+            }
+        }
+        counts
+    };
+    let ac = counts(&a);
+    let bc = counts(&b);
+    if ac.iter().chain(bc.iter()).any(|(text, count)| {
+        *count > 1 && ac.get(text).copied().unwrap_or(0) != bc.get(text).copied().unwrap_or(0)
+    }) {
+        budget.coarse = true;
+        return vec![Edit {
+            start: 0,
+            end: base.len(),
+            text: other.into(),
+        }];
+    }
     let mut prefix = 0;
     while prefix < a.len() && prefix < b.len() && a[prefix].text == b[prefix].text {
         prefix += 1

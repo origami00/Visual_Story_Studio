@@ -17,6 +17,8 @@ import { NativeScreenplay } from './screenplay/NativeScreenplay'
 import { openScreenplay, createScreenplay } from './screenplay/native'
 import { VariantStudio } from './variants/VariantStudio'
 import { variantNative, type Catalog as VariantCatalog } from './variants/native'
+import { AdvancedMergeStudio } from './advancedHistory/AdvancedMergeStudio'
+import type { MergeTarget } from './advancedHistory/native'
 import './studio.css'
 
 type Popup = 'project' | 'work' | 'commands' | 'help' | 'reset'
@@ -38,13 +40,14 @@ function Studio() {
   const [historyVisible, showHistory] = useState(false)
   const [historyIntent, requestHistory] = useState<'toggle'|'show'|'name'>()
   const [script, setScript] = useState<ScriptSnapshot>()
-  const [variantPanel,setVariantPanel] = useState<{workId:string;title:string;catalog:VariantCatalog}>()
+  const [variantPanel,setVariantPanel] = useState<{workId:string;title:string;catalog:VariantCatalog;preferredVariantId?:string}>()
+  const [advanced,setAdvanced]=useState<{target:MergeTarget;title:string}>()
   const [closeScriptRequest, requestScriptClose] = useState(0)
   const quitFromScript = useRef(false)
   const scriptCreate = useRef<{workId:string;key:string} | undefined>(undefined)
   const [createdScripts, setCreatedScripts] = useState<NonNullable<typeof project>['scripts']>([])
   const scripts = [...(project?.scripts ?? []),...(createdScripts ?? []).filter(d=>project?.works.some(w=>w.id===d.workId) && !project?.scripts?.some(s=>s.documentId===d.documentId))]
-  writer.externalClose.current = (script || variantPanel) ? () => { quitFromScript.current = true; requestScriptClose(n=>n+1) } : null
+  writer.externalClose.current = (script || variantPanel || advanced) ? () => { quitFromScript.current = true; requestScriptClose(n=>n+1) } : null
   function editScript(documentId?:string) {
     if (!project || busy || writer.composing.current) return
     if (!documentId && work && scriptCreate.current?.workId !== work.id) scriptCreate.current={workId:work.id,key:crypto.randomUUID()}
@@ -67,6 +70,10 @@ function Studio() {
       quitFromScript.current=false
       setVariantPanel({workId:work.id,title:work.title,catalog})
     })
+  }
+  function editAdvanced(){
+    if(!project||!work||!chapter||busy||writer.composing.current)return
+    void writer.openDocument(async()=>{const current=writer.currentDocument();if(!current)return;quitFromScript.current=false;setAdvanced({title:current.work.title,target:{kind:'novel',workId:current.work.id,documentId:current.work.documentId,chapterId:current.chapterId,expectedRevision:current.work.revision}})})
   }
   const draft = project?.drafts?.[0]
   const creativeDraft = !draft ? project?.creativeDrafts?.[0] : undefined
@@ -116,7 +123,7 @@ function Studio() {
   }
   function create() { open(project?'work':'project') }
   function visit(id: string) {
-    if (work?.id === id) activateEditor()
+    if (work?.documentId === id) activateEditor()
     else void writer.select(id, () => { search(false); activateEditor() })
   }
   function enterChapter() {
@@ -217,7 +224,7 @@ function Studio() {
     function onKey(e:KeyboardEvent) {
       const code=e.code
       const composing = writer.composing.current || e.isComposing || e.keyCode === 229
-      if (script || variantPanel) return
+      if (script || variantPanel || advanced) return
       if (e.ctrlKey && ['KeyR','KeyP','KeyW'].includes(code) || code==='F5') {
         e.preventDefault()
         if (e.ctrlKey && code==='KeyW' && project && !busy && !modal && !composing && !e.repeat && !document.querySelector('dialog[open]'))
@@ -258,8 +265,17 @@ function Studio() {
     }
   })
 
+  if (advanced && project) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
+    <AdvancedMergeStudio projectId={project.id} target={advanced.target} title={advanced.title} closeRequest={closeScriptRequest} onFinished={async outcome=>{
+      if(outcome.kind==='novel')writer.acceptMergeWork(outcome.work,outcome.chapterId)
+      else {const catalog=await variantNative.list(project.id,outcome.variant.workId);setVariantPanel({workId:outcome.variant.workId,title:advanced.title,catalog,preferredVariantId:outcome.variant.id})}
+      setAdvanced(undefined)
+      if(quitFromScript.current){quitFromScript.current=false;setVariantPanel(undefined);void writer.leave('quit')}
+    }}/>
+  </div>
   if (variantPanel && project) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
-    <VariantStudio projectId={project.id} workId={variantPanel.workId} title={variantPanel.title} initial={variantPanel.catalog}
+    <VariantStudio projectId={project.id} workId={variantPanel.workId} title={variantPanel.title} initial={variantPanel.catalog} preferredVariantId={variantPanel.preferredVariantId}
+      onAdvanced={target=>setAdvanced({target,title:variantPanel.title})}
       closeRequest={closeScriptRequest} onClose={()=>{
         setVariantPanel(undefined)
         if (quitFromScript.current) {quitFromScript.current=false;void writer.leave('quit')}
@@ -296,7 +312,7 @@ function Studio() {
         <button aria-pressed={!!work && !overview} onClick={()=>work?activateEditor():create()}><Icon name="pen" size={14}/>写作</button>
       </nav>}
       {project && <div className="version-actions">
-        {work && <><button disabled={!!busy || modal} onClick={editVariants}>正文变体</button><button disabled={!!busy || modal} onClick={()=>editScript()}>新建剧本</button></>}
+        {work && <><button disabled={!!busy || modal || !chapter} onClick={editAdvanced}>高级版本</button><button disabled={!!busy || modal} onClick={editVariants}>正文变体</button><button disabled={!!busy || modal} onClick={()=>editScript()}>新建剧本</button></>}
         {!!scripts.length && <select aria-label="打开剧本" value="" disabled={!!busy || modal}
           onChange={e=>{if(e.target.value)editScript(e.target.value)}}>
           <option value="">打开剧本…</option>

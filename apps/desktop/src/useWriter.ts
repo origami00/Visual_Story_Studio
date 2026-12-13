@@ -452,6 +452,12 @@ export function useWriter() {
 
   return {
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit, externalClose,
+    currentDocument: () => { const s=session.current; return s?.work ? {projectId:s.project.id,work:s.work,chapterId:s.chapterId} : undefined },
+    acceptMergeWork: (updated:Work,chapterId:string) => {
+      const s=session.current; const previous=s?.work
+      if(!s||!previous||updated.id!==previous.id||updated.documentId!==previous.documentId||updated.revision<previous.revision||!updated.chapters.some(c=>c.id===chapterId&&!c.archived)) throw new Error('MERGE_TARGET_MISMATCH')
+      choose({...s.project,works:s.project.works.map(w=>w.documentId===updated.documentId?updated:w)},updated,chapterId)
+    },
     openDocument: (action:()=>Promise<void>) => run('正在打开文档',async()=>{ if (!await flush(true)) return false; await action(); return true }),
     checkpoint, historyRefresh, resolveCreative, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
     undo: saving.status === 'clean' && reversible?.view===view && reversible.revision===work?.revision ? reversible.action : undefined,
