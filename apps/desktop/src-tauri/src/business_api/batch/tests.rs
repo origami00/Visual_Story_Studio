@@ -460,3 +460,186 @@ fn independent_works_keep_separate_revision_chains_and_leave_untargeted_drafts_a
     assert_eq!(pending[0].text, "独立的未保存草稿");
     assert!(pending[0].can_restore);
 }
+
+#[test]
+fn same_work_prose_documents_commit_atomically_and_reopen_with_their_own_history_and_annotations() {
+    use crate::annotations::{self, Action, ChangeRequest, Scope, Selection as AnchorTarget};
+    let (mut seed, project) = crate::studio_tests::migrated_memory();
+    let first = save::create_work(&mut seed, &project, ACTOR, "同一作品", &id()).unwrap();
+    let [document, chapter, block] = [id(), id(), id()];
+    seed.execute(
+        "INSERT INTO documents(id,work_id,title,document_type,created_at,updated_at)
+         VALUES(?1,?2,'对照文稿','novel',1,1)",
+        rusqlite::params![document, first.id],
+    )
+    .unwrap();
+    seed.execute(
+        "INSERT INTO content_blocks(id,origin_document_id,owner_document_id,block_type,content_json,created_at,updated_at)
+         VALUES(?1,?2,?2,'vss.plain_text.v1','{\"text\":\"\"}',1,1)",
+        rusqlite::params![block, document],
+    ).unwrap();
+    seed.execute(
+        "INSERT INTO document_items(id,document_id,item_type,standalone_content_block_id,created_at,updated_at)
+         VALUES(?1,?2,'standalone_content',?3,1,1)",
+        rusqlite::params![chapter, document, block],
+    ).unwrap();
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("batch.sqlite");
+    let mut db = Connection::open(&path).unwrap();
+    {
+        let copy = rusqlite::backup::Backup::new(&seed, &mut db).unwrap();
+        assert_eq!(copy.step(-1).unwrap(), rusqlite::backup::StepResult::Done);
+    }
+    drop(seed);
+    db.execute_batch(
+        "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; PRAGMA trusted_schema=OFF;",
+    )
+    .unwrap();
+    let original = ["🌊旧路尾声", "第二稿旧路"];
+    let after_text = ["🌊新岸灯标尾声", "第二稿窄桥"];
+    let docs = [&first.document_id, &document];
+    let chapters = [&first.chapters[0].id, &chapter];
+    for (index, text) in original.iter().enumerate() {
+        assert_eq!(
+            save::save(
+                &mut db,
+                &project,
+                ACTOR,
+                save::Edit {
+                    document: docs[index],
+                    chapter: Some(chapters[index]),
+                    expected: 1,
+                    text,
+                    command: &id()
+                },
+            )
+            .unwrap(),
+            2
+        );
+    }
+    let (primary_label, primary_chapter) =
+        consent_target(&db, &project, docs[0], chapters[0]).unwrap();
+    let (sibling_label, sibling_chapter) =
+        consent_target(&db, &project, docs[1], chapters[1]).unwrap();
+    assert_eq!(primary_label.work_id, sibling_label.work_id);
+    assert_eq!(primary_label.title, "正文");
+    assert_eq!(sibling_label.title, "对照文稿");
+    assert_eq!(primary_chapter, sibling_chapter);
+    assert!(consent_target(&db, &project, docs[0], chapters[1]).is_err());
+
+    let note = annotations::change(
+        &mut db,
+        &project,
+        ACTOR,
+        ChangeRequest {
+            work_id: first.id.clone(),
+            document_id: first.document_id.clone(),
+            expected_revision: 2,
+            command_id: id(),
+            action: Action::Create {
+                kind: "author_note".into(),
+                body: "校对末尾".into(),
+                target: AnchorTarget {
+                    chapter_id: first.chapters[0].id.clone(),
+                    start: 4,
+                    quote: "尾声".into(),
+                },
+            },
+        },
+    )
+    .unwrap();
+    let draft = Draft {
+        project_id: project.clone(),
+        batch_id: id(),
+        items: docs
+            .iter()
+            .zip(chapters)
+            .zip(["新岸灯标", "窄桥"])
+            .map(|((doc, chapter), replace)| Edit {
+                command_id: id(),
+                document_id: (*doc).clone(),
+                chapter_id: chapter.clone(),
+                expected_revision: 2,
+                find: "旧路".into(),
+                replace: replace.into(),
+            })
+            .collect(),
+    };
+    let plan = preview(&db, &project, draft).unwrap();
+    assert!(
+        plan.snapshots
+            .iter()
+            .all(|snapshot| snapshot.work_id == first.id)
+    );
+    assert_ne!(plan.snapshots[0].block_id, plan.snapshots[1].block_id);
+    let selection = Selection {
+        selected_command_ids: plan
+            .draft
+            .items
+            .iter()
+            .map(|item| item.command_id.clone())
+            .collect(),
+        plan,
+    };
+    let lease = id();
+    let approval = approve(&lease, ACTOR, Purpose::Execute, selection.clone(), |_| true).unwrap();
+    let applied = operate(&mut db, &project, &lease, ACTOR, Purpose::Execute, approval).unwrap();
+    assert_eq!(applied["outcome"], "committed");
+    assert_eq!(batch_counts(&db), (2, 1, 2));
+    drop(db);
+    let mut reopened = crate::studio_tests::connect(&path);
+    for (index, doc) in docs.iter().enumerate() {
+        let work = manuscripts::get(&reopened, &project, doc).unwrap();
+        assert_eq!(work.id, first.id);
+        assert_eq!(work.revision, 3);
+        assert_eq!(work.chapters[0].text, after_text[index]);
+        let history = history::list(&reopened, &project, doc, chapters[index]).unwrap();
+        assert!(history.iter().any(|row| {
+            history::preview(
+                &reopened,
+                &project,
+                ACTOR,
+                doc,
+                chapters[index],
+                &row.entry.id,
+            )
+            .is_ok_and(|body| body == original[index])
+        }));
+    }
+    let rows = annotations::list(
+        &reopened,
+        &project,
+        ACTOR,
+        &Scope {
+            work_id: first.id,
+            document_id: first.document_id,
+            expected_revision: 3,
+        },
+    )
+    .unwrap();
+    let anchor = serde_json::to_value(&rows[0]).unwrap();
+    assert_eq!(anchor["id"], note.id);
+    assert_eq!(anchor["quote"], "尾声");
+    assert_eq!(anchor["start"], 6);
+
+    let lease = id();
+    let approval = approve(&lease, ACTOR, Purpose::Recover, selection, |_| true).unwrap();
+    let recovered = operate(
+        &mut reopened,
+        &project,
+        &lease,
+        ACTOR,
+        Purpose::Recover,
+        approval,
+    )
+    .unwrap();
+    assert_eq!(recovered["outcome"], "replayed");
+    for index in 0..2 {
+        assert_eq!(
+            recovered["receipts"][index]["resultJson"],
+            applied["receipts"][index]["resultJson"]
+        );
+    }
+    assert_eq!(batch_counts(&reopened), (2, 1, 2));
+}

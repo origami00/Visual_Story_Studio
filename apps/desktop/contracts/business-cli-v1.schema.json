@@ -12,6 +12,8 @@
         { "$ref": "#/$defs/status" },
         { "$ref": "#/$defs/listProjects" },
         { "$ref": "#/$defs/listDocuments" },
+        { "$ref": "#/$defs/listStoryNodes" },
+        { "$ref": "#/$defs/inspectStoryNode" },
         { "$ref": "#/$defs/previewRename" },
         { "$ref": "#/$defs/rename" },
         { "$ref": "#/$defs/listBatchChapters" },
@@ -52,6 +54,114 @@
       "properties": {
         "type": { "const": "listDocuments" },
         "projectId": { "$ref": "#/$defs/id" }
+      }
+    },
+    "listStoryNodes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "projectId", "workId"],
+      "properties": {
+        "type": { "const": "listStoryNodes" },
+        "projectId": { "$ref": "#/$defs/id" },
+        "workId": { "$ref": "#/$defs/id" },
+        "afterNodeId": { "anyOf": [{ "$ref": "#/$defs/id" }, { "type": "null" }] }
+      }
+    },
+    "inspectStoryNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "projectId", "workId", "nodeId"],
+      "properties": {
+        "type": { "const": "inspectStoryNode" },
+        "projectId": { "$ref": "#/$defs/id" },
+        "workId": { "$ref": "#/$defs/id" },
+        "nodeId": { "$ref": "#/$defs/id" },
+        "documentId": { "anyOf": [{ "$ref": "#/$defs/id" }, { "type": "null" }] }
+      }
+    },
+    "storyNodeMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "parentId", "levelId", "title", "order", "revision"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "parentId": { "anyOf": [{ "$ref": "#/$defs/id" }, { "type": "null" }] },
+        "levelId": { "$ref": "#/$defs/id" },
+        "title": { "type": "string", "maxLength": 120 },
+        "order": { "type": "integer" },
+        "revision": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "storyWorkMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "revision", "shotListRevision"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string", "maxLength": 120 },
+        "revision": { "type": "integer", "minimum": 1 },
+        "shotListRevision": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "listStoryNodesReply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["projectId", "work", "afterNodeId", "nodes", "nextAfterNodeId", "pageSize", "fingerprint"],
+      "properties": {
+        "projectId": { "$ref": "#/$defs/id" },
+        "work": { "$ref": "#/$defs/storyWorkMetadata" },
+        "afterNodeId": { "anyOf": [{ "$ref": "#/$defs/id" }, { "type": "null" }] },
+        "nodes": { "type": "array", "maxItems": 48, "items": { "$ref": "#/$defs/storyNodeMetadata" } },
+        "nextAfterNodeId": { "anyOf": [{ "$ref": "#/$defs/id" }, { "type": "null" }] },
+        "pageSize": { "const": 48 },
+        "fingerprint": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "storyInspectionCollection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "truncated"],
+      "properties": {
+        "items": { "type": "array", "maxItems": 24, "items": { "type": "object" } },
+        "truncated": { "type": "boolean" }
+      }
+    },
+    "inspectStoryNodeReply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["projectId", "work", "node", "document", "revisions", "collections", "collectionLimit", "fingerprint"],
+      "properties": {
+        "projectId": { "$ref": "#/$defs/id" },
+        "work": { "$ref": "#/$defs/storyWorkMetadata" },
+        "node": { "$ref": "#/$defs/storyNodeMetadata" },
+        "document": {
+          "type": ["object", "null"], "additionalProperties": false,
+          "required": ["id", "title", "kind", "revision", "hasPendingDraft"],
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "title": { "type": "string", "maxLength": 120 },
+            "kind": { "type": "string", "maxLength": 64 },
+            "revision": { "type": "integer", "minimum": 1 },
+            "hasPendingDraft": { "type": "boolean" }
+          }
+        },
+        "revisions": {
+          "type": "object", "minProperties": 6, "maxProperties": 6,
+          "propertyNames": { "enum": ["eventGraph", "storyUsage", "timelineGraph", "characterArcGraph", "assetLibrary", "boardGraph"] },
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "collections": {
+          "type": "object", "minProperties": 19, "maxProperties": 19,
+          "propertyNames": { "enum": [
+            "variants", "documentLinks", "chapterPlacements", "variantBlocks", "namedRevisions",
+            "presentations", "nodeRelations", "eventRelations", "appearances", "stateChanges",
+            "eventTimes", "timeRelations", "timelineTransfers", "causalLoops", "assetLinks",
+            "maps", "boardPins", "shots", "shotAssets"
+          ] },
+          "additionalProperties": { "$ref": "#/$defs/storyInspectionCollection" }
+        },
+        "collectionLimit": { "const": 24 },
+        "fingerprint": { "$ref": "#/$defs/sha256" }
       }
     },
     "previewRename": {
