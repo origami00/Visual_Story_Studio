@@ -38,7 +38,8 @@ pub(super) enum Edit {
         fields: Details,
         image: Image,
     },
-    EditMap {
+    #[serde(rename = "editMap")]
+    UpdateMap {
         map_id: String,
         fields: Details,
     },

@@ -161,7 +161,7 @@ fn apply(
                 before: Value::Null,
             }
         }
-        Edit::EditMap { map_id, fields } => {
+        Edit::UpdateMap { map_id, fields } => {
             let prior = data.map(map_id)?;
             checked(label(&fields.name) && text(&fields.description))?;
             scoped(&data.worlds, fields.world_id.as_deref())?;
@@ -392,7 +392,7 @@ pub(crate) fn commit(
     )?;
     let (kind, target, id) = match &request.edit {
         Edit::CreateMap { .. } => ("map.create", "image_map", None),
-        Edit::EditMap { map_id, .. } => ("map.edit", "image_map", Some(map_id.as_str())),
+        Edit::UpdateMap { map_id, .. } => ("map.edit", "image_map", Some(map_id.as_str())),
         Edit::SaveLayer { layer_id, .. } => {
             ("map.save_layer", "image_map_layer", layer_id.as_deref())
         }

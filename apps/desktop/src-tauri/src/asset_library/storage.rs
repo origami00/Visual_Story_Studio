@@ -16,7 +16,7 @@ pub(super) fn check_document(db: &Connection, project: &str, document: &str) -> 
             db,
             "SELECT EXISTS(SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id
         JOIN projects p ON p.id=w.project_id WHERE p.id=?1 AND d.id=?2 AND p.deleted_at IS NULL
-        AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL)",
+        AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL AND d.status<>'archived')",
             params![project, document],
         )?,
         SCOPE,
@@ -79,7 +79,7 @@ pub(super) fn graph(db: &Connection, project: &str) -> Result<Graph, String> {
             ORDER BY asset_id,target_type,target_id,id"),project)?,
         targets:rows(db,"SELECT json_object('id',id,'title',title,'targetType',target_type) FROM (
             SELECT d.id,d.title,'document' AS target_type FROM documents d JOIN works w ON w.id=d.work_id
-            WHERE w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL
+            WHERE w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL AND d.status<>'archived'
             UNION ALL SELECT w.id,w.name,'work' FROM works w
             WHERE w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL
             ) ORDER BY target_type,title,id",project)?,
@@ -246,7 +246,7 @@ fn add_reference(
             params![id,project,asset_id,target_id,usage_role.trim(),now])?,
         "document"=>write(db,"INSERT INTO asset_document_links(id,project_id,asset_id,work_id,document_id,usage_role,created_at)
             SELECT ?1,?2,?3,w.id,d.id,?5,?6 FROM documents d JOIN works w ON w.id=d.work_id WHERE w.project_id=?2
-            AND d.id=?4 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL",
+            AND d.id=?4 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL AND d.status<>'archived'",
             params![id,project,asset_id,target_id,usage_role.trim(),now])?,
         _=>return Err(INVALID.into()),
     }

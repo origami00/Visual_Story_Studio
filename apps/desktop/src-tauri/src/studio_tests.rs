@@ -299,7 +299,8 @@ fn invoke(
 #[ignore = "interactive synthetic transport driven by node tests/studio-sqlite.mjs"]
 fn chromium_transport() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("synthetic.sqlite");
+    std::fs::create_dir(root.path().join("data")).unwrap();
+    let path = root.path().join("data/project.sqlite3");
     let project = ids::new_id().unwrap();
     let actor = ids::new_id().unwrap();
     bootstrap::initialize(root.path(), &path, &project, "合成事件项目").unwrap();
