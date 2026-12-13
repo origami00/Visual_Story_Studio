@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../Icons'
 import { EventEditor } from './EventEditor'
 import type { EditAction } from './EventFields'
 import { EventNetwork } from './EventNetwork'
 import { readEventGraph, usageRoles, type EventAction, type EventGraph, type EventWorkspaceProps } from './types'
+import { StoryUsagePanel } from '../presentations/StoryUsagePanel'
 import './events.css'
 
 export function EventWorkspace(props: EventWorkspaceProps) {
@@ -20,6 +21,11 @@ function Workspace({projectId, documentId, works, onDirtyChange, onClose, initia
   const [query, setQuery] = useState('')
   const [editor, setEditor] = useState<EditAction | null>(null)
   const [notice, setNotice] = useState('')
+  const [usageProtected, protectUsage] = useState(false)
+  const [eventProtected, protectEvent] = useState(false)
+  const dirtyCallback=useRef(onDirtyChange);dirtyCallback.current=onDirtyChange
+  useLayoutEffect(()=>{dirtyCallback.current?.(usageProtected||eventProtected)},[usageProtected,eventProtected])
+  useLayoutEffect(()=>()=>dirtyCallback.current?.(false),[])
   useEffect(() => {
     let active = true
     setLoading(true)
@@ -47,8 +53,9 @@ function Workspace({projectId, documentId, works, onDirtyChange, onClose, initia
   const links = graph?.workLinks.filter(l => l.eventId === selected?.id) ?? []
   const unusedWork = works.find(w => !links.some(l => l.workId === w.id))
   const otherEvent = graph?.events.find(e => e.id !== selected?.id)
-  const writable = !!graph && !loading && !loadError
+  const writable = !!graph && !loading && !loadError && !usageProtected
   function select(id: string) {
+    if(usageProtected)return
     if (!filtered.some(e => e.id === id)) { setWorkId(''); setQuery('') }
     setSelectedId(id)
     setNotice('')
@@ -78,9 +85,9 @@ function Workspace({projectId, documentId, works, onDirtyChange, onClose, initia
       <span className="ev-top-meta">{graph && `${graph.events.length} 个事件 · ${graph.relations.length} 条关系`}</span>
       <span className="ev-grow"/>
       <span className="ev-status" role="status">{loading ? '正在读取…' : notice}</span>
-      <button type="button" className="ev-icon-btn" aria-label="刷新事件网络" disabled={loading || !!editor}
+      <button type="button" className="ev-icon-btn" aria-label="刷新事件网络" disabled={loading || !!editor || usageProtected}
         onClick={() => { setNotice(''); setAttempt(a => a + 1) }}><Icon name="refresh"/></button>
-      <button type="button" className="ev-icon-btn" aria-label="关闭故事事件" onClick={onClose}><Icon name="close"/></button>
+      <button type="button" className="ev-icon-btn" aria-label="关闭故事事件" disabled={usageProtected} onClick={onClose}><Icon name="close"/></button>
     </header>
     {loadError && <div className="ev-load-error" role="alert"><Icon name="warning"/>无法读取事件网络。
       {graph && '当前显示上次读取的内容。'}
@@ -90,14 +97,14 @@ function Workspace({projectId, documentId, works, onDirtyChange, onClose, initia
         <button type="button" className="ev-text-action" disabled={!writable} onClick={newEvent}>
           <Icon name="plus" size={14}/>新建事件</button></div>
       <label className="ev-search"><Icon name="search" size={15}/>
-        <input aria-label="搜索事件" value={query} placeholder="搜索事件、类别或功能" onChange={e => setQuery(e.target.value)}/></label>
-      <select aria-label="按使用作品筛选" value={workId} onChange={e => setWorkId(e.target.value)}>
+        <input aria-label="搜索事件" disabled={usageProtected} value={query} placeholder="搜索事件、类别或功能" onChange={e => setQuery(e.target.value)}/></label>
+      <select aria-label="按使用作品筛选" disabled={usageProtected} value={workId} onChange={e => setWorkId(e.target.value)}>
         <option value="">项目内全部作品</option>{works.map(w => <option key={w.id} value={w.id}>{w.title}</option>)}</select>
       <div className="ev-list" aria-label="事件列表">{filtered.map(e =>
-        <button type="button" key={e.id} aria-pressed={selected?.id === e.id} onClick={() => select(e.id)}>
+        <button type="button" key={e.id} disabled={usageProtected} aria-pressed={selected?.id === e.id} onClick={() => select(e.id)}>
           <span>{e.title}</span><small>{e.eventCategory}</small></button>)}</div>
       {graph.events.length > 0 && filtered.length === 0 && <p className="ev-hint">没有符合筛选条件的事件。</p>}
-      {filtered.length > 0 && <label className="ev-mobile-picker">当前事件<select aria-label="当前事件" value={selected?.id}
+      {filtered.length > 0 && <label className="ev-mobile-picker">当前事件<select aria-label="当前事件" disabled={usageProtected} value={selected?.id}
         onChange={e => select(e.target.value)}>{filtered.map(e => <option key={e.id} value={e.id}>{e.title}</option>)}</select></label>}
     </aside>
     {selected ? <div className="ev-detail">
@@ -126,6 +133,7 @@ function Workspace({projectId, documentId, works, onDirtyChange, onClose, initia
             aria-label={'编辑作品使用 · ' + (works.find(w => w.id === link.workId)?.title ?? link.workId)}><Icon name="pen" size={14}/></button>
         </li>)}</ul> : <p className="ev-hint">尚无作品使用此事件。</p>}
       </section>
+      <StoryUsagePanel projectId={projectId} documentId={documentId} eventId={selected.id} refreshKey={graph.revision} disabled={!!editor||loading||loadError} onProtectedChange={protectUsage}/>
     </div> : <div className="ev-empty"><Icon name={graph.events.length ? 'search' : 'graph'} size={34}/>
       <h3>{graph.events.length ? '未找到事件' : '创建第一个故事事件'}</h3>
       <p>{graph.events.length ? '调整搜索内容或作品筛选。' : '记录项目里的事实，再连接它的原因与后果。'}</p>
@@ -133,6 +141,6 @@ function Workspace({projectId, documentId, works, onDirtyChange, onClose, initia
         <button type="button" disabled={!writable} className="ev-primary" onClick={newEvent}>创建事件</button>}</div>}
     </div>}
     {editor && graph && <EventEditor initial={editor} graph={graph} works={works} projectId={projectId} documentId={documentId}
-      onDirtyChange={onDirtyChange} onDismiss={() => setEditor(null)} onRefresh={setGraph} onSaved={saved}/>}
+      onDirtyChange={protectEvent} onDismiss={() => setEditor(null)} onRefresh={setGraph} onSaved={saved}/>}
   </section>
 }

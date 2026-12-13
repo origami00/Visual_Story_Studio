@@ -50,3 +50,18 @@ it('preserves a structure-only board before migration and rejects stale or forei
   expect(()=>toNativeSceneAction('p',{...view,revision:9},'scene',command)).toThrow()
   expect(()=>toNativeSceneAction('p',{...view,sceneAvailable:false},'scene',command)).toThrow()
 })
+
+it('projects formal event IDs once while preserving independent presentation records and catalog concurrency',()=>{
+ const view=fixture()
+ const usage:import('../presentations/types').UsageCatalog={available:true,projectId:'p',snapshot:'live-a',revision:2,
+  works:[],nodes:[],characters:[{id:'person',name:'阿宁',revision:1,archived:false}],events:[{id:'event',name:'来信',revision:1,archived:false}],
+  eventWorkLinks:[{id:'ewl',eventId:'event',workId:'w',active:true}],characterWorkLinks:[{id:'cwl',characterId:'person',workId:'w',name:'本作阿宁',revision:1,active:true}],
+  sceneCharacters:[{id:'cast',characterWorkLinkId:'cwl',characterId:'person',workId:'w',nodeId:'source',description:'',archived:false,revision:1,metadata:{}}],incidentProfiles:[],
+  presentations:['one','two'].map(id=>({id,eventWorkLinkId:'ewl',eventId:'event',workId:'w',nodeId:'source',presentationType:'回忆',viewpointCharacterId:null,revealOrder:0,isPrimary:false,description:id,archived:false,revision:1,metadata:{}}))}
+ const board=fromNativeStructure('p',view,'scene','作品',usage);const node=board.nodes.find(n=>n.id==='source')!
+ expect(node.eventIds).toEqual(['event']);expect(node.characterIds).toEqual(['person']);expect(usage.presentations).toHaveLength(2)
+ const command=editScene(board,node.id,{...node,goal:'保留两次呈现'})
+ expect(toNativeSceneAction('p',view,'scene',command,usage)).toMatchObject({change:{fields:{eventIds:['event'],characterIds:['person']}}})
+ expect(()=>toNativeSceneAction('p',view,'scene',command,{...usage,snapshot:'live-b'})).toThrow()
+ expect(view.nodes[0]).not.toHaveProperty('eventIds')
+})

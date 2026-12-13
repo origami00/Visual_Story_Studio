@@ -14,11 +14,11 @@ const view={workId,revision:1,documentId,documentRevision:1,templateId,sceneAvai
   templates:[{id:templateId,name:'场景模板',description:'',version:1,levels:[{id:levelId,index:1,name:'场',kind:'terminal',allowChildren:false}]}],
   nodes:[node('开场',0),node('回收场',1)]}
 const {output}=await build({configFile:false,envDir:false,publicDir:false,logLevel:'warn',build:{write:false,minify:false,assetsInlineLimit:1e9,
-  cssCodeSplit:false,rolldownOptions:{input:'src/main.tsx',output:{format:'esm'}}}})
-let browser
+  cssCodeSplit:false,rolldownOptions:{input:'src/main.tsx',output:{format:'esm',codeSplitting:false}}}})
+let browser,page
 try {
   browser=await chromium.launch({headless:true,executablePath:process.env.VSS_STORY_BROWSER})
-  const page=await browser.newPage({viewport:{width:1250,height:800}})
+  page=await browser.newPage({viewport:{width:1250,height:800}})
   const errors=[]
   page.on('pageerror',error=>errors.push(error.message))
   await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><meta charset="utf-8"><div id="root"></div></html>'}))
@@ -43,6 +43,7 @@ try {
           if(request.projectId!==project.id||request.documentId!==w.documentId||request.expectedRevision!==w.revision)throw new Error('合成版本冲突')
           w.chapters[0].text=request.text;w.revision++;state.view.documentRevision=w.revision;return w.revision
         }
+        if(command==='read_story_usage')return {available:false,projectId:project.id,snapshot:'',revision:0,works:[],nodes:[],characters:[],events:[],eventWorkLinks:[],characterWorkLinks:[],presentations:[],sceneCharacters:[],incidentProfiles:[]}
         if(command==='structure_read')return copy(state.view)
         if(command==='structure_edit'){
           if(state.failNext){state.failNext=false;throw new Error('合成磁盘拒绝')}
@@ -147,4 +148,4 @@ try {
   await page.waitForFunction(()=>window.__storyTest.closeCount===1)
   assert.deepEqual(errors,[])
   console.log('PASS full Studio scene adapter, guarded mode/close routing, immutable prose, retry, narrow viewport and released close guard')
-}finally{await browser?.close()}
+}catch(error){console.error({screen:await page?.locator('body').innerText().catch(()=>'(closed)'),calls:await page?.evaluate(()=>window.__storyTest?.calls)});throw error}finally{await browser?.close()}

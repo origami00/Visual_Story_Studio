@@ -7,6 +7,8 @@ import { structures, type Action, type StoryNode, type StructureView } from './s
 import { arrange, matchRows } from './tree'
 import { SceneBoard } from '../scenes'
 import { fromNativeStructure, toNativeSceneAction } from '../scenes/native'
+import { StoryUsagePanel } from '../presentations/StoryUsagePanel'
+import { storyUsage,type UsageCatalog } from '../presentations/types'
 import './structure.css'
 
 interface Props {
@@ -45,7 +47,10 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
   const [cards, setCards] = useState(false)
   const [sceneMode, setSceneMode] = useState(false)
   const [sceneLevel, setSceneLevel] = useState('')
-  const [sceneProtected, protectScene] = useState(false)
+  const [sceneDraftProtected, protectScene] = useState(false)
+  const [usageProtected, protectUsage] = useState(false)
+  const [usage,setUsage] = useState<UsageCatalog>()
+  const sceneProtected=sceneDraftProtected||usageProtected
   const [folded, setFolded] = useState(() => new Set<string>())
   const [drop, setDrop] = useState<{id:string;after:boolean}|null>(null)
   const template = view?.templates.find(t => t.id === view.templateId)
@@ -63,7 +68,7 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
   const rootLevel = template?.levels.find(l => l.index === 1)
   const links = view?.links.filter(l => l.nodeId === selected?.id) ?? []
   const sceneBoard = useMemo(() => view && sceneLevel && template?.levels.some(l => l.id === sceneLevel)
-    ? fromNativeStructure(project.id,view,sceneLevel,work.title) : undefined, [project.id,view,sceneLevel,template,work.title])
+    ? fromNativeStructure(project.id,view,sceneLevel,work.title,usage) : undefined, [project.id,view,sceneLevel,template,work.title,usage])
 
   useLayoutEffect(() => {
     alive.current = true
@@ -76,6 +81,8 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
     let current = true
     setError('')
     setView(undefined)
+    setUsage(undefined)
+    void storyUsage.read(project.id,work.documentId).then(data=>{if(current)setUsage(data)}).catch(()=>{if(current)setError('正式叙事关联未读取，请重新读取后编辑场序。')})
     void structures.read(project.id,work.id).then(
       data => { if (current) {
         setView(data)
@@ -101,6 +108,8 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
       if (!alive.current) return
       previousRequest.current = undefined
       setView(data)
+      try { const live=await storyUsage.read(project.id,work.documentId);if(alive.current)setUsage(live) }
+      catch {if(alive.current)setError('骨架已保存，但正式叙事关联尚未重新读取。请重新读取后继续。')}
       const nextId = data.selectedId ?? selected?.id ?? null
       setSelection(nextId)
       if (action.kind === 'create' || action.kind === 'copy' || action.kind === 'move' || action.kind === 'restore') {
@@ -213,8 +222,12 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
           {template?.levels.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select></label></div>
         {sceneBoard ? <SceneBoard data={sceneBoard} onProtectedChange={protectScene} onCommit={async command => {
-          await commit(toNativeSceneAction(project.id,view,sceneLevel,command))
-        }} onChapter={link => {
+          await commit(toNativeSceneAction(project.id,view,sceneLevel,command,usage))
+        }} renderAssociations={(nodeId,disabled)=><StoryUsagePanel projectId={project.id} documentId={work.documentId} nodeId={nodeId} catalog={usage}
+          disabled={disabled||busy} onProtectedChange={protectUsage} onCatalog={data=>{
+            setUsage(data);writing.current=true;setBusy(true)
+            void structures.read(project.id,work.id).then(next=>{if(alive.current)setView(next)}).catch(()=>{if(alive.current)setError('叙事关联已保存，但骨架尚未重新读取。请重新读取后继续。')}).finally(()=>{writing.current=false;if(alive.current)setBusy(false)})
+          }}/> } onChapter={link => {
           if (link.documentId === work.documentId && !link.chapterArchived &&
             work.chapters.some(ch => ch.id === link.chapterId && !ch.archived)) onOpenChapter(work.id,link.chapterId)
         }}/> : <p className="structure-info">选择模板中的层级，即可按该层级的节点编排场序。</p>}
