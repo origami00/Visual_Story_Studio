@@ -219,7 +219,7 @@ function DirectoryPane({ book, initialCharacterId, initialWorkId, edit, onInspec
         {tab === 'network' && <Relations book={book} person={person} onPick={pick} onEdit={change}/>}
         {tab === 'references' && <References book={book} person={person} onInspect={onInspect}/>}
         {tab === 'changes' && (loadContext?
-          <ContextView person={person} works={book.data.works} initialWorkId={workId} snapshot={book.data.snapshot}
+          <ContextView person={person} works={book.data.works} captions={book.captions} initialWorkId={workId} snapshot={book.data.snapshot}
             load={loadContext} edit={change} onTarget={onContextTarget}/>:<Changes book={book} person={person}/>)}
       </div>
     </div> : <div className="cast-empty">

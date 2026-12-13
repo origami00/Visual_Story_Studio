@@ -234,5 +234,7 @@ pub(crate) struct Data {
     pub(super) relations: Vec<Relation>,
     pub(super) events: Vec<NamedRecord>,
     pub(super) references: Vec<Reference>,
+    // Kept in the historical directory digest. The per-person state/time ledger
+    // is read on demand from characters::context in its own SQLite snapshot.
     pub(super) changes: [(); 0],
 }

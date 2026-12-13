@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {loopTypes,relationTypes} from '../timelines/types'
 import { profileLabels } from './types'
 import { displayValue } from '../arcs/model'
-import { describeTime, relationAt, stateAt, type PersonalContext,type ContextTarget } from './context'
+import { describeTime, hasSource, relationAt, stateAt, type PersonalContext,type ContextTarget } from './context'
 import type { Character, Work } from './types'
 import type { Intent } from './editorFields'
 
@@ -13,12 +13,13 @@ function Source({name,id,links=[]}:{name:string;id:string;links?:[string,string|
   </dl></details>
 }
 
-export function ContextView({person,works,initialWorkId,snapshot,load,edit,onTarget}:{
-  person:Character;works:readonly Work[];initialWorkId:string|null;snapshot:string;load:Loader;onTarget?:(target:ContextTarget)=>void;edit?:(intent:Intent)=>void
+export function ContextView({person,works,captions,initialWorkId,snapshot,load,edit,onTarget}:{
+  person:Character;works:readonly Work[];captions:ReadonlyMap<string,string>;initialWorkId:string|null;snapshot:string;load:Loader;onTarget?:(target:ContextTarget)=>void;edit?:(intent:Intent)=>void
 }){
   const [data,setData]=useState<PersonalContext>()
   const [error,setError]=useState('')
   const [reload,refresh]=useState(0)
+  const openRequest=useRef(0)
   useEffect(()=>{
     let active=true
     setError('');setData(undefined)
@@ -26,14 +27,23 @@ export function ContextView({person,works,initialWorkId,snapshot,load,edit,onTar
       if(result.projectId!==person.projectId||result.characterId!==person.id)throw Error('人物来源身份不一致。')
       if(active)setData(result)
     }).catch(reason=>{if(active)setError(String(reason))})
-    return ()=>{active=false}
+    return ()=>{active=false;openRequest.current++}
   },[person.projectId,person.id,snapshot,load,reload])
+  async function inspect(target:ContextTarget) {
+    const key=++openRequest.current
+    try {
+      const fresh=await load(person.projectId,person.id)
+      if(key!==openRequest.current)return
+      if(fresh.projectId!==person.projectId||!hasSource(fresh,target))throw Error('人物来源已变化，请重读轨迹。')
+      onTarget?.(target)
+    }catch(reason){if(key===openRequest.current)setError(String(reason))}
+  }
   if(error)return <p role="alert">{error} <button type="button" onClick={()=>refresh(v=>v+1)}>重读轨迹</button></p>
   if(!data||data.characterId!==person.id||data.projectId!==person.projectId)return <p role="status">正在读取人物时空记录…</p>
-  return <Track data={data} person={person} works={works} initialWorkId={initialWorkId} edit={edit} onTarget={onTarget}/>
+  return <Track data={data} person={person} works={works} captions={captions} initialWorkId={initialWorkId} edit={edit} onTarget={onTarget?inspect:undefined}/>
 }
 
-function Track({data,person,works,initialWorkId,edit,onTarget}:{data:PersonalContext;person:Character;works:readonly Work[];initialWorkId:string|null;onTarget?:(target:ContextTarget)=>void;edit?:(intent:Intent)=>void}){
+function Track({data,person,works,captions,initialWorkId,edit,onTarget}:{data:PersonalContext;person:Character;works:readonly Work[];captions:ReadonlyMap<string,string>;initialWorkId:string|null;onTarget?:(target:ContextTarget)=>void;edit?:(intent:Intent)=>void}){
   const [work,setWork]=useState(initialWorkId??'')
   const [line,setLine]=useState('')
   const [position,setPosition]=useState('')
@@ -64,6 +74,7 @@ function Track({data,person,works,initialWorkId,edit,onTarget}:{data:PersonalCon
   const ordering=data.timeRelations.filter(r=>(!lineId||!r.line||lineId===r.line)&&(used(r.from)||used(r.to)))
   const loopInfo=data.loops.filter(l=>used(l.eventId)&&eventOnLine(l.eventId))
   return <section className="cast-track" aria-label="人物时空轨迹">
+    <h3>人物时空轨迹</h3>
     <div className="cast-track-filters">
       <label>作品范围<select aria-label="轨迹作品" value={work} onChange={e=>{setWork(e.target.value);setLine('');setPosition('')}}>
         <option value="">整个项目</option>{works.map(w=><option key={w.id} value={w.id}>{w.title}{w.archived?'（归档）':''}</option>)}
@@ -83,6 +94,7 @@ function Track({data,person,works,initialWorkId,edit,onTarget}:{data:PersonalCon
       {edit&&c.active&&<button type="button" onClick={()=>edit({type:'assignWork',id:person.id,workId:c.workId})}>编辑此作人物卡</button>}
     </article>):<p>此范围没有作品局部卡。</p>}
     <h3>状态事实</h3>
+    {at&&states.size>0&&<small>截至观察时位，本线最近可确认的变化后值</small>}
     {at&&Array.from(states,([id,name])=>{
       const result=stateAt(data,data.changes.filter(c=>c.stateId===id),at)
       return <div key={id} className="cast-asof"><strong>{name}</strong><span>{result.change?displayValue(result.change.after):'未确定 · '+result.reason}</span>
@@ -93,14 +105,14 @@ function Track({data,person,works,initialWorkId,edit,onTarget}:{data:PersonalCon
         <small>{title(c.eventId)} · {t?describeTime(t):'生效时位未确定'}</small>
         {c.description&&<p>{c.description}</p>}
         {onTarget&&<div className="cast-track-actions">
-          <button type="button" aria-label={'打开状态定义 '+c.state} onClick={()=>onTarget({kind:'state',id:c.stateId,personId:person.id})}>打开状态定义</button>
+          {!person.archived&&<button type="button" aria-label={'打开状态定义 '+c.state} onClick={()=>onTarget({kind:'state',id:c.stateId,personId:person.id})}>打开状态定义</button>}
           {!events.get(c.eventId)?.archived&&<button type="button" aria-label={'打开来源事件 '+title(c.eventId)} onClick={()=>onTarget({kind:'event',id:c.eventId,personId:person.id})}>打开来源事件</button>}
         </div>}
         <Source name="状态变化" id={c.id} links={[['状态定义',c.stateId],['事件',c.eventId],['生效时位',c.timeId],['转移',c.transferId]]}/>
       </article>})}
     {!changes.length&&<p>此范围没有状态变化。</p>}
     <h3>关系有效期</h3>
-    {relevant.map(r=><article key={r.id}><strong>{r.from} → {r.to} · {r.type}</strong>
+    {relevant.map(r=><article key={r.id}><strong>{captions.get(r.fromId)??r.from} → {captions.get(r.toId)??r.to} · {r.type}</strong>
       <small>{title(r.startEvent)}（含）至 {title(r.endEvent)}（不含）</small>
       <p>{at?'观察时位：'+relationAt(data,r,at):'登记状态：'+(r.status==='ended'?'已结束':'开放')}</p>
       <Source name="人物关系" id={r.id} links={[['起点人物',r.fromId],['终点人物',r.toId],['起点事件',r.startEvent],['终点事件',r.endEvent]]}/>
@@ -119,7 +131,7 @@ function Track({data,person,works,initialWorkId,edit,onTarget}:{data:PersonalCon
     {!transfers.length&&!loopInfo.length&&!ordering.length&&<p>没有明确绑定的转移或相关事件闭环。</p>}
     <h3>出场与叙事来源</h3>
     {appearances.map(p=><article key={p.id}><strong>{p.node} · 节点出场</strong>
-      <small>{p.work} · 故事时位未确定</small>{p.description&&<p>{p.description}</p>}
+      <small>{p.work}{p.archived?' · 已归档':''} · 故事时位未确定</small>{p.description&&<p>{p.description}</p>}
       {onTarget&&!p.archived&&<button type="button" onClick={()=>onTarget({kind:'node',id:p.nodeId,workId:p.workId,personId:person.id})}>打开出场节点</button>}
       <Source name="节点出场" id={p.id} links={[['故事节点',p.nodeId],['作品',p.workId],['局部卡',p.cardId]]}/></article>)}
     {views.map(p=><article key={p.id}><strong>{title(p.eventId)} · 叙事视角</strong><small>{p.work} / {p.node} · 呈现次序 {p.revealOrder}</small>

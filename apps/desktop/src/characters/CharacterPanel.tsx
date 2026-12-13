@@ -3,7 +3,7 @@ import { explain } from '../native'
 import { checkReceipt } from './commands'
 import { CharacterWorkspace } from './CharacterWorkspace'
 import { directory, locate } from './directory'
-import { hasSource, type ContextTarget } from './context'
+import type { ContextTarget } from './context'
 import { castNative, loadPersonalContext } from './native'
 import type { CharacterCommand, CharacterData, CharacterLocation } from './types'
 
@@ -62,18 +62,10 @@ export function CharacterPanel({ projectId, documentId, initialCharacterId, onIn
     }
   }
 
-  async function inspectContext(target:ContextTarget) {
-    try {
-      const fresh=await loadPersonalContext(projectId,target.personId)
-      if(fresh.projectId!==projectId||!hasSource(fresh,target))throw Error('人物来源已变化，请重新核对。')
-      if(current.current)onContextTarget?.(target)
-    } catch(reason){if(current.current)setFailure(explain(reason))}
-  }
-
   if (data) return <>
     {!documentId && <p className="cast-session-note">新建作品并打开正文后可以编辑人物档案。</p>}
     {failure && <p className="cast-error" role="alert">{failure}</p>}
-    <CharacterWorkspace data={data} loadContext={loadPersonalContext} onContextTarget={onContextTarget?inspectContext:undefined} initialCharacterId={initialCharacterId}
+    <CharacterWorkspace data={data} loadContext={loadPersonalContext} onContextTarget={onContextTarget} initialCharacterId={initialCharacterId}
       onInspect={onInspectLore ? location => void inspect(location) : undefined}
       onCommit={documentId ? commit : undefined}
       onProtectedChange={onProtectedChange}/>

@@ -36,7 +36,7 @@ function compare(a:Position|undefined,b:Position|undefined,data:PersonalContext)
   if(a.model==='paradoxical'||b.model==='paradoxical'||a.calendarId!==b.calendarId||a.precision!=='exact'||b.precision!=='exact'||
     a.start===null||b.start===null||data.loops.some(l=>(l.eventId===a.eventId||l.eventId===b.eventId)&&
     (l.kind==='paradox'||l.kind==='unresolved')))return 'unknown'
-  if(a.hasEnd&&a.end===null||b.hasEnd&&b.end===null)return 'unknown'
+  if(a.hasEnd&&(a.end===null||a.end<a.start)||b.hasEnd&&(b.end===null||b.end<b.start))return 'unknown'
   const order=(a.end??a.start)<b.start?'before':(b.end??b.start)<a.start?'after':'unknown'
   if(order==='unknown')return order
   for(const edge of data.timeRelations){

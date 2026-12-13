@@ -163,3 +163,5 @@
 .cast-source dl div{display:grid;grid-template-columns:5em minmax(0,1fr);gap:5px}
 .cast-source dd{margin:0;overflow-wrap:anywhere}
 .cast-asof{background:var(--canvas)}
+
+.cast-track-actions{display:flex;gap:5px;flex-wrap:wrap}
