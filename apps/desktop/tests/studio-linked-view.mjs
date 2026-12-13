@@ -101,7 +101,10 @@ await runStudio(async({page,open,schema,commands})=>{
  await page.locator('[data-kind=preview] .desk-label').click();await page.getByRole('menuitem',{name:'关闭区域',exact:true}).click()
  await button('确认关闭').click();await linked().waitFor({state:'detached'})
  const retained=await main().inputValue();assert.ok(retained.endsWith('窄屏补写'))
- await main().click();await main().press('ControlOrMeta+s');await page.waitForFunction(text=>window.linkedProof.results.at(-1)?.request.text===text,retained)
+ await main().click();await main().press('ControlOrMeta+s');await page.waitForFunction(()=>!document.querySelector('.stage')?.inert)
+ const stored=await page.evaluate(async documentId=>{const project=await window.__TAURI_INTERNALS__.invoke('refresh_project',{projectId:window.linkedProof.results.at(-1).request.projectId});return project.works.find(work=>work.documentId===documentId)},parentDocument)
+ assert.equal(stored.chapters.find(chapter=>chapter.id===firstChapterId).text,retained)
+ assert.equal(stored.chapters.find(chapter=>chapter.id===secondChapter).text,secondChapterText)
  const origin=await page.getByLabel('当前作品',{exact:true}).inputValue()
  // Switching documents drops runtime link mode and prevents late detached input.
  await page.locator('[data-kind=script] .desk-label').click();await page.getByRole('menuitem',{name:'左右拆分',exact:true}).click();await button('联动编辑当前章节').click();await linked().click()
