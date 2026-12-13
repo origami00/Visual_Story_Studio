@@ -400,7 +400,7 @@ fn an_explicit_recovery_records_the_selected_deposit_even_with_a_matching_legacy
     let path = format!("assets/{old}.bin");
     let hash = digest(bytes);
     db.execute("INSERT INTO assets(id,project_id,asset_type,file_name,relative_path,mime_type,file_size,hash,created_at,updated_at)
-        VALUES(?1,?2,'attachment','old.bin',?3,'application/octet-stream',?4,?5,1,1)",params![old,PROJECT,path,bytes.len(),hash]).unwrap();
+        VALUES(?1,?2,'attachment','old.bin',?3,'application/octet-stream',?4,?5,1,1)",params![old,PROJECT,path,bytes.len() as i64,hash]).unwrap();
     db.execute("INSERT INTO asset_library_items(asset_id,project_id,title,created_at,updated_at) VALUES(?1,?2,'old',1,1)",params![old,PROJECT]).unwrap();
     db.execute("INSERT INTO asset_library_versions(id,asset_id,project_id,file_asset_id,version_no,source_name,created_at)
         VALUES(?1,?1,?2,?1,1,'old.bin',1)",params![old,PROJECT]).unwrap();
