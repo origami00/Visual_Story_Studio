@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from './Icons'
 import { arrange, leaves, measure, type Node, type View } from './layout'
 import {
@@ -6,6 +6,7 @@ import {
   type ApplyLayout, type Layouts, type TaskWindows, type Template,
 } from './layoutTemplates'
 import './layoutTemplates.css'
+const Exchange=lazy(()=>import('./layoutExchange/LayoutExchangeDialog').then(m=>({default:m.LayoutExchangeDialog})))
 
 type Props = {
   layouts: Layouts
@@ -48,6 +49,7 @@ export function LayoutTemplateDialog({ layouts, bounds, warning, readError, task
   const [error, report] = useState('')
   const [message, notify] = useState('')
   const [pending, setPending] = useState(false)
+  const [exchanging,setExchanging]=useState(false)
   const [includeWindows, include] = useState(false)
   const [confirm, ask] = useState<'switch' | 'delete'>()
   const last: Template[] = layouts.previous ? [{ name: '上次布局', layout: layouts.previous }] : []
@@ -77,7 +79,7 @@ export function LayoutTemplateDialog({ layouts, bounds, warning, readError, task
     notify('')
   }
   function dismiss() {
-    if (pending || composing.current) return
+    if (pending || composing.current || exchanging) return
     if (confirm) { ask(undefined); report('') }
     else close()
   }
@@ -196,6 +198,7 @@ export function LayoutTemplateDialog({ layouts, bounds, warning, readError, task
           onClick={() => void submit(confirm)}>{switching ? '确认切换' : '确认删除'}</button>
         <button type="button" key="cancel" className="lt-cancel" disabled={pending} onClick={dismiss}>取消</button>
       </> : <>
+        <button type="button" disabled={pending} onClick={()=>setExchanging(true)}>安全导入导出</button>
         <button type="button" key="close" disabled={pending} onClick={dismiss}>关闭</button>
         <button type="button" key="preview" className="lt-apply" disabled={pending || (!changed && !current.task)} onClick={() => {
           if (plan.removed.length || current.task) { report(''); notify(''); ask('switch') }
@@ -203,5 +206,6 @@ export function LayoutTemplateDialog({ layouts, bounds, warning, readError, task
         }}>{readError ? '在此窗口应用' : '应用布局'}</button>
       </>}
     </div>
+    {exchanging&&<Suspense fallback={<p role="status">正在打开布局交换…</p>}><Exchange source={current} layouts={layouts} readError={readError} save={save} close={()=>setExchanging(false)} saved={title=>{select(title);notify('已新增本机模板，当前布局保留。')}}/></Suspense>}
   </dialog>
 }
