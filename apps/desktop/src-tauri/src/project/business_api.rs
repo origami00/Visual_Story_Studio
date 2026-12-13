@@ -1,5 +1,5 @@
 use super::Project;
-use crate::business_api::{self, Approval, Document, Purpose, Rename, RenameReply, batch};
+use crate::business_api::{self, Approval, Document, Purpose, Rename, RenameReply, batch, inspect};
 use serde_json::Value;
 use std::path::Path;
 
@@ -21,6 +21,35 @@ impl Project {
         self.verify()?;
         let result = business_api::documents(&self.db, self.id())?;
         self.authorize(profile)?;
+        Ok(result)
+    }
+
+    pub(crate) fn cli_story_nodes(
+        &self,
+        profile: &Path,
+        work: &str,
+        after: Option<&str>,
+    ) -> Result<Value, String> {
+        self.authorize(profile)?;
+        self.verify()?;
+        let result = inspect::list_nodes(&self.db, self.id(), work, after)?;
+        self.authorize(profile)?;
+        self.verify()?;
+        Ok(result)
+    }
+
+    pub(crate) fn cli_story_node(
+        &self,
+        profile: &Path,
+        work: &str,
+        node: &str,
+        document: Option<&str>,
+    ) -> Result<Value, String> {
+        self.authorize(profile)?;
+        self.verify()?;
+        let result = inspect::node(&self.db, self.id(), work, node, document)?;
+        self.authorize(profile)?;
+        self.verify()?;
         Ok(result)
     }
 

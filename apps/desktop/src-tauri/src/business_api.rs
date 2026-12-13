@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub(crate) mod batch;
+pub(crate) mod inspect;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]
@@ -43,6 +44,17 @@ enum Call {
     ListProjects {},
     ListDocuments {
         project_id: String,
+    },
+    ListStoryNodes {
+        project_id: String,
+        work_id: String,
+        after_node_id: Option<String>,
+    },
+    InspectStoryNode {
+        project_id: String,
+        work_id: String,
+        node_id: String,
+        document_id: Option<String>,
     },
     PreviewRename {
         project_id: String,
@@ -88,6 +100,20 @@ fn parse(bytes: &[u8]) -> Result<Call, String> {
     }
     if envelope.environment_id != "development" {
         return Err("ENVIRONMENT_MISMATCH".into());
+    }
+    match &envelope.command {
+        Call::ListStoryNodes {
+            project_id,
+            work_id,
+            after_node_id,
+        } => inspect::validate_ids(project_id, work_id, after_node_id.as_deref(), None)?,
+        Call::InspectStoryNode {
+            project_id,
+            work_id,
+            node_id,
+            document_id,
+        } => inspect::validate_ids(project_id, work_id, Some(node_id), document_id.as_deref())?,
+        _ => {}
     }
     Ok(envelope.command)
 }

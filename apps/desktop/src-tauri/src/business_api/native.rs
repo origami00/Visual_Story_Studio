@@ -150,6 +150,49 @@ fn run(call: Call, exercise: Option<&str>) -> Result<Value, String> {
             let values = project.cli_documents(profile.path()).map_err(safe_error)?;
             Ok(json!({"documents":values}))
         }
+        Call::ListStoryNodes {
+            project_id,
+            work_id,
+            after_node_id,
+        } => {
+            let (project, binding) = open(profile.path(), &project_id)?;
+            if !consent(&format!(
+                "读取指定作品的节点名称、树位置与修订。\n{}\n作品 ID：{work_id}\n\n允许本次输出到终端？",
+                label(&binding)
+            )) {
+                return Err(DENIED.into());
+            }
+            profile.verify().map_err(|_| PROFILE)?;
+            let result = project
+                .cli_story_nodes(profile.path(), &work_id, after_node_id.as_deref())
+                .map_err(safe_error)?;
+            profile.verify().map_err(|_| PROFILE)?;
+            Ok(result)
+        }
+        Call::InspectStoryNode {
+            project_id,
+            work_id,
+            node_id,
+            document_id,
+        } => {
+            let (project, binding) = open(profile.path(), &project_id)?;
+            let document = document_id.as_ref().map_or_else(
+                || "本作品中明确关联的文稿。".to_owned(),
+                |id| format!("文档 ID：{id}"),
+            );
+            if !consent(&format!(
+                "核对指定节点的正文修订、事件、人物、时间和制作关联。\n{}\n作品 ID：{work_id}\n节点 ID：{node_id}\n{document}\n\n允许本次将关联条目的有限元数据输出到终端？",
+                label(&binding)
+            )) {
+                return Err(DENIED.into());
+            }
+            profile.verify().map_err(|_| PROFILE)?;
+            let result = project
+                .cli_story_node(profile.path(), &work_id, &node_id, document_id.as_deref())
+                .map_err(safe_error)?;
+            profile.verify().map_err(|_| PROFILE)?;
+            Ok(result)
+        }
         Call::PreviewRename {
             project_id,
             document_id,
