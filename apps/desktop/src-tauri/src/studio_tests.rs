@@ -101,6 +101,7 @@ pub(crate) fn invoke(
         | "save_visual_board"
         | "preview_board_handoff"
         | "publish_board_handoff"
+        | "verify_board_handoff_no_clobber_fixture"
         | "mutate_story_usage"
         | "mutate_character_arcs"
         | "mutate_curves"
@@ -421,7 +422,9 @@ pub(crate) fn invoke(
             decode!(),
             |tx, a, v| fixture::pin_version(tx, root, project, a, v)
         )?)),
-        "preview_board_handoff" | "publish_board_handoff" => {
+        "preview_board_handoff"
+        | "publish_board_handoff"
+        | "verify_board_handoff_no_clobber_fixture" => {
             use crate::boards::handoff;
             let req: &handoff::Request = decode!();
             let rendered = handoff::render(db, project, req, |tx, asset, version| {
@@ -433,10 +436,22 @@ pub(crate) fn invoke(
             let seal = args["seal"].as_str().ok_or("COMMAND_INVALID")?;
             let folder = root.join("synthetic-board-delivery");
             std::fs::create_dir_all(&folder).map_err(|_| "BOARD_HANDOFF_IO")?;
+            let duplicate = if cmd == "verify_board_handoff_no_clobber_fixture" {
+                let name = rendered
+                    .preview
+                    .file_name
+                    .as_deref()
+                    .ok_or("BOARD_HANDOFF_IO")?;
+                let path = folder.join(name);
+                let original = std::fs::read(&path).map_err(|_| "BOARD_HANDOFF_IO")?;
+                Some((path, original))
+            } else {
+                None
+            };
             #[cfg(windows)]
-            let name = rendered.publish(&crate::folder::FolderGuard::open(&folder)?, seal)?;
+            let result = rendered.publish(&crate::folder::FolderGuard::open(&folder)?, seal);
             #[cfg(not(windows))]
-            let name = {
+            let result = (|| -> Result<String, String> {
                 let (name, bytes) = rendered.into_publication(seal)?;
                 let mut file =
                     tempfile::NamedTempFile::new_in(&folder).map_err(|_| "BOARD_HANDOFF_IO")?;
@@ -444,9 +459,17 @@ pub(crate) fn invoke(
                 file.as_file().sync_all().map_err(|_| "BOARD_HANDOFF_IO")?;
                 file.persist_noclobber(folder.join(&name))
                     .map_err(|_| "BOARD_HANDOFF_IO")?;
-                name
-            };
-            Ok(json!(name))
+                Ok(name)
+            })();
+            if let Some((path, original)) = duplicate {
+                if result.err().as_deref() != Some("BOARD_HANDOFF_IO")
+                    || std::fs::read(path).map_err(|_| "BOARD_HANDOFF_IO")? != original
+                {
+                    return Err("BOARD_HANDOFF_NO_CLOBBER_FAILED".into());
+                }
+                return Ok(json!(true));
+            }
+            Ok(json!(result?))
         }
         "reopen_board_handoff_fixture" => {
             let name = args["name"].as_str().ok_or("COMMAND_INVALID")?;

@@ -10,15 +10,31 @@ await runStudio(async ({page,open,schema,commands})=>{
   const click=name=>button(name).click()
   const exact=text=>page.getByText(text,{exact:true})
   const handoff=page.getByRole('dialog',{name:'图文分镜交付',exact:true})
-  async function visual(name){
-    await click('视觉')
+  async function menu(group,name){
+    await click(group)
     await page.getByRole('menuitem',{name,exact:true}).click()
   }
+  const visual=name=>menu('视觉',name)
   async function importFile(trigger){
     await click(trigger)
     await click('导入文件')
     await page.locator('dialog.asset-dialog').waitFor({state:'detached'})
   }
+  await page.getByTestId('open-story').click()
+  await click('选择模板')
+  await page.getByRole('textbox',{name:/^层级名称/}).fill('场')
+  await click('创建并使用模板')
+  await click('新建根节点')
+  await field('节点名称').fill('海岬会面')
+  await click('保存节点')
+  await page.locator('.node-choice').filter({hasText:'海岬会面'}).waitFor()
+  await click('关闭')
+  await menu('故事','人物档案与关系')
+  await click('新建人物')
+  await field('项目姓名').fill('赴约人')
+  await click('保存')
+  await page.locator('.cast-person h2').filter({hasText:'赴约人'}).waitFor()
+  await click('关闭资料面板')
   await visual('视觉资产')
   await importFile('导入素材')
   const original=await field('查看资产版本').inputValue()
@@ -39,6 +55,7 @@ await runStudio(async ({page,open,schema,commands})=>{
   await field('板名').fill('沿岸交付')
   await click('添加分镜')
   await field('卡片标题').fill('带图卡片')
+  await field('作品节点').selectOption({label:'海岬会面'})
   await field('图片版本').selectOption(original)
   await click('添加分镜')
   await field('卡片标题').fill('待补卡片')
@@ -55,6 +72,25 @@ await runStudio(async ({page,open,schema,commands})=>{
   await field('图片版本').selectOption(original)
   await click('保存故事板')
   await exact('已保存到项目').waitFor()
+  await click('关闭视觉故事板')
+
+  await visual('视觉资产')
+  await field('查看资产版本').selectOption(original)
+  await click('引用 · 0')
+  for(const [kind,title] of [['character','赴约人'],['boardItem','带图卡片']]){
+    await click('添加引用')
+    await field('引用类型').selectOption(kind)
+    assert.equal(await field('固定素材版本').inputValue(),original)
+    await field('查找关联对象').fill(title)
+    const match=field('引用目标').locator('option').filter({hasText:title})
+    await match.waitFor({state:'attached'})
+    await field('引用目标').selectOption(await match.getAttribute('value'))
+    await field('引用用途').fill('海岬交付 · '+title)
+    await click('保存')
+    await page.locator('.asset-ref-row strong').filter({hasText:title}).waitFor()
+  }
+  await click('关闭视觉资产')
+  await visual('故事板')
   await click('序列卡片 · 带图卡片')
   await click('镜头管理')
   await click('从分镜建镜')
@@ -66,10 +102,22 @@ await runStudio(async ({page,open,schema,commands})=>{
   await click('关闭镜头管理')
 
   await open()
+  await visual('视觉资产')
+  await click('引用 · 2')
+  await button('查看固定版本 v1').first().waitFor()
+  assert.equal(await button('查看固定版本 v1').count(),2)
+  await click('关闭视觉资产')
   await visual('故事板')
   await click('图文分镜交付')
   const size=handoff.getByText('2 张已保存卡片 · 2 项图片已核验 · 0 项缺件',{exact:true})
   await size.waitFor()
+  await page.evaluate(()=>{
+    const run=window.testCommand
+    window.testCommand=(command,args)=>{
+      if(command==='publish_board_handoff')window.handoffPublication=args
+      return run(command,args)
+    }
+  })
   await click('选择文件夹并导出 HTML')
   const receipt=handoff.getByText(/^已导出图文分镜单 · storyboard-/)
   await receipt.waitFor()
@@ -79,8 +127,12 @@ await runStudio(async ({page,open,schema,commands})=>{
     return window.testCommand('reopen_board_handoff_fixture',{projectId:projects.value[0].id,name})
   },name)
   assert.equal(result.error,undefined)
+  const repeat=await page.evaluate(()=>window.testCommand('verify_board_handoff_no_clobber_fixture',window.handoffPublication))
+  assert.deepEqual(repeat.value,true)
+  assert.equal(repeat.error,undefined)
   const saved=result.value
   assert.ok(saved.includes('时码 00:00:01.250 → 00:00:03.625'))
+  assert.ok(saved.includes('制作场景或节点 海岬会面'))
   assert.ok(saved.includes('示意动作 &lt;script&gt;合成&lt;/script&gt; &amp; 收束'))
   assert.ok(!saved.includes('<script>'))
   assert.match(name,/^storyboard-[a-f0-9]{20}\.html$/)
@@ -105,4 +157,4 @@ await runStudio(async ({page,open,schema,commands})=>{
     assert.deepEqual(images,[expected,expected])
     assert.deepEqual(requested,[origin])
   } finally {await isolatedContext.close()}
-},{timeoutMs:30000})
+},{timeoutMs:40000,startupTimeoutMs:900000})
