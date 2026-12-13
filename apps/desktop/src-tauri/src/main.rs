@@ -15,6 +15,7 @@ mod chapter_store;
 mod chapters;
 mod checkpoints;
 mod copy_text;
+mod events;
 #[cfg(windows)]
 mod exit_guard;
 mod folder;
@@ -104,6 +105,8 @@ fn run() -> tauri::Result<()> {
             host::backup::backup_verify,
             host::backup::backup_restore,
             host::backup::backup_cancel,
+            host::events::read_event_graph,
+            host::events::mutate_event_graph,
             host::edit_chapters,
             host::history::history_list,
             host::history::history_preview,

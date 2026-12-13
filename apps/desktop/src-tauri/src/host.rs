@@ -1,5 +1,6 @@
 pub(crate) mod backup;
 pub(crate) mod diagnostics;
+pub(crate) mod events;
 pub(crate) mod history;
 pub(crate) mod management;
 use std::{

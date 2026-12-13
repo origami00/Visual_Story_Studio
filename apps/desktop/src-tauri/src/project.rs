@@ -2,6 +2,7 @@
 //! grants access based on a path supplied by the webview.
 #[cfg(windows)]
 pub(crate) mod backup;
+mod events;
 mod history;
 pub(crate) mod works;
 use std::{
