@@ -67,6 +67,13 @@ function apply(prev: WorldbookData, c: WorldbookCommand, id: string): WorldbookD
     case 'saveWorld':
       return { ...next, worlds: c.worldId ? prev.worlds.map(w => w.id === c.worldId ?
         { ...w, ...c.fields, revision: w.revision + 1 } : w) : [...prev.worlds, { ...base, ...c.fields, id }] }
+    case 'saveRule': {
+      const fields = { ...c.fields, conditions: JSON.stringify(c.fields.conditionValues),
+        consequences: JSON.stringify(c.fields.consequenceValues) }
+      return { ...next, rules: c.ruleId ? prev.rules.map(rule => rule.id === c.ruleId ?
+        { ...rule, ...fields, revision: rule.revision + 1 } : rule) : [...prev.rules,
+          { ...base, ...fields, id, conflictStatus: 'clear', resolutionNote: null, conflictsWith: [] }] }
+    }
     case 'relate':
       return { ...next, relations: [...prev.relations, { projectId, id, sourceEntityId: c.entityId,
         targetEntityId: c.targetEntityId, relationType: c.relationType, description: c.description }] }

@@ -47,7 +47,7 @@ export function Worldbook({ data, initialEntityId, onCommit, onProtectedChange, 
   const [draft, pin] = useState<WorldbookData>()
   const [sending, setSending] = useState<Pending>()
   const [generation, reset] = useState(0)
-  const [focus, setFocus] = useState<{ proposal?: string, entity?: string, world?: string, links?: boolean }>({ entity: initialEntityId })
+  const [focus, setFocus] = useState<{ proposal?: string, entity?: string, world?: string, rule?: string, links?: boolean }>({ entity: initialEntityId })
   const [error, setError] = useState('')
   const [ime, setIme] = useState(false)
   const active = useRef(false)
@@ -86,6 +86,8 @@ export function Worldbook({ data, initialEntityId, onCommit, onProtectedChange, 
         const entity = command.entityId ?? findPublished(source.entities, data.entities, createdId)
         setFocus({ entity })
         if (entity) setSection('library')
+      } else if (command.kind === 'saveRule') {
+        setFocus({ rule: command.ruleId ?? findPublished(source.rules, data.rules, createdId) })
       } else if (command.kind === 'saveWorld') {
         setFocus({ world: command.worldId ?? findPublished(source.worlds, data.worlds, createdId) })
       } else if (command.kind === 'relate' || command.kind === 'use') {
@@ -161,7 +163,7 @@ export function Worldbook({ data, initialEntityId, onCommit, onProtectedChange, 
         {section === 'library' && <Library {...common} guarded={!!draft || !!sending} onJump={onJump} canJump={canJump}
           initialId={focus.entity} initialLinks={focus.links}/>}
         {section === 'worlds' && <WorldPanel {...common} initialId={focus.world}/>}
-        {section === 'rules' && <RulePanel data={base}/>}
+        {section === 'rules' && <RulePanel {...common} initialRuleId={focus.rule}/>}
         {section === 'review' && <ReviewDesk data={base} disabled={locked} initialId={focus.proposal}
           onDecide={readOnly ? undefined : (id, action) => {
             try { void submit(decideProposal(base, id, action)) }

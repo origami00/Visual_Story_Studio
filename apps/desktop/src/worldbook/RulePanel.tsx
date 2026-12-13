@@ -1,14 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Icon } from '../Icons'
+import { RuleEditor, ruleModes as modes, ruleScopes as scopes } from './RuleEditor'
 import { resolveRules, type RuleEntry } from './rules'
-import type { SettingRule, WorldbookData } from './types'
+import type { RuleChange, SettingRule, WorldbookData } from './types'
 import './rules.css'
 
 const states = {
   active: '生效', overridden: '被替换', disabled: '已停用', directive: '停用指令', conflict: '待裁决', inactive: '不生效',
 }
-const scopes = { project: '项目', world: '世界', timeline: '时间线' }
-const modes = { inherit: '默认继承', override: '替换', extend: '扩展', disable: '停用' }
 
 function options(items: readonly { id: string, name: string }[]) {
   const names = new Set<string>()
@@ -21,7 +20,7 @@ function options(items: readonly { id: string, name: string }[]) {
     <option key={id} value={id}>{repeated.has(name) ? name + ' · ' + id : name}</option>)
 }
 
-function RuleRow({ entry }: { entry: RuleEntry }) {
+function RuleRow({ entry, onEdit }: { entry: RuleEntry; onEdit?: () => void }) {
   const { rule, state, explanation, chain } = entry
   return <details className="wb-rule" data-state={state}>
     <summary>
@@ -31,6 +30,7 @@ function RuleRow({ entry }: { entry: RuleEntry }) {
       <span className="wbr-state">{states[state]}</span>
     </summary>
     <div className="wbr-details">
+      {onEdit && <button type="button" onClick={onEdit}>编辑规则</button>}
       {rule.description && <p>{rule.description}</p>}
       <dl>
         <dt>来源链</dt><dd>{chain.map(label).join(' → ')}</dd>
@@ -49,9 +49,19 @@ function label(rule: SettingRule) {
   return scopes[rule.ruleScope] + ' · ' + rule.name
 }
 
-export function RulePanel({ data }: { data: WorldbookData }) {
-  const [world, chooseWorld] = useState('')
-  const [timeline, chooseTimeline] = useState('')
+export function RulePanel({ data, disabled = false, readOnly = true, initialRuleId, onDirtyChange, onSubmit }: {
+  data: WorldbookData; disabled?: boolean; readOnly?: boolean; initialRuleId?: string
+  onDirtyChange?: (dirty: boolean) => void; onSubmit?: (change: RuleChange) => void
+}) {
+  const initial = data.rules.find(rule => rule.id === initialRuleId)
+  const [world, chooseWorld] = useState(initial?.worldId ?? data.timelines.find(t => t.id === initial?.timelineId)?.worldId ?? '')
+  const [timeline, chooseTimeline] = useState(initial?.timelineId ?? '')
+  const [draft, setDraft] = useState<{ original?: SettingRule }>()
+  function edit(original?: SettingRule) {
+    if (disabled || readOnly || draft) return
+    setDraft({ original })
+    onDirtyChange?.(true)
+  }
   const [onlyConflicts, filter] = useState(false)
   const result = useMemo(() => {
     try {
@@ -65,6 +75,11 @@ export function RulePanel({ data }: { data: WorldbookData }) {
   const { effective, entries, conflicts } = result
   const visible = onlyConflicts ? entries.filter(e => e.state === 'conflict') : entries
   const names = new Map(entries.map(({ rule }) => [rule.id, label(rule)]))
+  if (draft && onSubmit) return <section className="wb-rules" aria-label="世界运行规则">
+    <RuleEditor data={data} original={draft.original} selectedWorld={world || null}
+      selectedTimeline={timeline || null} disabled={disabled} readOnly={readOnly} onSubmit={onSubmit}
+      onCancel={() => { setDraft(undefined); onDirtyChange?.(false) }}/>
+  </section>
   return <section className="wb-rules" aria-label="世界运行规则">
     <div className="wbr-tools">
       <label><Icon name="world" size={14}/>世界
@@ -80,6 +95,8 @@ export function RulePanel({ data }: { data: WorldbookData }) {
         </select>
       </label>
     </div>
+    {!readOnly && onSubmit && <div className="wbr-actions"><button type="button" disabled={disabled}
+      onClick={() => edit()}><Icon name="plus" size={14}/>新建规则</button></div>}
     <div className="wbr-filter" role="group" aria-label="规则筛选">
       <button type="button" aria-pressed={!onlyConflicts} onClick={() => filter(false)}>全部规则</button>
       <button type="button" aria-pressed={onlyConflicts} onClick={() => filter(true)}>仅看冲突</button>
@@ -94,7 +111,7 @@ export function RulePanel({ data }: { data: WorldbookData }) {
           </div>
         </li>)}
       </ul>}
-      {visible.map(entry => <RuleRow key={entry.rule.id} entry={entry}/>)}
+      {visible.map(entry => <RuleRow key={entry.rule.id} entry={entry} onEdit={readOnly || disabled || !onSubmit ? undefined : () => edit(entry.rule)}/>)}
       {!visible.length && <p className="wbr-empty">{onlyConflicts ? '当前范围没有待裁决的冲突。' : '当前范围还没有适用规则。'}</p>}
     </div>
   </section>

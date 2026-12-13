@@ -27,6 +27,7 @@ export interface CalendarView extends RecordKey {
 export interface Timeline extends RecordKey {
   name: string
   worldId: string
+  archived?: boolean
 }
 
 export interface LoreFields {
@@ -62,6 +63,9 @@ export interface LoreUsage extends RecordKey {
   contextNote: string
 }
 
+export type RuleValue = string | number | boolean | null
+export type RuleValues = Record<string, RuleValue>
+
 export interface SettingRule extends Versioned {
   name: string
   description: string
@@ -77,6 +81,8 @@ export interface SettingRule extends Versioned {
   /** Human-readable presentation of host-validated conditions and consequences. */
   conditions: string
   consequences: string
+  conditionValues?: RuleValues
+  consequenceValues?: RuleValues
   conflictsWith: readonly string[]
 }
 
@@ -109,7 +115,19 @@ export type ProposalChange = Scope & (
   | { kind: 'requestReview' | 'confirm' | 'reject', proposalId: string, revision: number,
       entityId: string | null, baseRevision: number | null }
 )
-export type WorldbookCommand = WorldChange | LinkChange | ProposalChange
+export type RuleFields = Pick<SettingRule,
+  'name' | 'description' | 'ruleScope' | 'worldId' | 'timelineId' | 'ruleSetId' |
+  'inheritanceMode' | 'supersedesRuleId' | 'priority'> & {
+    conditionValues: RuleValues
+    consequenceValues: RuleValues
+  }
+export type RuleChange = Scope & {
+  kind: 'saveRule'
+  ruleId: string | null
+  revision: number | null
+  fields: RuleFields
+}
+export type WorldbookCommand = WorldChange | LinkChange | ProposalChange | RuleChange
 
 export interface WorldbookData extends Scope {
   worlds: readonly World[]

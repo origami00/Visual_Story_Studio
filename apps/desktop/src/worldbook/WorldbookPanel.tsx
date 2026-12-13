@@ -31,6 +31,7 @@ function load(projectId: string) {
 
 function published(data: WorldbookData, change: WorldbookCommand, id: string) {
   switch (change.kind) {
+    case 'saveRule': return (change.ruleId === null || change.ruleId === id) && data.rules.some(rule => rule.id === id)
     case 'saveWorld': return (change.worldId === null || change.worldId === id) && data.worlds.some(world => world.id === id)
     case 'propose': return data.proposals.some(proposal => proposal.id === id)
     case 'requestReview': return change.proposalId === id && data.proposals.some(proposal => proposal.id === id && proposal.stage === 'pending')
@@ -87,7 +88,12 @@ export function WorldbookPanel({ projectId, documentId, initialEntityId, onProte
       if (reason === 'REVISION_CONFLICT') {
         pending.current = undefined
         refresh(attempt => attempt + 1)
+        throw new Error('项目设定已更新，请保留当前输入并核对新版本。')
       }
+      if (reason === 'COMMAND_INVALID')
+        throw new Error('本次操作的字段或作用域不符合要求，请核对后重试。')
+      if (reason === 'MIGRATION_COMMIT_UNKNOWN')
+        throw new Error('保存结果尚未确认。保持当前内容重试可避免重复提交。')
       throw cause
     }
   }

@@ -52,3 +52,13 @@
   .wb-rules summary small { display: none }
   .wb-rules .wbr-details { padding: 9px }
 }
+.wbr-actions { display: flex; justify-content: flex-end; padding: 6px 12px }
+.wbr-editor { min-height: 0; max-width: 920px; overflow: auto; padding: 12px 18px; }
+.wbr-editor fieldset { display: grid; gap: 10px; margin: 0; min-width: 0; padding: 8px 0 12px; border: 0; }
+.wbr-editor legend { padding: 0; font-size: 15px; font-weight: 600; color: var(--strong); }
+.wbr-editor label, .wbr-editor-grid { display: grid; gap: 5px; min-width: 0; }
+.wbr-editor-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 10px; }
+.wbr-editor :is(input, select, textarea) { width: 100%; min-width: 0; padding: 6px 8px; }
+.wbr-editor textarea { resize: vertical; }
+.wbr-editor-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.wbr-editor [role=alert] { color: var(--negative); margin-block-end: 8px; }
