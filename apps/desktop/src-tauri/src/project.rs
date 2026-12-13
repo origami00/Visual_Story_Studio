@@ -59,7 +59,7 @@ use serde::{Deserialize, Serialize};
 const MARKER: &str = "project.vss-dev.json";
 const FORMAT: &str = "vss.desktop.writing.development";
 const BUSY: &str = "项目正在另一个窗口中使用或不可写，请关闭占用它的程序后重试。";
-const UNKNOWN: &str = "请选中本机 vss 开发版创建的项目目录。不会在这里新建或覆盖文件。";
+const UNKNOWN: &str = "请选中本机 vss 创建的项目目录。不会在这里新建或覆盖文件。";
 const MISMATCH: &str = "项目登记信息与磁盘不一致，已停止读写，请保留现有文件。";
 
 #[derive(Serialize, Deserialize)]
