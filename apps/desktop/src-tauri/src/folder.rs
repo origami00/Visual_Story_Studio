@@ -71,6 +71,49 @@ pub fn verify_regular(path: &Path) -> Result<(), String> {
     }
 }
 
+#[cfg(windows)]
+/// Publish an already pinned object without replacing any existing name.
+/// The caller holds the directory guards and a DELETE-capable source handle.
+pub(crate) fn rename_new(file: &std::fs::File, destination: &Path) -> std::io::Result<()> {
+    use std::io;
+    use std::{
+        mem::offset_of,
+        os::windows::{ffi::OsStrExt, io::AsRawHandle},
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_RENAME_INFO, FileRenameInfo, SetFileInformationByHandle,
+    };
+
+    let name: Vec<_> = destination.as_os_str().encode_wide().collect();
+    if name.is_empty() || name.len() > 32_767 || name.contains(&0) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let bytes = name.len() * size_of::<u16>();
+    let offset = offset_of!(FILE_RENAME_INFO, FileName);
+    // FileNameLength excludes the terminator. Without separately reserving
+    // it, names ending exactly at a word boundary have no trailing zero.
+    let capacity = offset + bytes + size_of::<u16>();
+    // Aligned, variable-length FILE_RENAME_INFO. Zero flags disable replacement.
+    let mut buffer = vec![0usize; capacity.div_ceil(size_of::<usize>())];
+    let base = buffer.as_mut_ptr().cast::<u8>();
+    // SAFETY: the allocation is pointer-aligned and includes the header, all
+    // UTF-16 units and a trailing zero. The exclusive handle remains open.
+    let renamed = unsafe {
+        (*base.cast::<FILE_RENAME_INFO>()).FileNameLength = bytes as u32;
+        std::ptr::copy_nonoverlapping(name.as_ptr(), base.add(offset).cast::<u16>(), name.len());
+        SetFileInformationByHandle(
+            file.as_raw_handle(),
+            FileRenameInfo,
+            base.cast(),
+            capacity as u32,
+        )
+    };
+    if renamed == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 #[cfg(not(windows))]
 const UNSUPPORTED: &str = "当前版本仅支持 Windows 本地项目文件夹。";
 
