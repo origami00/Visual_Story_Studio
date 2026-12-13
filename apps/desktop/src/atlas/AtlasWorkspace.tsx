@@ -41,7 +41,7 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
   const [failure,setFailure]=useState('')
   const [atlasId,setAtlas]=useState('')
   const [featureId,selectFeature]=useState('')
-  const [location,setLocation]=useState<{atlasId:string;featureId:string;point:Vertex;label:string}>()
+  const [location,setLocation]=useState<{atlasId:string;featureId:string;snapshot:string;point:Vertex;label:string}>()
   const [filter,setFilter]=useState<FeatureType|''>('')
   const [archived,showArchived]=useState(false)
   const [vertex,setVertex]=useState(-1)
@@ -70,7 +70,7 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
   const obsolete=atlas&&source&&atlas.assetVersionId!==source.assetVersionId
   const features=data?.features.filter(feature=>feature.atlasId===atlas?.id)??[]
   const selected=features.find(feature=>feature.id===featureId)
-  const focus=location?.atlasId===atlas?.id&&location?.featureId===featureId&&!draft?location:undefined
+  const focus=location?.atlasId===atlas?.id&&location?.featureId===featureId&&location?.snapshot===data?.snapshot&&!draft?location:undefined
   const visibleSelection=selected&&selected.archived===archived&&(!filter||selected.featureType===filter)
   const shown=features.filter(feature=>feature.archived===archived&&(!filter||feature.featureType===filter))
   const image=useMapImage(projectId,atlas)
@@ -176,7 +176,7 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
               anchors={draft?.kind==='feature'&&draft.fields.vertices[vertex]?[draft.fields.vertices[vertex]]:[]}
               image={image.image} unavailable={image.error} retryImage={image.retry}
               onPoint={draft?.kind==='feature'&&!locked?add:undefined}/>
-            {focus&&<output className="atlas-position" aria-live="polite">
+            {focus&&image.image&&<output className="atlas-position" aria-live="polite">
               {focus.label} · X {focus.point[0].toFixed(6)} · Y {focus.point[1].toFixed(6)}
             </output>}
             <div className="map-draw-tools atlas-tools" role="group" aria-label="新增矢量地理对象">
@@ -224,7 +224,7 @@ export function AtlasWorkspace({projectId,documentId,workId,onClose,onDirtyChang
                 }})}
                 onRestore={locked||selected.archived?undefined:version=>begin({kind:'restore',version})}/>}
               {visibleSelection&&!archived&&<SpatialPanel key={selected.id} current={selected} features={features}
-                image={image.image} onClear={()=>setLocation(undefined)} onLocate={(point,label)=>setLocation({atlasId:atlas.id,featureId:selected.id,point,label})}/>}
+                image={image.image} onClear={()=>setLocation(undefined)} onLocate={(point,label)=>setLocation({atlasId:atlas.id,featureId:selected.id,snapshot:data.snapshot,point,label})}/>}
             </section>}
           </aside>
         </div>}

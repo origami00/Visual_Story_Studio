@@ -29,7 +29,7 @@ export function SpatialPanel({current,features,image,onLocate,onClear}:Props){
   const validTolerance=limit.trim()!==''&&Number.isFinite(tolerance)&&tolerance>=0&&tolerance<=Math.max(width,height)
 
   function locate(point:Vertex,label:string){
-    return <button type="button" title={coordinate(point)} aria-label={'在图面定位'+label}
+    return <button type="button" disabled={!image} title={coordinate(point)} aria-label={'在图面定位'+label}
       onClick={()=>onLocate(point,label)}>{label}</button>
   }
   return <>
