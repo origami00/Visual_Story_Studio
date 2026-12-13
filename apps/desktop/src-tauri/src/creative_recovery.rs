@@ -234,7 +234,7 @@ impl Body {
             _ => true,
         }
     }
-    fn validate(&self, current: &Current) -> Result<(), String> {
+    fn validate(&self, db: &Connection, current: &Current) -> Result<(), String> {
         if !ids::valid_id(self.work())
             || !ids::valid_id(self.target().1)
             || !(1..serde_jcs::MAX_SAFE_INTEGER as i64).contains(&self.expected())
@@ -243,6 +243,9 @@ impl Body {
         }
         if !self.matches(current) {
             return Err("REVISION_CONFLICT".into());
+        }
+        if let (Self::Screenplay { lines, .. }, Current::Screenplay(s)) = (self, current) {
+            screenplay::validate_cast(db, &s.project_id, lines, &s.lines)?;
         }
         if let (Self::Variant { copy_on_write, .. }, Current::Variant(v)) = (self, current) {
             if v.reference && !*copy_on_write {
@@ -261,10 +264,10 @@ impl Body {
         group: &str,
         now: i64,
     ) -> Result<Current, String> {
-        self.validate(current)?;
+        self.validate(tx, current)?;
         match (self, current) {
             (Self::Screenplay { lines, .. }, Current::Screenplay(s)) => Ok(Current::Screenplay(
-                screenplay::replace(tx, s, lines, group, now)?,
+                screenplay::replace(tx, s, lines, &s.lines, group, now)?,
             )),
             (
                 Self::Variant {
@@ -378,7 +381,7 @@ fn stored(
         let can_restore = linked
             && current
                 .as_ref()
-                .is_ok_and(|c| buffer.body.validate(c).is_ok() && buffer.base_hash == c.hash());
+                .is_ok_and(|c| buffer.body.validate(db, c).is_ok() && buffer.base_hash == c.hash());
         result.push(Stored {
             draft: Draft {
                 id,
@@ -458,7 +461,7 @@ pub(crate) fn stage(
         return Ok(());
     }
     let current = request.body.load(&tx, project)?;
-    request.body.validate(&current)?;
+    request.body.validate(&tx, &current)?;
     let previous = stored(&tx, project, actor, None)?
         .into_iter()
         .find(|r| r.draft.entity_type == kind && r.draft.target_id == target);

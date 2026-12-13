@@ -289,3 +289,34 @@ it('preserves in-flight presentation sources while native recovery staging is pe
  const pending=session.save([{key:'x',kind:'action',text:'新段'}]);expect(session.isKnownSource('x')).toBe(true)
  finish();await pending;expect(session.revision).toBe(2)
 })
+
+it('keeps a native rejected binding editable without an unresolved save', async () => {
+  const {session,save}=open()
+  const linked: Element = {
+    key:'a',kind:'character_cue',text:'云',
+    speech:{characterId:'c',characterNameSnapshot:'云'},
+  }
+  save.mockRejectedValueOnce('INVALID_CHARACTER')
+  await expect(session.save([linked])).rejects.toMatchObject({code:'INVALID_CHARACTER'})
+  expect(session.pending).toBe(false)
+  await session.save([{...linked,speech:{characterNameSnapshot:'云'}}])
+  expect(session.revision).toBe(8)
+})
+
+it('checks an uncertain receipt before accepting an archived roster change', async () => {
+  const {session,save,checkReceipt}=open()
+  const linked: Element = {
+    key:'a',kind:'character_cue',text:'云',
+    speech:{characterId:'c',characterNameSnapshot:'云'},
+  }
+  save.mockRejectedValueOnce('MIGRATION_COMMIT_UNKNOWN')
+  await expect(session.save([linked])).rejects.toMatchObject({code:'COMMIT_UNKNOWN'})
+  session.setCharacters([])
+  await session.save([linked])
+  expect(checkReceipt).toHaveBeenCalledExactlyOnceWith(save.mock.calls[0][0])
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(session.pending).toBe(false)
+  expect(session.revision).toBe(8)
+  await session.save([{...linked,text:'台本化名'}])
+  expect(session.revision).toBe(9)
+})

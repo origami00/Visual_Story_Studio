@@ -252,6 +252,7 @@ pub(super) fn read(
 ) -> Result<Snapshot, String> {
     let owner = link(db, &entry.document_id)?;
     let (lines, _) = placements(db, &owner)?;
+    validate_cast(db, project, &lines, &lines)?;
     Ok(Snapshot {
         kind: "screenplay".into(),
         project_id: project.into(),

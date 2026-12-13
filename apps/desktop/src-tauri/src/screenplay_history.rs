@@ -94,6 +94,8 @@ fn history_rows(
             return Err(INVALID.into());
         }
         screenplay::validate(&snapshot.lines)?;
+        screenplay::validate_cast(db, project, &snapshot.lines, &snapshot.lines)
+            .map_err(|_| INVALID)?;
         if let Some(owner) = screenplay::node::binding(db, document)? {
             screenplay::node::verify_snapshot(
                 db,
@@ -196,7 +198,14 @@ pub(crate) fn restore(
     let now = ids::now_ms();
     let group = ids::new_id()?;
     screenplay::capture(&tx, &before, command.transaction(), now, "pre_restore")?;
-    let after = screenplay::replace(&tx, &before, &selected.snapshot.lines, &group, now)?;
+    let after = screenplay::replace(
+        &tx,
+        &before,
+        &selected.snapshot.lines,
+        &selected.snapshot.lines,
+        &group,
+        now,
+    )?;
     crate::creative_recovery::retire(
         &tx,
         project,

@@ -257,3 +257,127 @@ fn aggregate_history_keeps_native_placements_and_rejects_retargeted_receipt() {
         "需保留的正文"
     );
 }
+
+#[test]
+fn screenplay_binding_scopes_cast_and_preserves_verified_history_after_archival() {
+    let (mut db, project, actor, work) = fixture();
+    let foreign = id();
+    let member = id();
+    let visitor = id();
+    db.execute(
+        "INSERT INTO projects(id,name,created_at,updated_at) VALUES(?1,'独立项目',1,1)",
+        [&foreign],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO characters(id,project_id,name,character_type,created_at,updated_at)
+         VALUES(?1,?2,'同名角色','人物',1,1),(?3,?4,'同名角色','人物',1,1)",
+        params![member, project, visitor, foreign],
+    )
+    .unwrap();
+    let opened = create(&mut db, &project, &actor, &work.id, "档案关联剧本", &id()).unwrap();
+    let cue = |key: &str, character_id: Option<String>| Line {
+        key: key.into(),
+        kind: "character_cue".into(),
+        text: "台本化名".into(),
+        scene: None,
+        speech: Some(Speech {
+            character_id,
+            character_name_snapshot: Some("台本化名".into()),
+            delivery: None,
+            parenthetical: None,
+            dialogue_type: None,
+        }),
+        source_keys: None,
+        read_only: None,
+    };
+    validate_cast(
+        &Connection::open_in_memory().unwrap(),
+        &project,
+        &[cue("legacy", None)],
+        &[],
+    )
+    .unwrap();
+
+    let mut bind = request(&opened);
+    bind.lines.push(cue("linked", Some(visitor)));
+    assert_eq!(
+        save(&mut db, &project, &actor, &bind).unwrap_err(),
+        "INVALID_CHARACTER"
+    );
+    bind.lines[1] = cue("linked", Some(id()));
+    assert_eq!(
+        save(&mut db, &project, &actor, &bind).unwrap_err(),
+        "INVALID_CHARACTER"
+    );
+    bind.lines[1] = cue("linked", Some(member.clone()));
+    save(&mut db, &project, &actor, &bind).unwrap();
+    let saved = get(&db, &project, &opened.document_id).unwrap();
+    assert_eq!(saved.lines, bind.lines);
+    let history =
+        crate::screenplay_history::list(&db, &project, &work.id, &opened.document_id).unwrap();
+    let previous = history[0].id.clone();
+
+    let mut proposed = saved.lines.clone();
+    proposed.push(cue("unsaved-link", Some(member.clone())));
+    let stage = crate::creative_recovery::Stage {
+        project_id: project.clone(),
+        body: crate::creative_recovery::Body::Screenplay {
+            work_id: work.id.clone(),
+            document_id: opened.document_id.clone(),
+            expected_revision: saved.revision,
+            lines: proposed.clone(),
+        },
+        command_id: id(),
+    };
+    crate::creative_recovery::stage(&mut db, &project, &actor, &stage).unwrap();
+    assert!(crate::creative_recovery::pending(&db, &project, &actor).unwrap()[0].can_restore);
+    db.execute(
+        "UPDATE characters SET status='archived' WHERE id=?1",
+        [&member],
+    )
+    .unwrap();
+    let checkpoint = crate::creative_recovery::pending(&db, &project, &actor)
+        .unwrap()
+        .remove(0);
+    assert!(!checkpoint.can_restore);
+    assert!(checkpoint.can_discard);
+    let mut rejected = request(&saved);
+    rejected.lines = proposed;
+    assert_eq!(
+        save(&mut db, &project, &actor, &rejected).unwrap_err(),
+        "INVALID_CHARACTER"
+    );
+    assert_eq!(
+        get(&db, &project, &opened.document_id).unwrap().lines,
+        saved.lines
+    );
+
+    let mut detach = request(&saved);
+    detach.lines[0].text = "档案归档后仍可续写".into();
+    save(&mut db, &project, &actor, &detach).unwrap();
+    let edited = get(&db, &project, &opened.document_id).unwrap();
+    assert_eq!(character_id(&edited.lines[1]), Some(member.as_str()));
+    detach = request(&edited);
+    detach.lines[1] = cue("linked", None);
+    save(&mut db, &project, &actor, &detach).unwrap();
+    let restored = crate::screenplay_history::restore(
+        &mut db,
+        &project,
+        &actor,
+        &crate::screenplay_history::Restore {
+            project_id: project.clone(),
+            work_id: work.id,
+            document_id: opened.document_id.clone(),
+            expected_revision: edited.revision + 1,
+            version_id: previous,
+            command_id: id(),
+        },
+    )
+    .unwrap();
+    assert_eq!(restored.lines, saved.lines);
+    assert_eq!(
+        get(&db, &project, &opened.document_id).unwrap().lines,
+        saved.lines
+    );
+}
