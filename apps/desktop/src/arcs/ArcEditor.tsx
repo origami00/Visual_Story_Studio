@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../Icons'
+import { ArcReferencePanel, retainedFields, type ImportedFields } from './ArcReferencePanel'
 import { ArcFields } from './ArcFields'
 import { arcFields, changeValues, current, defaultInput, describe, editNames } from './model'
 import { mutateArcGraph, readArcGraph, type ArcAction, type ArcEdit, type ArcGraph, type ArcRequest, type ArcWorkspaceProps } from './types'
 
-interface Props extends Omit<ArcWorkspaceProps,'onClose'|'workTitle'> {
+interface Props extends Omit<ArcWorkspaceProps,'onClose'> {
   initial:ArcEdit
   graph:ArcGraph
   dismiss:()=>void
@@ -12,6 +13,8 @@ interface Props extends Omit<ArcWorkspaceProps,'onClose'|'workTitle'> {
   refresh:(graph:ArcGraph)=>void
 }
 const errors: Record<string,string> = {
+  HISTORY_INVALID:'版本记录未通过校验。请保留草稿并核对来源。',
+  ARC_REFERENCE_CHANGED:'参照弧光、版本或字段已变化。草稿仍在此处，可撤销带入后重新核对来源。',
   ARC_SCOPE_INVALID:'所选人物、作品、事件时间或转移不匹配。请核对关联。',
   ARC_REFERENCED:'变化事实已引用这个状态。项目会保留原定义和值类型。',
   ARC_DUPLICATE:'项目中已有相同的状态定义或作品弧光。请编辑既有记录。',
@@ -40,12 +43,13 @@ function validate(draft:ArcEdit) {
   }
   return ''
 }
-export function ArcEditor({initial,graph,projectId,documentId,workId,dismiss,saved,refresh,onDirtyChange}:Props) {
+export function ArcEditor({initial,graph,projectId,documentId,workId,workTitle,dismiss,saved,refresh,onDirtyChange}:Props) {
   const dialog=useRef<HTMLDialogElement>(null)
   const revision=useRef(graph.revision)
   const last=useRef<ArcRequest|null>(null)
   const lock=useRef(false)
   const [draft,setDraft]=useState(initial)
+  const [reference,setReference]=useState<ImportedFields|null>(null)
   const kind=initial.kind==='appendChange'?graph.states.find(s=>s.id===initial.change.stateId)?.valueType ?? 'string':'string'
   const startValues=useRef([defaultInput(kind,true),defaultInput(kind,false)])
   const [before,setBefore]=useState(startValues.current[0])
@@ -91,6 +95,9 @@ export function ArcEditor({initial,graph,projectId,documentId,workId,dismiss,sav
         if(!state){setError(errors.TARGET_NOT_FOUND);return}
         try {action={kind:'appendChange',change:changeValues(draft.change,state,before,after)}}
         catch(e){setError(e instanceof Error?e.message:'请核对变化值。');return}
+      }else if(draft.kind==='putArc'&&reference){
+        const fields=retainedFields(reference,draft.arc)
+        action=fields.length?{...draft,reference:{...reference.reference,fields}}:draft
       }else action=draft
     }
     const previous=last.current
@@ -143,7 +150,24 @@ export function ArcEditor({initial,graph,projectId,documentId,workId,dismiss,sav
         <button type="button" className="ev-danger" onClick={()=>confirm==='discard'?dismiss():removeRecord()}>{confirm==='discard'?'放弃更改':'确认移除'}</button></div></div>:
     <form onSubmit={e=>{e.preventDefault();if(outcome==='editing')void save()}}>
       <fieldset disabled={busy || outcome==='unknown'}><ArcFields draft={draft} set={setDraft} graph={graph}
-        before={before} after={after} setBefore={setBefore} setAfter={setAfter}/></fieldset>
+        before={before} after={after} setBefore={setBefore} setAfter={setAfter}/>
+        {draft.kind==='putArc'&&outcome==='editing'&&<ArcReferencePanel projectId={projectId} workId={workId} workTitle={workTitle} draft={draft.arc}
+          applied={reference} apply={entry=>{
+            if(lock.current)return
+            setDraft(current=>{
+              if(current.kind!=='putArc')return current
+              const arc={...current.arc}
+              for(const key of entry.reference.fields)arc[key]=entry.imported[key]
+              return {kind:'putArc',arc}
+            })
+            setReference(entry)
+          }} undo={()=>{
+            if(!reference||lock.current)return
+            const arc={...draft.arc}
+            for(const key of retainedFields(reference,arc))arc[key]=reference.previous[key]
+            setReference(null);setDraft({kind:'putArc',arc});setError('')
+          }}/>}
+      </fieldset>
       {error && <p className="ev-error" role="alert">{error}</p>}
       {remote && <div className="ev-comparison"><h3>磁盘版本 · {remote.revision}</h3>
         <pre>{latest?describe(latest,remote):'磁盘中没有这条记录。'}</pre>

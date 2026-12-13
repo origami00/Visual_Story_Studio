@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { StoredArcReference } from './StoredArcReference'
 import { Icon } from '../Icons'
 import { arcFields, displayValue, eventName, timeName, transferName } from './model'
 import { valueTypes, type ArcGraph, type ArcVersion, type CharacterState, type CharacterArc, type StateChange } from './types'
@@ -30,7 +31,7 @@ export function ArcProfile({arc}:{arc:CharacterArc}){
   </div>
 }
 const actionLabel={created:'建立',edited:'修改',removed:'移除'} as const
-export function ArcHistory({entries}:{entries:ArcVersion[]}){
+export function ArcHistory({entries,projectId}:{entries:ArcVersion[];projectId:string}){
   const [targetId,setTarget]=useState('')
   const [baseId,setBase]=useState<string|null>(null)
   const versions=entries.slice().sort((a,b)=>b.createdAt-a.createdAt || b.version-a.version)
@@ -49,5 +50,6 @@ export function ArcHistory({entries}:{entries:ArcVersion[]}){
       {base && <p><small>v{base.version}</small><span>{base.arc[key] || '未填写'}</span></p>}
       <p><small>v{target.version}</small><span>{target.arc[key] || '未填写'}</span></p></dd></div>)}</dl>:
       <p className="arc-empty">{target.action==='removed'?'此版本记录了移除操作，字段与所选版本相同。':'两个版本的弧光字段相同。'}</p>}
+    {target.reference&&<StoredArcReference key={target.id} projectId={projectId} characterId={target.arc.characterId} reference={target.reference}/>}
   </section>
 }

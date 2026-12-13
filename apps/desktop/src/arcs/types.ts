@@ -32,7 +32,12 @@ export interface CharacterArc {
   finalState:string
   arcType:string
 }
+export type ArcField = Exclude<keyof CharacterArc,'id'|'characterId'>
+export interface ArcReference {
+  workId:string;arcId:string;historyId:string;version:number;headVersion:number;fields:ArcField[]
+}
 export interface ArcVersion {
+  reference?:ArcReference
   id:string
   arcId:string
   version:number
@@ -57,7 +62,7 @@ export type ArcEdit =
   | {kind:'putState';state:CharacterState}
   | {kind:'appendChange';change:StateChange}
   | {kind:'putArc';arc:CharacterArc}
-export type ArcAction = ArcEdit | {kind:'removeState'|'removeArc';id:string}
+export type ArcAction = Exclude<ArcEdit,{kind:'putArc'}> | {kind:'putArc';arc:CharacterArc;reference?:ArcReference} | {kind:'removeState'|'removeArc';id:string}
 export interface ArcWorkspaceProps {
   projectId:string
   documentId:string

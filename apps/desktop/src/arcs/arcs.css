@@ -56,3 +56,11 @@
 }
 
 .arc-facts [data-located=true]{outline:2px solid #83b7dc;outline-offset:3px}
+.arc-reference { padding: 10px; margin-block: 9px; border: 1px solid var(--rule); border-radius: 4px; min-width: 0; overflow-wrap: anywhere }
+.arc-reference table { table-layout: fixed; width: 100%; border-collapse: collapse }
+.arc-reference td, .arc-reference th { white-space: pre-wrap; vertical-align: top; text-align: left; padding: 4px; border-bottom: 1px solid var(--rule); font-size: 12px }
+.arc-reference th label { display: flex; gap: 3px; align-items: baseline }
+.arc-reference th input { width: auto }
+.arc-reference caption { text-align: left; margin: 7px 0; color: var(--soft) }
+.arc-reference code { overflow-wrap: anywhere; font-size: 11px }
+.arc-reference dd { margin-left: 1em; white-space: pre-wrap }
