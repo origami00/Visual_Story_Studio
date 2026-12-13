@@ -604,10 +604,11 @@ fn edit_exchange_seals_real_saved_shots_and_reports_offline_media() {
         work_id: scene.f.work.id.clone(),
         document_id: scene.f.work.document_id.clone(),
         shot_revision: scene.graph().revision,
-        rate: Rate {
+        rate: Some(Rate {
             numerator: 24,
             denominator: 1,
-        },
+        }),
+        purpose: None,
     };
     let render = |scene: &Scene| {
         exchange::render(&scene.f.db, &scene.f.project, &request, |file, full| {
@@ -687,10 +688,11 @@ fn edit_exchange_blocks_unknown_duration_and_zero_frame_clips() {
             work_id: scene.f.work.id.clone(),
             document_id: scene.f.work.document_id.clone(),
             shot_revision: scene.graph().revision,
-            rate: Rate {
+            rate: Some(Rate {
                 numerator: 24,
                 denominator: 1,
-            },
+            }),
+            purpose: None,
         };
         let result =
             exchange::render(&scene.f.db, &scene.f.project, &request, |_, _| Ok(())).unwrap();
@@ -707,4 +709,73 @@ fn edit_exchange_blocks_unknown_duration_and_zero_frame_clips() {
         preview(&scene)["clips"][0]["issue"],
         "在所选帧率下不足一帧。"
     );
+}
+
+#[test]
+fn production_preflight_checks_all_fixed_media_and_cannot_publish_an_exchange() {
+    use super::exchange::{self, Purpose};
+    let mut scene = Scene::new();
+    let mut first = scene.shot();
+    first.duration_ms = Some(1);
+    let create = scene.req(Action::Put {
+        shot: Box::new(first.clone()),
+    });
+    scene.run(&create).unwrap();
+    let mut second = scene.shot();
+    second.production_status = "draft".into();
+    second.duration_ms = None;
+    second.pins.clear();
+    let create = scene.req(Action::Put {
+        shot: Box::new(second.clone()),
+    });
+    let saved = scene.run(&create).unwrap();
+    let request = exchange::Request {
+        project_id: scene.f.project.clone(),
+        work_id: scene.f.work.id.clone(),
+        document_id: scene.f.work.document_id.clone(),
+        shot_revision: saved.revision,
+        rate: None,
+        purpose: Some(Purpose::ProductionPreflight),
+    };
+    let check = |scene: &Scene| {
+        exchange::render(&scene.f.db, &scene.f.project, &request, |file, full| {
+            crate::asset_library::fixture::inspect_edit_media(scene.f.root.path(), file, full)
+        })
+    };
+    let result = check(&scene).unwrap();
+    let preview = json!(result.preview);
+    assert_eq!(preview["shotRevision"], saved.revision);
+    assert_eq!(preview["clips"][0]["shotId"], first.id);
+    assert_eq!(preview["clips"][1]["shotId"], second.id);
+    assert!(preview["clips"][0]["issue"].is_null());
+    assert_eq!(preview["clips"][1]["issue"], "镜头时长未定。");
+    assert_eq!(preview["clips"][0]["offlinePins"], 0);
+    assert_eq!(
+        result.into_publication(&"a".repeat(64)).unwrap_err(),
+        "EDIT_EXCHANGE_BLOCKED"
+    );
+    let relative: String = scene
+        .f
+        .db
+        .query_row(
+            "SELECT relative_path FROM assets WHERE id=?1",
+            [&scene.f.asset],
+            |row| row.get(0),
+        )
+        .unwrap();
+    std::fs::remove_file(scene.f.root.path().join(relative)).unwrap();
+    let preview = json!(check(&scene).unwrap().preview);
+    assert_eq!(preview["clips"][0]["offlinePins"], 1);
+    assert_eq!(preview["clips"][0]["pinProblems"][0]["state"], "missing");
+    assert_eq!(
+        preview["clips"][0]["pinProblems"][0]["versionId"],
+        scene.f.version
+    );
+    assert_eq!(scene.graph(), saved);
+    let reorder = scene.req(Action::Move {
+        id: second.id,
+        before_id: Some(first.id),
+    });
+    scene.run(&reorder).unwrap();
+    assert_eq!(check(&scene).err().as_deref(), Some("REVISION_CONFLICT"));
 }

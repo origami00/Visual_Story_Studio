@@ -73,13 +73,33 @@ pub(crate) struct Request {
     pub work_id: String,
     pub document_id: String,
     pub shot_revision: i64,
-    pub rate: Rate,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rate: Option<Rate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<Purpose>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Purpose {
+    ProductionPreflight,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PinProblem {
+    asset_id: String,
+    version_id: String,
+    usage_role: String,
+    state: &'static str,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Row {
     name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shot_id: Option<String>,
     start_frame: Option<String>,
     end_frame: Option<String>,
     in_timecode: Option<String>,
@@ -88,13 +108,17 @@ pub(crate) struct Row {
     pins: usize,
     offline_pins: usize,
     unchecked_pins: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pin_problems: Vec<PinProblem>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Preview {
     title: String,
-    rate: Rate,
+    rate: Option<Rate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shot_revision: Option<i64>,
     clips: Vec<Row>,
     total_frames: Option<String>,
     total_timecode: Option<String>,
@@ -199,7 +223,11 @@ pub(crate) fn render(
     request: &Request,
     mut check: impl FnMut(&asset_library::Physical, bool) -> Result<(), String>,
 ) -> Result<Rendered, String> {
-    let nominal = request.rate.nominal().ok_or(INVALID)?;
+    let exchange = match (&request.purpose, request.rate) {
+        (None, Some(rate)) => Some((rate, rate.nominal().ok_or(INVALID)?)),
+        (Some(Purpose::ProductionPreflight), None) => None,
+        _ => return Err(INVALID.into()),
+    };
     if request.project_id != project
         || !ids::valid_id(&request.work_id)
         || !ids::valid_id(&request.document_id)
@@ -230,24 +258,36 @@ pub(crate) fn render(
     let mut cached = HashMap::new();
     let mut remaining = MAX_MEDIA_HASH_BYTES;
     for shot in &graph.shots {
-        let start = elapsed.map(|ms| request.rate.frame(ms));
-        elapsed = elapsed
-            .zip(shot.duration_ms)
-            .map(|(ms, duration)| ms + duration as u128);
-        let end = elapsed.map(|ms| request.rate.frame(ms));
-        let issue = match (shot.duration_ms, start, end) {
-            (None, _, _) => Some("镜头时长未定。"),
-            (_, None, _) => Some("前序镜头时长未定。"),
-            (_, Some(a), Some(b)) if a == b => Some("在所选帧率下不足一帧。"),
-            (_, _, Some(b)) if b > MAX_EXACT_FRAME => Some("累计帧数超出可无损交换的整数范围。"),
-            _ => None,
+        let (start, end, issue) = if let Some((rate, _)) = exchange {
+            let start = elapsed.map(|ms| rate.frame(ms));
+            elapsed = elapsed
+                .zip(shot.duration_ms)
+                .map(|(ms, duration)| ms + duration as u128);
+            let end = elapsed.map(|ms| rate.frame(ms));
+            let issue = match (shot.duration_ms, start, end) {
+                (None, _, _) => Some("镜头时长未定。"),
+                (_, None, _) => Some("前序镜头时长未定。"),
+                (_, Some(a), Some(b)) if a == b => Some("在所选帧率下不足一帧。"),
+                (_, _, Some(b)) if b > MAX_EXACT_FRAME => {
+                    Some("累计帧数超出可无损交换的整数范围。")
+                }
+                _ => None,
+            };
+            (start, end, issue)
+        } else {
+            (
+                None,
+                None,
+                shot.duration_ms.is_none().then_some("镜头时长未定。"),
+            )
         };
         let mut offline = 0;
         let mut unchecked = 0;
+        let mut problems = Vec::new();
         let pins = shot
             .pins
             .iter()
-            .map(|pin| {
+            .filter_map(|pin| {
                 let item = cached
                     .entry((pin.asset_id.as_str(), pin.version_id.as_str()))
                     .or_insert_with(|| {
@@ -258,35 +298,49 @@ pub(crate) fn render(
                     "present_hash_unchecked" => unchecked += 1,
                     _ => offline += 1,
                 }
-                json!({"assetId":pin.asset_id,"versionId":pin.version_id,"usageRole":pin.usage_role,
+                if exchange.is_none() && item.state != "hash_verified" {
+                    problems.push(PinProblem {
+                        asset_id: pin.asset_id.clone(),
+                        version_id: pin.version_id.clone(),
+                        usage_role: pin.usage_role.clone(),
+                        state: item.state,
+                    });
+                }
+                exchange.is_some().then(|| json!({"assetId":pin.asset_id,"versionId":pin.version_id,"usageRole":pin.usage_role,
                 "assetTitle":item.title,"versionNumber":item.version,"mimeType":item.mime_type,
-                "registeredBytes":item.bytes,"registeredSha256":item.sha256,"fileState":item.state})
+                "registeredBytes":item.bytes,"registeredSha256":item.sha256,"fileState":item.state}))
             })
             .collect();
         if issue.is_none()
-            && let (Some(start), Some(end)) = (start, end)
+            && let (Some(start), Some(end), Some((rate, _))) = (start, end, exchange)
         {
-            clips.push(clip(shot, start, end, request.rate, pins));
+            clips.push(clip(shot, start, end, rate, pins));
         }
         rows.push(Row {
             name: shot.title.clone(),
+            shot_id: exchange.is_none().then(|| shot.id.clone()),
             start_frame: start.map(|x| x.to_string()),
             end_frame: end.map(|x| x.to_string()),
-            in_timecode: start.map(|x| timecode(x, nominal)),
-            out_timecode: end.map(|x| timecode(x, nominal)),
+            in_timecode: start
+                .zip(exchange)
+                .map(|(x, (_, nominal))| timecode(x, nominal)),
+            out_timecode: end
+                .zip(exchange)
+                .map(|(x, (_, nominal))| timecode(x, nominal)),
             issue,
             pins: shot.pins.len(),
             offline_pins: offline,
             unchecked_pins: unchecked,
+            pin_problems: problems,
         });
     }
-    let total = elapsed.map(|ms| request.rate.frame(ms));
+    let total = elapsed.zip(exchange).map(|(ms, (rate, _))| rate.frame(ms));
     let ready = rows.iter().all(|row| row.issue.is_none());
-    let (file_name, seal, payload) = if ready {
+    let (file_name, seal, payload) = if ready && let Some((rate, _)) = exchange {
         let total = total.ok_or(BLOCKED)?;
         let mut payload = serde_json::to_vec_pretty(&timeline(
             &graph.work_title,
-            request.rate,
+            rate,
             graph.revision,
             total,
             clips,
@@ -314,9 +368,12 @@ pub(crate) fn render(
         preview: Preview {
             title: graph.work_title,
             rate: request.rate,
+            shot_revision: exchange.is_none().then_some(graph.revision),
             clips: rows,
             total_frames: total.map(|x| x.to_string()),
-            total_timecode: total.map(|x| timecode(x, nominal)),
+            total_timecode: total
+                .zip(exchange)
+                .map(|(x, (_, nominal))| timecode(x, nominal)),
             file_name,
             seal,
         },
