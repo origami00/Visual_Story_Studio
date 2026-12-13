@@ -7,6 +7,7 @@ mod chapter_store;
 mod chapters;
 mod checkpoints;
 mod copy_text;
+mod creative_recovery;
 mod documents;
 mod exit_guard;
 mod folder;
@@ -20,6 +21,7 @@ mod project;
 mod project_tests;
 mod save;
 mod screenplay;
+mod screenplay_history;
 mod snapshots;
 mod structure_undo;
 mod variants;
@@ -73,6 +75,11 @@ fn run() -> tauri::Result<()> {
             host::open_recent,
             host::close_project,
             host::create_work,
+            host::list_creative_drafts,
+            host::stage_creative_draft,
+            host::resolve_creative_draft,
+            host::screenplay_history,
+            host::restore_screenplay,
             host::list_variants,
             host::variant_history,
             host::create_variant,

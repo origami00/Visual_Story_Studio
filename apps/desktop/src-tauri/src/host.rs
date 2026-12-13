@@ -512,3 +512,54 @@ pub async fn set_primary_variant(
         .run(move |s| s.active(&request.project_id)?.primary_variant(&request))
         .await
 }
+
+#[tauri::command]
+pub async fn list_creative_drafts(
+    store: State<'_, Desktop>,
+    project_id: String,
+) -> Result<Vec<crate::creative_recovery::Draft>, String> {
+    store
+        .run(move |s| s.active(&project_id)?.creative_drafts())
+        .await
+}
+#[tauri::command]
+pub async fn stage_creative_draft(
+    store: State<'_, Desktop>,
+    request: crate::creative_recovery::Stage,
+) -> Result<(), String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.stage_creative(&request))
+        .await
+}
+#[tauri::command]
+pub async fn resolve_creative_draft(
+    store: State<'_, Desktop>,
+    request: crate::creative_recovery::Resolve,
+) -> Result<ProjectView, String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.resolve_creative(&request))
+        .await
+}
+#[tauri::command]
+pub async fn screenplay_history(
+    store: State<'_, Desktop>,
+    project_id: String,
+    work_id: String,
+    document_id: String,
+) -> Result<Vec<crate::screenplay_history::Version>, String> {
+    store
+        .run(move |s| {
+            s.active(&project_id)?
+                .script_history(&work_id, &document_id)
+        })
+        .await
+}
+#[tauri::command]
+pub async fn restore_screenplay(
+    store: State<'_, Desktop>,
+    request: crate::screenplay_history::Restore,
+) -> Result<crate::screenplay::Snapshot, String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.restore_script(&request))
+        .await
+}
