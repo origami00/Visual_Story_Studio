@@ -6,7 +6,7 @@ import type { CharacterData } from '../characters/types'
 import type { WorldbookData } from '../worldbook/types'
 import { readEventGraph,type EventGraph } from '../events/types'
 import { readTimelineGraph,type TimelineGraph } from '../timelines/types'
-import { structures,type StructureView } from '../structure/structureApi'
+import type { StructureView } from '../structure/structureApi'
 import type { StoryTool } from '../StoryWorkspace'
 import { editorText } from '../lineEndings'
 import { proseLocation } from './locate'
@@ -49,8 +49,8 @@ export async function prepareLocation(project:Project,target:Target,sourceDocume
   const data=await readTimelineGraph(project.id);const row=data.timelines.find(r=>r.id===target.id);record(target,row);text(target,{title:row!.name,description:row!.description});return {...base,kind:'story',tool:'timelines',location:{kind:target.kind,id:target.id,documentId:sourceDocument},data:{timelines:data}}
  }
  if(target.kind==='storyNode'){
-  if(!target.context.workId)throw new Error('无法核对节点作品。');const scopeWork=target.context.workId;const selectedDocument=target.context.documentId??(project.works.some(w=>w.id===scopeWork&&w.documentId===sourceDocument)?sourceDocument:(await worksApi.list(project.id)).find(w=>w.id===scopeWork&&!w.archived)?.documentId);if(!selectedDocument)throw new Error('此作品有多份小说文稿或暂无可用文稿，请先打开要使用的文稿再定位此节点。');const data=await structures.read(project.id,scopeWork,selectedDocument);if(data.documentId!==selectedDocument)throw new Error('故事骨架的文稿身份已变化。');const row=data.nodes.find(r=>r.id===target.id);record(target,row);const fields:Record<string,string>={title:row!.title,summary:row!.summary,description:row!.notes};for(const[key,value]of Object.entries(row!.attributes))fields['attributes/'+pointer(key)]=value;text(target,fields)
-  if(!project.works.some(w=>w.documentId===data.documentId&&w.id===target.context.workId))throw new Error('当前故事骨架未提供可核对的文稿。');return {...base,kind:'structure',documentId:data.documentId,structure:data}
+  const {prepareNodeSearch}=await import('../structure/prepareNodeSearch')
+  return {...base,kind:'structure',...await prepareNodeSearch(project,target,sourceDocument,record,text)}
  }
  throw new Error('此类型当前尚未支持精确定位。可查看上下文或选择已支持的引用；不会打开目录首页代替定位。')
 }

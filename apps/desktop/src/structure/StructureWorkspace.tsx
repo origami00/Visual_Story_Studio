@@ -11,6 +11,7 @@ import { StoryUsagePanel } from '../presentations/StoryUsagePanel'
 import { storyUsage,type UsageCatalog } from '../presentations/types'
 import type {StoryInitialLocation} from '../storyLocation'
 import {NodeWritingLinks} from './NodeWritingLinks'
+import {SavedSceneFields} from './SavedSceneFields'
 import type {NodeWritingTarget} from './nodeWriting'
 import './structure.css'
 
@@ -322,6 +323,7 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
             {Object.keys(selected.attributes).length > 0 && <><h4>属性</h4><dl>
               {Object.entries(selected.attributes).map(([k,v]) => <div className="structure-attr" key={k}><dt>{k}</dt><dd data-search-field={'attributes/'+k.replace(/~/g,'~0').replace(/\//g,'~1')}>{v}</dd></div>)}
             </dl></>}
+            {!selected.archived&&view.sceneAvailable&&selected.scene?.schema==='vss.scene.v1'&&<SavedSceneFields scene={selected.scene}/>}
             {selected.archived&&selected.scene?.clues.length? <section aria-label="归档节点伏笔"><h4>已保存伏笔</h4><ul>{selected.scene.clues.map(c=><li tabIndex={-1} key={c.id} data-clue-id={c.id} data-located={initialLocation?.kind==='clue'&&(initialLocation.clueId??initialLocation.id)===c.id}>{c.text}{c.targetId&&' → '+(view.nodes.find(n=>n.id===c.targetId)?.title??'目标不可用')}</li>)}</ul></section>:null}
             {selected.archived&&initialLocation?.kind==='sceneCharacter'&&<StoryUsagePanel projectId={project.id} documentId={work.documentId} nodeId={selected.id} catalog={usage} initialRecordId={initialLocation.id} initialRecordKind="sceneCharacter" onProtectedChange={protectUsage} onCatalog={usageCommitted}/>}
             {!selected.archived&&onOpenWriting&&<NodeWritingLinks projectId={project.id} workId={work.id} nodeId={selected.id} disabled={busy} onOpen={target=>openWriting(target,false)}/>}
