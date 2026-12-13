@@ -1,5 +1,6 @@
 //! Read-only observations of saved facts. No automatic writing or quality grade.
 mod alignment;
+mod clue_sequences;
 mod facts;
 mod rules;
 #[cfg(test)]
@@ -10,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-const RULESET: &str = "vss.narrative_observations.v1";
+const RULESET: &str = "vss.narrative_observations.v2";
 const INVALID: &str = "COMMAND_INVALID";
 const MISSING: &str = "TARGET_NOT_FOUND";
 const CORRUPT: &str = "已保存叙事事实的校验失败。请保留项目并核对原始记录。";
