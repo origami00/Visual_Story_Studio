@@ -23,9 +23,13 @@ fn id() -> String {
 fn ms(start: Instant) -> f64 {
     start.elapsed().as_secs_f64() * 1000.0
 }
-const WORKS: usize = 8;
-const CHAPTERS: usize = 36;
-const SCRIPTS: usize = 6;
+fn load_shape() -> (usize, usize, usize) {
+    match std::env::var("VSS_LARGE_PROJECT_SCALE").as_deref() {
+        Err(_) | Ok("standard") => (8, 36, 6),
+        Ok("extended") => (12, 80, 8),
+        Ok(_) => panic!("VSS_LARGE_PROJECT_SCALE must be standard or extended"),
+    }
+}
 const LINES: usize = 12;
 struct Fixture {
     _dir: tempfile::TempDir,
@@ -267,7 +271,8 @@ fn snapshot_validates_the_catalog_and_every_script_and_preserves_prose() {
 #[ignore = "on-disk large project profile, run explicitly with --ignored --nocapture --exact"]
 fn native_profile() {
     let setup = Instant::now();
-    let mut f = Fixture::new(WORKS, CHAPTERS, SCRIPTS, true);
+    let (works, chapters, scripts) = load_shape();
+    let mut f = Fixture::new(works, chapters, scripts, true);
     let setup_ms = ms(setup);
     let mut view_samples = vec![];
     let mut catalog = vec![];
@@ -278,8 +283,8 @@ fn native_profile() {
         let t = Instant::now();
         let v = f.project_view().unwrap();
         view_samples.push(ms(t));
-        assert_eq!(v.works.len(), WORKS);
-        assert_eq!(v.scripts.len(), WORKS * SCRIPTS);
+        assert_eq!(v.works.len(), works);
+        assert_eq!(v.scripts.len(), works * scripts);
         catalog.push(counter.load(Ordering::Relaxed));
         sizes.push(serde_json::to_vec(&v).unwrap().len());
     }
@@ -287,7 +292,7 @@ fn native_profile() {
     let _ = crate::history::list(&f.db, &f.project, &f.document, &f.first).unwrap();
     println!(
         "LARGE_PROJECT {}",
-        json!({"works":WORKS,"chapters":WORKS*CHAPTERS,"screenplays":WORKS*SCRIPTS,"linesPerScript":LINES,
+        json!({"works":works,"chapters":works*chapters,"screenplays":works*scripts,"linesPerScript":LINES,
         "proseBytes":f.body_bytes,"dbBytes":f.path.metadata().unwrap().len(),"setupMs":setup_ms,"nativeViewMs":view_samples,
         "catalogClassificationsPerOpen":catalog,"responseBytes":sizes[0],"historyMs":ms(t),"processPeakKiB":peak_kib()})
     );
@@ -302,14 +307,15 @@ fn native_profile() {
 #[test]
 #[ignore = "test-only pipe for large-project-flow.mjs"]
 fn chromium_transport() {
-    let mut f = Fixture::new(WORKS, CHAPTERS, SCRIPTS, true);
+    let (works, chapters, scripts) = load_shape();
+    let mut f = Fixture::new(works, chapters, scripts, true);
     let reply = |v: Value| {
         println!("VSS_TEST {v}");
         io::stdout().flush().unwrap()
     };
     reply(
-        json!({"ready":true,"schema":vss_migration_runner::desktop_development::MAXIMUM_SCHEMA,"works":WORKS,"chaptersPerWork":CHAPTERS,
-        "scripts":WORKS*SCRIPTS,"longDocument":f.document,"firstChapter":f.first,"proseBytes":f.body_bytes}),
+        json!({"ready":true,"schema":vss_migration_runner::desktop_development::MAXIMUM_SCHEMA,"works":works,"chaptersPerWork":chapters,
+        "scripts":works*scripts,"longDocument":f.document,"firstChapter":f.first,"proseBytes":f.body_bytes}),
     );
     for line in io::stdin().lock().lines() {
         let msg: Value = serde_json::from_str(&line.unwrap()).unwrap();
