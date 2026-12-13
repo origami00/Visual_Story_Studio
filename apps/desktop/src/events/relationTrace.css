@@ -16,3 +16,4 @@
 .ev-trace-steps article small, .ev-trace-steps details { color: var(--soft); font-size: 11px }
 .ev-trace-steps article p { white-space: pre-wrap; margin: 5px 0; font-size: 13px }
 .ev-trace-steps summary { width: fit-content; cursor: pointer }
+.ev-trace-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; color: var(--soft); font-size: 12px }
