@@ -7,6 +7,7 @@ import { chromium } from 'playwright'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
 import assert from 'node:assert/strict'
+import {desktopSchema} from './development-lineage.mjs'
 
 const root=fileURLToPath(new URL('../',import.meta.url))
 const edge='C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
@@ -83,6 +84,9 @@ export async function runStudio(test,{testName,timeoutMs=8000}={}) {
   try {
     const ready=await service.started
     const {schema}=ready
+    // Fail before the first UI action if a shared Cargo target supplied a
+    // runner from a different checkout.
+    assert.equal(schema,desktopSchema,'The Rust fixture must use this checkout’s Development schema')
     const errors=[]
     const commands=[]
     const samples=[]
