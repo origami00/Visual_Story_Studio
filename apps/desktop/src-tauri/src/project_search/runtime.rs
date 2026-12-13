@@ -29,19 +29,28 @@ fn lock_error() -> String {
     "搜索服务暂时不可用，请重新搜索。".into()
 }
 fn prune(inner: &mut Inner) {
-    inner.cache.retain(|e| e.created.elapsed() < TTL);
+    inner.cache.retain(|e| {
+        let live = e.created.elapsed() < TTL;
+        if !live {
+            e.data.cancelled.store(true, Ordering::Release);
+        }
+        live
+    });
     inner.cancelled.retain(|(_, _, at)| at.elapsed() < TTL);
 }
 pub(crate) struct Ticket {
     state: SearchState,
     pub id: String,
     pub flag: Arc<AtomicBool>,
+    cancel_on_drop: bool,
 }
 impl Drop for Ticket {
     fn drop(&mut self) {
         if let Ok(mut state) = self.state.0.lock() {
             if let Some(job) = state.jobs.remove(&self.id) {
-                job.flag.store(true, Ordering::Release);
+                if self.cancel_on_drop {
+                    job.flag.store(true, Ordering::Release);
+                }
             }
         }
     }
@@ -67,7 +76,13 @@ impl SearchState {
         let mut inner = self.0.lock().map_err(|_| lock_error())?;
         prune(&mut inner);
         // Opening another project must not retain the previous project's text.
-        inner.cache.retain(|e| e.data.query.project_id == project);
+        inner.cache.retain(|e| {
+            let keep = e.data.query.project_id == project;
+            if !keep {
+                e.data.cancelled.store(true, Ordering::Release);
+            }
+            keep
+        });
         for job in inner.jobs.values().filter(|j| j.project != project) {
             job.flag.store(true, Ordering::Release);
             if let Some(handle) = &job.interrupt {
@@ -97,6 +112,7 @@ impl SearchState {
             state: self.clone(),
             id: id.into(),
             flag,
+            cancel_on_drop: true,
         })
     }
     pub(crate) fn attach(
@@ -113,6 +129,37 @@ impl SearchState {
             id: ticket.id.clone(),
         })
     }
+    /// Attach every read of captured evidence as well as the initial capture.
+    /// Cancel/release can interrupt a long path check without the Store mutex.
+    pub(crate) fn reader(
+        &self,
+        data: &Captured,
+        db: &Connection,
+    ) -> Result<(Ticket, ConnectionGuard), String> {
+        let ticket = {
+            let mut inner = self.0.lock().map_err(|_| lock_error())?;
+            check(&data.cancelled)?;
+            if inner.jobs.contains_key(&data.query.request_id) {
+                return Err("搜索读取仍在进行。".into());
+            }
+            inner.jobs.insert(
+                data.query.request_id.clone(),
+                Job {
+                    project: data.query.project_id.clone(),
+                    flag: data.cancelled.clone(),
+                    interrupt: None,
+                },
+            );
+            Ticket {
+                state: self.clone(),
+                id: data.query.request_id.clone(),
+                flag: data.cancelled.clone(),
+                cancel_on_drop: false,
+            }
+        };
+        let guard = self.attach(&ticket, db)?;
+        Ok((ticket, guard))
+    }
     pub(crate) fn publish(&self, ticket: &Ticket, data: Captured) -> Result<Page, String> {
         let mut inner = self.0.lock().map_err(|_| lock_error())?;
         prune(&mut inner);
@@ -123,7 +170,9 @@ impl SearchState {
         }
         let first = data.page(0)?;
         while inner.cache.len() >= MAX_SNAPSHOTS {
-            inner.cache.pop_front();
+            if let Some(entry) = inner.cache.pop_front() {
+                entry.data.cancelled.store(true, Ordering::Release);
+            }
         }
         inner.cache.push_back(Entry {
             created: Instant::now(),
@@ -151,9 +200,13 @@ impl SearchState {
         let mut inner = self.0.lock().map_err(|_| lock_error())?;
         prune(&mut inner);
         let before = inner.cache.len();
-        inner
-            .cache
-            .retain(|e| e.data.query.project_id != project || e.data.query.request_id != id);
+        inner.cache.retain(|e| {
+            let keep = e.data.query.project_id != project || e.data.query.request_id != id;
+            if !keep {
+                e.data.cancelled.store(true, Ordering::Release);
+            }
+            keep
+        });
         let mut cancelled = before != inner.cache.len();
         if let Some(job) = inner.jobs.get(id).filter(|j| j.project == project) {
             job.flag.store(true, Ordering::Release);
@@ -177,9 +230,22 @@ impl SearchState {
             return Err(INVALID.into());
         }
         let mut inner = self.0.lock().map_err(|_| lock_error())?;
-        inner
-            .cache
-            .retain(|e| e.data.query.project_id != project || e.data.token != token);
+        let mut request = None;
+        inner.cache.retain(|e| {
+            let keep = e.data.query.project_id != project || e.data.token != token;
+            if !keep {
+                e.data.cancelled.store(true, Ordering::Release);
+                request = Some(e.data.query.request_id.clone());
+            }
+            keep
+        });
+        if let Some(job) = request.and_then(|id| inner.jobs.get(&id)) {
+            job.flag.store(true, Ordering::Release);
+            if let Some(handle) = &job.interrupt {
+                handle.interrupt();
+            }
+        }
+
         Ok(())
     }
 }

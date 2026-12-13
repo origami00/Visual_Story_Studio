@@ -32,6 +32,7 @@ impl Fixture {
     }
     fn query(&self, text: &str, kinds: Vec<Kind>) -> Query {
         Query {
+            mode: Mode::Literal,
             project_id: self.project.clone(),
             document_id: self.work.document_id.clone(),
             work_id: self.work.id.clone(),
@@ -570,4 +571,129 @@ fn references_include_direction_and_reject_changed_edge_semantics() {
         follow(&f.db, &data, &hit.id, &reference.id).unwrap_err(),
         MISSING
     );
+}
+#[test]
+fn semantic_alias_paths_cross_works_and_worlds_only_through_recorded_links() {
+    let mut f = Fixture::new();
+    let (world, lore, _, _, _, character) = f.seed();
+    let second = save::create_work(&mut f.db, &f.project, &f.actor, "第二部异乡", &id()).unwrap();
+    f.db.execute("INSERT INTO character_work_links(id,project_id,character_id,work_id,usage_role,role_description,created_at,updated_at) VALUES(?1,?2,?3,?4,'visitor','以别名出现的同一人物',0,0)",params![id(),f.project,character,second.id]).unwrap();
+    let other_world = id();
+    let other_lore = id();
+    f.db.execute("INSERT INTO worlds(id,project_id,name,world_type,created_at,updated_at) VALUES(?1,?2,'异世界','parallel',0,0)",params![other_world,f.project]).unwrap();
+    f.db.execute("INSERT INTO lore_entities(id,project_id,world_id,entity_type,name,created_at,updated_at) VALUES(?1,?2,?3,'地点','异乡港',0,0)",params![other_lore,f.project,other_world]).unwrap();
+    f.db.execute("INSERT INTO lore_relations(id,project_id,source_entity_id,target_entity_id,relation_type,description,created_at,updated_at) VALUES(?1,?2,?3,?4,'对应地点','正式记录的跨世界对应',0,0)",params![id(),f.project,lore,other_lore]).unwrap();
+    let mut query = f.query("共同灯塔别名", vec![]);
+    query.mode = Mode::Semantic;
+    let before = f.db.total_changes();
+    let data = capture(&f.db, query, &AtomicBool::new(false)).unwrap();
+    let hit = data.hits.iter().find(|h| h.target.id == second.id).unwrap();
+    let evidence = hit.evidence.as_ref().unwrap();
+    assert_eq!(evidence.seed.target.id, character);
+    assert!(evidence.seed.field.starts_with("aliases/"));
+    assert_eq!(evidence.steps.len(), 1);
+    assert_eq!(evidence.steps[0].context, "以别名出现的同一人物");
+    assert_eq!(
+        resolve(&f.db, &data, &hit.id).unwrap().hit.target.id,
+        second.id
+    );
+    assert_eq!(before, f.db.total_changes());
+    let mut query = f.query("共同灯塔港", vec![Kind::LoreEntity, Kind::World]);
+    query.mode = Mode::Semantic;
+    let cross = capture(&f.db, query.clone(), &AtomicBool::new(false)).unwrap();
+    let hit = cross
+        .hits
+        .iter()
+        .find(|h| h.target.id == other_world)
+        .unwrap();
+    assert_eq!(hit.evidence.as_ref().unwrap().steps.len(), 2);
+    resolve(&f.db, &cross, &hit.id).unwrap();
+    query.world_id = Some(world);
+    let filtered = capture(&f.db, query, &AtomicBool::new(false)).unwrap();
+    assert!(
+        !filtered
+            .hits
+            .iter()
+            .any(|h| h.target.id == other_world || h.target.id == other_lore)
+    );
+    f.db.execute(
+        "UPDATE characters SET metadata_json='{}',revision=revision+1 WHERE id=?1",
+        [character],
+    )
+    .unwrap();
+    assert_eq!(
+        resolve(
+            &f.db,
+            &data,
+            &data
+                .hits
+                .iter()
+                .find(|h| h.target.id == second.id)
+                .unwrap()
+                .id
+        )
+        .unwrap_err(),
+        STALE
+    );
+}
+#[test]
+fn semantic_paths_reject_changed_relations_and_do_not_invent_same_name_associations() {
+    let f = Fixture::new();
+    let (_, lore, _, _, _, _) = f.seed();
+    let unrelated = id();
+    f.db.execute("INSERT INTO characters(id,project_id,name,character_type,created_at,updated_at) VALUES(?1,?2,'共同灯塔港','person',0,0)",params![unrelated,f.project]).unwrap();
+    let mut query = f.query("共同灯塔设定", vec![Kind::Character]);
+    query.mode = Mode::Semantic;
+    let data = capture(&f.db, query, &AtomicBool::new(false)).unwrap();
+    assert!(!data.hits.iter().any(|h| h.target.id == unrelated));
+    let hit = data
+        .hits
+        .iter()
+        .find(|h| {
+            h.evidence
+                .as_ref()
+                .is_some_and(|e| e.seed.target.id == lore)
+        })
+        .unwrap();
+    let before = resolve(&f.db, &data, &hit.id).unwrap();
+    assert!(before.hit.evidence.is_some());
+    f.db.execute(
+        "UPDATE lore_character_usages SET context_note='改变语境' WHERE lore_entity_id=?1",
+        [lore],
+    )
+    .unwrap();
+    assert_eq!(resolve(&f.db, &data, &hit.id).unwrap_err(), STALE);
+}
+#[test]
+fn cancel_and_release_invalidate_inflight_snapshot_leases() {
+    let f = Fixture::new();
+    let state = runtime::SearchState::default();
+    let data = f.search("合成", vec![Kind::Work]);
+    let ticket = state.begin(&f.project, &data.query.request_id).unwrap();
+    let page = state.publish(&ticket, data).unwrap();
+    drop(ticket);
+    let data = state.get(&f.project, &page.snapshot_id).unwrap();
+    {
+        let _reader = state.reader(&data, &f.db).unwrap();
+    }
+    assert!(!data.cancelled.load(Ordering::Acquire));
+    assert!(data.page(0).is_ok());
+    let reader = state.reader(&data, &f.db).unwrap();
+    state.cancel(&f.project, &page.request_id).unwrap();
+    assert_eq!(data.page(0).unwrap_err(), CANCELLED);
+    assert_eq!(
+        resolve(&f.db, &data, &data.hits[0].id).unwrap_err(),
+        CANCELLED
+    );
+    drop(reader);
+    assert!(state.reader(&data, &f.db).is_err());
+    let data = f.search("合成", vec![Kind::Work]);
+    let ticket = state.begin(&f.project, &data.query.request_id).unwrap();
+    let page = state.publish(&ticket, data).unwrap();
+    drop(ticket);
+    let data = state.get(&f.project, &page.snapshot_id).unwrap();
+    let _reader = state.reader(&data, &f.db).unwrap();
+    state.release(&f.project, &page.snapshot_id).unwrap();
+    assert!(data.cancelled.load(Ordering::Acquire));
+    assert!(data.page(0).is_err());
 }

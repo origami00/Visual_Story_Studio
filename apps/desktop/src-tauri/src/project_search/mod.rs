@@ -4,6 +4,7 @@ mod providers;
 mod records;
 mod references;
 pub(crate) mod runtime;
+mod semantic;
 #[cfg(test)]
 mod tests;
 mod types;
@@ -32,6 +33,7 @@ fn digest(bytes: impl AsRef<[u8]>) -> String {
 }
 #[derive(Clone)]
 pub(crate) struct Captured {
+    pub cancelled: std::sync::Arc<AtomicBool>,
     pub query: Query,
     pub token: String,
     pub catalog: Catalog,
@@ -42,6 +44,7 @@ pub(crate) struct Captured {
 }
 impl Captured {
     pub(crate) fn page(&self, offset: usize) -> Result<Page, String> {
+        check(&self.cancelled)?;
         if offset > self.hits.len() || offset % PAGE != 0 {
             return Err(INVALID.into());
         }
@@ -143,8 +146,15 @@ pub(crate) fn capture(
     let mut hits = vec![];
     let mut skipped = 0;
     let mut limited = false;
-    'scan: for spec in providers::specs(providers::comments(&tx)?) {
-        if !query.kinds.is_empty() && !query.kinds.contains(&spec.kind) {
+    let mut specs = providers::specs(providers::comments(&tx)?);
+    if query.mode == Mode::Semantic {
+        specs.sort_by_key(|spec| semantic::priority(spec.kind));
+    }
+    'scan: for spec in specs {
+        if query.mode == Mode::Literal
+            && !query.kinds.is_empty()
+            && !query.kinds.contains(&spec.kind)
+        {
             continue;
         }
         let mut statement = tx.prepare_cached(&spec.sql).map_err(sql_error)?;
@@ -240,6 +250,7 @@ pub(crate) fn capture(
                     text: query.text.clone(),
                 });
                 hits.push(Hit {
+                    evidence: None,
                     id: ids::new_id()?,
                     target,
                     title: record.title.clone(),
@@ -255,6 +266,11 @@ pub(crate) fn capture(
             }
         }
     }
+    if query.mode == Mode::Semantic {
+        let expanded = semantic::expand(&tx, &query, hits, flag, started)?;
+        hits = expanded.0;
+        limited |= expanded.1;
+    }
     check(flag)?;
     tx.commit().map_err(sql_error)?;
     let origin = Key {
@@ -263,6 +279,7 @@ pub(crate) fn capture(
         occurrence: None,
     };
     Ok(Captured {
+        cancelled: std::sync::Arc::new(AtomicBool::new(false)),
         query,
         token: ids::new_id()?,
         catalog,
@@ -286,31 +303,41 @@ fn validate_filters(catalog: &Catalog, query: &Query) -> Result<(), String> {
     }
     Ok(())
 }
-fn verified(db: &Connection, snapshot: &Captured, hit: &Hit) -> Result<Record, String> {
+fn literal(db: &Connection, query: &Query, target: &Target) -> Result<Record, String> {
     let record = records::filtered(
         db,
-        &snapshot.query.project_id,
+        &query.project_id,
         &Key {
-            kind: hit.target.kind,
-            id: hit.target.id.clone(),
-            occurrence: hit.target.occurrence.clone(),
+            kind: target.kind,
+            id: target.id.clone(),
+            occurrence: target.occurrence.clone(),
         },
-        snapshot.query.filter_work_id.as_deref(),
-        snapshot.query.world_id.as_deref(),
+        query.filter_work_id.as_deref(),
+        query.world_id.as_deref(),
     )?;
-    if record.revision != hit.target.revision || records::hash(&record)? != hit.target.sha256 {
+    if record.revision != target.revision || records::hash(&record)? != target.sha256 {
         return Err(STALE.into());
     }
-    let selection = hit.target.selection.as_ref().ok_or(INVALID)?;
+    let selection = target.selection.as_ref().ok_or(INVALID)?;
     let text = record.fields.get(&selection.field).ok_or(STALE)?;
-    let at = text.find(&snapshot.query.text).ok_or(STALE)?;
+    let at = text.find(&query.text).ok_or(STALE)?;
     if text[..at].encode_utf16().count() != selection.start
-        || selection.text != snapshot.query.text
-        || selection.end != selection.start + snapshot.query.text.encode_utf16().count()
+        || selection.text != query.text
+        || selection.end != selection.start + query.text.encode_utf16().count()
     {
         return Err(STALE.into());
     }
     Ok(record)
+}
+fn verified(db: &Connection, snapshot: &Captured, hit: &Hit) -> Result<Record, String> {
+    if let Some(evidence) = &hit.evidence {
+        if snapshot.query.mode != Mode::Semantic {
+            return Err(INVALID.into());
+        }
+        semantic::verify(db, &snapshot.query, hit, evidence, &snapshot.cancelled)
+    } else {
+        literal(db, &snapshot.query, &hit.target)
+    }
 }
 pub(crate) fn resolve(
     db: &Connection,
@@ -318,13 +345,14 @@ pub(crate) fn resolve(
     id: &str,
 ) -> Result<Resolution, String> {
     let hit = snapshot.hit(id)?;
+    check(&snapshot.cancelled)?;
     let tx = db.unchecked_transaction().map_err(sql_error)?;
     validate_filters(
         &providers::catalog(&tx, &snapshot.query.scope())?,
         &snapshot.query,
     )?;
     verified(&tx, snapshot, hit)?;
-    let (references, references_limited) = references::read(
+    let (mut references, references_limited) = references::read(
         &tx,
         &snapshot.query.project_id,
         &Key {
@@ -333,6 +361,10 @@ pub(crate) fn resolve(
             occurrence: hit.target.occurrence.clone(),
         },
     )?;
+    if snapshot.query.mode == Mode::Semantic {
+        references = semantic::filter_references(&tx, &snapshot.query, references)?;
+    }
+    check(&snapshot.cancelled)?;
     tx.commit().map_err(sql_error)?;
     Ok(Resolution {
         hit: hit.clone(),
@@ -354,6 +386,7 @@ pub(crate) fn follow(
         return Err(INVALID.into());
     }
     let hit = snapshot.hit(hit_id)?;
+    check(&snapshot.cancelled)?;
     let tx = db.unchecked_transaction().map_err(sql_error)?;
     validate_filters(
         &providers::catalog(&tx, &snapshot.query.scope())?,
@@ -369,15 +402,22 @@ pub(crate) fn follow(
             occurrence: hit.target.occurrence.clone(),
         },
     )?;
+    let references = if snapshot.query.mode == Mode::Semantic {
+        semantic::filter_references(&tx, &snapshot.query, references)?
+    } else {
+        references
+    };
     let target = references
         .into_iter()
         .find(|r| r.id == reference_id)
         .ok_or(MISSING)?
         .target;
+    check(&snapshot.cancelled)?;
     tx.commit().map_err(sql_error)?;
     Ok(target)
 }
 pub(crate) fn origin(db: &Connection, snapshot: &Captured) -> Result<Target, String> {
+    check(&snapshot.cancelled)?;
     let tx = db.unchecked_transaction().map_err(sql_error)?;
     validate_filters(
         &providers::catalog(&tx, &snapshot.query.scope())?,
@@ -385,6 +425,7 @@ pub(crate) fn origin(db: &Connection, snapshot: &Captured) -> Result<Target, Str
     )?;
     let record = records::get(&tx, &snapshot.query.project_id, &snapshot.origin)?;
     let target = records::target(&snapshot.query.project_id, Kind::Document, &record)?;
+    check(&snapshot.cancelled)?;
     tx.commit().map_err(sql_error)?;
     Ok(target)
 }

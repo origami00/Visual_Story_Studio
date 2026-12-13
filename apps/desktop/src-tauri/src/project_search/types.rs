@@ -67,9 +67,18 @@ pub(crate) struct Scope {
     pub document_id: String,
     pub work_id: String,
 }
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Mode {
+    #[default]
+    Literal,
+    Semantic,
+}
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Query {
+    #[serde(default)]
+    pub mode: Mode,
     pub project_id: String,
     pub document_id: String,
     pub work_id: String,
@@ -117,7 +126,7 @@ pub(crate) struct Catalog {
     pub worlds: Vec<Named>,
     pub kinds: Vec<Kind>,
 }
-#[derive(Clone, Debug, Deserialize, Serialize, Default)]
+#[derive(Clone, Debug, Deserialize, Serialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Context {
     #[serde(default)]
@@ -139,7 +148,7 @@ pub(crate) struct Context {
     #[serde(default)]
     pub block_revision: Option<i64>,
 }
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Selection {
     pub field: String,
@@ -147,7 +156,7 @@ pub(crate) struct Selection {
     pub end: usize,
     pub text: String,
 }
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Target {
     pub project_id: String,
@@ -163,6 +172,8 @@ pub(crate) struct Target {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Hit {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<Box<Evidence>>,
     pub id: String,
     pub target: Target,
     pub title: String,
@@ -170,6 +181,13 @@ pub(crate) struct Hit {
     pub before: String,
     pub matched: String,
     pub after: String,
+}
+/// A bounded, explicit business path; never a similarity score or inferred link.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Evidence {
+    pub seed: Hit,
+    pub steps: Vec<Reference>,
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

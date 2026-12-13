@@ -50,6 +50,15 @@ pub(super) fn read(
     project: &str,
     key: &Key,
 ) -> Result<(Vec<Reference>, bool), String> {
+    let mut bytes = 0;
+    read_budget(db, project, key, &mut bytes)
+}
+pub(super) fn read_budget(
+    db: &Connection,
+    project: &str,
+    key: &Key,
+    bytes: &mut usize,
+) -> Result<(Vec<Reference>, bool), String> {
     let source = records::get(db, project, key)?;
     let mut edges = vec![];
     let mut add = |sql: &str, kind: Kind, label: &str| {
@@ -377,10 +386,10 @@ pub(super) fn read(
     let mut seen = HashSet::new();
     let mut result = vec![];
     let mut limited = edges.len() >= 101;
-    let mut bytes = 0;
+    *bytes += source.fields.values().map(String::len).sum::<usize>();
     let started = Instant::now();
     for edge in edges {
-        if bytes >= MAX_BYTES || started.elapsed() > Duration::from_secs(3) {
+        if *bytes >= MAX_BYTES || started.elapsed() > Duration::from_secs(3) {
             limited = true;
             break;
         }
@@ -413,8 +422,8 @@ pub(super) fn read(
             Err(e) if e == MISSING => continue,
             Err(e) => return Err(e),
         };
-        bytes += record.fields.values().map(String::len).sum::<usize>();
-        if bytes > MAX_BYTES {
+        *bytes += record.fields.values().map(String::len).sum::<usize>();
+        if *bytes > MAX_BYTES {
             limited = true;
             break;
         }

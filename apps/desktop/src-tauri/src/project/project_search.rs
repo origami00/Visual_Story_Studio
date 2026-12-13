@@ -36,6 +36,7 @@ impl Project {
     ) -> Result<Page, String> {
         self.verify()?;
         let data = state.get(self.id(), &request.snapshot_id)?;
+        let _reader = state.reader(&data, &self.db)?;
         project_search::catalog(
             &self.db,
             &Scope {
@@ -55,6 +56,7 @@ impl Project {
     ) -> Result<Resolution, String> {
         self.verify()?;
         let data = state.get(self.id(), &request.snapshot_id)?;
+        let _reader = state.reader(&data, &self.db)?;
         let result = project_search::resolve(&self.db, &data, &request.hit_id)?;
         self.verify()?;
         Ok(result)
@@ -66,6 +68,7 @@ impl Project {
     ) -> Result<Target, String> {
         self.verify()?;
         let data = state.get(self.id(), &request.snapshot_id)?;
+        let _reader = state.reader(&data, &self.db)?;
         let result =
             project_search::follow(&self.db, &data, &request.hit_id, &request.reference_id)?;
         self.verify()?;
@@ -74,6 +77,7 @@ impl Project {
     pub(crate) fn return_search(&self, state: &SearchState, token: &str) -> Result<Target, String> {
         self.verify()?;
         let data = state.get(self.id(), token)?;
+        let _reader = state.reader(&data, &self.db)?;
         let result = project_search::origin(&self.db, &data)?;
         self.verify()?;
         Ok(result)
