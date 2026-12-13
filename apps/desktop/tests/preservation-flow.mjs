@@ -2,13 +2,30 @@
 import assert from'node:assert/strict'
 import{chromium}from'playwright'
 import{createServer}from'vite'
-const server=await createServer({root:process.cwd(),server:{host:'127.0.0.1',port:0}});await server.listen()
+const server=await createServer({root:process.cwd(),server:{host:'127.0.0.1',port:0,hmr:false,watch:null}});await server.listen()
 const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH||'/usr/bin/chromium',headless:true})
 const page=await browser.newPage({viewport:{width:1150,height:820}}),errors=[];page.on('pageerror',e=>errors.push(e.message))
 try{
  const address=server.httpServer.address();await page.goto('http://127.0.0.1:'+address.port+'/tests/preservation-fixture.html')
  const source=page.getByLabel('保全记录',{exact:true});await source.selectOption('backup');assert.equal(await source.locator('option[value=legacy]').isDisabled(),true)
  await page.getByRole('button',{name:'选择恢复出的独立副本并核验',exact:true}).click();await page.getByText('Synthetic/RestoredCopy',{exact:true}).waitFor()
+ const media=page.getByRole('button',{name:'视觉素材',exact:true})
+ const image=page.getByRole('img',{name:/合成图 · v/u})
+ const color=()=>image.evaluate(async el=>{await el.decode();const c=document.createElement('canvas');c.width=c.height=1;const context=c.getContext('2d');context.drawImage(el,0,0);return Array.from(context.getImageData(0,0,1,1).data)})
+ await media.click();await page.getByRole('button',{name:'合成图 · v1',exact:true}).click();assert.deepEqual(await color(),[255,0,0,255])
+ await page.getByRole('button',{name:'加载更多图片版本',exact:true}).click();await page.getByRole('button',{name:'合成图 · v65',exact:true}).click();assert.deepEqual(await color(),[0,0,255,255])
+ const images=(await page.evaluate(()=>window.preservationFixture.state())).calls.filter(c=>c.command==='recovery_copy_read'&&c.args.request?.kind==='image')
+ assert.equal(images.length,2);assert.equal(images[1].args.source.copyToken,'native-readonly-token')
+ assert.deepEqual(Object.keys(images[0].args.request.selection).sort(),['expectedSha256','target'])
+ assert.notEqual(images[0].args.request.selection.target.versionId,images[1].args.request.selection.target.versionId)
+ assert.notEqual(images[0].args.request.selection.expectedSha256,images[1].args.request.selection.expectedSha256)
+ await page.evaluate(()=>window.preservationFixture.failImage('RECOVERY_MEDIA_MISSING'))
+ await page.getByRole('button',{name:'合成图 · v1',exact:true}).click();await page.getByRole('alert').filter({hasText:'素材文件缺失'}).waitFor();assert.equal(await image.count(),0)
+ await page.evaluate(()=>window.preservationFixture.failImage('RECOVERY_COPY_STALE'))
+ const inspectCopy=page.getByRole('button',{name:'选择恢复出的独立副本并核验',exact:true})
+ await inspectCopy.click();await media.click();await page.getByRole('button',{name:'合成图 · v1',exact:true}).click()
+ await page.getByRole('alert').filter({hasText:'已变化'}).waitFor();assert.equal(await image.count(),0)
+ await page.evaluate(()=>window.preservationFixture.failImage(''));await inspectCopy.click()
  await page.getByRole('button',{name:'核验小说 · 小说正文',exact:true}).click();await page.getByRole('button',{name:'第一章',exact:true}).click()
  const text=page.getByLabel('核验文本',{exact:true});await text.waitFor();const first=await text.textContent();assert.equal(/[\ud800-\udbff]$/.test(first),false)
  const exported=page.getByRole('button',{name:'另存整段核验文本',exact:true});assert.equal(await exported.isDisabled(),true)
@@ -19,5 +36,5 @@ try{
  await page.evaluate(()=>window.preservationFixture.stale());await ack.check();await exported.click();await page.getByRole('alert').waitFor();assert.match(await page.getByRole('alert').innerText(),/已变化/)
  await page.evaluate(()=>window.preservationFixture.hold());await page.getByRole('button',{name:'第一章',exact:true}).click();await page.evaluate(()=>window.preservationFixture.close());assert.equal(await page.getByText('已返回项目库，原登记未变',{exact:true}).count(),0);await page.evaluate(()=>window.preservationFixture.release());await page.getByText('已返回项目库，原登记未变',{exact:true}).waitFor()
  state=await page.evaluate(()=>window.preservationFixture.state());assert.equal(state.outputs.length,1);assert.equal(state.calls.some(c=>c.command==='backup_release'),true);assert.equal(state.calls.some(c=>/open_project|activate|save_text/.test(c.command)),false);assert.deepEqual(errors,[])
- console.log('PASS preservation renderer: independent copy, exact pages, immutable history, native export, stale refusal and queued close')
+ console.log('PASS preservation renderer: fixed image versions, paging, missing and stale refusal, exact text, native export and queued close')
 }catch(error){console.error(errors);console.error((await page.locator('body').innerText()).slice(0,1800));throw error}finally{await browser.close();await server.close()}
