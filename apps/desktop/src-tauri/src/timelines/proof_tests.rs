@@ -294,3 +294,71 @@ fn calendar_definitions_preserve_referenced_meaning_and_ambiguous_rules() {
         cal
     );
 }
+
+#[test]
+fn scale_validation_is_transactional_and_bound_to_saved_time_coordinates() {
+    let (mut db, p) = crate::studio_tests::migrated_memory();
+    let actor = ids::new_id().unwrap();
+    let work = save::create_work(&mut db, &p, &actor, "历法核查", &ids::new_id().unwrap()).unwrap();
+    seed(&mut db, &p, &actor, &work);
+    let request = |revision: i64, action: Value| -> Request {
+        serde_json::from_value(
+            json!({"projectId":p,"documentId":work.document_id,"commandId":ids::new_id().unwrap(),
+            "expectedRevision":revision,"action":action}),
+        )
+        .unwrap()
+    };
+    let conversion = |step: &str| {
+        json!({
+        "format":"vss.calendar.scale.v1","axisId":id(404),"axisName":"港钟日",
+        "localAnchor":"10","axisAnchor":"-5","localTicks":step,"axisTicks":"1","description":"三声一日"
+    }).to_string()
+    };
+    let calendar = |n: usize, step: &str| {
+        json!({"kind":"putCalendar","calendar":{
+            "id":id(n),"name":"潮历","worldId":id(1),"schemaVersion":1,"status":"active",
+            "epoch":"{}","units":"{}","conversion":conversion(step)
+        }})
+    };
+    let mut command = request(0, calendar(402, "0"));
+    assert_eq!(mutate(&mut db, &actor, &command).err().unwrap(), INVALID);
+    let failed = json!(proof::read(&db, &p, &work.document_id).unwrap());
+    assert_eq!(failed["graph"]["revision"], 0);
+    assert_eq!(failed["graph"]["calendars"], json!([]));
+    // A rejected command must not reserve its ID or consume a revision.
+    command.action = serde_json::from_value(calendar(402, "3")).unwrap();
+    let first = json!(mutate(&mut db, &actor, &command).unwrap());
+    assert_eq!(first["revision"], 1);
+    assert_eq!(mutate(&mut db, &actor, &command).unwrap().revision, 1);
+    mutate(&mut db, &actor, &request(1, calendar(403, "4"))).unwrap();
+    let mut time = first["eventTimes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == id(21))
+        .unwrap()
+        .clone();
+    time["calendarId"] = json!(id(402));
+    mutate(
+        &mut db,
+        &actor,
+        &request(2, json!({"kind":"putEventTime","eventTime":time})),
+    )
+    .unwrap();
+    assert_eq!(
+        mutate(&mut db, &actor, &request(3, calendar(402, "4")))
+            .err()
+            .unwrap(),
+        "CALENDAR_DEFINITION_IN_USE"
+    );
+    let saved = json!(proof::read(&db, &p, &work.document_id).unwrap());
+    assert_eq!(saved["graph"]["revision"], 3);
+    assert_eq!(
+        saved["graph"]["calendars"][0]["conversion"],
+        conversion("3")
+    );
+    assert_eq!(
+        saved["graph"]["calendars"][1]["conversion"],
+        conversion("4")
+    );
+}
