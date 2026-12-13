@@ -312,3 +312,52 @@ fn shot_holds_distinct_new_versions_once_and_preserves_existing_offline_roles() 
     );
     assert_eq!(scene.graph().revision, 2);
 }
+
+#[test]
+fn review_checks_the_exact_pinned_source_before_committing_status() {
+    let mut scene = Scene::new();
+    let shot = scene.shot();
+    let put = scene.req(Action::Put {
+        shot: Box::new(shot.clone()),
+    });
+    let saved = scene.run(&put).unwrap();
+    let mut wrong_pin = shot.pins[0].clone();
+    wrong_pin.version_id = id();
+    let wrong = scene.req(Action::Review {
+        id: shot.id.clone(),
+        production_status: "approved".into(),
+        pin: Some(wrong_pin),
+    });
+    assert_eq!(scene.run(&wrong).unwrap_err(), SCOPE);
+    let review = scene.req(Action::Review {
+        id: shot.id.clone(),
+        production_status: "approved".into(),
+        pin: Some(shot.pins[0].clone()),
+    });
+    let result = mutate(
+        &mut scene.f.db,
+        &scene.f.project,
+        &scene.f.actor,
+        &review,
+        |_, asset, version| {
+            assert_eq!(asset, shot.pins[0].asset_id);
+            assert_eq!(version, shot.pins[0].version_id);
+            Err("ASSET_FILE_CHANGED".into())
+        },
+    );
+    assert_eq!(result.unwrap_err(), "ASSET_FILE_CHANGED");
+    assert_eq!(scene.graph(), saved);
+    let approved = scene.run(&review).unwrap();
+    assert_eq!(approved.shots[0].production_status, "approved");
+    assert_eq!(approved.shots[0].pins, shot.pins);
+    assert_eq!(scene.run(&review).unwrap(), approved);
+    let returned = scene.req(Action::Review {
+        id: shot.id,
+        production_status: "filmed".into(),
+        pin: None,
+    });
+    assert_eq!(
+        scene.run(&returned).unwrap().shots[0].production_status,
+        "filmed"
+    );
+}
