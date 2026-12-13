@@ -29,14 +29,13 @@ impl Data {
                 && !fields.description.contains('\0')
                 && validate(fields.feature_type.kind(), &fields.vertices),
         )?;
-        if let Some(lore) = &fields.lore_entity_id {
-            if !self
+        if let Some(lore) = &fields.lore_entity_id
+            && !self
                 .lore
                 .iter()
                 .any(|entity| entity.id == *lore && !entity.archived)
-            {
-                return Err(MISSING.into());
-            }
+        {
+            return Err(MISSING.into());
         }
         Ok(())
     }
