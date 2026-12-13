@@ -46,8 +46,8 @@ export function ArcHistory({entries}:{entries:ArcVersion[]}){
     <label>对照版本<select aria-label="对照版本" value={base?.id ?? ''} onChange={e=>setBase(e.target.value)}>
       <option value="">单独查看</option>{candidates.map(v=><option key={v.id} value={v.id}>{title(v)}</option>)}</select></label></div>
     {fields.length?<dl>{fields.map(([key,label])=><div key={key}><dt>{label}</dt><dd className={base?'arc-compare':''}>
-      {base && <p><small>v{base.version}</small>{base.arc[key] || '未填写'}</p>}
-      <p><small>v{target.version}</small>{target.arc[key] || '未填写'}</p></dd></div>)}</dl>:
+      {base && <p><small>v{base.version}</small><span>{base.arc[key] || '未填写'}</span></p>}
+      <p><small>v{target.version}</small><span>{target.arc[key] || '未填写'}</span></p></dd></div>)}</dl>:
       <p className="arc-empty">{target.action==='removed'?'此版本记录了移除操作，字段与所选版本相同。':'两个版本的弧光字段相同。'}</p>}
   </section>
 }

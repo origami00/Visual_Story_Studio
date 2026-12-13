@@ -13,7 +13,12 @@ export function timeName(g:ArcGraph,id:string) {
   if(!time)return '无法读取事件时间'
   const line=g.timelines.find(t=>t.id===time.timelineId)
   const world=g.worlds.find(w=>w.id===line?.worldId)
-  return [world?.name,line?.name,time.localTimeLabel || '未命名时间点'].filter(Boolean).join(' / ')
+  const coordinate = time.start == null ? '' : time.end == null ? String(time.start) : time.start+' 至 '+time.end
+  const local = [time.localTimeLabel, time.calendarName, coordinate].filter(Boolean).join(' · ') || '未命名时间点'
+  const repeated = g.eventTimes.some(other=>other.id!==id && other.eventId===time.eventId &&
+    other.timelineId===time.timelineId && other.localTimeLabel===time.localTimeLabel &&
+    other.calendarName===time.calendarName && other.start===time.start && other.end===time.end)
+  return [world?.name,line?.name,local + (repeated ? ' · '+id.slice(-8) : '')].filter(Boolean).join(' / ')
 }
 export function transferName(g:ArcGraph,id:string) {
   const t=g.transfers.find(t=>t.id===id)
@@ -30,14 +35,19 @@ export function displayValue(value:JsonValue) {
 export function defaultInput(kind:CharacterState['valueType'], unknown:boolean):ValueInput {
   return {unknown,text:kind==='boolean'?'true':''}
 }
-function safeJson(value:unknown):boolean {
+function safeJson(value:unknown, depth=0):boolean {
+  if (depth>24) return false
   if (typeof value==='number') return Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value))
   if (value===null || typeof value!=='object') return true
-  return Object.values(value).every(safeJson)
+  return Object.values(value).every(item=>safeJson(item,depth+1))
 }
 export function parseValue(input:ValueInput,type:CharacterState['valueType']):JsonValue {
   if(input.unknown)return null
-  if(type==='string')return input.text
+  const byteLength = (value:unknown) => new TextEncoder().encode(JSON.stringify(value)).length
+  if(type==='string'){
+    if(byteLength(input.text)>65536)throw Error('单项状态值最多 65536 个 UTF-8 字节。')
+    return input.text
+  }
   let parsed:unknown
   try { parsed=JSON.parse(input.text) } catch { throw Error('请填写有效的'+valueTypes[type]+'值。') }
   const matches=type==='boolean'?typeof parsed==='boolean':
@@ -45,6 +55,7 @@ export function parseValue(input:ValueInput,type:CharacterState['valueType']):Js
     type==='number'?typeof parsed==='number':
     type==='array'?Array.isArray(parsed):parsed!==null && typeof parsed==='object' && !Array.isArray(parsed)
   if(!matches || !safeJson(parsed))throw Error('输入须符合'+valueTypes[type]+'类型，数值须在可精确表示的范围内。')
+  if(byteLength(parsed)>65536)throw Error('单项状态值最多 65536 个 UTF-8 字节。')
   return parsed as JsonValue
 }
 export function changeValues(change:StateChange, state:CharacterState, before:ValueInput, after:ValueInput):StateChange {

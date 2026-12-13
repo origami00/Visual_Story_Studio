@@ -51,7 +51,7 @@ export function ArcFields({draft,set,graph,before,after,setBefore,setAfter}:{
   const anchors=graph.eventTimes.filter(t=>t.eventId===c.eventId)
   const transfers=graph.transfers.filter(t=>t.triggerEventId===c.eventId && !!c.effectiveEventTimeId &&
     t.targetTimelineId===anchors.find(v=>v.id===c.effectiveEventTimeId)?.timelineId &&
-    (!t.targetEventTimeId || t.targetEventTimeId===c.effectiveEventTimeId))
+    t.targetEventTimeId===c.effectiveEventTimeId)
   return <>
     <div className="arc-state-label"><strong>{state.stateName}</strong><small>{state.stateCategory} · {valueTypes[state.valueType]}</small></div>
     <Select label="关联事件" value={c.eventId} options={graph.events.map(e=>({id:e.id,name:e.title}))}

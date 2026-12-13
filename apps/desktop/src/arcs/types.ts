@@ -46,7 +46,7 @@ export interface ArcGraph {
   events:{id:string;title:string}[]
   worlds:{id:string;name:string}[]
   timelines:{id:string;worldId:string;name:string}[]
-  eventTimes:{id:string;eventId:string;timelineId:string;localTimeLabel:string}[]
+  eventTimes:{id:string;eventId:string;timelineId:string;localTimeLabel:string;precision?:string;start?:number|null;end?:number|null;calendarName?:string|null}[]
   transfers:{id:string;triggerEventId:string;sourceTimelineId:string;targetTimelineId:string;sourceEventTimeId:string|null;targetEventTimeId:string|null;transferType:string}[]
   states:CharacterState[]
   changes:(StateChange & {createdAt:number})[]
