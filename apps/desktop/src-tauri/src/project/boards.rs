@@ -1,9 +1,13 @@
 use super::Project;
 use crate::boards::{self, Graph, Request};
 impl Project {
-    pub(crate) fn visual_boards(&self, work: &str) -> Result<Graph, String> {
+    pub(crate) fn visual_boards(
+        &self,
+        work: &str,
+        reference_board: Option<&str>,
+    ) -> Result<Graph, String> {
         self.verify()?;
-        boards::read(&self.db, self.id(), work)
+        boards::read(&self.db, self.id(), work, reference_board)
     }
     #[cfg(windows)]
     pub(crate) fn board_handoff(

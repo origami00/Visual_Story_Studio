@@ -8,10 +8,14 @@ pub(crate) async fn read_visual_boards(
     store: State<'_, Desktop>,
     project_id: String,
     work_id: String,
+    reference_board_id: Option<String>,
 ) -> Result<Graph, String> {
     owner(&window)?;
     store
-        .run(move |s| s.active(&project_id)?.visual_boards(&work_id))
+        .run(move |s| {
+            s.active(&project_id)?
+                .visual_boards(&work_id, reference_board_id.as_deref())
+        })
         .await
 }
 

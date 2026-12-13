@@ -3,6 +3,7 @@ import { Icon } from '../Icons'
 import { BoardCanvas, CardFace } from './BoardCanvas'
 import { BoardInspector } from './BoardInspector'
 import { BoardHandoff,type HandoffRequest } from './BoardHandoff'
+import { BoardReferences } from './BoardReferences'
 import { copyBoard, newBoard, newCard, orderCards, readBoards, saveBoard,
   type Board, type BoardCard, type BoardGraph, type BoardWorkspaceProps, type SaveBoardRequest } from './model'
 import '../events/events.css'
@@ -28,18 +29,21 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
   const [confirm,setConfirm]=useState(false)
   const [closing,setClosing]=useState(false)
   const [handoff,setHandoff]=useState<HandoffRequest|null>(null)
+  const [referenceBoard,setReferenceBoard]=useState<string|null>(null)
   const [publishing,setPublishing]=useState(false)
   const [moving,setMoving]=useState(false)
   const [composing,setComposing]=useState(false)
   const [dragId,setDragId]=useState('')
   const lock=useRef(false)
   const mounted=useRef(false)
+  const referenceButton=useRef<HTMLButtonElement>(null)
+  const strip=useRef<HTMLOListElement>(null)
   const notify=useRef(onDirtyChange)
   notify.current=onDirtyChange
   const {board}=draft
   const dirty=!same(draft.board,draft.baseline)
   const guarded=dirty || composing || !!retry || busy || moving || publishing
-  const locked=busy || !!retry || conflict || confirm || !!handoff
+  const locked=busy || !!retry || conflict || confirm || !!handoff || !!referenceBoard
   const current=board?.cards.find(c=>c.id===selected)??board?.cards[0]
   const index=board && current?board.cards.indexOf(current):-1
   useLayoutEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;notify.current?.(false)}},[])
@@ -116,8 +120,20 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
   function close() {
     if(busy || composing || retry || moving || publishing)return
     if(handoff){setHandoff(null);return}
+    if(referenceBoard){closeReferences();return}
     if(dirty){setConfirm(true);return}
     onClose()
+  }
+  function closeReferences() {
+    setReferenceBoard(null)
+    requestAnimationFrame(()=>referenceButton.current?.focus())
+  }
+  function locateReferenceCard(refreshed:BoardGraph,saved:Board,id:string) {
+    setGraph(refreshed)
+    choose(saved)
+    setSelected(id)
+    setReferenceBoard(null)
+    requestAnimationFrame(()=>strip.current?.querySelector<HTMLButtonElement>(`[data-strip-card="${CSS.escape(id)}"]`)?.focus())
   }
   function keys(e:KeyboardEvent) {
     if(e.nativeEvent.isComposing || e.keyCode===229)return
@@ -152,6 +168,8 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
         {board && <><i/><button disabled={locked} onClick={()=>add('shot')}><Icon name="film"/>添加分镜</button>
           <button disabled={locked} onClick={()=>add('note')}><Icon name="pen"/>添加笔记</button>
           {onOpenShots && <button disabled={guarded || locked || !draft.baseline} onClick={()=>onOpenShots(board.id,current?.id)}><Icon name="film"/>镜头管理</button>}
+          <button type="button" ref={referenceButton} disabled={guarded || locked || !draft.baseline}
+            onClick={()=>setReferenceBoard(board.id)}><Icon name="image"/>参考图库</button>
           <button type="button" disabled={guarded || locked || !draft.baseline || board.boardType!=='storyboard' || !board.cards.some(c=>c.display.kind==='shot')}
             onClick={()=>setHandoff({projectId,workId,documentId,boardId:board.id,boardRevision:graph.revision})}>图文分镜交付</button>
           <span className="ev-grow"/><button aria-label="撤销故事板编辑" disabled={locked || !draft.undo.length} onClick={()=>travel(true)}><Icon name="undo"/></button>
@@ -165,9 +183,9 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
         <section className="bd-strip" aria-label="分镜序列"><div><strong><Icon name="film" size={14}/>分镜序列</strong>
           <button aria-label="前移卡片" disabled={locked || index<=0} onClick={()=>change(orderCards(board,index,index-1))}><Icon name="left" size={14}/></button>
           <button aria-label="后移卡片" disabled={locked || index<0 || index===board.cards.length-1} onClick={()=>change(orderCards(board,index,index+1))}><Icon name="right" size={14}/></button></div>
-          {board.cards.length?<ol>{board.cards.map((c,i)=><li key={c.id} onDragOver={e=>{if(dragId)e.preventDefault()}} onDrop={e=>{
+          {board.cards.length?<ol ref={strip}>{board.cards.map((c,i)=><li key={c.id} onDragOver={e=>{if(dragId)e.preventDefault()}} onDrop={e=>{
             e.preventDefault();if(!locked && dragId)change(orderCards(board,board.cards.findIndex(c=>c.id===dragId),i));setDragId('')
-          }}><button draggable={!locked} onDragStart={e=>{setDragId(c.id);e.dataTransfer.setData('text/plain',c.id);e.dataTransfer.effectAllowed='move'}}
+          }}><button data-strip-card={c.id} draggable={!locked} onDragStart={e=>{setDragId(c.id);e.dataTransfer.setData('text/plain',c.id);e.dataTransfer.effectAllowed='move'}}
             onDragEnd={()=>setDragId('')} aria-label={'序列卡片 · '+c.display.title} aria-pressed={current?.id===c.id}
             onClick={()=>setSelected(c.id)}><CardFace projectId={projectId} card={c} index={i}/></button></li>)}</ol>:<p>分镜按这里的顺序呈现。</p>}
         </section></div>
@@ -178,5 +196,7 @@ function Workspace({projectId,workId,documentId,onClose,onDirtyChange,onOpenShot
     </>}
     {handoff&&<BoardHandoff request={handoff} onClose={()=>{if(!publishing)setHandoff(null)}}
       onReload={()=>{setHandoff(null);void resolve(false)}} onPublishing={setPublishing}/>}
+    {referenceBoard&&<BoardReferences projectId={projectId} workId={workId} boardId={referenceBoard}
+      onClose={closeReferences} onLocate={locateReferenceCard}/>}
   </section>
 }

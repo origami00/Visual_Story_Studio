@@ -2,6 +2,9 @@ use super::*;
 use rusqlite::{OptionalExtension, Row, Transaction};
 use serde::de::DeserializeOwned;
 
+const MAX_REFERENCE_IMAGES: usize = 10_000;
+const RASTER: &str = "f.mime_type IN ('image/png','image/jpeg','image/gif','image/webp')";
+
 fn decode<T: DeserializeOwned>(row: &Row<'_>, index: usize) -> rusqlite::Result<T> {
     serde_json::from_str(&row.get::<_, String>(index)?).map_err(|_| rusqlite::Error::InvalidQuery)
 }
@@ -54,18 +57,42 @@ pub(super) fn load(db: &Connection, project: &str, work: &str) -> Result<Graph, 
     }
     let nodes=rows(db,"SELECT id,title FROM story_nodes WHERE work_id=? AND deleted_at IS NULL AND status<>'archived'
         ORDER BY title,id",[work],|r|Ok(Node{id:r.get(0)?,title:r.get(1)?}))?;
-    let assets=rows(db,"SELECT v.asset_id,v.id,i.title,v.version_no,f.availability_status FROM asset_library_versions v
+    let assets=rows(db,&format!("SELECT v.asset_id,v.id,i.title,v.version_no,f.availability_status,v.source_name FROM asset_library_versions v
         JOIN asset_library_items i ON i.asset_id=v.asset_id AND i.project_id=v.project_id
         JOIN assets f ON f.id=v.file_asset_id AND f.project_id=v.project_id
-        WHERE v.project_id=? AND f.deleted_at IS NULL
-        AND f.mime_type IN ('image/png','image/jpeg','image/gif','image/webp') ORDER BY i.title,v.asset_id,v.version_no DESC",
-        [project],|r|Ok(Image{asset_id:r.get(0)?,version_id:r.get(1)?,title:r.get(2)?,version:r.get(3)?,availability:r.get(4)?}))?;
+        WHERE v.project_id=? AND f.deleted_at IS NULL AND {RASTER} ORDER BY i.title,v.asset_id,v.version_no DESC"),
+        [project],|r|Ok(Image{asset_id:r.get(0)?,version_id:r.get(1)?,title:r.get(2)?,version:r.get(3)?,availability:r.get(4)?,source_name:r.get(5)?}))?;
     Ok(Graph {
         revision,
         boards,
         nodes,
         assets,
+        reference_images: Vec::new(),
     })
+}
+
+pub(super) fn reference_images(
+    db: &Connection,
+    project: &str,
+    board: &str,
+) -> Result<Vec<ReferenceImage>, String> {
+    let references = rows(db,&format!("SELECT l.id,c.id,l.asset_id,l.version_id,l.usage_role,l.target_revision,b.revision
+        FROM asset_board_item_links l
+        JOIN board_items c ON c.id=l.board_item_id AND c.board_id=l.board_id AND c.project_id=l.project_id
+        JOIN visual_boards b ON b.id=c.board_id AND b.project_id=c.project_id
+        JOIN asset_library_versions v ON v.id=l.version_id AND v.asset_id=l.asset_id AND v.project_id=l.project_id
+        JOIN assets f ON f.id=v.file_asset_id AND f.project_id=v.project_id
+        WHERE l.project_id=?1 AND l.board_id=?2 AND b.status='active'
+        AND l.deleted_at IS NULL AND c.deleted_at IS NULL AND f.deleted_at IS NULL AND {RASTER}
+        ORDER BY c.z_index,l.created_at,l.id LIMIT ?3"),
+        params![project,board,MAX_REFERENCE_IMAGES as i64 + 1],|r|Ok(ReferenceImage{
+            id:r.get(0)?,card_id:r.get(1)?,asset_id:r.get(2)?,version_id:r.get(3)?,
+            usage_role:r.get(4)?,linked_revision:r.get(5)?,board_revision:r.get(6)?,
+        }))?;
+    if references.len() > MAX_REFERENCE_IMAGES {
+        return Err("BOARD_REFERENCE_LIMIT".into());
+    }
+    Ok(references)
 }
 
 fn scoped(changed: rusqlite::Result<usize>) -> Result<(), String> {

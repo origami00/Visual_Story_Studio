@@ -181,7 +181,7 @@ fn reopens_ordered_pins_and_cycles_and_replays_the_latest_snapshot() {
     changed.board.cards[0].x = 944;
     let after = f.save(&changed).unwrap();
     f.reopen();
-    assert_eq!(read(&f.db, &f.project, &f.work.id).unwrap(), after);
+    assert_eq!(read(&f.db, &f.project, &f.work.id, None).unwrap(), after);
     assert_eq!(f.save(&original).unwrap(), after);
     assert_eq!(after.boards[0].cards, changed.board.cards);
     assert_eq!(after.boards[0].connections.len(), 2);
@@ -200,6 +200,62 @@ fn reopens_ordered_pins_and_cycles_and_replays_the_latest_snapshot() {
     );
     assert_eq!(f.db.query_row("SELECT (SELECT count(*) FROM story_node_relations)+(SELECT count(*) FROM event_relations)",[],|r|r.get::<_,i64>(0)).unwrap(),0);
 }
+#[test]
+fn gallery_reads_only_visible_active_links_and_retains_their_original_revision() {
+    let mut f = Fixture::new();
+    let mut r = f.request();
+    f.save(&r).unwrap();
+    let card = &r.board.cards[0].id;
+    let active = id();
+    for (link, role, deleted_at) in [(&active, "构图参考", None), (&id(), "已撤销用途", Some(2))]
+    {
+        f.db.execute("INSERT INTO asset_board_item_links
+            (id,project_id,asset_id,version_id,board_id,board_item_id,target_revision,usage_role,created_at,deleted_at)
+            VALUES(?1,?2,?3,?4,?5,?6,1,?7,1,?8)",
+            params![link,f.project,f.asset,f.version,r.board.id,card,role,deleted_at]).unwrap();
+    }
+    r.expected_revision = 1;
+    r.command_id = id();
+    r.board.cards[0].display.title = "重新排演的构图".into();
+    f.save(&r).unwrap();
+    let other =
+        crate::save::create_work(&mut f.db, &f.project, &f.actor, "合成异作", &id()).unwrap();
+    f.reopen();
+    assert_eq!(
+        read(&f.db, &f.project, &other.id, Some(&r.board.id)).unwrap_err(),
+        SCOPE
+    );
+    assert!(
+        read(&f.db, &f.project, &f.work.id, None)
+            .unwrap()
+            .reference_images
+            .is_empty()
+    );
+    let gallery = read(&f.db, &f.project, &f.work.id, Some(&r.board.id)).unwrap();
+    assert_eq!(gallery.assets[0].source_name, "山色.png");
+    assert_eq!(
+        gallery.reference_images,
+        [ReferenceImage {
+            id: active,
+            card_id: r.board.cards[0].id.clone(),
+            asset_id: f.asset,
+            version_id: f.version,
+            usage_role: "构图参考".into(),
+            linked_revision: 1,
+            board_revision: 2,
+        }]
+    );
+    f.db.execute(
+        "UPDATE visual_boards SET status='archived' WHERE id=?1",
+        [&r.board.id],
+    )
+    .unwrap();
+    assert_eq!(
+        read(&f.db, &f.project, &f.work.id, Some(&r.board.id)).unwrap_err(),
+        SCOPE
+    );
+}
+
 #[test]
 fn rejects_foreign_work_or_image_and_rolls_back_failed_receipts() {
     let mut f = Fixture::new();
@@ -224,7 +280,7 @@ fn rejects_foreign_work_or_image_and_rolls_back_failed_receipts() {
     f.db.execute_batch("CREATE TEMP TRIGGER fail_board BEFORE INSERT ON edit_operations BEGIN SELECT RAISE(ABORT,'synthetic'); END;").unwrap();
     assert!(f.save(&r).is_err());
     assert!(
-        read(&f.db, &f.project, &f.work.id)
+        read(&f.db, &f.project, &f.work.id, None)
             .unwrap()
             .boards
             .is_empty()
@@ -232,7 +288,7 @@ fn rejects_foreign_work_or_image_and_rolls_back_failed_receipts() {
     f.db.execute_batch("DROP TRIGGER fail_board").unwrap();
     f.save(&r).unwrap();
     assert_eq!(
-        read(&f.db, &f.project, &other.id).unwrap().boards[0].id,
+        read(&f.db, &f.project, &other.id, None).unwrap().boards[0].id,
         r.board.id
     );
     let mut moved = f.request();
@@ -273,7 +329,13 @@ fn chromium_transport() {
                 if args["projectId"] == f.project && args["workId"] == f.work.id =>
             {
                 f.reopen();
-                read(&f.db, &f.project, &f.work.id).map(|g| json!(g))
+                read(
+                    &f.db,
+                    &f.project,
+                    &f.work.id,
+                    args["referenceBoardId"].as_str(),
+                )
+                .map(|g| json!(g))
             }
             Some("save_visual_board") => {
                 let r: Request = serde_json::from_value(args["request"].clone()).unwrap();
@@ -317,7 +379,10 @@ fn new_board_images_require_real_bytes_while_replays_and_unrelated_edits_retain_
     let bytes = std::fs::read(&path).unwrap();
     std::fs::write(&path, vec![0; bytes.len()]).unwrap();
     assert!(f.save(&original).is_err());
-    assert_eq!(read(&f.db, &f.project, &f.work.id).unwrap().revision, 0);
+    assert_eq!(
+        read(&f.db, &f.project, &f.work.id, None).unwrap().revision,
+        0
+    );
     std::fs::write(&path, bytes).unwrap();
     let saved = f.save(&original).unwrap();
     std::fs::remove_file(&path).unwrap();
@@ -334,7 +399,10 @@ fn new_board_images_require_real_bytes_while_replays_and_unrelated_edits_retain_
     new_card.id = id();
     edit.board.cards.push(new_card);
     assert!(f.save(&edit).is_err());
-    assert_eq!(read(&f.db, &f.project, &f.work.id).unwrap().revision, 2);
+    assert_eq!(
+        read(&f.db, &f.project, &f.work.id, None).unwrap().revision,
+        2
+    );
 }
 #[test]
 fn pin_is_acquired_once_and_released_only_after_the_receipt_becomes_visible() {
@@ -385,7 +453,7 @@ fn saved_board_handoff_checks_exact_bytes_and_seals_authored_content() {
         work_id: fixture.work.id.clone(),
         document_id: fixture.work.document_id.clone(),
         board_id: board,
-        board_revision: read(&fixture.db, &fixture.project, &fixture.work.id)
+        board_revision: read(&fixture.db, &fixture.project, &fixture.work.id, None)
             .unwrap()
             .revision,
     };

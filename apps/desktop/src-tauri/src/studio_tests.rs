@@ -860,7 +860,12 @@ fn invoke_with_search(
             let content = std::fs::read_to_string(file).map_err(|_| "BOARD_HANDOFF_IO")?;
             Ok(json!(content))
         }
-        "read_visual_boards" => Ok(json!(crate::boards::read(db, project, work_id)?)),
+        "read_visual_boards" => Ok(json!(crate::boards::read(
+            db,
+            project,
+            work_id,
+            args["referenceBoardId"].as_str()
+        )?)),
         "save_visual_board" => Ok(json!(crate::boards::save(
             db,
             project,
