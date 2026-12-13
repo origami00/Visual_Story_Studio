@@ -13,7 +13,7 @@ pub(crate) mod history;
 pub(crate) mod interchange;
 pub(crate) mod management;
 pub(crate) mod maps;
-mod narrative_diagnostics;
+pub(crate) mod narrative_diagnostics;
 pub(crate) mod presentations;
 pub(crate) mod shots;
 pub(crate) mod structure;
