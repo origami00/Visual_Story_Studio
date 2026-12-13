@@ -56,6 +56,9 @@
 .desk-picker .icon:last-child { color: var(--soft) }
 .desk .desk-label { display: inline-flex; padding: 0 5px; white-space: nowrap; font-weight: 500 }
 .desk .desk-restore { width: 24px; padding: 0; color: var(--ring) }
+.desk .desk-grip,.desk .desk-shelf { width: 22px; min-width: 22px; height: 24px; padding: 0; flex: none }
+.desk .desk-grip { cursor: grab; touch-action: none }
+.desk .desk-grip:active { cursor: grabbing }
 .desk :is(.desk-picker, button.desk-label, .desk-restore):hover { background: var(--hover) }
 .desk-tools {
   display: flex;

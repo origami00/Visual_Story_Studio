@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { arrange, joinViews, leaves, projected, removeView, splitView, validLayout, type View } from './layout'
+import { arrange, dockView, fits, joinViews, leaves, measure, projected, removeView, splitView, validLayout, type View } from './layout'
 
 const manuscript: View = { kind: 'script', id: 'script' }
 const reference: View = { kind: 'preview', id: 'side' }
@@ -11,6 +11,25 @@ it('does not restore a missing or duplicated manuscript or a cached body from pr
     reference, { ...layout, second: manuscript }, { ...layout, second: { ...reference, id: 'script' } },
     { ...manuscript, text: '不可保存到偏好设置的正文' }, { ...layout, ratio: -1 }, { ...layout, first: null },
   ]) expect(validLayout(invalid)).toBe(false)
+})
+
+it('docks existing panes at any edge without remounting the manuscript or references', () => {
+  const other: View = { kind: 'preview', id: 'other' }
+  const desk = splitView(layout, reference, 'y', .5, false, other, 'right')
+  for (const axis of ['x', 'y'] as const) {
+    for (const before of [true, false]) {
+      const moved = dockView(desk, 'script', other.id, axis, before, 'moved')
+      expect(validLayout(moved)).toBe(true)
+      expect(leaves(moved)).toEqual(before ? [reference, manuscript, other] : [reference, other, manuscript])
+      expect(leaves(moved).find(view => view.id === 'script')).toBe(manuscript)
+      const [width, height] = measure(moved)
+      expect(fits(moved, { width, height })).toBe(true)
+      expect(fits(moved, { width: width - 1, height })).toBe(false)
+      expect(leaves(projected(moved, 360, 320, 'script'))).toEqual([manuscript])
+    }
+  }
+  expect(dockView(desk, reference.id, reference.id, 'x', true, 'moved')).toBe(desk)
+  expect(dockView(desk, other.id, 'missing', 'x', true, 'moved')).toBe(desk)
 })
 
 it('never drops the manuscript when merging, closing a side pane or shrinking the window', () => {
