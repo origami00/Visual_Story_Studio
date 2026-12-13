@@ -5,25 +5,64 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-const IMAGES: [&[u8]; 2] = [
-    include_bytes!("../../../tests/fixtures/shoreline-1.png"),
-    include_bytes!("../../../tests/fixtures/shoreline-2.png"),
+type Fixture = (&'static str, &'static [u8]);
+const IMAGES: [Fixture; 2] = [
+    (
+        "合成海岸.png",
+        include_bytes!("../../../tests/fixtures/shoreline-1.png"),
+    ),
+    (
+        "合成海岸.png",
+        include_bytes!("../../../tests/fixtures/shoreline-2.png"),
+    ),
 ];
-const NAME: &str = "合成海岸.png";
+const PLAYBACK: [Fixture; 4] = [
+    (
+        "合成水声.wav",
+        include_bytes!("../../../tests/fixtures/media-sound-1.wav"),
+    ),
+    (
+        "合成水声.wav",
+        include_bytes!("../../../tests/fixtures/media-sound-2.wav"),
+    ),
+    (
+        "合成动态.webm",
+        include_bytes!("../../../tests/fixtures/media-motion.webm"),
+    ),
+    ("合成说明.txt", "合成天色记录。\n".as_bytes()),
+];
 
-#[derive(Default)]
 pub(crate) struct Picker {
+    files: &'static [Fixture],
     next: usize,
     selection: Option<(String, usize)>,
 }
 
+impl Default for Picker {
+    fn default() -> Self {
+        Self {
+            files: &IMAGES,
+            next: 0,
+            selection: None,
+        }
+    }
+}
+
 impl Picker {
+    pub(crate) fn playback() -> Self {
+        Self {
+            files: &PLAYBACK,
+            next: 0,
+            selection: None,
+        }
+    }
+
     pub(crate) fn choose(&mut self) -> Result<Value, String> {
-        let bytes = IMAGES.get(self.next).ok_or(INVALID)?;
+        let (name, bytes) = self.files.get(self.next).ok_or(INVALID)?;
         let token = ids::new_id()?;
         self.selection = Some((token.clone(), self.next));
         self.next += 1;
-        Ok(json!({"token":token,"size":bytes.len(),"name":NAME}))
+        Ok(json!({"token":token,"size":bytes.len(),"name":name}))
     }
     pub(crate) fn release(&mut self) {
         self.selection = None;
@@ -38,38 +77,38 @@ impl Picker {
     ) -> Result<Graph, String> {
         let (token, index) = self.selection.as_ref().ok_or(INVALID)?;
         require(token == &request.token, INVALID)?;
-        let image = IMAGES[*index];
+        let (name, bytes) = self.files[*index];
         #[cfg(windows)]
         {
             let source = tempfile::tempdir().unwrap();
-            let name = source.path().join(NAME);
-            std::fs::write(&name, image).unwrap();
+            let name = source.path().join(name);
+            std::fs::write(&name, bytes).unwrap();
             let guard = crate::folder::FolderGuard::open(root)?;
             import_selected(db, &guard, actor, request, &Selected::open(name)?)
         }
         #[cfg(not(windows))]
         {
             use std::io::Write;
-            let media = media::identify(image);
-            let dimensions = media::dimensions(media.mime, image);
+            let media = media::identify(bytes);
+            let dimensions = media::dimensions(media.mime, bytes);
             let input = Input {
                 recovered: false,
-                name: NAME.to_owned(),
-                size: image.len() as u64,
-                sha256: format!("{:x}", Sha256::digest(image)),
+                name: name.to_owned(),
+                size: bytes.len() as u64,
+                sha256: format!("{:x}", Sha256::digest(bytes)),
                 media,
                 dimensions,
             };
             import(db, actor, request, &input, |file, create| {
                 if create {
                     require(
-                        file.relative == format!("assets/vss-{}.png", file.sha256),
+                        file.relative == format!("assets/vss-{}.{}", file.sha256, media.extension),
                         INVALID,
                     )?;
                     std::fs::create_dir_all(root.join("assets")).unwrap();
                     match std::fs::File::create_new(root.join(&file.relative)) {
                         Ok(mut out) => {
-                            out.write_all(image).unwrap();
+                            out.write_all(bytes).unwrap();
                             out.sync_all().unwrap();
                         }
                         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -101,7 +140,7 @@ fn checked(root: &Path, file: &Physical) -> Result<Vec<u8>, String> {
     let bytes = std::fs::read(root.join(&file.relative)).map_err(|_| INVALID)?;
     require(
         bytes.len() as i64 == file.size && format!("{:x}", Sha256::digest(&bytes)) == file.sha256,
-        INVALID,
+        CHANGED,
     )?;
     Ok(bytes)
 }
@@ -204,4 +243,60 @@ pub(crate) fn pin_version(
 ) -> Result<(), String> {
     let (_, physical) = storage::resolve(db, project, asset, Some(version))?;
     verify(root, &physical)
+}
+
+pub(crate) fn playback(
+    db: &Connection,
+    root: &Path,
+    project: &str,
+    request: &PlaybackRequest,
+) -> Result<PlaybackPreview, String> {
+    #[cfg(windows)]
+    {
+        preview_playback(
+            db,
+            &crate::folder::FolderGuard::open(root)?,
+            project,
+            request,
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        super::playback::preview(db, project, request, |file| checked(root, file))
+    }
+}
+
+pub(crate) fn copy_attachment(
+    db: &Connection,
+    root: &Path,
+    project: &str,
+    request: &PlaybackRequest,
+    destination: &Path,
+) -> Result<AttachmentReceipt, String> {
+    #[cfg(windows)]
+    {
+        super::copy_attachment(
+            db,
+            &crate::folder::FolderGuard::open(root)?,
+            project,
+            request,
+            &crate::folder::FolderGuard::open(destination)?,
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        use std::io::Write;
+        super::retrieval::retrieve(db, project, request, |physical, name| {
+            let verified = checked(root, physical)?;
+            let mut copy = std::fs::File::create_new(destination.join(name)).map_err(|error| {
+                if error.kind() == std::io::ErrorKind::AlreadyExists {
+                    "ASSET_COPY_EXISTS"
+                } else {
+                    UNAVAILABLE
+                }
+            })?;
+            copy.write_all(&verified).map_err(|_| UNAVAILABLE)?;
+            copy.sync_all().map_err(|_| UNAVAILABLE.into())
+        })
+    }
 }

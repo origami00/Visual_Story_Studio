@@ -1,5 +1,7 @@
 use super::Project;
-use crate::asset_library::{self, Graph, ImportRequest, Preview, Request, Selected};
+use crate::asset_library::{
+    self, Graph, ImportRequest, PlaybackPreview, PlaybackRequest, Preview, Request, Selected,
+};
 
 impl Project {
     pub(crate) fn read_asset_library(&self) -> Result<Graph, String> {
@@ -49,6 +51,31 @@ impl Project {
     ) -> Result<Preview, String> {
         self.verify()?;
         asset_library::preview(&self.db, &self.directory, self.id(), asset, version)
+    }
+
+    pub(crate) fn preview_asset_playback(
+        &self,
+        request: &PlaybackRequest,
+    ) -> Result<PlaybackPreview, String> {
+        self.verify()?;
+        asset_library::preview_playback(&self.db, &self.directory, self.id(), request)
+    }
+
+    pub(crate) fn authorize_asset_attachment(
+        &self,
+        request: &PlaybackRequest,
+    ) -> Result<(), String> {
+        self.verify()?;
+        asset_library::authorize_attachment(&self.db, self.id(), request)
+    }
+
+    pub(crate) fn copy_asset_attachment(
+        &self,
+        request: &PlaybackRequest,
+        folder: &crate::folder::FolderGuard,
+    ) -> Result<asset_library::AttachmentReceipt, String> {
+        self.verify()?;
+        asset_library::copy_attachment(&self.db, &self.directory, self.id(), request, folder)
     }
 
     pub(crate) fn verify_asset_image(

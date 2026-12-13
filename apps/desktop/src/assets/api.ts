@@ -99,3 +99,18 @@ export const listAssetRecovery = (projectId:string) =>
   invoke<RecoveryList>('list_asset_recovery_candidates',{projectId})
 export const selectAssetRecovery = (projectId:string,key:string) =>
   invoke<AssetFileChoice>('select_asset_recovery_candidate',{projectId,key})
+
+export interface AttachmentCopyRequest {
+  projectId:string
+  assetId:string
+  versionId:string
+  libraryRevision:number
+}
+export interface AttachmentCopyReceipt {
+  assetId:string
+  versionId:string
+  fileName:string
+  sha256:string
+}
+export const copyAssetAttachment = (request:AttachmentCopyRequest) =>
+  invoke<AttachmentCopyReceipt|null>('copy_asset_attachment',{request})

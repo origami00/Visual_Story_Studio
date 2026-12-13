@@ -132,6 +132,8 @@ fn run() -> tauri::Result<()> {
                 host::asset_library::import_asset,
                 host::asset_library::mutate_asset_library,
                 host::asset_library::preview_asset_image,
+                host::asset_library::preview_asset_playback,
+                host::asset_library::copy_asset_attachment,
                 host::list_projects,
                 host::diagnostics::list_registered_projects,
                 host::diagnostics::diagnose_project,

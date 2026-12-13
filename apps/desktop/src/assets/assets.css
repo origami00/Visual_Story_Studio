@@ -65,3 +65,9 @@
 .asset-recovery-list li { display: grid; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line) }
 .asset-recovery-list code { overflow-wrap: anywhere }
 .asset-recovery-list button { justify-self: start }
+.asset-playback { display: grid; align-items: center; justify-items: stretch; gap: 5px; width: 100%; min-width: 0; max-height: 100%; padding: 5px; color: var(--ink) }
+.asset-playback video { display: block; width: 100%; min-height: 0; max-height: min(16vh,150px); object-fit: contain }
+.asset-playback-controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap }
+.asset-playback-controls input { flex: 1 1 55px; min-width: 50px }
+.asset-playback-controls span, .asset-playback p { font-size: 12px }
+.asset-playback p { margin: 0; color: var(--negative); overflow-wrap: anywhere }
