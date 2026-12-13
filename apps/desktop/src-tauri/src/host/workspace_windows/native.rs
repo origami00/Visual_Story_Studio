@@ -191,37 +191,23 @@ pub(crate) async fn workspace_open_slots(
     request: OpenSlots,
 ) -> Result<(), String> {
     owner(&window)?;
-    let OpenSlots {
-        project_id,
-        specs,
-        replace,
-        light,
-    } = request;
-    if (specs.is_empty() && !replace)
-        || specs.len() > MAX_SLOTS
-        || specs
-            .iter()
-            .any(|spec| spec.placement.is_some_and(|hint| !hint.valid()))
-    {
-        return Err(INVALID.into());
-    }
+    request.check()?;
+    let light = request.light;
+    let replace = request.replace;
     let windows = windows.inner().clone();
     let shared = windows.clone();
-    let project_key = project_id.clone();
+    let project_key = request.project_id.clone();
     let (mut opening, previous, title) = desktop
         .run(move |state| {
-            let project = state.active(&project_id)?;
-            let title = if specs.is_empty() {
-                String::new()
-            } else {
-                let view = project.view()?;
-                for spec in &specs {
-                    saved_target(&view, &spec.target)?;
-                }
-                view.summary.title
-            };
-            let (prepared, previous) = shared.reserve(&project_id, &specs, replace, light)?;
-            Ok((prepared, previous, title))
+            let project = state.active(&request.project_id)?;
+            if request.specs.is_empty() {
+                let (prepared, previous) =
+                    shared.reserve(&request.project_id, &[], replace, light)?;
+                return Ok((prepared, previous, String::new()));
+            }
+            let view = project.view()?;
+            let (prepared, previous) = request.prepare(&shared, &view)?;
+            Ok((prepared, previous, view.summary.title))
         })
         .await?;
     if opening.labels.is_empty() {
@@ -335,15 +321,6 @@ pub(crate) async fn workspace_open_slots(
     Ok(())
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct OpenSlots {
-    project_id: String,
-    specs: Vec<Spec>,
-    replace: bool,
-    light: bool,
-}
-
 #[tauri::command]
 pub(crate) async fn workspace_list_slots(
     window: Window,
@@ -423,14 +400,7 @@ pub(crate) async fn workspace_read_slot(
     desktop
         .run(move |state| {
             let slot = windows.slot(&label)?;
-            let mut content = pane(
-                &state.active(&slot.project)?.view()?,
-                &slot.spec,
-                slot.light,
-            )?;
-            content.delivery =
-                windows.delivery(&label, &content.target, content.document_revision)?;
-            Ok(content)
+            windows.read_bound(&label, &state.active(&slot.project)?.view()?)
         })
         .await
 }

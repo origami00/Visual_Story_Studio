@@ -1,3 +1,4 @@
+import type { Resume } from './transfer'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
@@ -8,6 +9,7 @@ export type Spec = {role:Role;target:Target;placement?:Placement}
 type WorkInfo = {id:string;title:string;documentId:string;documentTitle:string;chapters:{id:string;title:string}[]}
 export type Pane = {
   delivery?:string
+  resume?:Resume
   projectTitle:string;role:Role;light:boolean;target:Target;works:WorkInfo[]
   chapterTitle:string;workTitle:string;documentTitle:string;documentRevision:number;text:string
 }
@@ -20,8 +22,8 @@ export function isAuxiliaryWindow() {
 }
 
 export const windowsApi = {
-  open: (projectId:string,specs:Spec[],replace:boolean,light:boolean) =>
-    invoke<void>('workspace_open_slots',{request:{projectId,specs,replace,light}}),
+  open: (projectId:string,specs:Spec[],replace:boolean,light:boolean,resume?:Resume) =>
+    invoke<void>('workspace_open_slots',{request:{projectId,specs,replace,light,...(resume?{resume}:{})}}),
   list: (projectId:string) => invoke<Spec[]>('workspace_list_slots',{projectId}),
   reveal: (projectId:string) => invoke<void>('workspace_reveal_slots',{projectId}),
   ready: (delivery:string,target:Target,revision:number) =>

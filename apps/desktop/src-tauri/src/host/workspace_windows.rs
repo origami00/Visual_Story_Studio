@@ -2,6 +2,9 @@
 #[path = "workspace_windows/handoff.rs"]
 mod handoff;
 use handoff::Stage;
+#[path = "workspace_windows/reading.rs"]
+mod reading;
+use reading::Resume;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]
@@ -94,6 +97,7 @@ impl Placement {
 
 #[derive(Clone)]
 struct Slot {
+    resume: Option<Resume>,
     stage: Stage,
     project: String,
     spec: Spec,
@@ -209,6 +213,7 @@ impl WorkspaceWindows {
                 label.clone(),
                 Slot {
                     stage: Stage::Created,
+                    resume: None,
                     project: project_id.into(),
                     spec: spec.clone(),
                     light,
@@ -294,6 +299,8 @@ struct WorkInfo {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Pane {
     #[serde(skip_serializing_if = "Option::is_none")]
+    resume: Option<Resume>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     delivery: Option<String>,
     project_title: String,
     role: Role,
@@ -305,6 +312,16 @@ pub(crate) struct Pane {
     document_title: String,
     document_revision: i64,
     text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct OpenSlots {
+    project_id: String,
+    specs: Vec<Spec>,
+    replace: bool,
+    light: bool,
+    resume: Option<Resume>,
 }
 
 fn valid_target(target: &Target) -> bool {
@@ -347,6 +364,7 @@ fn pane(view: &ProjectView, spec: &Spec, light: bool) -> Result<Pane, String> {
         titles.insert(&doc.document_id, &doc.title);
     }
     Ok(Pane {
+        resume: None,
         delivery: None,
         project_title: view.summary.title.clone(),
         role: spec.role,

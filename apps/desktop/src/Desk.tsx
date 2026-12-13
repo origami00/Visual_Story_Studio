@@ -22,7 +22,7 @@ export type HistoryControl = {
 type Props = {
   focus: boolean
   blocked: boolean
-  render: (kind: Pane, id: string, toolbar: boolean, openName?: number) => ReactNode
+  render: (kind: Pane, id: string, toolbar: boolean, openName?: number, retireReference?:()=>boolean) => ReactNode
   history: HistoryControl
   resetKey: number
   onDialog?: (open:boolean) => void
@@ -124,6 +124,20 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog, task
     return () => dialogGuard.current?.(false)
   }, [templates])
   const root = layouts.active
+  const present = useRef<Layouts|null>(layouts)
+  useLayoutEffect(()=>{
+    present.current=layouts
+    return ()=>{present.current=null}
+  },[layouts])
+  // A native handoff may complete after a layout replacement. Never apply
+  // an earlier tree to a different live desk or close a reused panel ID.
+  function retireReference(id:string) {
+    if(present.current!==layouts || !leaves(root).some(v=>v.kind==='preview' && v.id===id)) return false
+    change(removeView(root,id))
+    maximize(undefined)
+    active.current='script'
+    return true
+  }
   const [naming, nameIn] = useState<string>()
   const [bounds, setBounds] = useState({ width: 0, height: 0 })
   const [solo, maximize] = useState<string>()
@@ -552,7 +566,7 @@ export function Desk({ focus, blocked, render, resetKey, history, onDialog, task
           {solo && !focus && <button type="button" disabled={blocked} className="desk-restore"
             title="还原区域 · Ctrl+Space" aria-label="还原区域" onClick={() => toggle(id)}><Icon name="unfocus"/></button>}
         </div>
-        <div className="desk-body">{render(kind, id, false, naming===id ? 1 : 0)}</div>
+        <div className="desk-body">{render(kind, id, false, naming===id ? 1 : 0,kind==='preview'?()=>retireReference(id):undefined)}</div>
         {area && !blocked && !focus && !solo && ['nw', 'ne', 'sw', 'se'].map(edge =>
           <span aria-hidden="true" key={edge} data-corner={edge} className="desk-corner"
             title="向内拖动拆分，拖向相邻区域合并" onPointerDown={e => corner(e, area, edge)}/>)}

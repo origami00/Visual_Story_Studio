@@ -167,7 +167,9 @@ impl Preparation {
             }
         }
         for label in &self.labels {
-            registry.slots.get_mut(label).ok_or(DENIED)?.stage = Stage::Active;
+            let slot = registry.slots.get_mut(label).ok_or(DENIED)?;
+            slot.resume = None;
+            slot.stage = Stage::Active;
         }
         for label in previous {
             registry.slots.remove(label);
