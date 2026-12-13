@@ -70,3 +70,10 @@ export function readEventGraph(projectId: string) {
 export function mutateEventGraph(request: EventRequest) {
   return invoke<EventGraph>('mutate_event_graph', {request})
 }
+
+const relationshipNames: Record<string, string> = {
+  causes: '导致', enables: '促成', prevents: '阻止', motivates: '驱动', reveals: '揭示',
+}
+export function relationName(value: string) {
+  return Object.hasOwn(relationshipNames, value) ? relationshipNames[value] : value
+}

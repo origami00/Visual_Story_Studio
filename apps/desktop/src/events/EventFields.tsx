@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Icon } from '../Icons'
-import { relationName } from './EventNetwork'
-import { usageRoles, type EventAction, type EventGraph, type EventWorkspaceProps } from './types'
+import { relationName, usageRoles, type EventAction, type EventGraph, type EventWorkspaceProps } from './types'
 
 export type EditAction = Extract<EventAction, {kind: 'putEvent' | 'putWorkLink' | 'putRelation'}>
 
