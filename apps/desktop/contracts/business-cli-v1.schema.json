@@ -26,7 +26,7 @@
     },
     "title": {
       "type": "string",
-      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]*\+$",
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]+$",
       "allOf": [{ "pattern": "\\S" }],
       "minLength": 1
     },
