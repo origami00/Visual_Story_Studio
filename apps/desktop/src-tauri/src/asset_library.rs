@@ -13,6 +13,8 @@ mod storage;
 #[cfg(windows)]
 pub(crate) use files::Selected;
 #[cfg(test)]
+pub(crate) mod fixture;
+#[cfg(test)]
 mod tests;
 
 const SCOPE: &str = "ASSET_SCOPE_INVALID";

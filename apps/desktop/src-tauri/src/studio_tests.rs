@@ -48,18 +48,29 @@ fn connect(path: &Path) -> Connection {
 }
 
 fn invoke(
+    root: &Path,
+    picker: &mut crate::asset_library::fixture::Picker,
     db: &mut Connection,
     project: &str,
     actor: &str,
     cmd: &str,
     args: &Value,
 ) -> Result<Value, String> {
+    use crate::asset_library::{self, fixture};
     let summary = json!({"id":project,"title":"合成事件项目","path":"Synthetic"});
     let request = &args["request"];
     let scope = match cmd {
         "list_projects" => return Ok(json!([summary])),
         "open_recent" => &args["id"],
-        "character_commit"
+        "release_asset_file" => {
+            picker.release();
+            return Ok(Value::Null);
+        }
+        "import_asset"
+        | "mutate_asset_library"
+        | "image_map_preview"
+        | "image_map_commit"
+        | "character_commit"
         | "worldbook_commit"
         | "stage_creative_draft"
         | "resolve_creative_draft"
@@ -219,6 +230,40 @@ fn invoke(
                 change
             )?))
         }
+        "read_asset_library" => Ok(json!(asset_library::read(db, project)?)),
+        "pick_asset_file" => picker.choose(),
+        "import_asset" => Ok(json!(picker.import(db, root, actor, decode!())?)),
+        "mutate_asset_library" => Ok(json!(asset_library::mutate(
+            db,
+            actor,
+            decode!(),
+            |file| fixture::verify(root, file)
+        )?)),
+        "preview_asset_image" => Ok(json!(fixture::image(
+            db,
+            root,
+            project,
+            args["assetId"].as_str().ok_or("COMMAND_INVALID")?,
+            args["versionId"].as_str()
+        )?)),
+        "image_map_directory" => Ok(json!(crate::maps::load(db, project)?)),
+        "image_map_preview" => {
+            let req: crate::maps::PreviewRequest =
+                serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
+            let (asset, version) = req.image_version();
+            fixture::image(db, root, project, asset, Some(version))?;
+            Ok(json!(crate::maps::preview(db, project, req)?))
+        }
+        "image_map_commit" => {
+            let req: crate::maps::Request =
+                serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
+            let verified = req.image_version().map_or(Ok(()), |(asset, version)| {
+                fixture::image(db, root, project, asset, Some(version)).map(drop)
+            });
+            Ok(json!(crate::maps::commit(
+                db, project, actor, document, req, verified
+            )?))
+        }
         "read_character_arcs" => Ok(json!(crate::character_arcs::read(db, project, work_id)?)),
         "mutate_character_arcs" => Ok(json!(crate::character_arcs::mutate(db, actor, decode!())?)),
         "read_curves" => Ok(json!(crate::curves::read(db, project, document, work_id)?)),
@@ -270,15 +315,25 @@ fn chromium_transport() {
         io::stdout().flush().unwrap();
     };
     reply(json!({"ready":true,"schema":desktop_development::MAXIMUM_SCHEMA}));
+    let mut picker = crate::asset_library::fixture::Picker::default();
     for input in io::stdin().lock().lines() {
         let msg: Value = serde_json::from_str(&input.unwrap()).unwrap();
         let cmd = msg["command"].as_str().unwrap();
         if cmd == "open_recent" {
+            picker.release();
             drop(db);
             verify();
             db = connect(&path);
         }
-        let mut result = match invoke(&mut db, &project, &actor, cmd, &msg["args"]) {
+        let mut result = match invoke(
+            root.path(),
+            &mut picker,
+            &mut db,
+            &project,
+            &actor,
+            cmd,
+            &msg["args"],
+        ) {
             Ok(value) => json!({"value":value}),
             Err(code) => json!({"error":code}),
         };
