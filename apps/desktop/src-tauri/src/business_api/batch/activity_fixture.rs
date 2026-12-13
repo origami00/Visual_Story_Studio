@@ -55,8 +55,15 @@ pub(super) fn serve(reversed: bool) {
                 unreachable!()
             };
             let lease = id();
-            let grant =
-                approve(&lease, actor, Purpose::Execute, selection.clone(), |_| true).unwrap();
+            let grant = approve(
+                db,
+                &lease,
+                actor,
+                Purpose::Execute,
+                selection.clone(),
+                |_| true,
+            )
+            .unwrap();
             let forward = operate(db, project, &lease, actor, Purpose::Execute, grant).unwrap();
             assert_eq!(forward["outcome"], "committed");
             let inverse = if reversed {
@@ -92,7 +99,7 @@ pub(super) fn serve(reversed: bool) {
             let (selection, forward, inverse) = saved.borrow_mut().take().unwrap();
             let before = manuscripts::get(&db, project, &first.document_id).unwrap();
             let lease = id();
-            let grant = approve(&lease, actor, Purpose::Recover, selection, |_| true).unwrap();
+            let grant = approve(&db, &lease, actor, Purpose::Recover, selection, |_| true).unwrap();
             let replay = operate(&mut db, project, &lease, actor, Purpose::Recover, grant).unwrap();
             assert_eq!(replay["outcome"], "replayed");
             assert_eq!(replay["receipts"].as_array().unwrap().len(), 1);
