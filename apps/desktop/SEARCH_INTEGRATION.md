@@ -132,3 +132,41 @@ On the newer base, `narrative_diagnostics.rs::observe` argument cleanup is assig
 to a separate owner; this integration deliberately does not alter that function.
 Current merge validation is recorded with the final delivery. Windows runtime
 checks belong to the Windows candidate pipeline, not this Linux service harness.
+
+## Current combination validation (`cb4bc4c` + search)
+
+Linux, synthetic data, Rust 1.100; actual migration lineage is schema 23.
+
+| Check | Actual result |
+| --- | --- |
+| Offline frozen install | Passed, unchanged lockfile |
+| TypeScript | Passed |
+| Vitest | 450 tests / 66 files passed |
+| Production frontend build | Passed |
+| Native test compilation | `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --no-run` passed |
+| Native search | 14 passed, one bridge test intentionally ignored |
+| Full Studio search | 148 frontend requests passed |
+| Exact second-document / node / palette | 41 frontend requests passed |
+| Existing full Studio diagnostics | 54 frontend requests passed |
+| Existing node screenplay workflow | 65 frontend requests passed |
+| Rust formatting | Passed after ordering the added module declaration |
+| Windows candidate manifest | Syntax checked; both search tests registered, same default-target fixture invocation prewarmed |
+
+The 41-request node flow additionally creates a real novel variant and node-owned
+screenplay through their native services. It checks literal lookup, fresh resolve,
+and follow in both directions for Document ↔ StoryNode and source novel variant ↔
+script variant. Studio follows the script document's recorded node reference to
+the exact node while retaining the selected second novel document; it does not
+open a script homepage as an exact text location. These direct native assertions
+are additional to the reported frontend request count.
+
+Strict `cargo clippy --tests -- -D warnings` reports exactly the already assigned
+`narrative_diagnostics.rs:135` `observe` argument-count warning (8/7); no search
+warning was emitted. That function is unchanged here. Windows execution was not
+performed on Linux; the candidate pipeline remains the Windows authority.
+
+Cross-domain follow-up handed to the node-screenplay lifecycle owner: text search
+checks an active node owner for variant content. Document-title metadata currently
+checks the document and work's own liveness. If archiving a node is intended to
+hide its retained script document's metadata too, search must use that precise
+owner/lifecycle contract rather than hiding arbitrary linked novel documents.
