@@ -49,6 +49,7 @@ export function MapCanvas({ label, image, unavailable, retryImage, markers, sele
     if (!context) return
     context.scale(ratio,ratio)
     const xy = ([x,y]:Vertex) => [left + x*width,top + y*height] as const
+    const occupied: {left:number;top:number;right:number;bottom:number}[] = []
     function draw(vertices:readonly Vertex[], kind:Geometry, active:boolean, name?:string) {
       if (!context || !vertices.length) return
       context.lineWidth = active ? 3 : 2
@@ -74,14 +75,19 @@ export function MapCanvas({ label, image, unavailable, retryImage, markers, sele
       if (name) {
         const [x,y] = xy(vertices[0])
         context.font = '13px "Microsoft YaHei UI", sans-serif'
-        const available = Math.max(0,size.width-x-16)
-        if (available < 18) return
+        if (x<0 || x>size.width || y<0 || y>size.height) return
+        const available=Math.min(230,size.width-12)
         const label = name.length>45 ? name.slice(0,42)+'…' : name
-        const w = Math.min(available,context.measureText(label).width)+9
+        const w = Math.min(available-9,context.measureText(label).width)+9
+        const left=Math.max(3,Math.min(x+7,size.width-w-3))
+        const top=[y-9,y+12,y-30,y+33].find(top=>top>=0 && top+19<size.height &&
+          occupied.every(box=>left+w<box.left || left>box.right || top+19<box.top || top>box.bottom))
+        if(top===undefined) return
+        occupied.push({left,top,right:left+w,bottom:top+19})
         context.fillStyle='rgba(15, 32, 34, .9)'
-        context.fillRect(x+7,y-9,w,19)
+        context.fillRect(left,top,w,19)
         context.fillStyle='#f1f9f3'
-        context.fillText(label,x+11,y+5,available)
+        context.fillText(label,left+4,top+14,w-9)
       }
     }
     for (const marker of markers) if (!marker.archived) draw(marker.vertices,marker.geometryKind,marker.id===selected,marker.name)
