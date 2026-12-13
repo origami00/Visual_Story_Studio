@@ -260,10 +260,17 @@ fn authorized_snapshot_projects_content_facts_cast_and_pinned_media() {
         f.inspect(Some(&f.document)).unwrap()["fingerprint"],
         view["fingerprint"]
     );
+    assert!(
+        db.execute(
+            "UPDATE story_events SET status='archived' WHERE id=?1",
+            [&event]
+        )
+        .is_err()
+    );
     insert(
         db,
-        "UPDATE story_events SET status='archived' WHERE id=?1",
-        [&event],
+        "UPDATE event_presentations SET deleted_at=2,updated_at=2,revision=revision+1 WHERE id=?1",
+        [&reveal],
     );
     assert_eq!(
         f.inspect(None).unwrap()["collections"]["presentations"]["items"],
