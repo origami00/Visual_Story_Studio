@@ -172,8 +172,8 @@ pub(super) fn load(
 ) -> Result<Entry, String> {
     let row = db.query_row(
         "SELECT e.command_id,e.operation_type,e.operation_group_id,e.operation_data_json,
-                e.inverse_data_json,coalesce(r.result_json,'{}'),
-          coalesce((e.status='applied' AND e.source='user' AND e.sequence_no=1
+                e.inverse_data_json,coalesce(r.result_json,'{}'),e.source,
+          coalesce((e.status='applied' AND e.source IN ('user','system') AND e.sequence_no=1
             AND r.environment_id=e.environment_id AND r.project_id=e.project_id
             AND r.command_id=e.command_id AND r.command_type=e.operation_type
             AND r.session_id=e.session_id AND r.transaction_id=e.transaction_id
@@ -194,10 +194,10 @@ pub(super) fn load(
         params![operation, project, document], |row| Ok((
             row.get::<_, Option<String>>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?,
             row.get::<_, String>(3)?, row.get::<_, Option<String>>(4)?, row.get::<_, String>(5)?,
-            row.get::<_, bool>(6)?,
+            row.get::<_, String>(6)?, row.get::<_, bool>(7)?,
         )),
     ).optional().map_err(sql)?.ok_or(CONFLICT)?;
-    let (command, kind, group, forward, inverse, result, bound) = row;
+    let (command, kind, group, forward, inverse, result, source, bound) = row;
     let command = command.ok_or(CONFLICT)?;
     if !bound
         || !is_structural(&kind)
@@ -210,6 +210,9 @@ pub(super) fn load(
     let forward: Value = serde_json::from_str(&forward).map_err(|_| CONFLICT)?;
     let inverse: Value = serde_json::from_str(&inverse.ok_or(CONFLICT)?).map_err(|_| CONFLICT)?;
     let result: Value = serde_json::from_str(&result).map_err(|_| CONFLICT)?;
+    if source == "system" && !super::seal::cli_provenance(&kind, &forward, &result) {
+        return Err(CONFLICT.into());
+    }
     let before = State::parse(&inverse)?;
     let after = State::parse(&forward)?;
     let chapter = forward["chapter_id"].as_str().ok_or(CONFLICT)?.to_owned();

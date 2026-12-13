@@ -27,15 +27,51 @@ Windows 实机验证在独立合成项目使用与桌面启动相同的 `--exerc
 
 1. 通过 `listDocuments` 取得文档 ID。以同一项目 ID 与文档 ID 调用 `listBatchChapters`，在原生确认后取得活动章节及当前文档修订。
 2. 调用 `batchPreview`，在 `draft` 中提交 `projectId`、新生成的 `batchId` 和 1 至 12 项替换。每项包括唯一 `commandId`、`documentId`、`chapterId`、`expectedRevision`、完整 `find` 和完整 `replace`。同一文档内的项使用同一基准修订，每章对应一项。每个片段最多 160 个 Unicode 标量，按原始 UTF-8 字节匹配一次。空 `replace` 表示删除。控制字符和多义匹配会被拒绝。
-3. 保留原生返回的整个计划。它包含原提议、每项的行和 UTF-8 字节偏移、源正文与替换后正文的 SHA-256，以及覆盖整份计划的指纹。用 `batchApply` 提交 `selection.plan` 和选中的 `selection.selectedCommandIds`。原生确认逐项显示当前作品名称和文档名称、目标 ID、完整片段、基准修订及哈希。取消任一确认会取消本次全部提交。
+3. 保留原生返回的整个计划。它包含原提议、每项的行和 UTF-8 字节偏移、源正文与替换后正文的 SHA-256，以及覆盖整份计划的指纹。`difference` 展示同一行命中处的前后变化，两侧各最多 24 个 Unicode 标量，标记是否省略上下文和原始行尾。用 `batchApply` 提交 `selection.plan` 和选中的 `selection.selectedCommandIds`。原生确认逐项展示从当前文稿复核的差异、完整替换片段、目标 ID 和基准修订，空格与制表符用独立符号表示。取消任一确认会取消本次全部提交。
 4. 保留同一 `selection`。若提交响应丢失或状态未知，以 `batchRecover` 再次取得本机授权并回读原封存结果。`notCommitted` 表示该选中集没有收据，此时可以按原请求重试。`replayed` 表示返回既有收据。调整选中集可能需要刷新计划并使用新命令 ID，尤其是同一文档已有选中项提交时。
 
 运行时会重新校验项目、每项原始内容与文档修订。受影响文档的任何未处理检查点会阻止整批提交。同一文档的已选项依次递增文档修订，各章节独立递增其正文块修订。同一作品下的多个独立小说文稿可以同时入批，分别使用各自的标识、章节和修订链。可编辑目标是独立正文编辑器认可的活动小说章节，剧本、归档章节、变体正文及组稿视图不在此操作的范围内。
 
 已选修改、历史和 D10 收据共享同一事务 ID。每项拥有自己的操作分组和主操作，批次 ID 与选择指纹关联这些分组。历史以 `Codex 批量修改` 显示来源。响应为 `#/$defs/batchReply`。每张封存收据中的 `resultJson` 按 `#/$defs/batchResult` 解析，回放时保留原结果字符串。`BATCH_PREVIEW_MISMATCH` 表示计划内容与指纹不符，`BATCH_EXACT_MATCH_REQUIRED` 表示当前片段不存在或不唯一，`BATCH_DRAFT_PENDING` 表示需先处理桌面恢复草稿。三种情况返回退出码 `5`。批处理在本机执行。
 
+当失败明确落在某一项，错误响应的 `failedItem` 给出命令、文档和章节 ID，以及从零开始的 `index`。预览使用草案顺序，提交使用预览中已选项的相对顺序。原生弹窗签发的是一次性进程内授权。登记在确认后改写或被其他文件替换时，当前授权失效。提交期间登记文件保持只读共享锁。执行已经成功的同一批次会请求回读权限并返回原收据。
+
 预览指纹是 RFC 8785 JCS `['vss.codex.batch.chapter-replace.v1', 'development', draft, snapshots]` 的 UTF-8 SHA-256。选择指纹以相同方式计算 `['vss.codex.batch.selection.v1', previewFingerprint, selectedCommandIds]`，其中命令 ID 按预览项的原顺序排列。两个指纹均为小写十六进制。
 
 Windows 合成验收可在独立项目的同一文档创建三章，保存明确字符串并关闭桌面项目。通过上述请求预览三项，选择前两项，在第二个原生确认框取消并回读 `notCommitted`。再次批准两项后核对两章正文、第三章原文、两条连续修订及两个共用事务 ID 的 D10 收据。执行相同请求并比较封存字符串和收据数。另行预览一个未提交的批次，用桌面编辑器保存另一处修改，再提交旧预览并核对修订冲突及当前正文。
 
 实机回归可在 `apps/desktop` 用 `node tests/writing-smoke.mjs <开发版 EXE> <证据目录> --cli-batch-edit` 运行。该场景使用同一隔离作品的两个独立小说文稿，演练取消、提交、回读、原生编辑器重开及陈旧计划拒绝。
+
+## 小说章序
+
+以 `listBatchChapters` 读取指定文稿的活动章节和修订。以下请求以合成标识展示如何拆分正文。偏移量使用和桌面正文输入框一致的 UTF-16 光标单位，换行折算为一个单位，实际落盘保留两侧原始字节。
+
+```json
+{
+  "schemaVersion": 1,
+  "environmentId": "development",
+  "command": {
+    "type": "previewChapterStructure",
+    "draft": {
+      "projectId": "10000000-0000-4000-8000-000000000001",
+      "workId": "10000000-0000-4000-8000-000000000002",
+      "documentId": "10000000-0000-4000-8000-000000000003",
+      "chapterId": "10000000-0000-4000-8000-000000000004",
+      "expectedRevision": 3,
+      "commandId": "10000000-0000-4000-8000-000000000005",
+      "action": { "kind": "split", "title": "雨后", "offset": 12 }
+    }
+  }
+}
+```
+
+- `create` 接收 `title`，在指定章节后新建空白章节。
+- `move` 接收 `index`，将指定章节移到从零开始的活动章节序号。归档章节保留原有相对位置。
+- `split` 接收 `title` 和 `offset`，新建右侧章节。必须选择有效的内部字符边界。
+- `merge` 接收 `previousChapterId`，仅当它仍是所选章节的活动前章时才将两章按原始字节顺序拼接。所选章节归档，保留原身份。
+
+预览需要一次本机同意，返回稳定章节与正文块标识、位置、字节长度和摘要。将原样返回的 `plan` 传给 `applyChapterStructure`，一次只确认一个结构操作。原生窗口显示具体目标、动作、结果摘要和计划指纹。受影响文稿的未处理恢复草稿以及计划内容或修订的变化会阻止提交。
+
+提交与桌面章节操作共用版本、结构撤销、书签和批注记录。若响应丢失，将同一 `plan` 传给 `recoverChapterStructure`，在重新授权后读取原封存收据。该操作返回 `replayed` 或 `notCommitted`。合并之后即使源章节已归档，只要所属文稿仍处于可读范围，原收据仍可核对。
+
+实机回归入口为 `node tests/writing-smoke.mjs <开发版 EXE> <证据目录> --cli-chapter-structure`。

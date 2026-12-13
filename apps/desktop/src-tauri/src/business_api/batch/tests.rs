@@ -643,3 +643,102 @@ fn same_work_prose_documents_commit_atomically_and_reopen_with_their_own_history
     }
     assert_eq!(batch_counts(&reopened), (2, 1, 2));
 }
+
+#[test]
+fn diff_preflight_uses_actual_bytes_and_failed_item_without_reissuing_a_batch() {
+    let (mut db, work) = fixture();
+    let chapter = &work.chapters[0].id;
+    let prefix = "隐".repeat(80);
+    let text = format!("上一行\r{prefix}\t旧灯  末尾\r\n另一段不进入窗口");
+    let revision = save::save(
+        &mut db,
+        PROJECT,
+        ACTOR,
+        save::Edit {
+            document: &work.document_id,
+            chapter: Some(chapter),
+            expected: work.revision,
+            text: &text,
+            command: &id(),
+        },
+    )
+    .unwrap();
+    let draft = Draft {
+        project_id: PROJECT.into(),
+        batch_id: id(),
+        items: vec![Edit {
+            command_id: id(),
+            document_id: work.document_id.clone(),
+            chapter_id: chapter.clone(),
+            expected_revision: revision,
+            find: "旧灯".into(),
+            replace: "新灯".into(),
+        }],
+    };
+    let plan = preview(&db, PROJECT, draft.clone()).unwrap();
+    let snap = &plan.snapshots[0];
+    assert_eq!(snap.line, 2);
+    let diff = snap.difference.as_ref().unwrap();
+    assert_eq!(diff.original_line_ending, LineEnding::CrLf);
+    assert!(diff.omitted_prefix);
+    assert!(!diff.omitted_suffix);
+    assert!(diff.before.ends_with("\t旧灯  末尾"));
+    assert!(diff.after.ends_with("\t新灯  末尾"));
+    assert!(!diff.before.contains(&prefix));
+    assert!(!diff.before.contains("另一段不进入窗口"));
+    let selected = |plan: Plan| Selection {
+        selected_command_ids: vec![plan.draft.items[0].command_id.clone()],
+        plan,
+    };
+
+    let mut forged = plan.clone();
+    forged.snapshots[0]
+        .difference
+        .as_mut()
+        .unwrap()
+        .after
+        .push_str("伪造差异");
+    forged.fingerprint = plan_fingerprint(&forged.draft, &forged.snapshots).unwrap();
+    let denied = intent(&db, PROJECT, ACTOR, Purpose::Execute, &selected(forged));
+    let Err(failure) = denied else {
+        panic!("unverified diff received consent")
+    };
+    assert_eq!(failure.code, CONFLICT);
+    let failed = failure.item.unwrap();
+    assert_eq!(failed.index, 0);
+    assert_eq!(failed.document_id, work.document_id);
+    assert_eq!(failed.chapter_id, *chapter);
+
+    // A plan saved by an older binary has neither the diff nor the corrected
+    // lone-CR line number. Its original fingerprint and receipt stay valid.
+    let baseline = manuscripts::get(&db, PROJECT, &work.document_id).unwrap();
+    let snapshots = vec![snapshot(&baseline, &draft.items[0], false).unwrap()];
+    assert_eq!(snapshots[0].line, 1);
+    let fingerprint = plan_fingerprint(&draft, &snapshots).unwrap();
+    let old = selected(Plan {
+        draft,
+        snapshots,
+        fingerprint,
+    });
+    let Intent::Change(approval) = intent(&db, PROJECT, ACTOR, Purpose::Execute, &old).unwrap()
+    else {
+        panic!("uncommitted legacy plan must have a current diff")
+    };
+    assert_eq!(approval[0].line, 2);
+    assert_eq!(approval[0].difference, *diff);
+    assert_eq!(
+        invoke(&mut db, Purpose::Execute, old.clone()).unwrap()["outcome"],
+        "committed"
+    );
+    assert!(matches!(
+        intent(&db, PROJECT, ACTOR, Purpose::Execute, &old).unwrap(),
+        Intent::Receipt
+    ));
+    assert_eq!(
+        invoke(&mut db, Purpose::Recover, old).unwrap()["outcome"],
+        "replayed"
+    );
+    let after = manuscripts::get(&db, PROJECT, &work.document_id).unwrap();
+    assert_eq!(after.chapters[0].text, text.replace("旧灯", "新灯"));
+    assert_eq!(batch_counts(&db), (1, 1, 1));
+}

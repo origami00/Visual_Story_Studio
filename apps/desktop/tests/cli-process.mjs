@@ -41,5 +41,11 @@ for(const field of ['sql','path','actorId','includeBody','includeLogs']) {
 }
 exchange({...inspect,command:{...inspect.command,nodeId:'C:/outside-project'}},2,invalid)
 for(const input of [inspect,inspectNodes]) exchange(input,4,{ok:false,code:'PROFILE_UNAVAILABLE'})
+const draft={projectId:scope.projectId,workId:scope.workId,documentId:scope.documentId,
+  chapterId:randomUUID(),commandId:randomUUID(),expectedRevision:1,action:{kind:'split',title:'右章节',offset:1}}
+const chapterRequest={...request,command:{type:'previewChapterStructure',draft}}
+exchange(chapterRequest,4,{ok:false,code:'PROFILE_UNAVAILABLE'})
+exchange({...chapterRequest,command:{type:'previewChapterStructure',draft:{...draft,actorId:randomUUID()}}},2,invalid)
+exchange({...chapterRequest,command:{type:'previewChapterStructure',draft:{...draft,action:{...draft.action,offset:0}}}},2,invalid)
 assert.equal(hash(),process.argv[3])
 console.log('Passed native CLI pipes, exact status, environment, request bounds and inspect profile denial')

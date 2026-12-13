@@ -97,6 +97,25 @@ impl<'a> Command<'a> {
         Ok(command)
     }
 
+    pub(crate) fn new_cli_chapter(
+        project: &'a str,
+        actor: &str,
+        id: &'a str,
+        action: &crate::chapters::ChapterAction,
+        payload: Value,
+    ) -> Result<Self, String> {
+        use crate::chapters::ChapterAction;
+        match action {
+            ChapterAction::Create { .. }
+            | ChapterAction::Move { .. }
+            | ChapterAction::Split { .. }
+            | ChapterAction::Merge => {
+                Self::new_bound(project, actor, id, action.kind(), payload, "desktop_cli")
+            }
+            _ => Err("COMMAND_INVALID".into()),
+        }
+    }
+
     fn new_bound(
         project: &'a str,
         actor: &str,

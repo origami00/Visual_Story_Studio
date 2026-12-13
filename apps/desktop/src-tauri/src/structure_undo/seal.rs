@@ -73,6 +73,24 @@ pub(crate) fn bind(db: &Connection, work: &Work, effect: &mut Effect) -> Result<
     Ok(())
 }
 
+pub(crate) fn cli_provenance(kind: &str, forward: &Value, receipt: &Value) -> bool {
+    let trace = &receipt["cli"];
+    matches!(
+        kind,
+        "chapter.create" | "chapter.move" | "chapter.split" | "chapter.merge"
+    ) && receipt["structure_seal"].is_object()
+        && trace.as_object().is_some_and(|object| object.len() == 3)
+        && trace == &forward["cli"]
+        && trace["origin"] == "desktop_cli"
+        && trace["actor_id"].as_str().is_some_and(ids::valid_id)
+        && trace["plan_fingerprint"].as_str().is_some_and(|hash| {
+            hash.len() == 64
+                && hash
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+}
+
 impl Seal {
     pub(crate) fn read(
         receipt: &Value,

@@ -490,6 +490,17 @@ fn walk(
             if prior.document_id != work.document_id || prior.revision + 1 != revision {
                 return Err(INVALID.into());
             }
+            let mut display_source = "user";
+            if a.get("cli").is_some() {
+                let source: String = row.get(8).map_err(sql_error)?;
+                let raw: String = row.get(7).map_err(sql_error)?;
+                if source != "system"
+                    || !crate::structure_undo::seal::cli_provenance(&kind, &a, &decode(&raw)?)
+                {
+                    return Err(INVALID.into());
+                }
+                display_source = "system";
+            }
             let current = state.chapter(chapter)?;
             let old = prior.chapters.iter().find(|c| c.item_id == chapter);
             let involved = affected == chapter
@@ -499,7 +510,7 @@ fn walk(
                         || c.archived != current.archived
                 });
             if involved && target.is_none() && verify.is_none() {
-                cursor.record(&id, "structure", title, &state, now, "user")?;
+                cursor.record(&id, "structure", title, &state, now, display_source)?;
             }
             let seal = if requested || old.is_some_and(|p| p.block_id != current.block_id) {
                 let raw: String = row.get(7).map_err(sql_error)?;

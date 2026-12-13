@@ -10,7 +10,7 @@ param(
     [string]$Expected = '',
     [ValidatePattern('^[0-9a-f]{64}$')][string]$Fingerprint,
     [Parameter(Mandatory)][string]$Exe,
-    [Parameter(Mandatory)][ValidateSet('approve','cancel')][string]$Choice
+    [Parameter(Mandatory)][ValidateSet('approve','cancel','observe')][string]$Choice
 )
 $ErrorActionPreference = 'Stop'
 $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$AppPid"
@@ -68,6 +68,7 @@ public static class VssCliConsent {
                 return !expected;
             },IntPtr.Zero);
             if (!expected) return true;
+            if (id == 0) { found = h; return false; }
             var button = GetDlgItem(h,id);
             if (Owned(button,pid) && IsWindowEnabled(button) && IsWindowVisible(button) &&
                 ClassIs(button,"Button") && PostMessage(button,0x00F5,IntPtr.Zero,IntPtr.Zero)) {
@@ -89,7 +90,7 @@ if ($WorkId -eq [guid]::Empty -and [string]::IsNullOrWhiteSpace($Expected)) {
 $work = if ($WorkId -eq [guid]::Empty) { '' } else { $WorkId.ToString('D') }
 $document = if ($DocumentId -eq [guid]::Empty) { '' } else { $DocumentId.ToString('D') }
 $target = if ($NodeId -eq [guid]::Empty) { '' } else { $NodeId.ToString('D') }
-$button = if ($Choice -eq 'approve') { 1 } else { 2 }
+$button = switch ($Choice) { 'approve' { 1 } 'cancel' { 2 } 'observe' { 0 } }
 for ($i = 0; $i -lt 250; $i++) {
     $window = [VssCliConsent]::Choose($AppPid, $button, $title, $ProjectId.ToString('D'), $work, $target, $document, $Expected, $Fingerprint)
     if ($window -gt 0) {

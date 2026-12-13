@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 const FORMAT: &str = "vss.development.binding.v1";
 const SUFFIX: &str = ".dev-project.json";
@@ -17,7 +18,7 @@ const WRITE_FAILED: &str = "无法新建本机项目登记记录，未覆盖已�
 // NTFS volume serial number and the high/low halves of its file index.
 type Identity = (u32, u32, u32);
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Binding {
     format: String,
@@ -28,6 +29,14 @@ pub struct Binding {
     database: PathBuf,
     root_id: Identity,
     database_id: Identity,
+    #[serde(skip)]
+    registration_generation: Option<(Identity, SystemTime)>,
+}
+
+#[cfg(windows)]
+pub(crate) struct PinnedRegistration {
+    _profile: folder::FolderGuard,
+    _file: File,
 }
 
 fn record(profile: &Path, id: &str) -> Result<PathBuf, String> {
@@ -58,7 +67,7 @@ impl Binding {
         let file_path = record(profile, id)?;
         let _profile = folder::FolderGuard::open(profile)?;
         let (root_id, database_id) = inspect(path, database)?;
-        let binding = Self {
+        let mut binding = Self {
             format: FORMAT.into(),
             id: id.into(),
             path: path.into(),
@@ -67,6 +76,7 @@ impl Binding {
             database: database.into(),
             root_id,
             database_id,
+            registration_generation: None,
         };
         let bytes = serde_json::to_vec(&binding).map_err(|_| WRITE_FAILED)?;
         if bytes.len() as u64 > MAX_BYTES {
@@ -79,11 +89,17 @@ impl Binding {
             use std::os::windows::fs::OpenOptionsExt;
             options.share_mode(0);
         }
-        let mut file = options.open(file_path).map_err(|_| WRITE_FAILED)?;
+        let mut file = options.open(&file_path).map_err(|_| WRITE_FAILED)?;
         file.write_all(&bytes)
             .and_then(|()| file.sync_all())
             .map_err(|_| WRITE_FAILED)?;
-        Ok(binding)
+        drop(file);
+        let stored = Self::read_record(&file_path, id)?;
+        binding.registration_generation = stored.registration_generation;
+        if stored != binding {
+            return Err(CHANGED.into());
+        }
+        Ok(stored)
     }
 
     /// Load only the trusted native record. Verify before using the project.
@@ -94,18 +110,21 @@ impl Binding {
     }
 
     fn read_record(file_path: &Path, id: &str) -> Result<Self, String> {
+        Self::open_record(file_path, id).map(|(binding, _file)| binding)
+    }
+
+    fn open_record(file_path: &Path, id: &str) -> Result<(Self, File), String> {
         folder::verify_regular(file_path).map_err(|_| INVALID)?;
-        let file = open_checked(file_path, false, false)
-            .map_err(|_| INVALID)?
-            .0;
+        let (mut file, identity) = open_checked(file_path, false, false).map_err(|_| INVALID)?;
         let mut bytes = Vec::new();
-        file.take(MAX_BYTES + 1)
+        (&mut file)
+            .take(MAX_BYTES + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| INVALID)?;
         if bytes.len() as u64 > MAX_BYTES {
             return Err(INVALID.into());
         }
-        let binding: Self = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
+        let mut binding: Self = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
         if binding.format != FORMAT
             || binding.id != id
             || !ids::valid_id(&binding.actor)
@@ -115,7 +134,28 @@ impl Binding {
         {
             return Err(INVALID.into());
         }
-        Ok(binding)
+        let written = file
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .map_err(|_| INVALID)?;
+        binding.registration_generation = Some((identity, written));
+        Ok((binding, file))
+    }
+
+    /// With only FILE_SHARE_READ, a competing process cannot change or rename
+    /// the authorized registration during the CLI operation.
+    #[cfg(windows)]
+    pub(crate) fn pin_current(&self, profile: &Path) -> Result<PinnedRegistration, String> {
+        let directory = folder::FolderGuard::open(profile)?;
+        let (current, file) = Self::open_record(&record(directory.path(), &self.id)?, &self.id)?;
+        if &current != self || self.registration_generation.is_none() {
+            return Err(CHANGED.into());
+        }
+        directory.verify()?;
+        Ok(PinnedRegistration {
+            _profile: directory,
+            _file: file,
+        })
     }
 
     pub fn verify(&self, path: &Path, database: &Path) -> Result<(), String> {
@@ -296,5 +336,32 @@ mod tests {
         fs::create_dir(&root).unwrap();
         fs::rename(moved.join("db"), &db).unwrap();
         assert!(binding.verify(&root, &db).is_err());
+    }
+
+    #[test]
+    fn cli_pins_registration_contents_and_rejects_replacement_with_identical_bytes() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("project");
+        let profile = temp.path().join("profile");
+        let database = root.join("database");
+        fs::create_dir(&profile).unwrap();
+        fs::create_dir(&root).unwrap();
+        fs::write(&database, b"fixture").unwrap();
+        let id = ids::new_id().unwrap();
+        let enrollment = Binding::register(&profile, &root, &database, &id, "合成项目").unwrap();
+        let path = record(&profile, &id).unwrap();
+        let original = fs::read(&path).unwrap();
+        assert!(!String::from_utf8_lossy(&original).contains("registration_generation"));
+        let pinned = enrollment.pin_current(&profile).unwrap();
+        assert!(fs::write(&path, &original).is_err());
+        let retired = profile.join("old-binding");
+        assert!(fs::rename(&path, &retired).is_err());
+        drop(pinned);
+        fs::rename(&path, &retired).unwrap();
+        fs::write(&path, &original).unwrap();
+        assert!(enrollment.pin_current(&profile).is_err());
+        let current = Binding::read(&profile, &id).unwrap();
+        assert_eq!(current.actor, enrollment.actor);
+        assert!(current.pin_current(&profile).is_ok());
     }
 }

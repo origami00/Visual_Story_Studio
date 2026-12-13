@@ -1,26 +1,90 @@
 use super::Project;
-use crate::business_api::{self, Approval, Document, Purpose, Rename, RenameReply, batch, inspect};
+use crate::binding::{Binding, PinnedRegistration};
+use crate::business_api::{
+    self, Approval, Document, Purpose, Rename, RenameReply, batch, chapter_structure, inspect,
+};
 use serde_json::Value;
 use std::path::Path;
 
 impl Project {
+    fn pin_cli_registration(&self, profile: &Path) -> Result<PinnedRegistration, String> {
+        let registration = self.binding.pin_current(profile)?;
+        self.verify()?;
+        Ok(registration)
+    }
+
+    pub(crate) fn cli_binding(&self, profile: &Path) -> Result<Binding, String> {
+        let _registration = self.pin_cli_registration(profile)?;
+        Ok(self.binding.clone())
+    }
+
     pub(crate) fn cli_actor(&self) -> &str {
         &self.binding.actor
     }
 
     pub(crate) fn cli_document(&self, profile: &Path, id: &str) -> Result<Document, String> {
-        self.authorize(profile)?;
-        self.verify()?;
+        let _registration = self.pin_cli_registration(profile)?;
         let result = business_api::read_document(&self.db, self.id(), id)?;
-        self.authorize(profile)?;
+        self.verify()?;
         Ok(result)
     }
 
-    pub(crate) fn cli_documents(&self, profile: &Path) -> Result<Vec<Document>, String> {
-        self.authorize(profile)?;
+    pub(crate) fn cli_chapter_structure_preview(
+        &self,
+        profile: &Path,
+        draft: chapter_structure::Draft,
+    ) -> Result<chapter_structure::Plan, String> {
+        let _registration = self.pin_cli_registration(profile)?;
+        let plan = chapter_structure::preview(&self.db, self.id(), draft)?;
         self.verify()?;
+        Ok(plan)
+    }
+
+    pub(crate) fn cli_chapter_structure_preflight(
+        &self,
+        profile: &Path,
+        purpose: Purpose,
+        plan: &chapter_structure::Plan,
+    ) -> Result<bool, String> {
+        let _registration = self.pin_cli_registration(profile)?;
+        let replayed =
+            chapter_structure::preflight(&self.db, self.id(), &self.binding.actor, purpose, plan)?;
+        self.verify()?;
+        Ok(replayed)
+    }
+
+    pub(crate) fn cli_chapter_structure_operate(
+        &mut self,
+        profile: &Path,
+        lease: &str,
+        purpose: Purpose,
+        approval: chapter_structure::Approval,
+    ) -> Result<Value, String> {
+        let _registration = self.pin_cli_registration(profile)?;
+        let response = chapter_structure::operate(
+            &mut self.db,
+            &self.binding.id,
+            lease,
+            &self.binding.actor,
+            purpose,
+            approval,
+        )?;
+        self.authorize(profile)
+            .and_then(|()| self.verify())
+            .map_err(|_| {
+                if purpose == Purpose::Execute {
+                    "MIGRATION_COMMIT_UNKNOWN"
+                } else {
+                    "COMMAND_PERMISSION_DENIED"
+                }
+            })?;
+        Ok(response)
+    }
+
+    pub(crate) fn cli_documents(&self, profile: &Path) -> Result<Vec<Document>, String> {
+        let _registration = self.pin_cli_registration(profile)?;
         let result = business_api::documents(&self.db, self.id())?;
-        self.authorize(profile)?;
+        self.verify()?;
         Ok(result)
     }
 
@@ -30,10 +94,8 @@ impl Project {
         work: &str,
         after: Option<&str>,
     ) -> Result<Value, String> {
-        self.authorize(profile)?;
-        self.verify()?;
+        let _registration = self.pin_cli_registration(profile)?;
         let result = inspect::list_nodes(&self.db, self.id(), work, after)?;
-        self.authorize(profile)?;
         self.verify()?;
         Ok(result)
     }
@@ -45,10 +107,8 @@ impl Project {
         node: &str,
         document: Option<&str>,
     ) -> Result<Value, String> {
-        self.authorize(profile)?;
-        self.verify()?;
+        let _registration = self.pin_cli_registration(profile)?;
         let result = inspect::node(&self.db, self.id(), work, node, document)?;
-        self.authorize(profile)?;
         self.verify()?;
         Ok(result)
     }
@@ -61,8 +121,7 @@ impl Project {
         request: &Rename,
         approval: Approval,
     ) -> Result<Option<RenameReply>, String> {
-        self.authorize(profile)?;
-        self.verify()?;
+        let _registration = self.pin_cli_registration(profile)?;
         let result = business_api::operate(
             &mut self.db,
             &self.binding.id,
@@ -88,11 +147,9 @@ impl Project {
         &self,
         profile: &Path,
         draft: batch::Draft,
-    ) -> Result<batch::Plan, String> {
-        self.authorize(profile)?;
-        self.verify()?;
-        let result = batch::preview(&self.db, self.id(), draft)?;
-        self.authorize(profile)?;
+    ) -> Result<batch::Plan, batch::Failure> {
+        let _registration = self.pin_cli_registration(profile)?;
+        let result = batch::preview_diagnostic(&self.db, self.id(), draft)?;
         self.verify()?;
         Ok(result)
     }
@@ -102,27 +159,22 @@ impl Project {
         profile: &Path,
         document: &str,
     ) -> Result<Value, String> {
-        self.authorize(profile)?;
-        self.verify()?;
+        let _registration = self.pin_cli_registration(profile)?;
         let result = batch::chapter_targets(&self.db, self.id(), document)?;
-        self.authorize(profile)?;
         self.verify()?;
         Ok(result)
     }
 
-    #[cfg(windows)]
-    pub(crate) fn cli_batch_target(
+    pub(crate) fn cli_batch_intent(
         &self,
         profile: &Path,
-        document: &str,
-        chapter: &str,
-    ) -> Result<(Document, String), String> {
-        self.authorize(profile)?;
+        purpose: Purpose,
+        selection: &batch::Selection,
+    ) -> Result<batch::Intent, batch::Failure> {
+        let _registration = self.pin_cli_registration(profile)?;
+        let intent = batch::intent(&self.db, self.id(), &self.binding.actor, purpose, selection)?;
         self.verify()?;
-        let target = batch::consent_target(&self.db, self.id(), document, chapter)?;
-        self.authorize(profile)?;
-        self.verify()?;
-        Ok(target)
+        Ok(intent)
     }
 
     pub(crate) fn cli_batch_operate(
@@ -131,10 +183,9 @@ impl Project {
         lease: &str,
         purpose: Purpose,
         approval: batch::Approval,
-    ) -> Result<Value, String> {
-        self.authorize(profile)?;
-        self.verify()?;
-        let result = batch::operate(
+    ) -> Result<Value, batch::Failure> {
+        let _registration = self.pin_cli_registration(profile)?;
+        let result = batch::operate_diagnostic(
             &mut self.db,
             &self.binding.id,
             lease,

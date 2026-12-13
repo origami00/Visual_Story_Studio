@@ -7,7 +7,7 @@ use rusqlite::{Transaction, params};
 
 // selectionStart counts UTF-16 units after CRLF and lone CR become LF. Walk the
 // original string so neither half needs a line-ending or Unicode conversion.
-fn split_text(text: &str, offset: usize) -> Option<(&str, &str)> {
+pub(crate) fn split_text(text: &str, offset: usize) -> Option<(&str, &str)> {
     let mut units = 0;
     let mut chars = text.char_indices().peekable();
     while let Some((byte, ch)) = chars.next() {

@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_ITEMS: usize = 12;
 const MAX_FRAGMENT_CHARS: usize = 160;
+const CONTEXT_CHARS: usize = 24;
 const EXACT_MATCH_REQUIRED: &str = "BATCH_EXACT_MATCH_REQUIRED";
 const DRAFT_PENDING: &str = "BATCH_DRAFT_PENDING";
 const INVALID_HISTORY: &str = "HISTORY_INVALID";
@@ -54,6 +55,79 @@ pub(crate) struct Snapshot {
     pub(super) line: usize,
     pub(super) before_sha256: String,
     pub(super) after_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) difference: Option<LineDifference>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct LineDifference {
+    pub(super) before: String,
+    pub(super) after: String,
+    pub(super) omitted_prefix: bool,
+    pub(super) omitted_suffix: bool,
+    pub(super) original_line_ending: LineEnding,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum LineEnding {
+    CrLf,
+    Lf,
+    Cr,
+    Eof,
+}
+
+impl LineEnding {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::CrLf => "CRLF",
+            Self::Lf => "LF",
+            Self::Cr => "CR",
+            Self::Eof => "文件末尾",
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FailedItem {
+    index: usize,
+    command_id: String,
+    document_id: String,
+    chapter_id: String,
+}
+
+#[derive(Debug)]
+pub(crate) struct Failure {
+    pub(super) code: String,
+    pub(super) item: Option<FailedItem>,
+}
+
+impl From<String> for Failure {
+    fn from(code: String) -> Self {
+        Self { code, item: None }
+    }
+}
+
+impl From<&str> for Failure {
+    fn from(code: &str) -> Self {
+        code.to_owned().into()
+    }
+}
+
+impl Failure {
+    fn at(index: usize, edit: &Edit, code: String) -> Self {
+        Self {
+            code,
+            item: Some(FailedItem {
+                index,
+                command_id: edit.command_id.clone(),
+                document_id: edit.document_id.clone(),
+                chapter_id: edit.chapter_id.clone(),
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -177,7 +251,58 @@ fn patch(chapter: &manuscripts::Chapter, edit: &Edit) -> Result<(usize, String),
     Ok((offset, result))
 }
 
-fn snapshot(work: &manuscripts::Work, edit: &Edit) -> Result<Snapshot, String> {
+fn line_difference(text: &str, offset: usize, edit: &Edit) -> LineDifference {
+    let start = text[..offset].rfind(['\n', '\r']).map_or(0, |at| at + 1);
+    let tail = offset + edit.find.len();
+    let end = text[tail..]
+        .find(['\n', '\r'])
+        .map_or(text.len(), |at| tail + at);
+    let prefix = &text[start..offset];
+    let suffix = &text[tail..end];
+    let prefix_start = prefix
+        .char_indices()
+        .rev()
+        .nth(CONTEXT_CHARS)
+        .map_or(0, |(at, ch)| at + ch.len_utf8());
+    let suffix_end = suffix
+        .char_indices()
+        .nth(CONTEXT_CHARS)
+        .map_or(suffix.len(), |(at, _)| at);
+    let original_line_ending = match &text.as_bytes()[end..] {
+        [b'\r', b'\n', ..] => LineEnding::CrLf,
+        [b'\r', ..] => LineEnding::Cr,
+        [b'\n', ..] => LineEnding::Lf,
+        _ => LineEnding::Eof,
+    };
+    let before = [&prefix[prefix_start..], &edit.find, &suffix[..suffix_end]].concat();
+    let after = [
+        &prefix[prefix_start..],
+        &edit.replace,
+        &suffix[..suffix_end],
+    ]
+    .concat();
+    LineDifference {
+        before,
+        after,
+        original_line_ending,
+        omitted_prefix: prefix_start > 0,
+        omitted_suffix: suffix_end < suffix.len(),
+    }
+}
+
+fn line_number(text: &str, offset: usize, detailed: bool) -> usize {
+    let before = &text.as_bytes()[..offset];
+    before
+        .iter()
+        .enumerate()
+        .filter(|&(at, &byte)| {
+            byte == b'\n' || (detailed && byte == b'\r' && before.get(at + 1) != Some(&b'\n'))
+        })
+        .count()
+        + 1
+}
+
+fn snapshot(work: &manuscripts::Work, edit: &Edit, detailed: bool) -> Result<Snapshot, String> {
     let chapter = save::selected(work, Some(&edit.chapter_id))?;
     let (offset, result) = patch(chapter, edit)?;
     Ok(Snapshot {
@@ -187,29 +312,38 @@ fn snapshot(work: &manuscripts::Work, edit: &Edit) -> Result<Snapshot, String> {
         block_id: chapter.block_id.clone(),
         block_revision: chapter.block_revision,
         offset_bytes: offset,
-        line: chapter.text.as_bytes()[..offset]
-            .iter()
-            .filter(|&&byte| byte == b'\n')
-            .count()
-            + 1,
+        line: line_number(&chapter.text, offset, detailed),
         before_sha256: hash_bytes(chapter.text.as_bytes()),
         after_sha256: hash_bytes(result.as_bytes()),
+        difference: detailed.then(|| line_difference(&chapter.text, offset, edit)),
     })
 }
 
+#[cfg(test)]
 pub(crate) fn preview(db: &Connection, project: &str, draft: Draft) -> Result<Plan, String> {
+    preview_diagnostic(db, project, draft).map_err(|failure| failure.code)
+}
+
+pub(crate) fn preview_diagnostic(
+    db: &Connection,
+    project: &str,
+    draft: Draft,
+) -> Result<Plan, Failure> {
     draft.validate()?;
     if draft.project_id != project {
-        return Err(DENIED.into());
+        return Err(DENIED.to_owned().into());
     }
     let tx = db.unchecked_transaction().map_err(save::sql_error)?;
     let mut snapshots = Vec::with_capacity(draft.items.len());
-    for edit in &draft.items {
-        let work = target_work(&tx, project, &edit.document_id)?;
-        if work.revision != edit.expected_revision {
-            return Err(CONFLICT.into());
-        }
-        snapshots.push(snapshot(&work, edit)?);
+    for (index, edit) in draft.items.iter().enumerate() {
+        let summarize = || {
+            let work = target_work(&tx, project, &edit.document_id)?;
+            if work.revision != edit.expected_revision {
+                return Err(CONFLICT.into());
+            }
+            snapshot(&work, edit, true)
+        };
+        snapshots.push(summarize().map_err(|code| Failure::at(index, edit, code))?);
     }
     let fingerprint = plan_fingerprint(&draft, &snapshots)?;
     tx.commit().map_err(save::sql_error)?;
@@ -229,6 +363,7 @@ fn target_work(
     manuscripts::get(db, project, document)
 }
 
+#[cfg(test)]
 pub(crate) fn consent_target(
     db: &Connection,
     project: &str,
@@ -297,24 +432,57 @@ struct Pending<'a> {
     command: Command<'a>,
 }
 
-fn preflight(tx: &Transaction<'_>, project: &str, entries: &[Pending<'_>]) -> Result<(), String> {
+pub(crate) struct ConsentItem {
+    pub(super) document: super::Document,
+    pub(super) chapter_title: String,
+    pub(super) difference: LineDifference,
+    pub(super) line: usize,
+}
+
+pub(crate) enum Intent {
+    Change(Vec<ConsentItem>),
+    Receipt,
+}
+
+fn preflight(
+    tx: &Transaction<'_>,
+    project: &str,
+    entries: &[Pending<'_>],
+    describe: bool,
+) -> Result<Vec<ConsentItem>, Failure> {
     let mut checked = BTreeSet::new();
-    for entry in entries {
-        let work = manuscripts::get(tx, project, &entry.edit.document_id)?;
-        if work.revision != entry.edit.expected_revision
-            || snapshot(&work, entry.edit)? != *entry.snapshot
-        {
-            return Err(CONFLICT.into());
-        }
-        // Document revision is shared across its chapters. Changing any of
-        // them would make pending unsaved input on another chapter stale.
-        if checked.insert(&entry.edit.document_id)
-            && super::has_document_draft(tx, project, &work.document_id)?
-        {
-            return Err(DRAFT_PENDING.into());
-        }
+    let mut descriptions = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let mut validate = || {
+            let work = target_work(tx, project, &entry.edit.document_id)?;
+            if work.revision != entry.edit.expected_revision
+                || snapshot(&work, entry.edit, entry.snapshot.difference.is_some())?
+                    != *entry.snapshot
+            {
+                return Err(CONFLICT.into());
+            }
+            // A sibling chapter's recovery draft shares the document revision.
+            if checked.insert(&entry.edit.document_id)
+                && super::has_document_draft(tx, project, &work.document_id)?
+            {
+                return Err(DRAFT_PENDING.into());
+            }
+            if describe {
+                let document = super::read_document(tx, project, &entry.edit.document_id)?;
+                let chapter = save::selected(&work, Some(&entry.edit.chapter_id))?;
+                let offset = entry.snapshot.offset_bytes;
+                descriptions.push(ConsentItem {
+                    document,
+                    chapter_title: chapter.title.clone(),
+                    difference: line_difference(&chapter.text, offset, entry.edit),
+                    line: line_number(&chapter.text, offset, true),
+                });
+            }
+            Ok(())
+        };
+        validate().map_err(|code| Failure::at(index, entry.edit, code))?;
     }
-    Ok(())
+    Ok(descriptions)
 }
 
 fn apply_one(
@@ -326,7 +494,9 @@ fn apply_one(
 ) -> Result<Value, String> {
     let work = target_work(tx, project, &entry.edit.document_id)?;
     let chapter = save::selected(&work, Some(&entry.edit.chapter_id))?;
-    if work.revision + 1 != entry.revision || snapshot(&work, entry.edit)? != *entry.snapshot {
+    if work.revision + 1 != entry.revision
+        || snapshot(&work, entry.edit, entry.snapshot.difference.is_some())? != *entry.snapshot
+    {
         return Err(CONFLICT.into());
     }
     let (_, value) = patch(chapter, entry.edit)?;
@@ -365,21 +535,19 @@ fn sealed_result(edit: &Edit, snapshot: &Snapshot, revision: i64, trace: &Value)
     })
 }
 
-pub(crate) fn operate(
-    db: &mut Connection,
-    project: &str,
-    lease: &str,
+struct Prepared<'a> {
+    trace: Value,
+    transaction: String,
+    entries: Vec<Pending<'a>>,
+}
+
+fn prepare<'a>(
+    project: &'a str,
     actor: &str,
-    purpose: Purpose,
-    approval: Approval,
-) -> Result<Value, String> {
-    let selection = &approval.selection;
+    selection: &'a Selection,
+) -> Result<Prepared<'a>, String> {
     let plan = &selection.plan;
-    if project != plan.draft.project_id
-        || lease != approval.lease
-        || actor != approval.actor
-        || purpose != approval.purpose
-    {
+    if plan.draft.project_id != project {
         return Err(DENIED.into());
     }
     let edits = selection.edits()?;
@@ -419,6 +587,108 @@ pub(crate) fn operate(
             command,
         });
     }
+    Ok(Prepared {
+        trace,
+        transaction,
+        entries,
+    })
+}
+
+fn sealed_group(
+    tx: &Transaction<'_>,
+    project: &str,
+    entries: &[Pending<'_>],
+    trace: &Value,
+) -> Result<Option<Vec<String>>, Failure> {
+    let mut receipts = Vec::new();
+    let mut transactions = BTreeSet::new();
+    let mut groups = BTreeSet::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let mut check = || {
+            let work = target_work(tx, project, &entry.edit.document_id)?;
+            save::selected(&work, Some(&entry.edit.chapter_id))?;
+            if let Some(receipt) = entry
+                .command
+                .sealed_document_receipt(tx, &entry.edit.document_id)?
+            {
+                let result: Value =
+                    serde_json::from_str(&receipt.result_json).map_err(|_| INVALID_HISTORY)?;
+                if result != sealed_result(entry.edit, entry.snapshot, entry.revision, trace)
+                    || !ids::valid_id(&receipt.transaction_id)
+                    || !ids::valid_id(&receipt.operation_group_id)
+                    || !groups.insert(receipt.operation_group_id)
+                {
+                    return Err(INVALID_HISTORY.into());
+                }
+                transactions.insert(receipt.transaction_id);
+                receipts.push(receipt.result_json);
+            }
+            Ok(())
+        };
+        check().map_err(|code| Failure::at(index, entry.edit, code))?;
+    }
+    if receipts.is_empty() {
+        Ok(None)
+    } else if receipts.len() == entries.len() && transactions.len() == 1 {
+        Ok(Some(receipts))
+    } else {
+        Err(INVALID_HISTORY.to_owned().into())
+    }
+}
+
+pub(crate) fn intent(
+    db: &Connection,
+    project: &str,
+    actor: &str,
+    purpose: Purpose,
+    selection: &Selection,
+) -> Result<Intent, Failure> {
+    let prepared = prepare(project, actor, selection)?;
+    let tx = db.unchecked_transaction().map_err(save::sql_error)?;
+    let known = sealed_group(&tx, project, &prepared.entries, &prepared.trace)?.is_some();
+    let intent = if known || purpose == Purpose::Recover {
+        Intent::Receipt
+    } else {
+        Intent::Change(preflight(&tx, project, &prepared.entries, true)?)
+    };
+    tx.commit().map_err(save::sql_error)?;
+    Ok(intent)
+}
+
+#[cfg(test)]
+pub(crate) fn operate(
+    db: &mut Connection,
+    project: &str,
+    lease: &str,
+    actor: &str,
+    purpose: Purpose,
+    approval: Approval,
+) -> Result<Value, String> {
+    operate_diagnostic(db, project, lease, actor, purpose, approval).map_err(|failure| failure.code)
+}
+
+pub(crate) fn operate_diagnostic(
+    db: &mut Connection,
+    project: &str,
+    lease: &str,
+    actor: &str,
+    purpose: Purpose,
+    approval: Approval,
+) -> Result<Value, Failure> {
+    let selection = &approval.selection;
+    let plan = &selection.plan;
+    if project != plan.draft.project_id
+        || lease != approval.lease
+        || actor != approval.actor
+        || purpose != approval.purpose
+    {
+        return Err(DENIED.into());
+    }
+    let Prepared {
+        trace,
+        transaction,
+        entries,
+    } = prepare(project, actor, selection)?;
     let mode = match purpose {
         Purpose::Execute => TransactionBehavior::Immediate,
         Purpose::Recover => TransactionBehavior::Deferred,
@@ -426,42 +696,21 @@ pub(crate) fn operate(
     let tx = db
         .transaction_with_behavior(mode)
         .map_err(save::sql_error)?;
-    let mut receipts = Vec::new();
-    let mut committed_transactions = BTreeSet::new();
-    let mut committed_groups = BTreeSet::new();
-    for entry in &entries {
-        let work = target_work(&tx, project, &entry.edit.document_id)?;
-        save::selected(&work, Some(&entry.edit.chapter_id))?;
-        if let Some(receipt) = entry
-            .command
-            .sealed_document_receipt(&tx, &entry.edit.document_id)?
-        {
-            let result: Value =
-                serde_json::from_str(&receipt.result_json).map_err(|_| INVALID_HISTORY)?;
-            if result != sealed_result(entry.edit, entry.snapshot, entry.revision, &trace)
-                || !ids::valid_id(&receipt.transaction_id)
-                || !ids::valid_id(&receipt.operation_group_id)
-                || !committed_groups.insert(receipt.operation_group_id)
-            {
-                return Err(INVALID_HISTORY.into());
+    let sealed = sealed_group(&tx, project, &entries, &trace)?;
+    let (outcome, receipts) = match sealed {
+        Some(receipts) => ("replayed", receipts),
+        None if purpose == Purpose::Recover => ("notCommitted", Vec::new()),
+        None => {
+            preflight(&tx, project, &entries, false)?;
+            let mut receipts = Vec::with_capacity(entries.len());
+            for (index, entry) in entries.into_iter().enumerate() {
+                let edit = entry.edit;
+                let result = apply_one(&tx, project, entry, &trace, &transaction)
+                    .map_err(|code| Failure::at(index, edit, code))?;
+                receipts.push(result.to_string());
             }
-            committed_transactions.insert(receipt.transaction_id);
-            receipts.push(receipt.result_json);
+            ("committed", receipts)
         }
-    }
-    let outcome = if receipts.len() == entries.len() && committed_transactions.len() == 1 {
-        "replayed"
-    } else if !receipts.is_empty() {
-        return Err(INVALID_HISTORY.into());
-    } else if purpose == Purpose::Recover {
-        "notCommitted"
-    } else {
-        preflight(&tx, project, &entries)?;
-        for entry in entries {
-            let result = apply_one(&tx, project, entry, &trace, &transaction)?;
-            receipts.push(result.to_string());
-        }
-        "committed"
     };
     tx.commit().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
     Ok(json!({
