@@ -11,6 +11,7 @@ type ManuscriptProps = {
   onCursor: (cursor: Cursor) => void
   field: RefObject<HTMLTextAreaElement | null>
   fontSize: number
+  layoutKey?: string
 }
 
 type Viewport = {
@@ -20,6 +21,7 @@ type Viewport = {
   top: number
   width: number
   fontSize: string
+  fontFamily: string
   lineHeight: number
   anchor?: { offset: number; inset: number }
 }
@@ -59,8 +61,8 @@ function cursorOf(area: HTMLTextAreaElement): Cursor {
 function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: number) {
   const style = getComputedStyle(ruler)
   const line = parseFloat(style.lineHeight)
-  const result = { ...view, width, lineHeight: line, fontSize: style.fontSize }
-  if (!view.top || !text || (view.width === width && view.lineHeight === line && view.fontSize === result.fontSize)) {
+  const result = { ...view, width, lineHeight: line, fontSize: style.fontSize, fontFamily: style.fontFamily }
+  if (!view.top || !text || (view.width === width && view.lineHeight === line && view.fontSize === result.fontSize && view.fontFamily === result.fontFamily)) {
     return result
   }
   const node = document.createTextNode(text + '\u200b')
@@ -74,6 +76,7 @@ function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: numb
   }
   if (!result.anchor) {
     ruler.style.width = view.width + 'px'
+    ruler.style.fontFamily = view.fontFamily
     ruler.style.fontSize = view.fontSize
     ruler.style.lineHeight = view.lineHeight + 'px'
     const first = charTop(0)
@@ -87,6 +90,7 @@ function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: numb
     }
     result.anchor = { offset: low, inset: view.top % view.lineHeight }
   }
+  ruler.style.fontFamily = ''
   ruler.style.fontSize = ''
   ruler.style.lineHeight = ''
   ruler.style.width = width + 'px'
@@ -95,9 +99,9 @@ function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: numb
   return result
 }
 
-export function Manuscript({ id, view, value, onChange, onComposition, onCursor, field, fontSize }: ManuscriptProps) {
+export function Manuscript({ id, view, value, onChange, onComposition, onCursor, field, fontSize, layoutKey }: ManuscriptProps) {
   const mirror = useRef<HTMLDivElement>(null)
-  const remeasure = useRef<(() => void) | null>(null)
+  const remeasure = useRef<((restore?:boolean) => void) | null>(null)
   // A ref can be reattached to the same textarea while the IME still owns it.
   const composing = useRef<HTMLTextAreaElement | null>(null)
   const callbacks = useRef({ onCursor, onComposition })
@@ -130,6 +134,7 @@ export function Manuscript({ id, view, value, onChange, onComposition, onCursor,
       views.set(id, {
         start: area.selectionStart, end: area.selectionEnd, direction: area.selectionDirection,
         top: area.scrollTop, width,
+        fontFamily: last?.fontFamily ?? getComputedStyle(area).fontFamily,
         fontSize: last?.fontSize ?? getComputedStyle(area).fontSize,
         lineHeight: last?.lineHeight ?? parseFloat(getComputedStyle(area).lineHeight),
         anchor: event?.type !== 'input' && last?.top === area.scrollTop ? last.anchor : undefined,
@@ -188,8 +193,8 @@ export function Manuscript({ id, view, value, onChange, onComposition, onCursor,
 
   // Changing the font can rewrap the text without resizing the element.
   useLayoutEffect(() => {
-    remeasure.current?.()
-  }, [fontSize])
+    remeasure.current?.(true)
+  }, [fontSize, layoutKey])
 
   return <div className="manuscript" lang="zh-CN" style={{ fontSize }}>
     <textarea key={id} ref={field} className="prose" data-document={id} data-view={view} aria-label="正文"
