@@ -4,6 +4,8 @@ mod generator;
 mod read;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod upgrade_tests;
 mod types;
 pub(crate) use types::{Data, Generation, GenerationRequest, Request, Response};
 
