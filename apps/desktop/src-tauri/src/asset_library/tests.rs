@@ -229,3 +229,50 @@ fn media_preview_filters_active_formats_and_bounds_decoded_size() {
     frames.push(0x3b);
     assert!(!media::static_image("image/gif", &frames));
 }
+
+#[test]
+fn archived_document_and_retargeted_receipts_cannot_authorize_asset_writes() {
+    let mut db = fixture();
+    let bytes = b"synthetic scope proof";
+    let job = importing(0, None);
+    db.execute(
+        "UPDATE documents SET status='archived' WHERE id=?1",
+        [DOCUMENT],
+    )
+    .unwrap();
+    let ingest = |db: &mut Connection| {
+        import(db, ACTOR, &job, &input(bytes), |_, _| {
+            panic!("unauthorized file operation")
+        })
+    };
+    assert!(ingest(&mut db).is_err());
+    assert!(
+        read(&db, PROJECT)
+            .unwrap()
+            .targets
+            .iter()
+            .all(|row| row["id"] != DOCUMENT)
+    );
+    db.execute(
+        "UPDATE documents SET status='draft' WHERE id=?1",
+        [DOCUMENT],
+    )
+    .unwrap();
+    let stored = RefCell::new(BTreeMap::new());
+    let saved = import(&mut db, ACTOR, &job, &input(bytes), |file, create| {
+        files(&stored, file, create, bytes)
+    })
+    .unwrap();
+    assert_eq!(saved.revision, 1);
+    db.execute(
+        "UPDATE edit_operations SET target_id=?1 WHERE command_id=?2",
+        params![ids::new_id().unwrap(), job.command_id],
+    )
+    .unwrap();
+    assert_eq!(
+        ingest(&mut db).err().as_deref(),
+        Some("MIGRATION_SQL_FAILED")
+    );
+    assert_eq!(read(&db, PROJECT).unwrap().revision, 1);
+    assert_eq!(stored.borrow().len(), 1);
+}
