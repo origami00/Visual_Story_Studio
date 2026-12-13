@@ -18,6 +18,7 @@ Status: review / validation. This implements reversible visibility for a node-ow
 `source /workspace/.vss-tools/vss-env.sh` and use a private `CARGO_TARGET_DIR` when sharing the executor.
 
 - `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml screenplay::node::lifecycle::tests`: 7 passed. Real migrated temporary SQLite covers archive/reopen/restore, exact retained body/link/provenance/history bytes, delayed receipt replay, original novel isolation, explicit D02 prerequisite order, revision/scope/key rejection, recovery refusal, invalid retained history, late transactional failure and backwards counter refusal.
+- `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml`: 194 passed, 0 failed, 8 ignored interactive transports; completed in 201.67 seconds.
 - `cargo clippy --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --tests -- -D warnings`: passed.
 
 The independent Chromium regression `apps/desktop/tests/studio-node-script-lifecycle.mjs` passed all three groups with schema 22 and 71 real native requests. It covers the manager entry, active menu refresh, explicit D02 prerequisite sequence, unchanged original novel/script/history, reopen, a reply lost after native commit, exact-request retry and guarded synthetic close. Linux runs do not establish Windows/Tauri/NTFS/physical IME behavior.
