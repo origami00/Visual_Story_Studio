@@ -9,6 +9,7 @@ compile_error!(
 );
 
 mod binding;
+mod boards;
 mod bootstrap;
 mod chapter_cut;
 mod chapter_store;
