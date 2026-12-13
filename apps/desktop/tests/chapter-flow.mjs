@@ -1,3 +1,4 @@
+import { desktopSchema } from './development-lineage.mjs'
 import assert from 'node:assert/strict'
 
 // Verify the item IDs from the actual chapter buttons against the independently
@@ -7,7 +8,7 @@ async function checkDisk(ctx, order, archived = []) {
     'import json,pathlib,sqlite3,sys',
     "db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=ro',uri=True,timeout=5)",
     'assert db.execute("PRAGMA application_id").fetchone()==(0x56535344,)',
-    'assert db.execute("PRAGMA user_version").fetchone()==(6,)',
+    `assert db.execute("PRAGMA user_version").fetchone()==(${desktopSchema},)`,
     'assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)',
     'assert not db.execute("PRAGMA foreign_key_check").fetchall()',
     'rows=db.execute("""SELECT i.id,s.title,s.sort_order,s.metadata_json,b.content_json',

@@ -1,3 +1,4 @@
+import { desktopSchema } from './development-lineage.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises'
@@ -14,7 +15,7 @@ db = sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri() + '?mode=ro', uri=True, 
 db.row_factory = sqlite3.Row
 db.execute("BEGIN")
 assert tuple(db.execute("PRAGMA application_id").fetchone()) == (0x56535344,)
-assert tuple(db.execute("PRAGMA user_version").fetchone()) == (6,)
+assert tuple(db.execute("PRAGMA user_version").fetchone()) == (${desktopSchema},)
 assert tuple(db.execute("PRAGMA integrity_check").fetchone()) == ("ok",)
 assert not db.execute("PRAGMA foreign_key_check").fetchall()
 

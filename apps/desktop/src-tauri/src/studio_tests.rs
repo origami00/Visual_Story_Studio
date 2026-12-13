@@ -133,3 +133,18 @@ fn chromium_transport() {
     drop(db);
     verify();
 }
+
+#[test]
+fn windows_evidence_oracle_matches_every_migration_and_checksum() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("synthetic.sqlite");
+    let project = ids::new_id().unwrap();
+    bootstrap::initialize(root.path(), &path, &project, "校验清单").unwrap();
+    let db = migrate_and_connect(root.path(), &path, &project);
+    let actual = db.prepare("SELECT version,migration_name,checksum FROM schema_migrations WHERE execution_state='applied' ORDER BY version").unwrap()
+        .query_map([], |row| Ok((row.get::<_,i64>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?))).unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>().unwrap();
+    let pinned: Value =
+        serde_json::from_str(include_str!("../../tests/development-lineage.json")).unwrap();
+    assert_eq!(json!(actual), pinned);
+}

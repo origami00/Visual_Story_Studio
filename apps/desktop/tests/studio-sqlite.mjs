@@ -1,8 +1,9 @@
+import { desktopSchema } from './development-lineage.mjs'
 import assert from 'node:assert/strict'
 import {runStudio} from './studio-native.mjs'
 
 await runStudio(async ({page,open,commands,schema})=>{
-  assert.ok(schema>=9)
+  assert.equal(schema,desktopSchema)
   const button=name=>page.getByRole('button',{name,exact:true})
   const field=name=>page.getByLabel(name,{exact:true})
   const selected=title=>page.locator('.ev-fact').getByRole('heading',{name:title,exact:true}).waitFor()

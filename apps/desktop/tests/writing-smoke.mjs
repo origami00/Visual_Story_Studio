@@ -1,3 +1,4 @@
+import { desktopSchema } from './development-lineage.mjs'
 // Exercise the actual Windows build with its own isolated WebView2 and real
 // folder picker. Never pass an existing project directory to this test.
 import { chromium } from 'playwright'
@@ -195,7 +196,7 @@ async function databaseCheck(expected) {
     'import sqlite3,sys,json,pathlib,hashlib',
     "db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=ro',uri=True,timeout=5)",
     'assert db.execute("PRAGMA application_id").fetchone()[0]==0x56535344',
-    'assert db.execute("PRAGMA user_version").fetchone()[0]==6',
+    `assert db.execute("PRAGMA user_version").fetchone()[0]==${desktopSchema}`,
     'assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)',
     'assert not db.execute("PRAGMA foreign_key_check").fetchall()',
     'rows=db.execute("SELECT content_json,revision FROM content_blocks WHERE deleted_at IS NULL").fetchall()',
@@ -391,7 +392,7 @@ async function coreChecks() {
   assert.equal(await draft().inputValue(),'')
   await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='正文')
   await access(database)
-  await pass('Chosen native NTFS folder contains a new schema-4 project and independent work')
+  await pass(`Chosen native NTFS folder contains a new schema-${desktopSchema} project and independent work`)
   const a='　天还没亮，渡口就已经亮了灯。\n\n沈禾听见有人在敲码头边的铁栏杆。她循声走去，第三根栏杆上，系着一只鼓鼓囊囊的蓝布袋。\n\n“还有最后一班船吗？”\n\n“有。船长在等你的信。”\n\n🪶　'
   await draft().fill(a)
   await page.locator('.save-state.clean').waitFor()
