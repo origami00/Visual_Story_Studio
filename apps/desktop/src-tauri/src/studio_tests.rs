@@ -151,6 +151,33 @@ fn invoke_with_search(
             &serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?
         };
     }
+    if cmd == "test_search_script_status" {
+        let document = args["documentId"].as_str().ok_or("COMMAND_INVALID")?;
+        let (variant,node):(String,String)=db.query_row("SELECT l.content_variant_id,l.node_id FROM document_node_links l JOIN documents d ON d.id=l.document_id JOIN works w ON w.id=d.work_id WHERE d.id=?1 AND w.project_id=?2 AND d.document_type='screenplay' AND json_extract(d.settings_json,'$.vss_node_screenplay')=1",rusqlite::params![document,project],|row|Ok((row.get(0)?,row.get(1)?))).map_err(|_|"TARGET_NOT_FOUND")?;
+        let status = if args["archived"] == true {
+            "archived"
+        } else {
+            "draft"
+        };
+        let tx = db.transaction().unwrap();
+        tx.execute(
+            "UPDATE documents SET status=?1,revision=revision+1 WHERE id=?2",
+            rusqlite::params![status, document],
+        )
+        .unwrap();
+        tx.execute(
+            "UPDATE content_variants SET status=?1,revision=revision+1 WHERE id=?2",
+            rusqlite::params![status, variant],
+        )
+        .unwrap();
+        tx.execute(
+            "UPDATE story_nodes SET revision=revision+1 WHERE id=?1",
+            [node],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        return Ok(Value::Null);
+    }
     if cmd == "test_search_second_document" {
         let work_id = args["workId"].as_str().ok_or("COMMAND_INVALID")?;
         if !manuscripts::list(db, project)?

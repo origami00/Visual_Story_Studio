@@ -144,7 +144,7 @@ Linux, synthetic data, Rust 1.100; actual migration lineage is schema 23.
 | Vitest | 450 tests / 66 files passed |
 | Production frontend build | Passed |
 | Native test compilation | `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --no-run` passed |
-| Native search | 14 passed, one bridge test intentionally ignored |
+| Native search | 15 passed, one bridge test intentionally ignored |
 | Full Studio search | 148 frontend requests passed |
 | Exact second-document / node / palette | 41 frontend requests passed |
 | Existing full Studio diagnostics | 54 frontend requests passed |
@@ -165,8 +165,24 @@ Strict `cargo clippy --tests -- -D warnings` reports exactly the already assigne
 warning was emitted. That function is unchanged here. Windows execution was not
 performed on Linux; the candidate pipeline remains the Windows authority.
 
-Cross-domain follow-up handed to the node-screenplay lifecycle owner: text search
-checks an active node owner for variant content. Document-title metadata currently
-checks the document and work's own liveness. If archiving a node is intended to
-hide its retained script document's metadata too, search must use that precise
-owner/lifecycle contract rather than hiding arbitrary linked novel documents.
+The node-screenplay lifecycle owner confirmed that retained archived documents
+and script variants use `status='archived'` while `deleted_at` remains NULL; restore
+sets `draft` and advances Document/Variant/Node revisions without rewriting body,
+links, source or old history. Search now applies `d.status<>'archived'` to document
+titles, document text, chapters, comments and the source-scope catalog check.
+Variant providers already apply the corresponding active-status predicate.
+Resolve/follow use the same provider membership checks. No linked novel is hidden
+merely because an unrelated associated node is archived, and no relationship rows
+are deleted.
+
+The added native regression verifies retained document title/body/chapter absence,
+source-scope refusal, stale captured hits even after restore, unchanged body bytes
+and NULL deletion state. The 41-request Studio node regression now also verifies
+archived script Document/Variant zero fresh hits, old document/reverse-proof refusal,
+archived source rejection, filtered live-node references, and restored resolution.
+Its fixed test-only transition applies the lifecycle owner's agreed atomic status
+and revision shape; it is not a claim that the separate producer implementation
+has been imported. Once that producer is integrated, these same read assertions
+can use its command instead. Search adds no lifecycle writer or authority store.
+
+All work and validation were local. No PR, push, Actions dispatch or rerun occurred.

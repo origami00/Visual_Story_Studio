@@ -30,6 +30,30 @@ await runStudio(async({page,open,request,schema})=>{
  const scriptVariant=(await call('list_variants',{workId:work.id})).nodes.find(n=>n.id===scriptNode).screenplays.find(s=>s.documentId===script.documentId).variantId
  await checkReverse('contentVariant','反向引用原稿',source.id,'contentVariant',scriptVariant)
  await checkReverse('contentVariant','合成反向引用剧本',scriptVariant,'contentVariant',source.id)
+ const captureOne=async(kind,query,targetId)=>{
+  const result=await call('project_search',{request:{projectId,workId:work.id,documentId:work.documentId,mode:'literal',requestId:randomUUID(),text:query,filterWorkId:null,worldId:null,kinds:[kind]}})
+  const hit=result.hits.find(h=>h.target.id===targetId);assert.ok(hit,'active target before archive');return {result,hit}
+ }
+ const cachedDoc=await captureOne('document','合成反向引用剧本',script.documentId)
+ const cachedNode=await captureOne('storyNode','合成反向剧本节点',scriptNode)
+ const prior=await call('project_search_resolve',{request:{projectId,snapshotId:cachedNode.result.snapshotId,hitId:cachedNode.hit.id}})
+ const priorReference=prior.references.find(r=>r.target.kind==='document'&&r.target.id===script.documentId);assert.ok(priorReference)
+ await call('test_search_script_status',{documentId:script.documentId,archived:true})
+ assert.ok((await request('project_search_resolve',{request:{projectId,snapshotId:cachedDoc.result.snapshotId,hitId:cachedDoc.hit.id}})).error,'cached archived document rejected')
+ assert.ok((await request('project_search_follow',{request:{projectId,snapshotId:cachedNode.result.snapshotId,hitId:cachedNode.hit.id,referenceId:priorReference.id}})).error,'old reverse proof rejected')
+ assert.ok((await request('project_search_catalog',{scope:{projectId,workId:work.id,documentId:script.documentId}})).error,'archived source scope rejected')
+ for(const kind of ['document','contentVariant']){
+  const result=await call('project_search',{request:{projectId,workId:work.id,documentId:work.documentId,mode:'literal',requestId:randomUUID(),text:'合成反向引用剧本',filterWorkId:null,worldId:null,kinds:[kind]}})
+  assert.equal(result.hits.length,0,'retained archived target absent from active search');await call('project_search_release',{snapshotId:result.snapshotId})
+ }
+ const liveNode=await captureOne('storyNode','合成反向剧本节点',scriptNode)
+ const live=await call('project_search_resolve',{request:{projectId,snapshotId:liveNode.result.snapshotId,hitId:liveNode.hit.id}})
+ assert.ok(!live.references.some(r=>r.target.id===script.documentId||r.target.id===scriptVariant),'active reverse links omit archived targets')
+ for(const snapshotId of [cachedDoc.result.snapshotId,cachedNode.result.snapshotId,liveNode.result.snapshotId])await call('project_search_release',{snapshotId})
+ await call('test_search_script_status',{documentId:script.documentId,archived:false})
+ await checkReverse('document','合成反向引用剧本',script.documentId,'storyNode',scriptNode)
+ await checkReverse('contentVariant','合成反向引用剧本',scriptVariant,'contentVariant',source.id)
+ console.log('PASS retained archived script titles/variants, stale reverse proofs and source scope refusal; restored targets resolve again')
  const second=await call('test_search_second_document',{workId:work.id})
  await page.getByRole('button',{name:'视图',exact:true}).click();await page.getByRole('menuitem',{name:'项目搜索与引用',exact:true}).click()
  await page.getByLabel('查找文字',{exact:true}).fill('副稿精确定位灯塔');await page.getByLabel('类型',{exact:true}).selectOption('text');await page.getByRole('button',{name:'搜索',exact:true}).click()

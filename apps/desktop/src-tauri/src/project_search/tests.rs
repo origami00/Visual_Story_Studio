@@ -860,3 +860,91 @@ fn project_close_invalidates_cached_content_and_inflight_publish() {
     drop(reader);
     drop(ticket);
 }
+
+#[test]
+fn retained_archived_document_hides_title_body_chapter_and_source_scope() {
+    let mut f = Fixture::new();
+    let target = save::create_work(&mut f.db, &f.project, &f.actor, "归档目标作品", &id()).unwrap();
+    save::save(
+        &mut f.db,
+        &f.project,
+        &f.actor,
+        save::Edit {
+            document: &target.document_id,
+            chapter: Some(&target.chapters[0].id),
+            expected: target.revision,
+            text: "归档文稿标记正文",
+            command: &id(),
+        },
+    )
+    .unwrap();
+    let current = crate::manuscripts::get(&f.db, &f.project, &target.document_id).unwrap();
+    crate::chapters::edit(
+        &mut f.db,
+        &f.project,
+        &f.actor,
+        crate::chapters::Request {
+            document: &target.document_id,
+            expected: current.revision,
+            id: &current.chapters[0].id,
+            action: &crate::chapters::ChapterAction::Create {
+                title: "归档文稿标记备用章".into(),
+            },
+            command: &id(),
+        },
+    )
+    .unwrap();
+    f.db.execute(
+        "UPDATE documents SET title='归档文稿标记' WHERE id=?1",
+        [&target.document_id],
+    )
+    .unwrap();
+    let kinds = vec![Kind::Document, Kind::Text, Kind::Chapter];
+    let captured = f.search("归档文稿标记", kinds.clone());
+    for kind in &kinds {
+        assert!(captured.hits.iter().any(|hit| &hit.target.kind == kind));
+    }
+    let hit = captured
+        .hits
+        .iter()
+        .find(|hit| hit.target.kind == Kind::Document)
+        .unwrap();
+    let content = |db: &Connection| {
+        db.prepare("SELECT content_json FROM content_blocks WHERE owner_document_id=?1 ORDER BY id")
+            .unwrap()
+            .query_map([&target.document_id], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+    };
+    let before = content(&f.db);
+    f.db.execute(
+        "UPDATE documents SET status='archived',revision=revision+1 WHERE id=?1",
+        [&target.document_id],
+    )
+    .unwrap();
+    assert!(resolve(&f.db, &captured, &hit.id).is_err());
+    let count = f.db.total_changes();
+    assert!(f.search("归档文稿标记", kinds.clone()).hits.is_empty());
+    assert_eq!(count, f.db.total_changes());
+    let mut query = f.query("归档文稿标记", vec![Kind::Document]);
+    query.work_id = target.id;
+    query.document_id = target.document_id.clone();
+    assert!(capture(&f.db, query, &AtomicBool::new(false)).is_err());
+    f.db.execute(
+        "UPDATE documents SET status='draft',revision=revision+1 WHERE id=?1",
+        [&target.document_id],
+    )
+    .unwrap();
+    assert!(!f.search("归档文稿标记", kinds).hits.is_empty());
+    assert!(resolve(&f.db, &captured, &hit.id).is_err());
+    assert_eq!(before, content(&f.db));
+    assert!(
+        f.db.query_row(
+            "SELECT deleted_at IS NULL FROM documents WHERE id=?1",
+            [&target.document_id],
+            |row| row.get::<_, bool>(0)
+        )
+        .unwrap()
+    );
+}

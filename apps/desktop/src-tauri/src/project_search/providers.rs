@@ -138,7 +138,7 @@ fn build_specs(comments: bool) -> Vec<Spec> {
       wrap(Kind::Work,format!("SELECT json_object('id',w.id,'title',w.name,'revision',w.revision,'context',json_object('workId',w.id),'fields',json_object('title',w.name,'description',w.description)),NULL
         FROM works w WHERE w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND (?2 IS NULL OR w.id=?2) AND (?3 IS NULL OR {}) AND (?4 IS NULL OR w.id=?4) AND ?5 IS NULL ORDER BY w.id",project_world_work("w.id")),Payload::None),
       wrap(Kind::Document,format!("SELECT json_object('id',d.id,'title',d.title,'revision',d.revision,'context',json_object('workId',w.id,'documentId',d.id,'documentRevision',d.revision),'fields',json_object('title',d.title)),NULL
-        FROM documents d JOIN works w ON w.id=d.work_id WHERE w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL AND (?2 IS NULL OR w.id=?2) AND (?3 IS NULL OR {}) AND (?4 IS NULL OR d.id=?4) AND ?5 IS NULL ORDER BY d.id",document_world("d.id","w.id")),Payload::None),
+        FROM documents d JOIN works w ON w.id=d.work_id WHERE w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL AND d.status<>'archived' AND (?2 IS NULL OR w.id=?2) AND (?3 IS NULL OR {}) AND (?4 IS NULL OR d.id=?4) AND ?5 IS NULL ORDER BY d.id",document_world("d.id","w.id")),Payload::None),
       wrap(Kind::Text,format!("SELECT json_object('id',i.id,'title',coalesce(s.title,d.title),'revision',d.revision,
           'context',json_object('workId',w.id,'documentId',d.id,'chapterId',i.id,'nodeId',n.id,'variantId',v.id,'blockId',b.id,'documentRevision',d.revision,'blockRevision',b.revision),'fields',json_object(),'format',b.block_type),CASE WHEN octet_length(b.content_json)<=8388608 THEN b.content_json ELSE json_quote('vss.search.oversized') END
         FROM document_items i JOIN documents d ON d.id=i.document_id JOIN works w ON w.id=d.work_id
@@ -151,7 +151,7 @@ fn build_specs(comments: bool) -> Vec<Spec> {
         LEFT JOIN content_variants owner ON owner.id=b.owner_variant_id
         LEFT JOIN story_nodes owner_node ON owner_node.id=owner.node_id AND owner_node.work_id=w.id
         LEFT JOIN document_node_links dl ON dl.id=i.document_node_link_id AND dl.document_id=d.id AND dl.content_variant_id=v.id AND dl.node_id=n.id
-        WHERE w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL
+        WHERE w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL AND d.status<>'archived'
           AND (s.id IS NULL OR coalesce(json_extract(s.metadata_json,'$.archived'),0)=0)
           AND ((i.item_type='standalone_content' AND b.owner_document_id=d.id) OR
                (i.item_type='variant_content' AND n.id IS NOT NULL AND dl.id IS NOT NULL AND owner_node.id IS NOT NULL))
@@ -159,7 +159,7 @@ fn build_specs(comments: bool) -> Vec<Spec> {
       wrap(Kind::Chapter,format!("SELECT json_object('id',s.id,'title',s.title,'revision',d.revision,
         'context',json_object('workId',w.id,'documentId',d.id,'documentRevision',d.revision),'fields',json_object('title',s.title)),NULL
         FROM document_sections s JOIN documents d ON d.id=s.document_id JOIN works w ON w.id=d.work_id
-        WHERE w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL AND coalesce(json_extract(s.metadata_json,'$.archived'),0)=0
+        WHERE w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL AND d.status<>'archived' AND coalesce(json_extract(s.metadata_json,'$.archived'),0)=0
           AND (?2 IS NULL OR w.id=?2) AND (?3 IS NULL OR {}) AND (?4 IS NULL OR s.id=?4) AND ?5 IS NULL ORDER BY s.id",document_world("d.id","w.id")),Payload::None),
       wrap(Kind::StoryNode,format!("SELECT json_object('id',n.id,'title',n.title,'revision',n.revision,'context',json_object('workId',w.id,'nodeId',n.id),
         'fields',json_object('title',n.title,'summary',coalesce(n.summary,''),'description',coalesce(n.description,''))),n.metadata_json
@@ -214,7 +214,7 @@ fn build_specs(comments: bool) -> Vec<Spec> {
         'fields',json_object('body',c.body,'quote',json_extract(a.anchor_data_json,'$.quote')),'evidence',json_object('id',a.id,'revision',a.revision,'status',a.status,'item',a.document_item_id,'block',a.content_block_id,'anchor',json(a.anchor_data_json),'fingerprint',a.fingerprint_sha256)),NULL
         FROM comments c JOIN documents d ON d.id=c.target_entity_id AND c.target_entity_type='document' JOIN works w ON w.id=d.work_id
         JOIN content_anchors a ON a.comment_id=c.id AND a.document_id=d.id
-        WHERE c.project_id=?1 AND w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL AND c.status<>'dismissed'
+        WHERE c.project_id=?1 AND w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL AND d.status<>'archived' AND c.status<>'dismissed'
           AND (?2 IS NULL OR w.id=?2) AND (?3 IS NULL OR {}) AND (?4 IS NULL OR c.id=?4) AND ?5 IS NULL ORDER BY c.id",document_world("d.id","w.id")),Payload::None));
     }
     result
@@ -228,7 +228,7 @@ pub(super) fn comments(db: &Connection) -> Result<bool, String> {
     }
 }
 pub(super) fn catalog(db: &Connection, scope: &Scope) -> Result<Catalog, String> {
-    let live:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id JOIN projects p ON p.id=w.project_id WHERE p.id=?1 AND w.id=?2 AND d.id=?3 AND p.deleted_at IS NULL AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL)",params![scope.project_id,scope.work_id,scope.document_id],|r|r.get(0)).map_err(sql_error)?;
+    let live:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id JOIN projects p ON p.id=w.project_id WHERE p.id=?1 AND w.id=?2 AND d.id=?3 AND p.deleted_at IS NULL AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL AND d.status<>'archived')",params![scope.project_id,scope.work_id,scope.document_id],|r|r.get(0)).map_err(sql_error)?;
     if !live {
         return Err(MISSING.into());
     }
