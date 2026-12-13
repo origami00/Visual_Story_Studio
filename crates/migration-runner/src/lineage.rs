@@ -304,6 +304,15 @@ pub(crate) const STORY_MIGRATIONS: &[Migration] = &[
         post_checks: COMMON_CHECKS,
         sql: include_str!("../database/migrations/027_project_workspaces.sql"),
     },
+    Migration {
+        version: 28,
+        name: "board_reverse_indexes",
+        sha256: "2cfc5d69d2bc017c600aa4cbf31bb3e09eca59f1df1d9123e4a27c0aeaa347e2",
+        depends_on: Some(27),
+        script_resource: "database/migrations/028_board_reverse_indexes.sql",
+        post_checks: COMMON_CHECKS,
+        sql: include_str!("../database/migrations/028_board_reverse_indexes.sql"),
+    },
 ];
 
 pub(crate) fn sha256(bytes: &[u8]) -> String {
