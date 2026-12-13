@@ -1,5 +1,10 @@
 use super::{Desktop, owner};
-use crate::{folder::FolderGuard, ids, project::Project};
+use crate::{
+    folder::FolderGuard,
+    ids,
+    manuscripts::{Chapter, Work},
+    project::ProjectView,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -7,26 +12,32 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, State, Theme, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, Window, WindowEvent, ipc::Invoke,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, Theme, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, Window, WindowEvent, ipc::Invoke,
+    webview::NewWindowResponse,
 };
 
 const PREFIX: &str = "vss-workspace-";
 const MAX_SLOTS: usize = 3;
+const PLACEMENT_SCALE: u16 = 10_000;
 const DENIED: &str = "辅助窗口与当前项目的绑定已失效。";
 const INVALID: &str = "辅助窗口的面板或章节不可用。";
 
 /// Only this short list is callable by an auxiliary WebView. The application
 /// handler must apply this filter before any command extractor runs.
-pub(crate) fn restrict(invoke: Invoke, dispatch: impl FnOnce(Invoke) -> bool) -> bool {
-    if allowed(
-        invoke.message.webview_ref().label(),
-        invoke.message.command(),
-    ) {
-        dispatch(invoke)
-    } else {
-        invoke.resolver.reject("COMMAND_PERMISSION_DENIED");
-        true
+pub(crate) fn guarded_handler(
+    dispatch: impl Fn(Invoke) -> bool + Send + Sync + 'static,
+) -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if allowed(
+            invoke.message.webview_ref().label(),
+            invoke.message.command(),
+        ) {
+            dispatch(invoke)
+        } else {
+            invoke.resolver.reject("COMMAND_PERMISSION_DENIED");
+            true
+        }
     }
 }
 
@@ -71,12 +82,36 @@ pub(crate) struct Target {
 pub(crate) struct Spec {
     role: Role,
     target: Target,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    placement: Option<Placement>,
+}
+
+/// Device-local hint. Fractions describe positions inside visible work areas;
+/// logical dimensions survive changes of screen resolution and DPI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Placement {
+    prefer_other: bool,
+    x: u16,
+    y: u16,
+    width: u16,
+    height: u16,
+}
+
+impl Placement {
+    fn valid(self) -> bool {
+        self.x <= PLACEMENT_SCALE
+            && self.y <= PLACEMENT_SCALE
+            && (420..=3840).contains(&self.width)
+            && (320..=2160).contains(&self.height)
+    }
 }
 
 #[derive(Clone)]
 struct Slot {
     project: String,
     spec: Spec,
+    light: bool,
     pending: Option<Pending>,
 }
 
@@ -133,6 +168,7 @@ impl WorkspaceWindows {
         project_id: &str,
         specs: &[Spec],
         replace: bool,
+        light: bool,
     ) -> Result<(Preparation, Vec<String>), String> {
         if !ids::valid_id(project_id) || specs.is_empty() || specs.len() > MAX_SLOTS {
             return Err(INVALID.into());
@@ -164,6 +200,7 @@ impl WorkspaceWindows {
                 Slot {
                     project: project_id.into(),
                     spec: spec.clone(),
+                    light,
                     pending: None,
                 },
             );
@@ -259,6 +296,7 @@ struct WorkInfo {
 pub(crate) struct Pane {
     project_title: String,
     role: Role,
+    light: bool,
     target: Target,
     works: Vec<WorkInfo>,
     chapter_title: String,
@@ -271,24 +309,32 @@ fn valid_target(target: &Target) -> bool {
     ids::valid_id(&target.work_id) && ids::valid_id(&target.chapter_id)
 }
 
-fn pane(project: &Project, spec: &Spec) -> Result<Pane, String> {
-    if !valid_target(&spec.target) {
+fn saved_target<'a>(
+    view: &'a ProjectView,
+    target: &Target,
+) -> Result<(&'a Work, &'a Chapter), String> {
+    if !valid_target(target) {
         return Err(INVALID.into());
     }
-    let view = project.view()?;
     let work = view
         .works
         .iter()
-        .find(|work| work.id == spec.target.work_id)
+        .find(|work| work.id == target.work_id)
         .ok_or(INVALID)?;
     let chapter = work
         .chapters
         .iter()
-        .find(|chapter| chapter.id == spec.target.chapter_id && !chapter.archived)
+        .find(|chapter| chapter.id == target.chapter_id && !chapter.archived)
         .ok_or(INVALID)?;
+    Ok((work, chapter))
+}
+
+fn pane(view: &ProjectView, spec: &Spec, light: bool) -> Result<Pane, String> {
+    let (work, chapter) = saved_target(view, &spec.target)?;
     Ok(Pane {
-        project_title: view.summary.title,
+        project_title: view.summary.title.clone(),
         role: spec.role,
+        light,
         target: spec.target.clone(),
         works: view
             .works
@@ -314,31 +360,74 @@ fn pane(project: &Project, spec: &Spec) -> Result<Pane, String> {
     })
 }
 
-fn place(window: &WebviewWindow, main: &Window, index: usize) {
+fn place(window: &WebviewWindow, main: &Window, index: usize, placement: Option<Placement>) {
     let Ok(monitors) = main.available_monitors() else {
         return;
     };
     let current = main.current_monitor().ok().flatten();
-    let chosen = monitors
-        .iter()
-        .find(|monitor| {
-            current
-                .as_ref()
-                .is_some_and(|home| home.position() != monitor.position())
-        })
+    let other = monitors.iter().find(|monitor| {
+        current
+            .as_ref()
+            .is_some_and(|home| home.position() != monitor.position())
+    });
+    let chosen = other
+        .filter(|_| placement.is_none_or(|hint| hint.prefer_other))
         .or(current.as_ref())
         .or(monitors.first());
     let Some(monitor) = chosen else { return };
     let area = monitor.work_area();
+    if let Some(hint) = placement {
+        let scale = monitor.scale_factor();
+        let width = (f64::from(hint.width) * scale).round() as u32;
+        let height = (f64::from(hint.height) * scale).round() as u32;
+        let _ = window.set_size(PhysicalSize::new(
+            width.min(area.size.width),
+            height.min(area.size.height),
+        ));
+    }
     let Ok(size) = window.outer_size() else {
         return;
     };
     let offset = (index as i32) * 38;
     let max_x = area.size.width.saturating_sub(size.width) as i32;
     let max_y = area.size.height.saturating_sub(size.height) as i32;
-    let x = area.position.x + (max_x / 2 + offset).clamp(0, max_x);
-    let y = area.position.y + (max_y / 2 + offset).clamp(0, max_y);
+    let project = |max: i32, ratio: Option<u16>| {
+        ratio.map_or_else(
+            || (max / 2 + offset).clamp(0, max),
+            |ratio| (i64::from(max) * i64::from(ratio) / i64::from(PLACEMENT_SCALE)) as i32,
+        )
+    };
+    let x = area.position.x + project(max_x, placement.map(|hint| hint.x));
+    let y = area.position.y + project(max_y, placement.map(|hint| hint.y));
     let _ = window.set_position(PhysicalPosition::new(x, y));
+}
+
+fn device_placement(window: &WebviewWindow, main: &Window) -> Option<Placement> {
+    let monitor = window.current_monitor().ok().flatten()?;
+    let area = monitor.work_area();
+    let pos = window.outer_position().ok()?;
+    let outer = window.outer_size().ok()?;
+    let inner = window.inner_size().ok()?;
+    let scale = monitor.scale_factor();
+    let fraction = |position: i32, origin: i32, extent: u32, window: u32| {
+        let max = i64::from(extent.saturating_sub(window)).max(1);
+        let offset = (i64::from(position) - i64::from(origin)).clamp(0, max);
+        (offset * i64::from(PLACEMENT_SCALE) / max) as u16
+    };
+    let logical = |value: u32, min: u16, max: u16| {
+        ((f64::from(value) / scale).round() as u16).clamp(min, max)
+    };
+    Some(Placement {
+        prefer_other: main
+            .current_monitor()
+            .ok()
+            .flatten()
+            .is_some_and(|home| home.position() != monitor.position()),
+        x: fraction(pos.x, area.position.x, area.size.width, outer.width),
+        y: fraction(pos.y, area.position.y, area.size.height, outer.height),
+        width: logical(inner.width, 420, 3840),
+        height: logical(inner.height, 320, 2160),
+    })
 }
 
 #[tauri::command]
@@ -353,20 +442,24 @@ pub(crate) async fn workspace_open_slots(
     light: bool,
 ) -> Result<(), String> {
     owner(&window)?;
-    if specs.is_empty() || specs.len() > MAX_SLOTS {
+    if specs.is_empty()
+        || specs.len() > MAX_SLOTS
+        || specs
+            .iter()
+            .any(|spec| spec.placement.is_some_and(|hint| !hint.valid()))
+    {
         return Err(INVALID.into());
     }
     let windows = windows.inner().clone();
     let shared = windows.clone();
     let (mut opening, previous, title) = desktop
         .run(move |state| {
-            let project = state.active(&project_id)?;
-            let mut title = String::new();
+            let view = state.active(&project_id)?.view()?;
             for spec in &specs {
-                title = pane(project, spec)?.project_title;
+                saved_target(&view, &spec.target)?;
             }
-            let (prepared, previous) = shared.reserve(&project_id, &specs, replace)?;
-            Ok((prepared, previous, title))
+            let (prepared, previous) = shared.reserve(&project_id, &specs, replace, light)?;
+            Ok((prepared, previous, view.summary.title))
         })
         .await?;
     let directory = app.try_state::<FolderGuard>().ok_or(DENIED)?;
@@ -400,15 +493,22 @@ pub(crate) async fn workspace_open_slots(
             .visible(false)
             .disable_drag_drop_handler()
             .data_directory(directory.path().to_owned())
+            // On Windows the main editor uses the HTTP app origin. This
+            // window has a distinct origin and cannot access its local preferences.
+            .use_https_scheme(true)
             .on_navigation(|url| {
-                matches!(
-                    (url.scheme(), url.host_str()),
-                    ("http" | "https", Some("tauri.localhost")) | ("tauri", Some("localhost"))
-                ) && matches!(url.path(), "/" | "/index.html")
+                (url.scheme(), url.host_str()) == ("https", Some("tauri.localhost"))
+                    && matches!(url.path(), "/" | "/index.html")
             })
+            .on_new_window(|_, _| NewWindowResponse::Deny)
             .build()
             .map_err(|_| "无法创建辅助窗口，当前工作台保持打开。")?;
-            place(&secondary, &window, initial_index + index);
+            place(
+                &secondary,
+                &window,
+                initial_index + index,
+                slot.spec.placement,
+            );
         }
         directory.verify()?;
         for label in &opening.labels {
@@ -439,22 +539,57 @@ pub(crate) async fn workspace_open_slots(
 #[tauri::command]
 pub(crate) async fn workspace_list_slots(
     window: Window,
+    app: AppHandle,
     desktop: State<'_, Desktop>,
     windows: State<'_, WorkspaceWindows>,
     project_id: String,
 ) -> Result<Vec<Spec>, String> {
     owner(&window)?;
     let windows = windows.inner().clone();
-    desktop
+    let specs = desktop
         .run(move |state| {
             state.active(&project_id)?;
             windows
                 .project_labels(Some(&project_id))
-                .iter()
-                .map(|label| windows.slot(label).map(|slot| slot.spec))
-                .collect()
+                .into_iter()
+                .map(|label| windows.slot(&label).map(|slot| (label, slot.spec)))
+                .collect::<Result<Vec<_>, _>>()
         })
-        .await
+        .await?;
+    Ok(specs
+        .into_iter()
+        .filter_map(|(label, mut spec)| {
+            let secondary = app.get_webview_window(&label)?;
+            spec.placement = device_placement(&secondary, &window);
+            Some(spec)
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub(crate) async fn workspace_reveal_slots(
+    window: Window,
+    app: AppHandle,
+    desktop: State<'_, Desktop>,
+    windows: State<'_, WorkspaceWindows>,
+    project_id: String,
+) -> Result<(), String> {
+    owner(&window)?;
+    let windows = windows.inner().clone();
+    let labels = desktop
+        .run(move |state| {
+            state.active(&project_id)?;
+            Ok(windows.project_labels(Some(&project_id)))
+        })
+        .await?;
+    for (index, label) in labels.iter().enumerate() {
+        if let Some(secondary) = app.get_webview_window(label) {
+            secondary.unminimize().map_err(|_| DENIED)?;
+            place(&secondary, &window, index, None);
+            secondary.show().map_err(|_| DENIED)?;
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -468,7 +603,11 @@ pub(crate) async fn workspace_read_slot(
     desktop
         .run(move |state| {
             let slot = windows.slot(&label)?;
-            pane(state.active(&slot.project)?, &slot.spec)
+            pane(
+                &state.active(&slot.project)?.view()?,
+                &slot.spec,
+                slot.light,
+            )
         })
         .await
 }
@@ -488,8 +627,9 @@ pub(crate) async fn workspace_select_target(
             let spec = Spec {
                 role: slot.spec.role,
                 target,
+                placement: slot.spec.placement,
             };
-            let view = pane(state.active(&slot.project)?, &spec)?;
+            let view = pane(&state.active(&slot.project)?.view()?, &spec, slot.light)?;
             windows
                 .0
                 .lock()
@@ -503,7 +643,7 @@ pub(crate) async fn workspace_select_target(
         .await
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Locate {
     project_id: String,
@@ -528,15 +668,17 @@ pub(crate) async fn workspace_locate_main(
     let result = desktop
         .run(move |state| {
             let slot = windows.slot(&label)?;
-            pane(state.active(&slot.project)?, &slot.spec)?;
-            windows
-                .0
-                .lock()
-                .map_err(|_| DENIED)?
-                .slots
-                .get_mut(&label)
-                .ok_or(DENIED)?
-                .pending = Some(Pending {
+            saved_target(&state.active(&slot.project)?.view()?, &slot.spec.target)?;
+            let mut registry = windows.0.lock().map_err(|_| DENIED)?;
+            let active = registry.slots.get_mut(&label).ok_or(DENIED)?;
+            if active
+                .pending
+                .as_ref()
+                .is_some_and(|previous| previous.started.elapsed() < Duration::from_secs(12))
+            {
+                return Err("主窗口仍在处理上一次定位。".into());
+            }
+            active.pending = Some(Pending {
                 id: request_id.clone(),
                 started: Instant::now(),
                 accepted: None,
@@ -639,6 +781,7 @@ mod tests {
                 work_id: ids::new_id().unwrap(),
                 chapter_id: ids::new_id().unwrap(),
             },
+            placement: None,
         }
     }
 
@@ -653,6 +796,7 @@ mod tests {
             "open_recent",
             "backup_create",
             "workspace_open_slots",
+            "workspace_reveal_slots",
             "workspace_locate_result",
             "confirm_close",
             "mark_editor_ready",
@@ -668,19 +812,19 @@ mod tests {
         let state = WorkspaceWindows::default();
         let project = ids::new_id().unwrap();
         let initial = [spec(Role::Navigator), spec(Role::Reference)];
-        let (mut prepared, previous) = state.reserve(&project, &initial, false).unwrap();
+        let (mut prepared, previous) = state.reserve(&project, &initial, false, false).unwrap();
         assert!(previous.is_empty());
         let original = prepared.labels.clone();
         prepared.committed = true;
         drop(prepared);
         assert!(
             state
-                .reserve(&ids::new_id().unwrap(), &initial, true)
+                .reserve(&ids::new_id().unwrap(), &initial, true, false)
                 .is_err()
         );
-        let (pending, previous) = state.reserve(&project, &initial, true).unwrap();
+        let (pending, previous) = state.reserve(&project, &initial, true, false).unwrap();
         assert_eq!(previous, original);
-        assert!(state.reserve(&project, &initial, true).is_err());
+        assert!(state.reserve(&project, &initial, true, false).is_err());
         drop(pending);
         assert_eq!(state.project_labels(Some(&project)), original);
         assert_eq!(state.slot(&original[0]).unwrap().spec, initial[0]);

@@ -51,6 +51,13 @@ export function WorkspacePanel({projectId,target,light,writer,onClose}:{
       notice('辅助窗口布局已保存。')
     } catch(error) { problem(explain(error)) }
   }
+  async function reveal() {
+    problem('')
+    try {
+      await windowsApi.reveal(projectId)
+      notice('辅助窗口已移回可见屏幕。')
+    } catch(error) { problem(explain(error)) }
+  }
   return <Dialog title="辅助窗口" busy={!!writer.busy} error={error || writer.error || layoutError} close={onClose}>
     <div className="workspace-actions">
       {(['reference','navigator'] as Role[]).map(role=><button key={role}
@@ -62,6 +69,7 @@ export function WorkspacePanel({projectId,target,light,writer,onClose}:{
     <div className="workspace-layout">
       <span>当前打开 {slots.length} 个窗口</span>
       <button disabled={!ready || !!writer.busy} onClick={()=>void windowsApi.list(projectId).then(setSlots,error=>problem(explain(error)))}>刷新</button>
+      <button disabled={!slots.length || !!writer.busy} onClick={()=>void reveal()}>将窗口移回屏幕</button>
       <button disabled={!ready || !!writer.busy || !!layoutError} onClick={()=>void save()}>记住当前布局</button>
       <button disabled={!saved.length || !!writer.busy || !!layoutError} onClick={()=>void open(saved,true)}>恢复已记住的布局</button>
     </div>

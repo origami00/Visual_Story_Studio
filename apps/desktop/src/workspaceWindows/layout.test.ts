@@ -31,4 +31,14 @@ describe('project auxiliary window layout',()=>{
     expect(()=>writeWindowLayout(home,[],storage)).toThrow()
     expect(raw.get(key)).toBe('{"version":99}')
   })
+
+  it('keeps bounded screen hints with each independent target',()=>{
+    const {storage}=fixture()
+    const placement={preferOther:true,x:2500,y:4800,width:700,height:600}
+    const slots=[{role:'navigator' as const,target,placement}]
+    writeWindowLayout(home,slots,storage)
+    expect(readWindowLayout(home,storage)).toEqual(slots)
+    expect(()=>writeWindowLayout(home,[{...slots[0],placement:{...placement,x:10001}}],storage)).toThrow()
+    expect(readWindowLayout(home,storage)).toEqual(slots)
+  })
 })

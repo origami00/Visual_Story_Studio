@@ -1,12 +1,10 @@
 import { useEffect,useRef,useState } from 'react'
 import { Icon } from '../Icons'
 import { explain } from '../native'
-import { usePreferences } from '../settings'
 import { roles,windowsApi,type Pane,type Target } from './api'
 import './workspace.css'
 
 export function AuxiliaryWindow() {
-  const [prefs] = usePreferences()
   const [pane,setPane] = useState<Pane>()
   const [error,problem] = useState('')
   const [message,notice] = useState('')
@@ -87,7 +85,7 @@ export function AuxiliaryWindow() {
   const current=works.find(work=>work.id===pane?.target.workId)
   const navigator=pane?.role==='navigator'
 
-  return <div className="studio aux-workspace" data-theme={prefs.light?'light':'dark'}
+  return <div className="studio aux-workspace" data-theme={pane?.light?'light':'dark'}
     onKeyDown={e=>{
       if (e.nativeEvent.isComposing) return
       if (e.code==='F5' || e.ctrlKey && ['KeyR','KeyP','KeyW'].includes(e.code)) e.preventDefault()
