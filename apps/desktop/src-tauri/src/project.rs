@@ -6,6 +6,7 @@ mod characters;
 mod events;
 mod export;
 mod history;
+pub(crate) mod replace;
 pub(crate) mod structure;
 mod timelines;
 pub(crate) mod works;

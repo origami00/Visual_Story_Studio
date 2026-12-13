@@ -173,7 +173,8 @@ impl<'a> Command<'a> {
             .map_err(|_| "MIGRATION_COMMIT_UNKNOWN".to_owned())
     }
 
-    /// A caller can record multiple independently replayable edits in a single transaction.
+    /// Record a started command without committing its caller's transaction.
+    /// A batch may contain several individually replayable chapter saves.
     pub(crate) fn record(
         self,
         tx: &Transaction<'_>,
@@ -390,7 +391,7 @@ impl<'a> Edit<'a> {
         Ok(())
     }
 
-    fn prepare(self, project: &'a str, actor: &str) -> Result<Command<'a>, String> {
+    pub(crate) fn prepare(self, project: &'a str, actor: &str) -> Result<Command<'a>, String> {
         if !ids::valid_id(self.document)
             || self.chapter.is_some_and(|id| !ids::valid_id(id))
             || !(1..=MAX_REVISION).contains(&self.expected)

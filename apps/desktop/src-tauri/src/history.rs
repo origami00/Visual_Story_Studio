@@ -1,6 +1,6 @@
 //! D10 presentation and write commands. Revisions are immutable checkpoints;
 //! individual saves remain compact reversible EditOperations.
-mod events;
+pub(crate) mod events;
 mod restore;
 pub(crate) mod stars;
 

@@ -38,6 +38,7 @@ mod structure_undo;
 mod studio_tests;
 mod timelines;
 mod worldbook;
+mod writing_activity;
 
 use folder::FolderGuard;
 use std::{fs, io, path::Path};
@@ -124,6 +125,8 @@ fn run() -> tauri::Result<()> {
             host::structure::structure_read,
             host::structure::structure_edit,
             host::structure::structure_history,
+            host::replace_chapters,
+            host::writing_activity,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,
