@@ -5,6 +5,7 @@ impl Project {
         self.verify()?;
         boards::read(&self.db, self.id(), work)
     }
+    #[cfg(windows)]
     pub(crate) fn save_visual_board(&mut self, r: &Request) -> Result<Graph, String> {
         self.verify()?;
         let graph = boards::save(

@@ -332,7 +332,7 @@ fn pin_is_acquired_once_and_released_only_after_the_receipt_becomes_visible() {
     use std::{cell::Cell, rc::Rc};
     struct Pin {
         reader: Connection,
-        visible: Rc<Cell<usize>>,
+        visible: Rc<Cell<i64>>,
     }
     impl Drop for Pin {
         fn drop(&mut self) {
