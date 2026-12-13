@@ -1,7 +1,7 @@
 //! Native D06 commands for the already authorized project database.
 mod read;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod types;
 
 pub(crate) use types::{CommitResult, Data, Request};

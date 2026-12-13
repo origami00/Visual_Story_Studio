@@ -11,16 +11,16 @@ use std::{
 use tempfile::TempDir;
 use types::{CharacterFields, RelationFields, Revision, Trait, WorkFields};
 
-struct Fixture {
+pub(crate) struct Fixture {
     _folder: TempDir,
-    path: PathBuf,
-    project: String,
-    actor: String,
-    primary: Work,
-    second: Work,
+    pub(crate) path: PathBuf,
+    pub(crate) project: String,
+    pub(crate) actor: String,
+    pub(crate) primary: Work,
+    pub(crate) second: Work,
 }
 
-fn connect(path: &Path) -> Connection {
+pub(crate) fn connect(path: &Path) -> Connection {
     let conn = Connection::open(path).unwrap();
     conn.busy_timeout(Duration::from_secs(2)).unwrap();
     conn.execute_batch(
@@ -31,7 +31,7 @@ fn connect(path: &Path) -> Connection {
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("project.sqlite3");
         let project = ids::new_id().unwrap();

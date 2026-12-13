@@ -21,6 +21,7 @@ mod project_tests;
 mod save;
 mod snapshots;
 mod structure_undo;
+mod worldbook;
 
 use folder::FolderGuard;
 use std::{fs, io, path::Path};
@@ -74,6 +75,8 @@ fn run() -> tauri::Result<()> {
             host::edit_chapters,
             host::characters::character_directory,
             host::characters::character_commit,
+            host::worldbook::worldbook_directory,
+            host::worldbook::worldbook_commit,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,
