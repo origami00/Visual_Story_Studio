@@ -34,4 +34,6 @@ Windows 实机验证在独立合成项目使用与桌面启动相同的 `--exerc
 
 已选修改、历史和 D10 收据共享同一事务 ID。每项拥有自己的操作分组和主操作，批次 ID 与选择指纹关联这些分组。历史以 `Codex 批量修改` 显示来源。响应为 `#/$defs/batchReply`。每张封存收据中的 `resultJson` 按 `#/$defs/batchResult` 解析，回放时保留原结果字符串。`BATCH_PREVIEW_MISMATCH` 表示计划内容与指纹不符，`BATCH_EXACT_MATCH_REQUIRED` 表示当前片段不存在或不唯一，`BATCH_DRAFT_PENDING` 表示需先处理桌面恢复草稿。三种情况返回退出码 `5`。批处理在本机执行。
 
+预览指纹是 RFC 8785 JCS `['vss.codex.batch.chapter-replace.v1', 'development', draft, snapshots]` 的 UTF-8 SHA-256。选择指纹以相同方式计算 `['vss.codex.batch.selection.v1', previewFingerprint, selectedCommandIds]`，其中命令 ID 按预览项的原顺序排列。两个指纹均为小写十六进制。
+
 Windows 合成验收可在独立项目的同一文档创建三章，保存明确字符串并关闭桌面项目。通过上述请求预览三项，选择前两项，在第二个原生确认框取消并回读 `notCommitted`。再次批准两项后核对两章正文、第三章原文、两条连续修订及两个共用事务 ID 的 D10 收据。执行相同请求并比较封存字符串和收据数。另行预览一个未提交的批次，用桌面编辑器保存另一处修改，再提交旧预览并核对修订冲突及当前正文。
