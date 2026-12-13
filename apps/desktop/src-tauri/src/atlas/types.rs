@@ -61,6 +61,18 @@ pub(super) struct Recipe {
     pub prefix: String,
     pub feature_type: FeatureType,
     pub count: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contour: Option<TerrainContour>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct TerrainContour {
+    pub source_feature_id: String,
+    pub source_revision: i64,
+    pub edge_m: i32,
+    pub peak_m: i32,
+    pub sea_level_c: Option<f64>,
+    pub lapse_c_per_km: Option<f64>,
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

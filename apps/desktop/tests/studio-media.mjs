@@ -88,7 +88,7 @@ await runStudio(async ({page,open,commands})=>{
   await click('确认恢复几何')
   await button('编辑地理对象').waitFor()
   assert.equal(await measurements.innerText(),before)
-  await click('种子生成')
+  await click('生成地理对象')
   await field('地图生成种子').fill('west-coast')
   await field('生成对象名称前缀').fill('岛礁')
   await field('生成地理类型').selectOption('island')

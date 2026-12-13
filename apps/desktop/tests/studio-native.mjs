@@ -14,7 +14,7 @@ const edge='C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 export function chromiumExecutable() {
   return process.env.CHROMIUM_PATH || process.env.VSS_EDGE_PATH || (existsSync(edge) ? edge : undefined)
 }
-export function startService(testName='studio_tests::chromium_transport') {
+export function startService(testName='studio_tests::chromium_transport',startupTimeoutMs=300000) {
   const child=spawn('cargo',['test','--locked','--manifest-path','src-tauri/Cargo.toml',
     testName,'--','--ignored','--nocapture','--exact'],{cwd:root,stdio:['pipe','pipe','inherit']})
   const requests=new Map()
@@ -22,7 +22,7 @@ export function startService(testName='studio_tests::chromium_transport') {
   let ready
   const started=new Promise((resolve,reject)=>{
     ready=resolve
-    const timer=setTimeout(()=>{reject(new Error('Rust fixture did not start within five minutes'));child.kill()},300000)
+    const timer=setTimeout(()=>{reject(new Error('Rust fixture did not start within '+startupTimeoutMs+'ms'));child.kill()},startupTimeoutMs)
     timer.unref()
     child.once('error',error=>{clearTimeout(timer);reject(error)})
     child.once('close',()=>{clearTimeout(timer);reject(new Error('Rust fixture closed before starting'))})
@@ -54,6 +54,16 @@ export function startService(testName='studio_tests::chromium_transport') {
   return {started,request,async close(){child.stdin.end();assert.equal(await ended,0,'Rust fixture integrity check')}}
 }
 
+// Always finish each owned resource. A secondary shutdown failure must not
+// replace the startup/UI assertion that explains why the run failed.
+export async function finishStudioCleanup(cleanups,failed) {
+  let firstError
+  for(const close of cleanups) {
+    try {await close()} catch(error) {firstError??=error}
+  }
+  if(!failed&&firstError)throw firstError
+}
+
 // Tauri's window events use only a local callback table. Application commands go
 // over the pipe to the same modules used by the Windows host.
 function install() {
@@ -78,9 +88,9 @@ function install() {
   }
 }
 
-export async function runStudio(test,{testName,timeoutMs=8000}={}) {
-  const service=startService(testName)
-  let browser,server
+export async function runStudio(test,{testName,timeoutMs=8000,startupTimeoutMs=300000}={}) {
+  const service=startService(testName,startupTimeoutMs)
+  let browser,server,failed=false
   try {
     const ready=await service.started
     const {schema}=ready
@@ -125,9 +135,10 @@ export async function runStudio(test,{testName,timeoutMs=8000}={}) {
       throw error
     }
     console.log('Passed synthetic Chromium + Rust/SQLite, schema', schema, commands.length,'requests')
+  } catch(error) {
+    failed=true
+    throw error
   } finally {
-    await browser?.close()
-    await server?.close()
-    await service.close()
+    await finishStudioCleanup([()=>browser?.close(),()=>server?.close(),()=>service.close()],failed)
   }
 }

@@ -184,6 +184,7 @@ fn seed_preview_is_reproducible_and_only_confirmation_creates_the_batch() {
         prefix: "雾海".into(),
         feature_type: FeatureType::Lake,
         count: 4,
+        contour: None,
     };
     let generation = || GenerationRequest {
         project_id: f.project.clone(),
@@ -349,4 +350,129 @@ fn atlas_creation_holds_the_verified_current_frame_and_replays_after_the_file_is
     )
     .unwrap();
     assert_eq!(json!(saved.receipt), json!(replay.receipt));
+}
+
+#[test]
+fn contour_generation_seals_source_and_climate_and_persists_one_revision_batch() {
+    let (f, mut db, source) = fixture();
+    let current: i64 = db
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    if current < 22 {
+        db.execute_batch(include_str!(
+            "../../../../../crates/migration-runner/database/migrations/022_atlas_terrain.sql"
+        ))
+        .unwrap();
+    }
+    let initial = base(&f, &mut db, &source);
+    let atlas = initial.receipt.record_id;
+    let mut fields = geography(
+        "合成高原",
+        vec![[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]],
+    );
+    fields.feature_type = FeatureType::Terrain;
+    let terrain = execute(
+        &f,
+        &mut db,
+        &initial.data,
+        Edit::SaveFeature {
+            atlas_id: atlas.clone(),
+            feature_id: None,
+            fields,
+        },
+    )
+    .unwrap();
+    let recipe = Recipe {
+        seed: String::new(),
+        prefix: "高原".into(),
+        feature_type: FeatureType::Terrain,
+        count: 2,
+        contour: Some(types::TerrainContour {
+            source_feature_id: terrain.receipt.record_id.clone(),
+            source_revision: 1,
+            edge_m: 100,
+            peak_m: 1300,
+            sea_level_c: Some(20.),
+            lapse_c_per_km: Some(6.),
+        }),
+    };
+    let generation = |recipe: Recipe| GenerationRequest {
+        project_id: f.project.clone(),
+        snapshot: terrain.data.snapshot.clone(),
+        atlas_id: atlas.clone(),
+        recipe,
+    };
+    let mut partial = recipe.clone();
+    partial.contour.as_mut().unwrap().lapse_c_per_km = None;
+    assert!(preview(&db, &f.project, generation(partial)).is_err());
+    let mut wrong_revision = recipe.clone();
+    wrong_revision.contour.as_mut().unwrap().source_revision = 2;
+    assert!(preview(&db, &f.project, generation(wrong_revision)).is_err());
+    let plan = preview(&db, &f.project, generation(recipe.clone())).unwrap();
+    assert_eq!(
+        preview(&db, &f.project, generation(recipe.clone()))
+            .unwrap()
+            .token,
+        plan.token
+    );
+    assert!(plan.candidates[0].description.contains("500.0 米"));
+    assert!(plan.candidates[0].description.contains("17.0 °C"));
+    assert!(plan.candidates[1].description.contains("900.0 米"));
+    assert!(plan.candidates[1].description.contains("14.6 °C"));
+    assert_eq!(plan.candidates[0].vertices[0], [0.233333, 0.233333]);
+    assert_eq!(plan.candidates[1].vertices[0], [0.366667, 0.366667]);
+    assert_eq!(load(&db, &f.project).unwrap().features.len(), 1);
+
+    let mut changed = recipe.clone();
+    changed.contour.as_mut().unwrap().peak_m = 1400;
+    let forged = execute(
+        &f,
+        &mut db,
+        &terrain.data,
+        Edit::ConfirmGeneration {
+            atlas_id: atlas.clone(),
+            recipe: changed,
+            token: plan.token.clone(),
+        },
+    );
+    assert!(forged.is_err());
+    assert_eq!(load(&db, &f.project).unwrap().features.len(), 1);
+    let confirmed = execute(
+        &f,
+        &mut db,
+        &terrain.data,
+        Edit::ConfirmGeneration {
+            atlas_id: atlas,
+            recipe,
+            token: plan.token,
+        },
+    )
+    .unwrap();
+    let generation_id = confirmed.receipt.record_id;
+    let (version, stored): (i64, String) = db
+        .query_row(
+            "SELECT recipe_version, recipe_json FROM atlas_generations WHERE id=?",
+            [&generation_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(version, 2);
+    let provenance: serde_json::Value = serde_json::from_str(&stored).unwrap();
+    assert_eq!(
+        provenance["contour"]["sourceFeatureId"],
+        terrain.receipt.record_id
+    );
+    assert_eq!(provenance["contour"]["sourceRevision"], 1);
+    assert_eq!(provenance["contour"]["lapseCPerKm"], 6.);
+    assert_eq!(confirmed.data.history.len(), 3);
+    drop(db);
+    let reopened = load(&connect(&f.path), &f.project).unwrap();
+    assert_eq!(
+        reopened
+            .features
+            .iter()
+            .filter(|feature| feature.generation_id.as_deref() == Some(&generation_id))
+            .count(),
+        2
+    );
 }
