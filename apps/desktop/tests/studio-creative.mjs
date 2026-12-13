@@ -19,10 +19,41 @@ await runStudio(async ({page,open,commands})=>{
   await documents('新建剧本')
   await script.fill(scene)
   await button('保存剧本').click()
+  const history=page.getByRole('dialog',{name:'剧本历史',exact:true})
+  const versions=history.locator('.variant-history button')
+  // Control delivery of a real result so the pending state is deterministic,
+  // including on slow Windows workers where the dialog opens first.
+  await page.evaluate(()=>{
+    const send=window.testCommand
+    window.testCommand=async (cmd,args)=>{
+      if(cmd!=='screenplay_history')return send(cmd,args)
+      window.testCommand=send
+      const pending=send(cmd,args)
+      await new Promise(resolve=>{window.releaseHistory=resolve})
+      return pending
+    }
+  })
   await button('剧本历史').click()
-  await page.getByRole('dialog',{name:'剧本历史'}).waitFor()
-  assert.equal(await page.locator('.variant-history button').count(),2)
+  await history.getByText('正在读取剧本历史…',{exact:true}).waitFor()
+  assert.equal(await versions.count(),0)
+  await page.evaluate(()=>window.releaseHistory())
+  await versions.nth(1).waitFor()
+  assert.equal(await versions.count(),2)
   await button('返回剧本').click()
+  // A failed refresh may not restore a stale item from the last successful read.
+  await page.evaluate(()=>{
+    const send=window.testCommand
+    window.testCommand=(cmd,args)=>{
+      if(cmd!=='screenplay_history')return send(cmd,args)
+      window.testCommand=send
+      return {error:'PROJECT_BUSY'}
+    }
+  })
+  await button('剧本历史').click()
+  await history.getByRole('alert').waitFor()
+  assert.equal(await versions.count(),0)
+  assert.equal(await button('追加恢复此剧本').count(),0)
+  await history.getByRole('button',{name:'关闭对话框'}).click()
   await button('关闭剧本').click()
   assert.equal(await prose.inputValue(),original)
   await open()
@@ -45,8 +76,8 @@ await runStudio(async ({page,open,commands})=>{
   await documents('打开剧本 · 剧本')
   assert.equal(await script.inputValue(),draft)
   await button('剧本历史').click()
-  await page.getByRole('dialog',{name:'剧本历史'}).waitFor()
-  assert.equal(await page.locator('.variant-history button').count(),4)
+  await versions.nth(3).waitFor()
+  assert.equal(await versions.count(),4)
   await button('第 3 次记录 · 恢复前').click()
   assert.equal(await page.locator('.creative-recovery-preview').innerText(),scene)
   await button('第 4 次记录 · 恢复后').click()
