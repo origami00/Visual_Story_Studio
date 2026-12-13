@@ -130,10 +130,12 @@ pub(crate) fn verify(
         .map_err(migration_error)
 }
 
-pub(crate) fn migrate(
+pub(crate) fn migrate_confirmed(
     profile: &Path,
     directory: &FolderGuard,
     project_id: &str,
+    from: i64,
+    sha256: &str,
 ) -> Result<vss_migration_runner::MigrationReport, String> {
     let pinned = Pinned::open(profile, directory, project_id, true)?;
     let ctx = context(
@@ -141,7 +143,8 @@ pub(crate) fn migrate(
         &pinned.data.path().join("project.sqlite3"),
         &pinned.binding.id,
     )?;
-    desktop_development::migrate(&ctx, || pinned.revalidate()).map_err(migration_error)
+    desktop_development::migrate_confirmed(&ctx, from, sha256, || pinned.revalidate())
+        .map_err(migration_error)
 }
 
 /// Project::create only: caller owns the newly-created marker, empty data
@@ -211,7 +214,7 @@ mod tests {
         let project = Project::create(&profile, FolderGuard::open(&root).unwrap(), "测试").unwrap();
         let id = project.id().to_owned();
         let selected = FolderGuard::open(&root).unwrap();
-        assert!(migrate(&profile, &selected, &id).is_err());
+        assert!(migrate_confirmed(&profile, &selected, &id, 4, "").is_err());
         let source_version: i64 = Connection::open_with_flags(
             root.join("data/project.sqlite3"),
             OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -222,7 +225,11 @@ mod tests {
         drop(project);
         let registration = profile.join(format!("{id}.dev-project.json"));
         let before = fs::read(&registration).unwrap();
-        let report = migrate(&profile, &selected, &id).unwrap();
+        let digest = format!(
+            "{:x}",
+            Sha256::digest(fs::read(root.join("data/project.sqlite3")).unwrap())
+        );
+        let report = migrate_confirmed(&profile, &selected, &id, source_version, &digest).unwrap();
         assert_eq!(
             (report.from_version, report.to_version),
             (source_version, desktop_development::MAXIMUM_SCHEMA)
@@ -242,7 +249,16 @@ mod tests {
             .unwrap();
         let copied = temp.path().join("unregistered");
         fs::create_dir(&copied).unwrap();
-        assert!(migrate(&profile, &FolderGuard::open(&copied).unwrap(), &id).is_err());
+        assert!(
+            migrate_confirmed(
+                &profile,
+                &FolderGuard::open(&copied).unwrap(),
+                &id,
+                source_version,
+                &digest
+            )
+            .is_err()
+        );
     }
 
     #[test]

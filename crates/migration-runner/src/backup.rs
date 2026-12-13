@@ -50,7 +50,7 @@ pub(crate) fn create(
     .code(ErrorCode::MigrationBackupFailed)
 }
 
-#[cfg(all(windows, feature = "desktop-development-006"))]
+#[cfg(all(any(windows, test), feature = "desktop-development-006"))]
 pub(crate) fn create_desktop(
     root: &Path,
     source: &Connection,
@@ -423,7 +423,7 @@ impl RestoreService {
         Ok(target)
     }
 
-    #[cfg(all(windows, feature = "desktop-development-006"))]
+    #[cfg(all(any(windows, test), feature = "desktop-development-006"))]
     pub(crate) fn restore_desktop(
         &self,
         ctx: &MigrationContext,

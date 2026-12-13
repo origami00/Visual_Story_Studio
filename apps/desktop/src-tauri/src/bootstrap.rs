@@ -25,7 +25,17 @@ const SCHEMA: i64 = 4;
 const LOCK: &str = ".vss-migration.lock";
 
 fn migration_error(error: MigrationError) -> String {
-    format!("项目数据库检查或迁移失败（{}）。", error.code.as_str())
+    let mut message = format!("项目数据库检查或迁移失败（{}）。", error.code.as_str());
+    if let Some(version) = error.last_confirmed_version {
+        message.push_str(&format!("最后确认的数据库版本为 {version:03}。"));
+    }
+    if let Some(backup) = error.backup {
+        message.push_str(&format!(
+            "请保留项目及迁移前备份 {}。",
+            backup.backup_path.display(),
+        ));
+    }
+    message
 }
 
 pub(crate) fn context(

@@ -173,15 +173,16 @@ impl Store {
         let profile = self.profile.path();
         let bound = Binding::read(profile, &pending.id)?;
         pending.directory.verify()?;
-        if bound.actor != pending.actor
-            || bound.title != info.title
-            || bound.path != info.path
-            || development::verify(profile, &pending.directory, &pending.id)? != info.from
-            || file_fingerprint(&info.path.join("data/project.sqlite3"))?.0 != pending.hash
-        {
+        if bound.actor != pending.actor || bound.title != info.title || bound.path != info.path {
             return Err(RECHECK.into());
         }
-        let report = development::migrate(profile, &pending.directory, &pending.id)?;
+        let report = development::migrate_confirmed(
+            profile,
+            &pending.directory,
+            &pending.id,
+            info.from,
+            &pending.hash,
+        )?;
         if report.from_version != info.from
             || report.to_version != info.to
             || report.integrity.version != info.to
