@@ -243,7 +243,11 @@ fn capture(
     now: i64,
 ) -> Result<(), String> {
     let parent:Option<(String,i64)>=tx.query_row("SELECT id,revision_number FROM revisions WHERE subject_type='content_variant' AND subject_id=?1 ORDER BY revision_number DESC LIMIT 1",[&variant.id],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(sql_error)?;
-    let number = parent.as_ref().map_or(1, |p| p.1 + 1);
+    let number = parent
+        .as_ref()
+        .map_or(Some(1), |p| p.1.checked_add(1))
+        .filter(|n| (1..=MAX).contains(n))
+        .ok_or("HISTORY_INVALID")?;
     if number >= MAX {
         return Err(INVALID.into());
     }

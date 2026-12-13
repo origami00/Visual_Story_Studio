@@ -382,3 +382,25 @@ fn corrupt_history_and_persisted_reopen_preserve_current_body() {
     );
     assert_eq!(get(&f.db, &f.project, &f.work, &a.id).unwrap().text, a.text);
 }
+
+#[test]
+fn receipt_cannot_acknowledge_an_operation_retargeted_to_a_sibling_variant() {
+    let mut f = fixture();
+    let request = blank(&f);
+    let a = create(&mut f.db, &f.project, &f.actor, &request).unwrap();
+    let request = blank(&f);
+    let b = create(&mut f.db, &f.project, &f.actor, &request).unwrap();
+    let request = edit(&a, "合成稿");
+    save(&mut f.db, &f.project, &f.actor, &request).unwrap();
+    f.db.execute(
+        "UPDATE edit_operations SET target_id=?1 WHERE command_id=?2",
+        params![b.id, request.command_id],
+    )
+    .unwrap();
+    assert!(check(&mut f.db, &f.project, &f.actor, &request).is_err());
+    assert!(save(&mut f.db, &f.project, &f.actor, &request).is_err());
+    assert_eq!(
+        get(&f.db, &f.project, &f.work, &a.id).unwrap().text,
+        "合成稿"
+    );
+}
