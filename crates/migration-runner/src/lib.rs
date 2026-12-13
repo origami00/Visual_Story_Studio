@@ -25,7 +25,10 @@ pub const DESKTOP_MAXIMUM_SCHEMA: i64 =
     lineage::WORK_METADATA_SCHEMA + lineage::STORY_MIGRATIONS.len() as i64;
 
 // This opt-in route does not change stable product or managed-host admission.
-#[cfg(all(any(windows, test), feature = "desktop-development-d09"))]
+#[cfg(all(
+    any(windows, test, feature = "desktop-service-tests"),
+    feature = "desktop-development-d09"
+))]
 pub mod desktop_development;
 
 #[cfg(windows)]
@@ -381,16 +384,28 @@ impl MigrationRunner {
             return Ok(report);
         }
 
-        #[cfg(all(any(windows, test), feature = "desktop-development-006"))]
+        #[cfg(all(
+            any(windows, test, feature = "desktop-service-tests"),
+            feature = "desktop-development-006"
+        ))]
         let candidate = (lineage::WORK_METADATA_SCHEMA..=DESKTOP_MAXIMUM_SCHEMA).contains(&limit);
-        #[cfg(not(all(any(windows, test), feature = "desktop-development-006")))]
+        #[cfg(not(all(
+            any(windows, test, feature = "desktop-service-tests"),
+            feature = "desktop-development-006"
+        )))]
         let candidate = false;
         report.backup = Some(if candidate {
-            #[cfg(all(any(windows, test), feature = "desktop-development-006"))]
+            #[cfg(all(
+                any(windows, test, feature = "desktop-service-tests"),
+                feature = "desktop-development-006"
+            ))]
             {
                 backup::create_desktop(root, &db, ctx, state.version)?
             }
-            #[cfg(not(all(any(windows, test), feature = "desktop-development-006")))]
+            #[cfg(not(all(
+                any(windows, test, feature = "desktop-service-tests"),
+                feature = "desktop-development-006"
+            )))]
             {
                 unreachable!("desktop candidate is not enabled")
             }

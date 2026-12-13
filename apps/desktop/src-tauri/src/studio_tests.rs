@@ -1,0 +1,135 @@
+//! Test-only stdin/stdout adapter for the Chromium flow in tests/studio-sqlite.mjs.
+//! There is no network listener and no path, credentials or SQL in its protocol.
+//! The Windows binding, file picker and webview are deliberately outside this test.
+use crate::{bootstrap, checkpoints, events, history, ids, manuscripts, save, structure_undo};
+use rusqlite::{Connection, OpenFlags};
+use serde_json::{Value, json};
+use std::{
+    io::{self, BufRead, Write},
+    path::Path,
+};
+use vss_migration_runner::desktop_development;
+
+pub(crate) fn migrate_and_connect(root: &Path, path: &Path, project: &str) -> Connection {
+    let ctx = bootstrap::context(root, path, project).unwrap();
+    let applied = desktop_development::migrate(&ctx, || Ok(())).unwrap();
+    assert_eq!(applied.from_version, 4);
+    assert_eq!(applied.to_version, desktop_development::MAXIMUM_SCHEMA);
+    assert!(applied.backup.is_some());
+    connect(path)
+}
+
+fn connect(path: &Path) -> Connection {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
+    db.execute_batch(
+        "PRAGMA foreign_keys=ON;PRAGMA recursive_triggers=ON;PRAGMA trusted_schema=OFF;",
+    )
+    .unwrap();
+    db
+}
+
+fn invoke(
+    db: &mut Connection,
+    project: &str,
+    actor: &str,
+    cmd: &str,
+    args: &Value,
+) -> Result<Value, String> {
+    let summary = json!({"id":project,"title":"合成事件项目","path":"Synthetic"});
+    let request = &args["request"];
+    let scope = match cmd {
+        "list_projects" => return Ok(json!([summary])),
+        "open_recent" => &args["id"],
+        "stage_checkpoint" | "save_document" | "mutate_event_graph" => &request["projectId"],
+        _ => &args["projectId"],
+    };
+    if scope != project {
+        return Err("TARGET_NOT_FOUND".into());
+    }
+    let document = args["documentId"].as_str().unwrap_or_default();
+    match cmd {
+        "open_recent" | "refresh_project" => {
+            let works = manuscripts::list(db, project)?;
+            let mut drafts = vec![];
+            for w in &works {
+                drafts.extend(checkpoints::pending(db, project, actor, w)?)
+            }
+            let mut project = summary;
+            project["works"] = json!(works);
+            project["drafts"] = json!(drafts);
+            Ok(project)
+        }
+        "undo_candidate" => {
+            let work = manuscripts::get(db, project, document)?;
+            Ok(json!(structure_undo::candidate(db, project, &work)?))
+        }
+        "history_list" => Ok(json!(history::list(
+            db,
+            project,
+            document,
+            args["chapterId"].as_str().ok_or("COMMAND_INVALID")?
+        )?)),
+        "stage_checkpoint" | "save_document" => {
+            let edit = save::Edit {
+                document: request["documentId"].as_str().ok_or("COMMAND_INVALID")?,
+                chapter: request["chapterId"].as_str(),
+                expected: request["expectedRevision"]
+                    .as_i64()
+                    .ok_or("COMMAND_INVALID")?,
+                text: request["text"].as_str().ok_or("COMMAND_INVALID")?,
+                command: request["commandId"].as_str().ok_or("COMMAND_INVALID")?,
+            };
+            if cmd == "save_document" {
+                Ok(json!(save::save(db, project, actor, edit)?))
+            } else {
+                checkpoints::stage(db, project, actor, edit)?;
+                Ok(Value::Null)
+            }
+        }
+        "read_event_graph" => Ok(json!(events::read(db, project)?)),
+        "mutate_event_graph" => {
+            let action = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
+            Ok(json!(events::mutate(db, project, actor, &action)?))
+        }
+        _ => Err("UNSUPPORTED_TEST_COMMAND".into()),
+    }
+}
+
+#[test]
+#[ignore = "interactive synthetic transport driven by node tests/studio-sqlite.mjs"]
+fn chromium_transport() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("synthetic.sqlite");
+    let project = ids::new_id().unwrap();
+    let actor = ids::new_id().unwrap();
+    bootstrap::initialize(root.path(), &path, &project, "合成事件项目").unwrap();
+    let mut db = migrate_and_connect(root.path(), &path, &project);
+    let verify = || {
+        let ctx = bootstrap::context(root.path(), &path, &project).unwrap();
+        let result = desktop_development::verify(&ctx, || Ok(())).unwrap();
+        assert_eq!(result.version, desktop_development::MAXIMUM_SCHEMA);
+    };
+    save::create_work(&mut db, &project, &actor, "远山", &ids::new_id().unwrap()).unwrap();
+    let reply = |data: Value| {
+        println!("VSS_TEST {data}");
+        io::stdout().flush().unwrap();
+    };
+    reply(json!({"ready":true,"schema":desktop_development::MAXIMUM_SCHEMA}));
+    for input in io::stdin().lock().lines() {
+        let msg: Value = serde_json::from_str(&input.unwrap()).unwrap();
+        let cmd = msg["command"].as_str().unwrap();
+        if cmd == "open_recent" {
+            drop(db);
+            verify();
+            db = connect(&path);
+        }
+        let mut result = match invoke(&mut db, &project, &actor, cmd, &msg["args"]) {
+            Ok(value) => json!({"value":value}),
+            Err(code) => json!({"error":code}),
+        };
+        result["id"] = msg["id"].clone();
+        reply(result);
+    }
+    drop(db);
+    verify();
+}

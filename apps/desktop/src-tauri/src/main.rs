@@ -32,6 +32,8 @@ mod project_tests;
 mod save;
 mod snapshots;
 mod structure_undo;
+#[cfg(test)]
+mod studio_tests;
 
 use folder::FolderGuard;
 use std::{fs, io, path::Path};

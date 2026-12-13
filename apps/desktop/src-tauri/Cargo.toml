@@ -24,4 +24,5 @@ windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_C
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Security_Authorization", "Win32_System_Threading"] }
 
 [dev-dependencies]
+vss-migration-runner = { package = "vss-desktop-runner", path = "runner", features = ["desktop-service-tests"] }
 tempfile = "=3.27.0"

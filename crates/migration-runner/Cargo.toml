@@ -10,6 +10,8 @@ staging-host = []
 production-host = []
 d09-preview = []
 desktop-development-d09 = []
+# For the desktop test target only. No bindings or native host on Unix.
+desktop-service-tests = []
 desktop-development-006 = ["desktop-development-d09"]
 desktop-development-story = ["desktop-development-006"]
 command-preview = ["dep:serde_jcs", "serde_json/raw_value"]

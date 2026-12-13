@@ -24,32 +24,7 @@ impl Fixture {
         let project = id();
         let actor = id();
         bootstrap::initialize(root.path(), &path, &project, "合成事件").unwrap();
-        let mut db = Connection::open(path).unwrap();
-        db.execute_batch(
-            "PRAGMA foreign_keys=ON;PRAGMA recursive_triggers=ON;PRAGMA trusted_schema=OFF;",
-        )
-        .unwrap();
-        for sql in [
-            include_str!(
-                "../../../../../crates/migration-runner/database/migrations/005_d09_assets.sql"
-            ),
-            include_str!(
-                "../../../../../crates/migration-runner/database/migrations/006_work_metadata.sql"
-            ),
-            include_str!(
-                "../../../../../crates/migration-runner/database/migrations/007_story_events.sql"
-            ),
-            include_str!(
-                "../../../../../crates/migration-runner/database/migrations/008_cast_lore.sql"
-            ),
-            include_str!(
-                "../../../../../crates/migration-runner/database/migrations/009_story_node_relations.sql"
-            ),
-        ] {
-            let tx = db.transaction().unwrap();
-            tx.execute_batch(sql).unwrap();
-            tx.commit().unwrap();
-        }
+        let mut db = crate::studio_tests::migrate_and_connect(root.path(), &path, &project);
         let work = save::create_work(&mut db, &project, &actor, "第一部", &id()).unwrap();
         Self {
             db,
