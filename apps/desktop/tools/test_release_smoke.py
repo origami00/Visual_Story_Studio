@@ -6,17 +6,18 @@ import subprocess
 import unittest
 
 TOOLS = Path(__file__).resolve().parent
-SCRIPT = TOOLS / "release-smoke.ps1"
+SCRIPTS = [TOOLS / "release-smoke.ps1", TOOLS / "release-smoke-0.1.0.ps1"]
 
 
 class PublicHelperGuards(unittest.TestCase):
     def test_ascii_survives_windows_powershell_51_without_a_bom(self):
-        text = SCRIPT.read_bytes().decode("ascii")
-        self.assertTrue(text.startswith("#Requires -Version 5.1"))
-        self.assertNotIn("\ufeff", text)
+        for script in SCRIPTS:
+            text = script.read_bytes().decode("ascii")
+            self.assertTrue(text.startswith("#Requires -Version 5.1"))
+            self.assertNotIn("\ufeff", text)
 
     def test_no_source_host_paths_links_or_external_toolchain(self):
-        text = SCRIPT.read_text(encoding="ascii")
+        text = "\n".join(script.read_text(encoding="ascii") for script in SCRIPTS)
         for forbidden in [r"https?://", r"git@", r"/home/", r"/Users/", r"[A-Za-z]:[\\/]Users[\\/]",
                           r"Invoke-WebRequest", r"Invoke-RestMethod", r"Invoke-Expression", r"Start-BitsTransfer",
                           r"\b(?:node|npm|pnpm|cargo|rustup|git)(?:\.exe|\.cmd)?\s+(?:run|install|build|test|fetch|clone)"]:

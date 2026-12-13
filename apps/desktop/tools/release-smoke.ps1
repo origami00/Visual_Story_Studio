@@ -8,6 +8,7 @@ No source checkout, Node, installation, download, or administrator access is use
 Only the supplied, hash-verified package is launched. UI Automation must find and
 operate the real business form; a visible window alone never counts as success.
 The new-project form is cancelled without selecting a directory or creating data.
+The project center must also open with an empty list and close back to the home.
 A result is retained under %TEMP%/vss-release-smoke-<random UUID>/result.json.
 GNU packages contain five exact files; -Msvc requires four and forbids the DLL.
 .PARAMETER ZipPath
@@ -16,13 +17,15 @@ Required path to the published ZIP. Paths containing spaces are supported.
 Required independently obtained, 64-digit SHA-256 of the complete ZIP.
 .PARAMETER Msvc
 Select the four-file MSVC package, with a statically linked WebView2 loader.
+.PARAMETER WindowTitle
+Optional exact native window title required by a version-specific entry point.
 .EXAMPLE
 powershell.exe -NoProfile -STA -File .\release-smoke.ps1 -ZipPath '.\release.zip' -Sha256 '<64 hex digits>'
 .EXAMPLE
 powershell.exe -NoProfile -STA -File .\release-smoke.ps1 -ZipPath '.\release.zip' -Sha256 '<64 hex digits>' -Msvc
 #>
 [CmdletBinding()]
-param([string]$ZipPath, [string]$Sha256, [switch]$Msvc)
+param([string]$ZipPath, [string]$Sha256, [switch]$Msvc, [string]$WindowTitle = '')
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -153,6 +156,7 @@ $script:SmokeUiWorker = {
             $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
             $state = $root.Current
             if ($state.ProcessId -ne $app.Id -or $state.IsOffscreen -or $state.BoundingRectangle.Width -lt 100 -or $state.BoundingRectangle.Height -lt 100) { throw 'WINDOW_NOT_VISIBLE' }
+            if ($env:SMOKE_WINDOW_TITLE -and $state.Name -cne $env:SMOKE_WINDOW_TITLE) { throw 'WINDOW_TITLE_MISMATCH' }
             return $root
         }
         function Label([int[]]$Values) { return -join @($Values | ForEach-Object { [char]$_ }) }
@@ -164,6 +168,11 @@ $script:SmokeUiWorker = {
         $folder = Label @(0x9009,0x62e9,0x7a7a,0x6587,0x4ef6,0x5939)
         $cancel = Label @(0x53d6,0x6d88)
         $create = Label @(0x521b,0x5efa,0x9879,0x76ee)
+        $centerSearch = Label @(0x641c,0x7d22,0x672c,0x673a,0x9879,0x76ee)
+        $centerRefresh = Label @(0x5237,0x65b0,0x767b,0x8bb0,0x6e05,0x5355)
+        $centerClose = Label @(0x5173,0x95ed,0x9879,0x76ee,0x4e2d,0x5fc3)
+        $centerEmpty = Label @(0x6ca1,0x6709,0x53ef,0x663e,0x793a,0x7684,0x672c,0x673a,0x9879,0x76ee,0x3002)
+        $centerCount = Label @(0x30,0x4e2a,0x9879,0x76ee)
         $timer = [Diagnostics.Stopwatch]::StartNew()
         function Find-Control([string]$Expected, $Type, [string]$Shortcut = '', [bool]$Enabled = $true) {
             $root = Assert-OwnWindow
@@ -194,7 +203,23 @@ $script:SmokeUiWorker = {
         [void](Wait-Control $center $button)
         [void](Wait-Control $empty ([Windows.Automation.ControlType]::Text))
         $checks.visibleMainWindow = $true; $checks.enabledBusinessEntries = $true; $checks.emptyExerciseCatalog = $true
+        if ($env:SMOKE_WINDOW_TITLE) { $checks.expectedWindowTitle = $true }
+        $stage = 'UIA_PROJECT_CENTER'
+        (Wait-Control $center $button).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        [void](Wait-Control $center ([Windows.Automation.ControlType]::Text))
+        $searchField = Wait-Control $centerSearch ([Windows.Automation.ControlType]::Edit)
+        $searchValue = $searchField.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        if (![string]::IsNullOrEmpty($searchValue.Current.Value)) { throw 'EXERCISE_CENTER_NOT_EMPTY' }
+        [void](Wait-Control $centerRefresh $button)
+        [void](Wait-Control $centerEmpty ([Windows.Automation.ControlType]::Text))
+        [void](Wait-Control $centerCount ([Windows.Automation.ControlType]::Text))
+        $checks.projectCenterOpened = $true; $checks.emptyProjectCenter = $true
+        (Wait-Control $centerClose $button).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        [void](Wait-Control $new $button 'CtrlN')
+        [void](Wait-Control $empty ([Windows.Automation.ControlType]::Text))
+        $checks.projectCenterReturnedToHome = $true
         $stage = 'UIA_NEW_PROJECT'
+        $first = Wait-Control $new $button 'CtrlN'
         $first.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         $field = Wait-Control $name ([Windows.Automation.ControlType]::Edit)
         $value = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
@@ -217,7 +242,7 @@ $script:SmokeUiWorker = {
     }
 }
 
-function Invoke-ReleaseSmoke([string]$InputZip, [string]$ExpectedSha, [bool]$StaticLoader) {
+function Invoke-ReleaseSmoke([string]$InputZip, [string]$ExpectedSha, [bool]$StaticLoader, [string]$ExpectedWindowTitle = '') {
     $id = [guid]::NewGuid(); $root = $null; $package = $null; $app = $null; $worker = $null
     $stdout = $null; $stderr = $null; $uiOutput = $null; $uiError = $null; $appStarted = $false; $workerStarted = $false
     $result = [ordered]@{ format = 'release-smoke.v1'; complete = $false; stage = 'ARGUMENTS'; mode = $(if ($StaticLoader) {'msvc'} else {'gnu'}); exercise = $id.ToString('D'); checks = [ordered]@{} }
@@ -256,6 +281,7 @@ function Invoke-ReleaseSmoke([string]$InputZip, [string]$ExpectedSha, [bool]$Sta
         $ui.UseShellExecute = $false; $ui.CreateNoWindow = $true; $ui.RedirectStandardOutput = $true; $ui.RedirectStandardError = $true
         $ui.EnvironmentVariables['SMOKE_APP_PID'] = $app.Id.ToString(); $ui.EnvironmentVariables['SMOKE_APP_TICKS'] = $ticks
         $ui.EnvironmentVariables['SMOKE_APP_EXE'] = $package.ExePath
+        $ui.EnvironmentVariables['SMOKE_WINDOW_TITLE'] = $ExpectedWindowTitle
         $worker = [Diagnostics.Process]::new(); $worker.StartInfo = $ui
         $workerStarted = $worker.Start(); Assert-Smoke $workerStarted 'UIA_WORKER_START_FAILED'
         $uiOutput = $worker.StandardOutput.ReadToEndAsync(); $uiError = $worker.StandardError.ReadToEndAsync()
@@ -312,7 +338,7 @@ function Invoke-ReleaseSmoke([string]$InputZip, [string]$ExpectedSha, [bool]$Sta
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    $output = @(Invoke-ReleaseSmoke $ZipPath $Sha256 ([bool]$Msvc))
+    $output = @(Invoke-ReleaseSmoke $ZipPath $Sha256 ([bool]$Msvc) $WindowTitle)
     # Preserve JSON stdout while using the final pipeline item as the exit code.
     if ($output.Count -gt 1) { $output[0..($output.Count-2)] | Write-Output }
     exit [int]$output[-1]

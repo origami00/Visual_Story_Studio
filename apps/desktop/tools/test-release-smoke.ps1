@@ -105,17 +105,49 @@ try {
     }
     Test {
         $old = $env:WEBVIEW2_USER_DATA_FOLDER
+        $oldCatalog = $env:VSS_CATALOG_EXERCISE
         try {
             $env:WEBVIEW2_USER_DATA_FOLDER = 'synthetic inherited profile'
             $id = [guid]::NewGuid()
+            $env:VSS_CATALOG_EXERCISE = $id.ToString('D')
             $exe = Join-Path $testRoot 'application with spaces.exe'
             $info = New-SmokeStartInfo $exe $testRoot $id
             Check ($info.FileName -ceq $exe -and $info.WorkingDirectory -ceq $testRoot)
             Check ($info.Arguments -ceq ('--exercise=' + $id.ToString('D')) -and !$info.UseShellExecute)
             Check (!$info.EnvironmentVariables.ContainsKey('WEBVIEW2_USER_DATA_FOLDER'))
+            Check (!$info.EnvironmentVariables.ContainsKey('VSS_CATALOG_EXERCISE'))
             Check ($info.EnvironmentVariables['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] -ceq '--force-renderer-accessibility')
             Check ($env:WEBVIEW2_USER_DATA_FOLDER -ceq 'synthetic inherited profile')
-        } finally { $env:WEBVIEW2_USER_DATA_FOLDER = $old }
+        } finally { $env:WEBVIEW2_USER_DATA_FOLDER = $old; $env:VSS_CATALOG_EXERCISE = $oldCatalog }
+    }
+    Test {
+        $entry = Join-Path $PSScriptRoot 'release-smoke-0.1.0.ps1'
+        [void][Management.Automation.Language.Parser]::ParseFile($entry, [ref]$tokens, [ref]$parseErrors)
+        Check ($parseErrors.Count -eq 0)
+        . $entry
+        $release = Get-SmokeRelease010
+        Check ($release.FileName -ceq 'Visual-Story-Studio-0.1.0-Windows-x64.zip')
+        Check ($release.Sha256 -ceq '876e22ed91ba385930bf30e0d6bc0421adc7aa904f25c257581b49501fcef8eb' -and $release.Msvc)
+        Check ($release.WindowTitle -ceq ('Visual Story Studio ' + [char]0xb7 + ' ' + (-join @(@(0x5199,0x4f5c,0x5de5,0x4f5c,0x53f0) | ForEach-Object { [char]$_ }))))
+        # Even a structurally valid synthetic ZIP cannot acquire the release pin.
+        [void](Reject (Zip $names) 'ARCHIVE_SHA256_MISMATCH' $true $release.Sha256)
+    }
+    Test {
+        . (Join-Path $PSScriptRoot 'release-smoke-0.1.0.ps1')
+        $original = (Get-Item Function:Invoke-ReleaseSmoke).ScriptBlock
+        try {
+            # Capture dispatch only. This replacement never starts a process.
+            function Invoke-ReleaseSmoke([string]$InputZip, [string]$ExpectedSha, [bool]$StaticLoader, [string]$ExpectedWindowTitle) {
+                $script:dispatch = @($InputZip, $ExpectedSha, $StaticLoader, $ExpectedWindowTitle)
+                return 0
+            }
+            $local = Join-Path $testRoot 'renamed release with spaces.zip'
+            Check ((Invoke-SmokeRelease010 $local) -eq 0)
+            Check ($script:dispatch[0] -ceq $local -and $script:dispatch[1] -ceq (Get-SmokeRelease010).Sha256)
+            Check ($script:dispatch[2] -eq $true -and $script:dispatch[3] -ceq (Get-SmokeRelease010).WindowTitle)
+            Check ((Invoke-SmokeRelease010) -eq 0)
+            Check ($script:dispatch[0] -ceq (Join-Path $PSScriptRoot (Get-SmokeRelease010).FileName))
+        } finally { Set-Item Function:Invoke-ReleaseSmoke $original }
     }
     Write-Output ('Passed ' + $script:passed + ' synthetic package/argument checks; no EXE or UI was launched.')
 } finally {
