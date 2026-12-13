@@ -13,6 +13,7 @@ interface Props {
   selected?: string
   colors?: Readonly<Record<string, {stroke: string; fill: string; dashed?: boolean}>>
   pending?: {geometryKind:Geometry; vertices: readonly Vertex[]}
+  focusAt?: {point:Vertex; label:string}
   anchors?: readonly Vertex[]
   onPoint?: (point: Vertex) => void
   compact?: boolean
@@ -20,7 +21,7 @@ interface Props {
 type View = { zoom:number; x:number; y:number }
 const reset = { zoom:1, x:0, y:0 }
 
-export function MapCanvas({ label, image, unavailable, retryImage, markers, selected, colors, pending, anchors=[], onPoint, compact }: Props) {
+export function MapCanvas({ label, image, unavailable, retryImage, markers, selected, colors, pending, focusAt, anchors=[], onPoint, compact }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const drag = useRef<{id:number; x:number; y:number; view:View} | undefined>(undefined)
@@ -44,6 +45,14 @@ export function MapCanvas({ label, image, unavailable, retryImage, markers, sele
     return () => observer.disconnect()
   }, [])
   useEffect(() => { setView(reset); setDecodeError(false) }, [image?.versionId])
+  useLayoutEffect(()=>{
+    if(!focusAt||!image||!pixelSize)return
+    const [x,y]=focusAt.point
+    setView(view=>{
+      const zoom=Math.max(2,view.zoom)
+      return {zoom,x:(.5-x)*image.width*pixelSize*zoom,y:(.5-y)*image.height*pixelSize*zoom}
+    })
+  },[focusAt,image,pixelSize])
   useEffect(() => {
     const scene = canvas.current
     if (!scene || !image || decodeError) return
@@ -98,7 +107,8 @@ export function MapCanvas({ label, image, unavailable, retryImage, markers, sele
     for (const marker of markers) if (!marker.archived) draw(marker.vertices,marker.geometryKind,marker.id===selected,marker.name,colors?.[marker.id])
     if (pending) draw(pending.vertices,pending.geometryKind,true)
     anchors.forEach((point,i)=>draw([point],'point',true,String(i+1)))
-  },[image,decodeError,size,left,top,width,height,markers,selected,colors,pending,anchors])
+    if(focusAt)draw([focusAt.point],'point',true,focusAt.label)
+  },[image,decodeError,size,left,top,width,height,markers,selected,colors,pending,anchors,focusAt])
 
   function zoom(factor:number, x=size.width/2, y=size.height/2) {
     setView(old=>{
