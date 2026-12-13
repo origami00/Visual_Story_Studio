@@ -19,8 +19,10 @@
 
 ## 验证与范围
 
-所有数据合成。`cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 首轮 44 passed/1 ignored；新增 8 组真实 SQLite 验证事务失败回滚、重复呈现、保存重开、D10 实际目标与损坏重放、跨项目/作品、活动使用依赖、不可改派、节点归档保留、019 DDL 原子回滚和旧骨架历史。
+所有数据合成。`cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 末轮 44 passed/2 ignored（两个交互 transport 随后均由 Chromium 显式驱动）；新增 8 组真实 SQLite 验证事务失败回滚、重复呈现、保存重开、D10 实际目标与损坏重放、跨项目/作品、活动使用依赖、不可改派、节点归档保留、019 DDL 原子回滚和旧骨架历史。
 
 从 apps/desktop 执行 `node tests/presentations-flow.mjs`：独立测试进程通过固定命令白名单驱动实际 Rust 服务和临时 SQLite，Chromium 使用真实 React invoke 适配器。覆盖双呈现、激励档案、取消继续编辑、人物关联、场卡保存重开、响应丢失回执重试、并发版本对照与保留输入。不会接收路径或 SQL。普通 studio harness 另保留已注册开发谱系校验。
 
 Windows Tauri 进程/窗口事件、NTFS 句柄、签名安装包仍需 Windows 验证。本轮 Linux Chromium + Rust/SQLite 证据不代表这些门禁。没有升级或新增主依赖。
+
+最终前端验证：`pnpm typecheck`、`pnpm test`（32 文件 / 243 tests）、`pnpm build` 均通过；`node tests/events-flow.mjs`、`node tests/story-workspace-flow.mjs`（完整 Studio 两组）、`node tests/studio-sqlite.mjs`（注册 schema12，20 请求）通过。专属呈现 Chromium 为 27 原生请求，含窄屏无横向溢出。
