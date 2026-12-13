@@ -6,17 +6,27 @@ fn jobs_are_unique_exclusive_and_cancel_independently_of_desktop_lock() {
     let project = ids::new_id().unwrap();
     let id = ids::new_id().unwrap();
     let job = state.begin(&project, id.clone(), true).unwrap();
-    assert!(state.begin(&project, ids::new_id().unwrap(), false).is_err());
+    assert!(
+        state
+            .begin(&project, ids::new_id().unwrap(), false)
+            .is_err()
+    );
     state.cancel_automatic(&project);
     assert!(job.flag.load(Ordering::Acquire));
     drop(job);
     assert!(state.begin(&project, id, false).is_err());
     assert!(state.begin(&project, ids::new_id().unwrap(), true).is_err());
     // Disabling scheduled work does not disable explicitly requested manual work.
-    let manual = state.begin(&project, ids::new_id().unwrap(), false).unwrap();
+    let manual = state
+        .begin(&project, ids::new_id().unwrap(), false)
+        .unwrap();
     state.shutdown();
     assert!(manual.flag.load(Ordering::Acquire));
-    assert!(state.begin(&ids::new_id().unwrap(), ids::new_id().unwrap(), false).is_err());
+    assert!(
+        state
+            .begin(&ids::new_id().unwrap(), ids::new_id().unwrap(), false)
+            .is_err()
+    );
 }
 
 #[cfg(windows)]
@@ -33,7 +43,8 @@ mod windows {
         let database = root.join("synthetic.db");
         fs::write(&database, b"synthetic registration only").unwrap();
         let project = ids::new_id().unwrap();
-        crate::binding::Binding::register(&profile, &root, &database, &project, "合成备份测试").unwrap();
+        crate::binding::Binding::register(&profile, &root, &database, &project, "合成备份测试")
+            .unwrap();
         let profile = FolderGuard::open(&profile).unwrap();
         (dir, profile, project)
     }
@@ -79,11 +90,30 @@ mod windows {
         let folder = Arc::new(FolderGuard::open(dir.path()).unwrap());
         let state = BackupState::default();
         let token = ids::new_id().unwrap();
-        state.inner.lock().unwrap().tokens.insert(token.clone(), Token { project: project.clone(), purpose: Purpose::Backup, folder, created: Instant::now() });
+        state.inner.lock().unwrap().tokens.insert(
+            token.clone(),
+            Token {
+                project: project.clone(),
+                purpose: Purpose::Backup,
+                folder,
+                created: Instant::now(),
+            },
+        );
         assert!(state.token(&token, &project, Purpose::Backup).is_ok());
         assert!(state.token(&token, &project, Purpose::Restore).is_err());
-        assert!(state.token(&token, &ids::new_id().unwrap(), Purpose::Backup).is_err());
-        state.inner.lock().unwrap().tokens.get_mut(&token).unwrap().created = Instant::now() - Duration::from_secs(1801);
+        assert!(
+            state
+                .token(&token, &ids::new_id().unwrap(), Purpose::Backup)
+                .is_err()
+        );
+        state
+            .inner
+            .lock()
+            .unwrap()
+            .tokens
+            .get_mut(&token)
+            .unwrap()
+            .created = Instant::now() - Duration::from_secs(1801);
         assert!(state.token(&token, &project, Purpose::Backup).is_err());
     }
 
@@ -92,7 +122,9 @@ mod windows {
         let (dir, profile, project) = fixture();
         let mut catalog = storage::load(profile.path(), &project).unwrap();
         storage::save(&profile, &mut catalog).unwrap();
-        let latest = profile.path().join(format!("{project}.dev-backups-00000000000000000001.json"));
+        let latest = profile
+            .path()
+            .join(format!("{project}.dev-backups-00000000000000000001.json"));
         let link = dir.path().join("foreign-link");
         fs::hard_link(&latest, &link).unwrap();
         assert!(storage::load(profile.path(), &project).is_err());
@@ -108,7 +140,19 @@ mod windows {
         assert!(catalog.entry("../other").is_err());
         assert!(catalog.entry(&ids::new_id().unwrap()).is_err());
         let folder = FolderGuard::open(dir.path()).unwrap();
-        let report = Report { id: ids::new_id().unwrap(), project_id: ids::new_id().unwrap(), created_at: 1, schema: 4, files: 0, bytes: 0, path: dir.path().to_owned() };
-        assert!(catalog.put(report, Directory::capture(&folder).unwrap()).is_err());
+        let report = Report {
+            id: ids::new_id().unwrap(),
+            project_id: ids::new_id().unwrap(),
+            created_at: 1,
+            schema: 4,
+            files: 0,
+            bytes: 0,
+            path: dir.path().to_owned(),
+        };
+        assert!(
+            catalog
+                .put(report, Directory::capture(&folder).unwrap())
+                .is_err()
+        );
     }
 }

@@ -4,7 +4,7 @@ import { Icon } from './Icons'
 import { explain, type Project } from './native'
 import './backup-dialog.css'
 
-type Props = { project: Project; onClose: () => void }
+type Props = { project: Project; onClose: () => void; closeNotice?: string }
 const verification = { verified: '校验通过', failed: '校验失败', unchecked: '尚未校验' }
 const date = (seconds: number) => new Date(seconds * 1000).toLocaleString('zh-CN', { hour12: false })
 const size = (bytes: number) => {
@@ -17,7 +17,7 @@ export function BackupDialog(props: Props) {
   return <ProjectBackups key={props.project.id} {...props} />
 }
 
-function ProjectBackups({ project, onClose }: Props) {
+function ProjectBackups({ project, onClose, closeNotice }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const safeChoice = useRef<HTMLButtonElement>(null)
@@ -222,7 +222,7 @@ function ProjectBackups({ project, onClose }: Props) {
       </>}
     </div>
     <div className="backup-status">
-      <p role="status">{busy || notice}</p>{error && <p role="alert" className="form-error">{error}</p>}
+      {closeNotice && <p className="form-hint">{closeNotice}</p>}<p role="status">{busy || notice}</p>{error && <p role="alert" className="form-error">{error}</p>}
       {job && <button disabled={cancelRequested} onClick={() => void cancel(job)}>{cancelRequested ? '等待取消结果' : '取消任务'}</button>}
     </div>
   </dialog>

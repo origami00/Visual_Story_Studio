@@ -1,6 +1,8 @@
 //! The Development writer never opens a managed/production package and never
 //! grants access based on a path supplied by the webview.
+pub(crate) mod backup;
 mod history;
+pub(crate) mod works;
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
@@ -167,7 +169,12 @@ impl Project {
         fs::create_dir(&data_dir).map_err(|_| "无法创建数据目录，请保留现场并换一个空目录。")?;
         let data = FolderGuard::open(&data_dir)?;
         let db_path = data_dir.join("project.sqlite3");
-        bootstrap::initialize(root, &db_path, &id, &title)?;
+        let report = bootstrap::development::initialize(&directory, &id, &title)?;
+        if report.to_version != vss_migration_runner::desktop_development::MAXIMUM_SCHEMA
+            || report.backup.is_none()
+        {
+            return Err("项目初始化未完成。请保留该目录，勿在此重试。".into());
+        }
         let database = pin_database(&db_path)?;
         directory.verify()?;
         let descriptor = Manifest {
@@ -203,7 +210,10 @@ impl Project {
         native.verify(root, &db_path)?;
         verify_regular(&root.join(".vss-migration.lock"))?;
         // Verify registration, identities and schema. Never migrate merely by opening.
-        bootstrap::verify(root, &db_path, &native.id)?;
+        let verified = bootstrap::development::verify(profile, &directory, &native.id)?;
+        if verified != vss_migration_runner::desktop_development::MAXIMUM_SCHEMA {
+            return Err(format!("VSS_UPGRADE_REQUIRED:{}:{verified}", native.id));
+        }
         Self::activate(directory, data, database, marker, native)
     }
 
@@ -258,13 +268,14 @@ impl Project {
             .db
             .query_row(
                 "SELECT (SELECT application_id FROM pragma_application_id) = ?1
-             AND (SELECT user_version FROM pragma_user_version)=4
+             AND (SELECT user_version FROM pragma_user_version)=?4
              AND (SELECT count(*) FROM projects WHERE deleted_at IS NULL)=1
              AND EXISTS(SELECT 1 FROM projects WHERE id=?2 AND name=?3 AND deleted_at IS NULL)",
                 rusqlite::params![
                     vss_migration_runner::Environment::Development.product_application_id(),
                     self.binding.id,
-                    self.binding.title
+                    self.binding.title,
+                    vss_migration_runner::desktop_development::MAXIMUM_SCHEMA
                 ],
                 |row| row.get(0),
             )

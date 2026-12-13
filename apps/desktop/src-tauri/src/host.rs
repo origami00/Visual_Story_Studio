@@ -1,4 +1,6 @@
+pub(crate) mod backup;
 pub(crate) mod history;
+pub(crate) mod management;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -20,6 +22,7 @@ pub struct Store {
     profile: FolderGuard,
     pending: Option<(String, FolderGuard)>,
     active: Option<Project>,
+    upgrade: Option<management::Upgrade>,
 }
 
 #[derive(Clone)]
@@ -40,6 +43,7 @@ impl Desktop {
             profile,
             pending: None,
             active: None,
+            upgrade: None,
         }))))
     }
 
@@ -91,6 +95,7 @@ impl Store {
 
     fn install(&mut self, project: Project) -> Result<ProjectView, String> {
         let view = project.view()?;
+        self.upgrade = None;
         self.active = Some(project);
         self.pending = None;
         Ok(view)

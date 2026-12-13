@@ -186,42 +186,17 @@ fn digest(
     Ok((bytes, format!("{:x}", hash.finalize())))
 }
 
-fn validate_db(db: &Connection, project_id: &str) -> Result<(), String> {
-    let valid: bool = db.query_row(
-        "SELECT (SELECT application_id FROM pragma_application_id)=?1 AND
-         (SELECT user_version FROM pragma_user_version)=4 AND
-         (SELECT count(*) FROM projects)=1 AND EXISTS(SELECT 1 FROM projects WHERE id=?2 AND deleted_at IS NULL)",
-        rusqlite::params![vss_migration_runner::Environment::Development.product_application_id(), project_id], |r|r.get(0)
-    ).map_err(|_| INVALID)?;
-    if !valid {
+const ACTIVE_SCHEMA: u32 = vss_migration_runner::desktop_development::MAXIMUM_SCHEMA as u32;
+
+fn validate_db(db: &Connection, root: &Path, id: &str, expected: u32) -> Result<(), String> {
+    let ctx = bootstrap::context(root, &root.join(DATABASE), id)?;
+    vss_migration_runner::desktop_development::verify_snapshot(db, &ctx, expected.into())
+        .map_err(|_| INVALID.to_owned())?;
+    let one:bool=db.query_row(
+        "SELECT (SELECT count(*) FROM projects)=1 AND EXISTS(SELECT 1 FROM projects WHERE id=?1 AND deleted_at IS NULL)",
+        [id],|r| r.get(0)).map_err(|_|INVALID)?;
+    if !one {
         return Err(INVALID.into());
-    }
-    let mut check = db.prepare("PRAGMA integrity_check").map_err(|_| INVALID)?;
-    let rows = check
-        .query_map([], |r| r.get::<_, String>(0))
-        .map_err(|_| INVALID)?;
-    let messages: Result<Vec<_>, _> = rows.collect();
-    if messages.map_err(|_| INVALID)? != ["ok"]
-        || db
-            .prepare("PRAGMA foreign_key_check")
-            .map_err(|_| INVALID)?
-            .exists([])
-            .map_err(|_| INVALID)?
-    {
-        return Err(INVALID.into());
-    }
-    let count: i64 = db
-        .query_row("SELECT count(*) FROM schema_migrations", [], |r| r.get(0))
-        .map_err(|_| INVALID)?;
-    if count != 4 {
-        return Err(INVALID.into());
-    }
-    for migration in vss_migration_runner::MIGRATIONS {
-        let ok: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=?1 AND migration_name=?2 AND checksum=?3 AND execution_state='applied')",
-            rusqlite::params![migration.version,migration.name,migration.sha256], |r|r.get(0)).map_err(|_| INVALID)?;
-        if !ok {
-            return Err(INVALID.into());
-        }
     }
     Ok(())
 }
@@ -236,14 +211,17 @@ impl Project {
         self.authorize(profile)?;
         self.verify()?;
         destination.require_creation_access()?;
-        let original = self.directory.path().canonicalize().map_err(|_| INVALID)?;
-        let selected = destination.path().canonicalize().map_err(|_| INVALID)?;
-        if selected.starts_with(&original) {
+        if restore::within(destination.path(), self.directory.path())? {
             return Err("备份位置必须在原项目文件夹之外。".into());
         }
         cancelled(flag)?;
         let transaction = self.db.unchecked_transaction().map_err(|_| INVALID)?;
-        validate_db(&transaction, self.id())?; // Establish the source read snapshot before copying.
+        validate_db(
+            &transaction,
+            self.directory.path(),
+            self.id(),
+            ACTIVE_SCHEMA,
+        )?; // Establish the source read snapshot before copying.
         let source = inventory(&self.directory, true)?;
         let id = ids::new_id()?;
         let path = destination.path().join(format!("vss-backup-{id}"));
@@ -273,7 +251,7 @@ impl Project {
                 }
             }
         }
-        validate_db(&db, self.id())?;
+        validate_db(&db, payload.path(), self.id(), ACTIVE_SCHEMA)?;
         db.close().map_err(|_| FAILED)?;
         target_file.sync_all().map_err(|_| FAILED)?;
         drop(target_file);
@@ -323,7 +301,7 @@ impl Project {
                 .duration_since(UNIX_EPOCH)
                 .map_err(|_| FAILED)?
                 .as_secs(),
-            schema: 4,
+            schema: ACTIVE_SCHEMA,
             directories: source.directories.iter().map(|e| e.0.clone()).collect(),
             files,
         };
@@ -341,6 +319,7 @@ impl Project {
         self.verify_backup_cancelled(profile, &bundle, flag)
     }
 
+    #[cfg(test)]
     pub(crate) fn verify_backup(
         &self,
         profile: &Path,
@@ -369,7 +348,7 @@ impl Project {
         }
         let index: Index = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
         if index.format != BACKUP_FORMAT
-            || index.schema != 4
+            || !(4..=ACTIVE_SCHEMA).contains(&index.schema)
             || index.project_id != self.id()
             || !ids::valid_id(&index.id)
         {
@@ -429,7 +408,7 @@ impl Project {
         db.execute_batch("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;")
             .map_err(|_| INVALID)?;
         cancelled(flag)?;
-        validate_db(&db, self.id())?;
+        validate_db(&db, payload.path(), self.id(), index.schema)?;
         cancelled(flag)?;
         let marker = read_manifest(&regular(&payload.path().join(MARKER), false)?)?;
         if marker.project_id != self.id() {

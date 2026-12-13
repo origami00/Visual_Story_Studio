@@ -6,7 +6,7 @@ use super::*;
 const RESTORE_FAILED: &str =
     "安全副本恢复未完成，请保留新目录检查；原项目、原备份和登记信息未被修改。";
 
-fn within(candidate: &Path, root: &Path) -> Result<bool, String> {
+pub(super) fn within(candidate: &Path, root: &Path) -> Result<bool, String> {
     // Canonical paths are local NTFS paths checked by FolderGuard. Compare
     // components case-insensitively as a conservative rejection rule, never as
     // evidence that two directories or project identities are equivalent.

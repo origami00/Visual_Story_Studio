@@ -38,9 +38,16 @@ export interface Project extends ProjectSummary {
   works: Work[]
   drafts?: RecoveryDraft[]
 }
+export interface UpgradeInfo {
+  token: string; title: string; path: string; from: number; to: number; bytes: number
+}
+export interface UpgradeResult {
+  project: Project; from: number; to: number; backupPath: string
+}
 export interface Choice { selection: string; name: string; path: string }
 
 const explanations: Record<string, string> = {
+  WORK_UPDATED_CONFLICT: '作品信息已变更，请重新载入作品中心后再试。',
   COMMAND_PERMISSION_DENIED: '无法确认此项目的写入权限。请保留草稿，核对项目目录。',
   COMMAND_INVALID: '此操作无法执行。请核对章名、位置，并至少保留一个可写章节。',
   MIGRATION_SQL_FAILED: '写入失败。请确认项目可写且磁盘空间充足，再重试。',
@@ -60,6 +67,10 @@ export function explain(error: unknown): string {
 
 // No path passed from script grants file access. Rust owns selections and project identities.
 export const native = {
+  upgradeInfo: (projectId:string) => invoke<UpgradeInfo>('prepare_upgrade', {projectId}),
+  upgrade: (token:string) => invoke<UpgradeResult>('apply_upgrade', {token}),
+  cancelUpgrade: (token:string) => invoke<void>('cancel_upgrade', {token}),
+  refreshProject: (projectId:string) => invoke<Project>('refresh_project', {projectId}),
   list: () => invoke<ProjectSummary[]>('list_projects'),
   pick: () => invoke<Choice | null>('select_directory'),
   cancel: (selection: string) => invoke<void>('release_directory', { selection }),

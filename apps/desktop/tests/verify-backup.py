@@ -69,7 +69,7 @@ def database(path, evidence):
         db.execute('PRAGMA query_only=ON')
         db.execute('PRAGMA trusted_schema=OFF')
         require(db.execute('PRAGMA application_id').fetchone() == (0x56535344,), 'wrong application')
-        require(db.execute('PRAGMA user_version').fetchone() == (4,), 'wrong schema')
+        require(db.execute('PRAGMA user_version').fetchone() == (6,), 'wrong schema')
         require(db.execute('PRAGMA integrity_check').fetchall() == [('ok',)], 'SQLite integrity failure')
         require(not db.execute('PRAGMA foreign_key_check').fetchall(), 'foreign keys failed')
         require(db.execute('SELECT id FROM projects WHERE deleted_at IS NULL').fetchall() ==
@@ -127,7 +127,7 @@ def verify(root):
         require({p.name for p in bundle.iterdir()} == {'backup.json', 'project'}, 'unexpected bundle layout')
         require(digest(read(bundle / 'backup.json')) == evidence['manifestSha256'], 'index bytes changed')
     index = json.loads(read(backup / 'backup.json'))
-    require(index['format'] == 'vss.development.preservation.v1' and index['schema'] == 4 and
+    require(index['format'] == 'vss.development.preservation.v1' and index['schema'] == 6 and
             index['projectId'] == evidence['registration']['projectId'] and
             backup.name == 'vss-backup-' + index['id'], 'bundle identity mismatch')
     source = root / '中文测试 01'

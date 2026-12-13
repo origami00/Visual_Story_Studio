@@ -14,7 +14,7 @@ export async function readDisk(ctx) {
     'import json,pathlib,sqlite3,sys',
     "db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=ro',uri=True,timeout=5)",
     'assert db.execute("PRAGMA application_id").fetchone()==(0x56535344,)',
-    'assert db.execute("PRAGMA user_version").fetchone()==(4,)',
+    `assert db.execute("PRAGMA user_version").fetchone()==(${ctx.evidence.mode === "backup" ? 6 : 4},)`,
     'assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)',
     'assert not db.execute("PRAGMA foreign_key_check").fetchall()',
     'docs=db.execute("SELECT id,work_id,revision FROM documents WHERE deleted_at IS NULL ORDER BY id").fetchall()',

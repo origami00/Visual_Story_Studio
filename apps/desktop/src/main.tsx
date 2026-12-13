@@ -6,7 +6,10 @@ import { ChapterDialog } from './ChapterDialog'
 import { defaultPreferences, limit, stamp, usePreferences } from './settings'
 import { Icon, Mark } from './Icons'
 import { CommandList, Dialog, Help, Menu, type Action } from './UI'
-import { Empty, Library, NewProject, NewWork } from './Library'
+import { Library, NewProject, NewWork } from './Library'
+import { WorkCenter } from './WorkCenter'
+import { BackupDialog } from './BackupDialog'
+import { UpgradeDialog } from './UpgradeDialog'
 import { Writing, saveLabels } from './Writing'
 import { EditorActivation } from './Desk'
 import { RecoveryDialog } from './RecoveryDialog'
@@ -34,7 +37,11 @@ function Studio() {
   const draft = project?.drafts?.[0]
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft
+  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade
+  function showWorkCenter() {
+    if (busy || modal || writer.composing.current || !project) return
+    void writer.enterOverview(() => { search(false); solo(false); browse(true) })
+  }
   function historyAction(intent:'toggle'|'name') {
     if (!work || busy || writer.composing.current ||
         (popup !== 'commands' && (modal || document.querySelector('dialog[open]')))) return
@@ -140,6 +147,10 @@ function Studio() {
       {label:'创建命名版本',icon:'tag' as const,key:'Ctrl Alt S',execute:()=>historyAction('name')},
       {label:'另存本章副本',icon:'download' as const,key:'Ctrl Shift S',execute:()=>void writer.exportDraft()},
     ] : []),
+    ...(project ? [
+      {label:'作品管理',icon:'layers' as const,execute:showWorkCenter},
+      {label:'项目备份与恢复',icon:'download' as const,execute:()=>void writer.prepareBackups()},
+    ] : []),
     ...(project ? [{label:'关闭项目',icon:'folder' as const, separate:true, execute:leaveProject}] : []),
     {label:'退出 vss',icon:'close',key:'Alt F4',execute:()=>void native.requestExit().catch(e=>writer.fail(explain(e))),separate:true},
   ]
@@ -239,9 +250,11 @@ function Studio() {
       <Menu title="视图" commands={view} busy={!!busy}/>
       <Menu title="帮助" commands={help} busy={!!busy}/>
       {project && <nav aria-label="工作区">
-        <button aria-pressed={overview || !work} onClick={()=>{search(false);browse(true)}}><Icon name="layers" size={14}/>总览</button>
+        <button aria-pressed={overview || !work} onClick={showWorkCenter} disabled={!!busy}><Icon name="layers" size={14}/>总览</button>
         <button aria-pressed={!!work && !overview} onClick={()=>work?activateEditor():create()}><Icon name="pen" size={14}/>写作</button>
       </nav>}
+      {project && <button className="tool backup-entry" aria-label="项目备份" data-testid="open-backup"
+        title="项目备份与恢复" disabled={!!busy} onClick={()=>void writer.prepareBackups()}><Icon name="saved" size={15}/></button>}
       {work && <div className="version-actions">
         <button data-testid="open-history" title="版本历史　Ctrl+H" aria-pressed={historyVisible && !overview}
           onClick={()=>historyAction('toggle')} disabled={!!busy}><Icon name="history" size={15}/>版本历史</button>
@@ -259,13 +272,16 @@ function Studio() {
       <button className="tool" aria-label="操作与快捷键" title="操作与快捷键　F1" onClick={()=>open('help')}><Icon name="keyboard"/></button>
     </header>}
     <div className="stage" inert={!!busy}>
-      {!project ? <Library writer={writer} create={create} help={()=>open('help')}/> : !work ?
-        <Empty create={create} writer={writer}/> :
+      {!project && <Library writer={writer} create={create} help={()=>open('help')}/>}
+      {project && (overview || !work) && <WorkCenter key={project.id} project={project} onOpen={visit}
+        onCreate={create} onChanged={writer.reloadProject} onBackup={()=>void writer.prepareBackups()}/>}
+      {work && <div className="workspace-host" hidden={overview} inert={overview}>
         <EditorActivation.Provider value={activation.sequence}>
           <Writing chapterAction={chapterAction} visitChapter={visitChapter} moveChapter={moveChapter} writer={writer} prefs={prefs} set={set} create={create} focus={focus} blocked={modal||!!busy||find}
             history={{intent:historyIntent, handled:()=>requestHistory(undefined), reportVisible:showHistory}}
-            reset={reset} find={find} search={findInText} onFocus={focusWriting} choose={visit} overview={overview}/>
-        </EditorActivation.Provider>}
+            reset={reset} find={find} search={findInText} onFocus={focusWriting} choose={visit}/>
+        </EditorActivation.Provider>
+      </div>}
     </div>
     {error && !modal && <div role="alert" className="notice error">
       <Icon name="warning"/><span>{error}</span><button aria-label="关闭错误提示" onClick={writer.clearError}><Icon name="close"/></button>
@@ -286,9 +302,11 @@ function Studio() {
         <span role="status">{saveLabels[saving.status]}</span>
         {saving.status==='clean' && <time>{stamp(work.updatedAt)}</time>}
       </button>}
-      <span className="scope">vss　·　版本历史开发版</span>
+      <span className="scope">vss　·　项目管理与备份开发版</span>
     </footer>
 
+    {writer.upgrade && <UpgradeDialog writer={writer} info={writer.upgrade}/>}
+    {project && writer.backups && <BackupDialog project={project} onClose={writer.closeBackups} closeNotice={writer.message}/>}
     {draft && recoveryWork && recoveryChapter && <RecoveryDialog draft={draft} work={recoveryWork}
       chapter={recoveryChapter} busy={!!busy} onResolve={writer.resolveDraft} onLater={leaveProject}/>}
     {structure && work && <Dialog title={(structure.redo?'重做':'撤销')+structure.name} busy={!!busy}

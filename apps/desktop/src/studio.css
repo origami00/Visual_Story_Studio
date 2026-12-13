@@ -93,6 +93,13 @@ option { color: var(--ink); background: var(--panel) }
 .menu-item kbd, .launch kbd, .create-row kbd { margin-left: auto; padding-left: 16px }
 .menu-item:enabled:hover, .menu-item:focus-visible,.menu-item[aria-selected=true] { background: var(--select); color: var(--on-blue) }
 .menu-item:is(:hover,:focus-visible,[aria-selected=true]) kbd { color: inherit }
+.workspace-host { display:flex; flex:1; min-width:0; min-height:0; flex-direction:column }
+.backup-entry { margin-left:8px; color:var(--soft) }
+@media (max-width: 870px) {
+  .studio .menu-title { padding-inline: 5px }
+  .studio .backup-entry { margin-left: 3px }
+  .studio .version-actions { margin-left: 1px; border-left: 0; padding-left: 0 }
+}
 .stage { min-height: 0; flex: 1; position: relative; overflow: hidden; display: flex; flex-direction: column; padding: 4px 4px 0 }
 footer {
   height: 25px; flex: none; color: var(--soft); background: var(--top); gap: 10px; padding: 0 10px;
@@ -186,6 +193,13 @@ button.primary:enabled:hover, .actions button.primary:enabled:hover { background
 .modal-title { display:flex; align-items:center; justify-content:space-between; padding:6px 8px 6px 16px; background:var(--bar); border-bottom:1px solid var(--line) }
 .modal-title h2 { font-size:14px; font-weight:500 }
 .modal-content { padding:18px }
+.upgrade-info { display:grid; gap:13px; min-width:0 }
+.upgrade-info p { line-height:1.7; color:var(--soft) }
+.upgrade-info p:first-child { color:var(--strong) }
+.upgrade-info .upgrade-path { padding:8px; background:var(--input); overflow-wrap:anywhere; user-select:text; color:var(--copy) }
+.upgrade-info label { display:flex; align-items:center; gap:8px; color:var(--orange) }
+.upgrade-info input[type=checkbox] { margin:0; flex:none; width:15px; height:15px }
+.upgrade-info .actions { margin:4px 0 0; flex-wrap:wrap }
 .modal-content p { line-height:1.75; overflow-wrap:anywhere }
 .form-row { display:grid; align-items:center; grid-template-columns:74px minmax(0,1fr); gap:7px; margin-bottom:13px }
 .form-row > span, .form-hint, .help p { color:var(--soft) }

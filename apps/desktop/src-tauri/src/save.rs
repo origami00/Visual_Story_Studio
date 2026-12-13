@@ -177,7 +177,10 @@ impl<'a> Command<'a> {
             inverse,
             group,
         } = effect;
-        let (target_type, target_id) = if self.kind == "work.create" {
+        let (target_type, target_id) = if matches!(
+            self.kind,
+            "work.create" | "work.rename" | "work.archive" | "work.restore"
+        ) {
             ("work", &work.id)
         } else {
             ("document", &work.document_id)

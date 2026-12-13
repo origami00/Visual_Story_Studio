@@ -26,7 +26,6 @@ type Props = {
   search: (show:boolean) => void
   onFocus: () => void
   choose: (id:string) => void
-  overview: boolean
   chapterAction: (kind:ChapterDialogKind,id:string)=>void
   visitChapter:(id:string)=>void
   moveChapter:(id:string,index:number)=>void
@@ -104,24 +103,6 @@ function Reference({project,initial}: {project:Work[];initial:string}) {
     <article key={chapter.id} className="scroll" tabIndex={0}>{chapter.text || '这一章还没有正文。'}</article>
   </div>
 }
-function Overview({ writer, choose, create }: Pick<Props,'writer'|'choose'|'create'>) {
-  const project=writer.project!
-  return <main className="overview scroll">
-    <div className="overview-content">
-      <div className="overview-head"><Icon name="folderOpen" size={24}/><h1>{project.title}</h1><span className="spacer"/>
-        <button className="primary" onClick={create}><Icon name="plus"/>新建作品</button>
-      </div>
-      <div className="project-location">{project.path}</div>
-      <div className="overview-top"><b>作品</b><span>字符</span><span>上次保存</span><span/></div>
-      {project.works.map(item=><button className="overview-row" key={item.id} onClick={()=>choose(item.id)}>
-        <span><strong><Icon name="document"/>{item.title}</strong><small>{item.chapters.filter(c=>!c.archived).length} 章 · {item.chapters.find(c=>!c.archived)?.title}</small></span>
-        <small>{total(item).toLocaleString('zh-CN')}</small>
-        <small>{stamp(item.updatedAt,true)}</small>
-        <Icon name="right" size={14}/>
-      </button>)}
-    </div>
-  </main>
-}
 export function Writing(props:Props) {
   const { writer, prefs, set, create, focus, blocked, reset, find, search, onFocus, choose } = props
   const work = writer.work!
@@ -195,6 +176,5 @@ export function Writing(props:Props) {
       </div>}
     </div>
   }
-  if (props.overview) return <Overview writer={writer} choose={choose} create={create}/>
   return <Desk focus={focus} blocked={blocked} resetKey={reset} render={render} history={props.history}/>
 }

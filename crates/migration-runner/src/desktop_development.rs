@@ -88,6 +88,25 @@ fn state(db: &Connection, ctx: &MigrationContext) -> Result<IntegrityReport> {
     checks::verify(db, ctx, state.version)
 }
 
+/// Verify a pinned, separately opened backup using the same fixed lineage,
+/// shape, scope, FK and integrity checks as the live candidate. No database
+/// writes, activation or registration are performed.
+pub fn verify_snapshot(db:&Connection,ctx:&MigrationContext,expected:i64) -> Result<()> {
+    admit(ctx)?;
+    let report = state(db,ctx)?;
+    if report.version != expected || !(4..=MAXIMUM_SCHEMA).contains(&expected) {
+        return Err(invalid("bundle version differs from the checked database"));
+    }
+    for migration in lineage::scripts().take(expected as usize) {
+        let found:bool=db.query_row(
+          "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=?1 AND migration_name=?2 AND checksum=?3 AND execution_state='applied')",
+          rusqlite::params![migration.version,migration.name,migration.sha256],|r|r.get(0)
+        ).code(ErrorCode::MigrationSchemaMismatch)?;
+        if !found { return Err(invalid("unexpected migration name or script identity")); }
+    }
+    Ok(())
+}
+
 /// Inspect only. Requires an existing migration lock and never repairs journals.
 pub fn verify(
     ctx: &MigrationContext,
