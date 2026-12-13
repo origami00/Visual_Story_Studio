@@ -15,6 +15,7 @@ pub(crate) mod management;
 pub(crate) mod maps;
 pub(crate) mod narrative_diagnostics;
 pub(crate) mod presentations;
+pub(crate) mod prompt_tasks;
 pub(crate) mod shots;
 pub(crate) mod structure;
 pub(crate) mod timelines;
