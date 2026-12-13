@@ -221,6 +221,7 @@ fn run() -> tauri::Result<()> {
                 host::list_variants,
                 host::variant_history,
                 host::create_variant,
+                host::create_node_screenplay,
                 host::save_variant,
                 host::check_variant_save,
                 host::set_primary_variant,

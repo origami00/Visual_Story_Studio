@@ -229,7 +229,7 @@ fn persist_nodes(
         if node.archived && old.is_some_and(|n| !n.archived)
             && tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM document_node_links l JOIN documents d ON d.id=l.document_id
-                  WHERE l.node_id=?1 AND d.editor_type='assembly' AND d.deleted_at IS NULL AND d.status<>'archived')",
+                  WHERE l.node_id=?1 AND d.editor_type IN ('assembly','screenplay') AND d.deleted_at IS NULL AND d.status<>'archived')",
                 [&node.id],|r|r.get::<_,bool>(0)).map_err(sql)? {
             return Err("此节点或子节点仍用于组稿，请先从相应的组稿文档移除引用。".into())
         }

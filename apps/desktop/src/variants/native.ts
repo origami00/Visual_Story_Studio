@@ -1,10 +1,19 @@
+import type { ScriptSnapshot } from '../screenplay/session'
 import { creativeNative } from '../creativeRecovery'
 import { invoke } from '@tauri-apps/api/core'
 export interface Variant {
   id:string;nodeId:string;workId:string;projectId:string;name:string;revision:number;nodeRevision:number;
   isPrimary:boolean;text:string;reference:boolean;blockId:string;blockRevision:number;ownerVariantId:string
 }
-export interface Node {id:string;title:string;revision:number;variants:Variant[]}
+export interface NodeScreenplay {
+  documentId:string; title:string; variantId:string; sourceVariantId:string; revision:number
+}
+export interface CreateNodeScreenplay {
+  projectId:string; workId:string; nodeId:string; sourceVariantId:string; title:string
+  expectedNodeRevision:number; expectedSourceRevision:number; expectedBlockRevision:number
+  seedFromText:boolean; commandId:string
+}
+export interface Node {id:string;title:string;revision:number;variants:Variant[];screenplays?:NodeScreenplay[]}
 export interface Catalog {nodes:Node[];relations:{sourceVariantId:string;targetVariantId:string;relationType:string}[]}
 export interface Version {id:string;number:number;kind:string;snapshot:Variant}
 export interface Edit {
@@ -25,6 +34,7 @@ export const variantNative = {
   stage:(request:Edit)=>creativeNative.stage(request.projectId,{kind:'variant',workId:request.workId,nodeId:request.nodeId,variantId:request.variantId,expectedRevision:request.expectedRevision,expectedBlockRevision:request.expectedBlockRevision,text:request.text,copyOnWrite:request.copyOnWrite},request.commandId),
   clear:(current:Variant)=>creativeNative.clear(current.projectId,'content_variant',current.id,current.revision),
   list:(projectId:string,workId:string)=>invoke<Catalog>('list_variants',{projectId,workId}),
+  createScreenplay:(request:CreateNodeScreenplay)=>invoke<ScriptSnapshot>('create_node_screenplay',{request}),
   create:(request:Create)=>invoke<Variant>('create_variant',{request}),
   save:(request:Edit)=>invoke<Variant>('save_variant',{request}),
   check:(request:Edit)=>invoke<Variant|null>('check_variant_save',{request}),

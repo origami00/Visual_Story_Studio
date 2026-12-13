@@ -36,6 +36,8 @@ pub(crate) struct Node {
     pub title: String,
     pub revision: i64,
     pub variants: Vec<Variant>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub screenplays: Vec<crate::screenplay::node::Choice>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -190,17 +192,25 @@ pub(crate) fn list(db: &Connection, project: &str, work: &str) -> Result<Catalog
     let mut nodes = vec![];
     for (id, title, revision) in raw {
         node(db, project, work, &id)?;
-        let mut query=db.prepare("SELECT id FROM content_variants WHERE node_id=?1 AND deleted_at IS NULL AND status IN ('draft','active') ORDER BY created_at,id").map_err(sql_error)?;
+        let mut query=db.prepare("SELECT id,variant_type='screenplay' AND editor_type='screenplay' FROM content_variants WHERE node_id=?1 AND deleted_at IS NULL AND status IN ('draft','active') ORDER BY created_at,id").map_err(sql_error)?;
         let ids = query
-            .query_map([&id], |r| r.get::<_, String>(0))
+            .query_map([&id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
+            })
             .map_err(sql_error)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(sql_error)?;
-        let variants = ids
-            .iter()
-            .map(|id| get(db, project, work, id))
-            .collect::<Result<_, _>>()?;
+        let mut variants = Vec::new();
+        let mut screenplays = Vec::new();
+        for (variant, is_script) in ids {
+            if is_script {
+                screenplays.push(crate::screenplay::node::choice(db, &variant, &id)?);
+            } else {
+                variants.push(get(db, project, work, &variant)?);
+            }
+        }
         nodes.push(Node {
+            screenplays,
             id,
             title,
             revision,

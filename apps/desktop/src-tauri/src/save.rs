@@ -233,7 +233,7 @@ impl<'a> Command<'a> {
                               AND EXISTS(SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id WHERE d.id=o.target_id
                                 AND d.editor_type=s.editor_type AND d.deleted_at IS NULL AND d.status<>'archived'
                                 AND w.project_id=r.project_id AND w.deleted_at IS NULL AND w.archived_at IS NULL)
-                              AND (r.command_type NOT IN ('screenplay.create','screenplay.import','assembly.create') OR o.target_id=json_extract(r.result_json,'$.documentId')))
+                              AND (r.command_type NOT IN ('screenplay.create','screenplay.import','assembly.create','screenplay.node_create') OR o.target_id=json_extract(r.result_json,'$.documentId')))
                             OR (o.target_type='content_variant' AND s.variant_id=o.target_id AND s.document_id IS NULL
                               AND (r.command_type<>'variant.create' OR o.target_id=json_extract(r.result_json,'$.variant_id')))
                             OR (o.target_type='work' AND r.command_type IN
@@ -483,6 +483,9 @@ impl<'a> Command<'a> {
             now,
             adjustments,
         )?;
+        if target_type == "document" {
+            crate::screenplay::node::record_change(tx, target_id, transaction)?;
+        }
         require_one(tx.execute(
             "UPDATE edit_sessions SET status='closed', closed_at=?1, revision=revision+1
              WHERE id=?2 AND status='open'",

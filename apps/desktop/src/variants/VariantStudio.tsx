@@ -5,10 +5,14 @@ import { applyEditorChange, editorText } from '../lineEndings'
 import { VariantSession } from './session'
 import { variantNative, type Catalog, type Create, type Primary, type Variant, type Version } from './native'
 import type { MergeTarget } from '../advancedHistory/native'
+import { openScreenplay } from '../screenplay/native'
+import type { ScriptSnapshot } from '../screenplay/session'
+import type { CreateNodeScreenplay, NodeScreenplay } from './native'
 import './variants.css'
 const historyLabels:Record<string,string>={initial:'初稿',manual:'保存',pre_restore:'恢复前',post_restore:'恢复后'}
-const relationLabels:Record<string,string>={derived_from:'派生',copied_from:'复制',translated_from:'翻译',references:'引用'}
-export function VariantStudio({projectId,workId,title,initial,closeRequest,onClose,preferredVariantId,onAdvanced}:{
+const relationLabels:Record<string,string>={derived_from:'派生',copied_from:'复制',translated_from:'翻译',references:'引用',alternative_to:'平行版本'}
+export function VariantStudio({projectId,workId,title,initial,closeRequest,onClose,preferredVariantId,onAdvanced,onScript}:{
+  onScript?:(snapshot:ScriptSnapshot)=>Promise<void>
   projectId:string;workId:string;title:string;initial:Catalog;closeRequest:number;onClose:()=>void;preferredVariantId?:string;onAdvanced?:(target:MergeTarget)=>void|Promise<void>
 }) {
   const [catalog,setCatalog]=useState(initial)
@@ -21,7 +25,7 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
   const [error,setError]=useState('')
   const [versions,setVersions]=useState<Version[]>()
   const [preview,setPreview]=useState<Version>()
-  const [form,setForm]=useState<{mode:Create['mode'];name:string;relation:Create['relationType']}>()
+  const [form,setForm]=useState<{mode:Create['mode'];name:string;relation:Create['relationType']}|{mode:'screenplay';name:string;seedFromText:boolean}>()
   const [leave,setLeave]=useState<{run:()=>void|Promise<void>;discard:boolean}>()
   const pendingOperation=useRef<{fingerprint:string;command:string} | undefined>(undefined)
   const pendingMutation=useRef<(()=>Promise<void>) | undefined>(undefined)
@@ -61,7 +65,7 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
     try {await action()} catch(reason) {
       if(session?.released)setSession(new VariantSession(session.current,variantNative,()=>crypto.randomUUID()))
       const code=reason instanceof Error?reason.message:String(reason)
-      if (['REVISION_CONFLICT','COMMAND_INVALID','VARIANT_UNSUPPORTED','READ_ONLY','TARGET_NOT_FOUND','COMMAND_PERMISSION_DENIED','IDEMPOTENCY_KEY_REUSED'].includes(code)) pendingOperation.current=undefined
+      if (['REVISION_CONFLICT','COMMAND_INVALID','VARIANT_UNSUPPORTED','READ_ONLY','TARGET_NOT_FOUND','COMMAND_PERMISSION_DENIED','IDEMPOTENCY_KEY_REUSED','RECOVERY_PENDING','SCRIPT_LINK_INVALID','INVALID_SCRIPT','INVALID_TITLE'].includes(code)) pendingOperation.current=undefined
       if (!pendingOperation.current) pendingMutation.current=undefined
       setError(explain(reason))
     } finally {operationActive.current=false;setBusy(false)}
@@ -82,8 +86,35 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
     pendingOperation.current ??= {fingerprint,command:crypto.randomUUID()}
     return pendingOperation.current.command
   }
+  async function activateScript(snapshot:ScriptSnapshot, expectedId?:string) {
+    if (!onScript || snapshot.kind!=='screenplay' || snapshot.projectId!==projectId ||
+        snapshot.workId!==workId || (expectedId && expectedId!==snapshot.documentId)) throw new Error('SCRIPT_LINK_INVALID')
+    await onScript(snapshot)
+  }
+  async function openLinked(entry:NodeScreenplay) {
+    const updated=await variantNative.list(projectId,workId)
+    const exact=updated.nodes.find(n=>n.id===nodeId)?.screenplays?.some(s=>
+      s.documentId===entry.documentId && s.variantId===entry.variantId && s.sourceVariantId===entry.sourceVariantId)
+    if (!exact) throw new Error('SCRIPT_LINK_INVALID')
+    await activateScript(await openScreenplay(projectId,entry.documentId),entry.documentId)
+  }
   async function create() {
     if (!form || !selected) return
+    if (form.mode==='screenplay') {
+      if (!session || !current || !onScript || dirty || selected.id!==current.nodeId) return
+      const data={projectId,workId,nodeId:selected.id,sourceVariantId:current.id,title:form.name,
+        expectedNodeRevision:selected.revision,expectedSourceRevision:current.revision,
+        expectedBlockRevision:current.blockRevision,seedFromText:form.seedFromText}
+      const request:CreateNodeScreenplay={...data,commandId:operationKey(data)}
+      pendingMutation.current=async()=>{
+        await session.releaseDraft()
+        await activateScript(await variantNative.createScreenplay(request))
+        pendingOperation.current=undefined
+        pendingMutation.current=undefined
+      }
+      await pendingMutation.current()
+      return
+    }
     const source=form.mode==='blank'?undefined:session?.current
     const request:Create={projectId,workId,nodeId:selected.id,expectedNodeRevision:selected.revision,
       name:form.name,mode:form.mode,sourceVariantId:source?.id ?? null,expectedSourceRevision:source?.revision ?? null,
@@ -126,12 +157,26 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
         <button disabled={!selected || busy || dirty || !!form} onClick={()=>setForm({mode:'blank',name:'新变体',relation:null})}>新建变体</button>
         <button disabled={!current || busy || dirty || !!form} onClick={()=>setForm({mode:'copy',name:Array.from(current!.name).slice(0,90).join('')+' · 派生',relation:'derived_from'})}>复制为派生稿</button>
         <button disabled={!current || busy || dirty || !!form} onClick={()=>setForm({mode:'reference',name:Array.from(current!.name).slice(0,90).join('')+' · 引用',relation:'references'})}>新建引用稿</button>
+        {onScript && <section className="variant-scripts" aria-label="同一节点的剧本">
+          <strong>节点剧本</strong>
+          {selected?.screenplays?.map(entry=><button key={entry.documentId} disabled={busy||!!form||!!pendingOperation.current}
+            onClick={()=>guard(()=>openLinked(entry))} title={'打开剧本 · 修订 '+entry.revision}>{entry.title}</button>)}
+          <button disabled={!current||busy||dirty||!!form||!!pendingOperation.current}
+            onClick={()=>setForm({mode:'screenplay',name:Array.from(current!.name).slice(0,80).join('')+' · 剧本',seedFromText:false})}>
+            新建剧本版
+          </button>
+        </section>}
         {form && <form onSubmit={e=>{e.preventDefault();void run(create)}}>
-          <label>变体名称<input value={form.name} maxLength={100} disabled={busy || !!pendingOperation.current} onChange={e=>setForm({...form,name:e.target.value})}/></label>
+          <label>{form.mode==='screenplay'?'剧本名称':'变体名称'}<input value={form.name} maxLength={100} disabled={busy || !!pendingOperation.current} onChange={e=>setForm({...form,name:e.target.value})}/></label>
+          {form.mode==='screenplay' && <>
+            <label className="script-source"><input type="checkbox" checked={form.seedFromText} disabled={busy||!!pendingOperation.current}
+              onChange={e=>setForm({...form,seedFromText:e.currentTarget.checked})}/>复制已保存的正文作为动作段落</label>
+            <small>{form.seedFromText?'复制后可独立改编，后续互不覆盖。':'从空白剧本开始，保留与小说的关联。'}</small>
+          </>}
           {form.mode==='copy' && <label>派生关系<select value={form.relation ?? 'derived_from'} disabled={busy || !!pendingOperation.current} onChange={e=>setForm({...form,relation:e.target.value as Create['relationType']})}>
             <option value="derived_from">派生</option><option value="copied_from">复制</option><option value="translated_from">翻译</option>
           </select></label>}
-          <button disabled={busy || !form.name.trim()}>创建</button><button type="button" disabled={busy || !!pendingOperation.current} onClick={()=>setForm(undefined)}>取消</button>
+          <button disabled={busy || !form.name.trim()}>{form.mode==='screenplay'?'创建并打开剧本':'创建'}</button><button type="button" disabled={busy || !!pendingOperation.current} onClick={()=>setForm(undefined)}>取消</button>
         </form>}
       </aside>
       <main>
@@ -143,18 +188,18 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
             <button disabled={busy} onClick={()=>void run(async()=>{await native.export(current.name,text)})}>另存副本</button>
           </div>
           {current.reference && !copy && <p className="variant-reference">此稿引用另一份正文，当前只读。
-            <button disabled={busy} onClick={()=>setCopy(true)}>复制后编辑</button></p>}
+            <button disabled={busy||!!form||!!pendingOperation.current} onClick={()=>setCopy(true)}>复制后编辑</button></p>}
           <textarea aria-label="变体正文" value={editorText(text)} readOnly={busy || !!form || !!pendingOperation.current || (current.reference&&!copy)} spellCheck={false}
             onCompositionStart={()=>{composing.current=true}} onCompositionEnd={()=>{composing.current=false}}
             onChange={e=>{const value=e.currentTarget.value;setText(before=>applyEditorChange(before,value))}}/>
           {versions && <div className="variant-history"><h3>正文历史</h3>{versions.map(v=><button key={v.id} disabled={busy} onClick={()=>setPreview(v)}>第 {v.number} 次记录 · {historyLabels[v.kind] ?? '历史记录'}</button>)}
             {preview && <div><pre>{preview.snapshot.text || '（空白正文）'}</pre><p>恢复将保留当前稿件和后续历史，并追加一条正文恢复记录。</p>
-              <button disabled={busy || dirty || (current.reference&&!copy)} onClick={()=>{
+              <button disabled={busy || dirty || !!form || !!pendingOperation.current || (current.reference&&!copy)} onClick={()=>{
                 const version=preview;setText(version.snapshot.text);void run(async()=>{const restored=await session!.save(version.snapshot.text,copy,version.id);setText(restored.text);setCopy(false);setVersions(undefined);setPreview(undefined);await refresh(restored.id)})
               }}>恢复此版本正文</button></div>}
           </div>}
           <div className="variant-lineage">{catalog.relations.filter(r=>r.targetVariantId===current.id||r.sourceVariantId===current.id).map((r,i)=>{
-            const all=catalog.nodes.flatMap(n=>n.variants);return <p key={i}>{all.find(v=>v.id===r.sourceVariantId)?.name ?? '已保留来源'} → {relationLabels[r.relationType] ?? r.relationType} → {all.find(v=>v.id===r.targetVariantId)?.name ?? '已保留变体'}</p>
+            const all=catalog.nodes.flatMap(n=>n.variants);return <p key={i}>{all.find(v=>v.id===r.sourceVariantId)?.name ?? '已保留来源'} → {relationLabels[r.relationType] ?? r.relationType} → {all.find(v=>v.id===r.targetVariantId)?.name ?? selected?.screenplays?.find(s=>s.variantId===r.targetVariantId)?.title ?? '已保留变体'}</p>
           })}</div>
         </> : <p>选择一份正文变体，或为当前节点新建变体。</p>}
       </main>
