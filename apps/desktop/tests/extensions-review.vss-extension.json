@@ -1,0 +1,17 @@
+{
+  "contractVersion": 1,
+  "extensionId": "org.example.vss-review",
+  "version": "1.0.0",
+  "hostRequirement": ">=0.1.0, <0.2.0",
+  "name": "试读审校",
+  "publisher": "VSS 合成测试",
+  "description": "检查合成样本文句中的占位字样和较长的行。",
+  "capabilities": ["readSavedChapter"],
+  "action": {
+    "kind": "review",
+    "rules": [
+      {"kind": "literal", "id": "placeholder", "label": "核对占位字样", "needle": "待补", "severity": "warning"},
+      {"kind": "maxLineLength", "id": "long-line", "label": "检查长句", "characters": 90, "severity": "advice"}
+    ]
+  }
+}
