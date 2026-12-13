@@ -142,3 +142,8 @@
   .cast-dialog { width: calc(100% - 16px) }
   .cast-head h1 .icon { display: none }
 }
+.cast-draft-copy { margin: 0 16px 10px; min-height: 65px; max-height: 25dvh; resize: vertical }
+.cast-load { display: grid; align-content: center; justify-items: center; gap: 12px; flex: 1; color: var(--soft) }
+.cast-load h1 { font-size: 18px; color: var(--strong) }
+.cast-load button { padding: 4px 10px; background: var(--raised) }
+.cast-session-note { padding: 6px 12px; color: var(--soft); background: var(--panel) }

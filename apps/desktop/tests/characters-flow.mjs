@@ -32,7 +32,11 @@ if (folder) {
 }
 const errors = []
 const pass = label => console.log('PASS', label)
-const browser = await chromium.launch({ channel: 'msedge', headless: true })
+const executablePath = process.env.VSS_CHARACTERS_BROWSER
+const browser = await chromium.launch({
+  ...(executablePath ? { executablePath } : { channel: 'msedge' }),
+  headless: true,
+})
 let page
 const shot = async id => {
   if (shots) await page.screenshot({ path: join(shots, id + '.png'), animations: 'disabled' })
@@ -201,6 +205,8 @@ async function run() {
   await page.getByRole('alert').waitFor()
   assert.ok(await button('保存').isDisabled())
   assert.equal(await field('人物简介').inputValue(), '不能交给另一个项目')
+  await button('查看可复制输入').click()
+  assert.match(await field('可复制的人物输入').inputValue(), /人物简介\n不能交给另一个项目/)
   await button('取消').click()
   await button('返回表单').click()
   assert.equal(await field('人物简介').inputValue(), '不能交给另一个项目')

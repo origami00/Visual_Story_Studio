@@ -68,6 +68,7 @@ export function makeCommand(book: Directory, edit: CharacterEdit, commandId: str
       person(row.sourceCharacterId)
       person(row.targetCharacterId)
       event(edit.validToEventId)
+      requireValue(row.validFromEventId !== edit.validToEventId, '结束事件必须与起始事件不同。')
       return { ...base, edit: { kind, relationId: row.id, validToEventId: edit.validToEventId } }
     }
     default: throw new CharacterError('无法识别的人物操作。')

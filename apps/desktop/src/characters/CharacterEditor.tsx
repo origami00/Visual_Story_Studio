@@ -19,6 +19,7 @@ export function CharacterEditor({ editing, latest, commit, onCancel, onSaved }: 
   const [request, setRequest] = useState<CharacterCommand>()
   const [receipt, setReceipt] = useState<CharacterReceipt>()
   const [failure, setFailure] = useState('')
+  const [draftText, setDraftText] = useState<string>()
   const [locked, lock] = useState(false)
   const [busy, setBusy] = useState(false)
   const [ime, setIme] = useState(false)
@@ -54,6 +55,20 @@ export function CharacterEditor({ editing, latest, commit, onCancel, onSaved }: 
     if (changed || request) confirm(true)
     else onCancel()
   }
+  function showDraft() {
+    const inputs = form.current?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+      'fieldset input:not([type=hidden]), fieldset textarea, fieldset select',
+    )
+    if (!inputs) return
+    const lines = Array.from(inputs).flatMap(field => {
+      if (!field.value) return []
+      const label = field.getAttribute('aria-label') ?? field.labels?.[0]?.firstChild?.textContent
+      const value = field instanceof HTMLSelectElement ? field.selectedOptions[0]?.textContent : field.value
+      return label && value ? [label + '\n' + value] : []
+    })
+    setDraftText(lines.join('\n\n'))
+  }
+
   async function submit() {
     if (disable || !form.current || !commit || composing.current || running.current) return
     let command = request
@@ -125,11 +140,15 @@ export function CharacterEditor({ editing, latest, commit, onCancel, onSaved }: 
         : failure ? <p role="alert">{failure}</p>
         : receipt ? <p role="status">已收到回执，正在等待最新资料。</p>
         : stale && !request && <p role="alert">项目资料已更新，请先保留输入，再重新打开。</p>}
+      {draftText !== undefined && <textarea className="cast-draft-copy" aria-label="可复制的人物输入"
+        readOnly value={draftText} onFocus={event => event.currentTarget.select()}/>}
       {confirmCancel ? <div className="cast-editor-actions">
         <span>{request ? '关闭会丢弃本地输入，不会撤销可能已提交的修改。' : '放弃本次输入？'}</span>
         <button type="button" onClick={() => confirm(false)}>返回表单</button>
         <button type="button" disabled={busy || ime} onClick={onCancel}>确认放弃</button>
       </div> : <div className="cast-editor-actions">
+        {(failure || stale || !commit || switched) && <button type="button" disabled={busy || ime}
+          onClick={showDraft}>查看可复制输入</button>}
         <button type="button" disabled={busy || ime} onClick={cancel}>取消</button>
         <button className="cast-primary" type="submit" disabled={disable}>
           {busy ? '正在保存…' : receipt ? '等待确认' : request && !locked ? '重试原命令'

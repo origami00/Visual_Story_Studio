@@ -31,6 +31,7 @@ export function useWriter() {
   const [historyRefresh, refreshHistory] = useState(0)
   const [reversible, setReversible] = useState<{ view:number; revision:number; action:StructuralChange }>()
   const pendingHistory = useRef(false)
+  const pendingWorkspace = useRef<string | undefined>(undefined)
   const exported = useRef<{ hash:string; path:string } | undefined>(undefined)
   const [busy, setBusy] = useState('')
   const [problem, setError] = useState<string | SaveState>('')
@@ -393,6 +394,10 @@ export function useWriter() {
     })
   }
   async function leave(destination: Leave, discard = false) {
+    if (pendingWorkspace.current) {
+      setMessage(pendingWorkspace.current)
+      return false
+    }
     return run('正在安全关闭', async () => {
       if (!discard && !(await flush())) {
         if (session.current?.saver?.state.status === 'error') setBlockedExit(destination)
@@ -441,6 +446,7 @@ export function useWriter() {
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit,
     checkpoint, historyRefresh, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
     undo: saving.status === 'clean' && reversible?.view===view && reversible.revision===work?.revision ? reversible.action : undefined,
+    protectWorkspace: (message?: string) => { pendingWorkspace.current = message },
     markHistoryDialog: (open:boolean) => { pendingHistory.current = open },
     open, run, select, selectChapter, editChapter, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary,
     markChapterName: (pending:boolean) => { pendingChapterName.current = pending },

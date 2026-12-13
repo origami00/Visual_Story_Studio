@@ -82,7 +82,7 @@ export function Relations({ book, person, onPick, onEdit }: {
   const visible = people.slice(current * 6, current * 6 + 6)
   const visibleIds = new Set(visible.map(slot => slot.person.id))
   const canAdd = book.data.characters.some(ch => ch.id !== person.id && !ch.archived)
-  const canEnd = book.data.events.some(event => !event.archived)
+  const selectableEvents = book.data.events.filter(event => !event.archived)
   return <div className="cast-section">
     <div className="cast-inline">
       <input placeholder="人物或关系类型" aria-label="筛选关系" value={filter}
@@ -111,6 +111,7 @@ export function Relations({ book, person, onPick, onEdit }: {
           const to = book.people.get(edge.targetCharacterId)!
           const start = edge.validFromEventId && book.events.get(edge.validFromEventId)!.title
           const end = edge.validToEventId && book.events.get(edge.validToEventId)!.title
+          const canEnd = selectableEvents.some(event => event.id !== edge.validFromEventId)
           return <li key={edge.id}>
             <div>
               <strong>{book.captions.get(from.id)} → {book.captions.get(to.id)}　{edge.relationType}</strong>

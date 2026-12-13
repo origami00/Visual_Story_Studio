@@ -78,7 +78,7 @@ export function editFromForm({ base, intent }: Editing, form: FormData): Charact
 function ProfileInputs({ profile, fallback }: { profile: Profile; fallback?: Profile }) {
   return <div className="cast-inputs">{traits.map(trait =>
     <label key={trait}>{profileLabels[trait]}
-      <textarea name={trait} rows={2} defaultValue={editorText(profile[trait] ?? '')}
+      <textarea aria-label={profileLabels[trait]} name={trait} rows={2} defaultValue={editorText(profile[trait] ?? '')}
         placeholder={fallback ? fallback[trait] || '沿用项目档案' : undefined}/>
     </label>)}</div>
 }
@@ -88,7 +88,7 @@ function WorkInputs({ current, fallback }: { current?: WorkFields; fallback: Pro
       <label>本作称谓<input name="displayName" defaultValue={current?.displayName ?? ''} placeholder="沿用项目姓名"/></label>
       <label>角色功能<input name="usageRole" required defaultValue={current?.usageRole ?? ''} placeholder="如 主角、证人、向导"/></label>
     </div>
-    <label>在本作中的作用<textarea name="roleDescription" rows={2} defaultValue={editorText(current?.roleDescription ?? '')}/></label>
+    <label>在本作中的作用<textarea aria-label="在本作中的作用" name="roleDescription" rows={2} defaultValue={editorText(current?.roleDescription ?? '')}/></label>
     <h3>本作局部设定</h3>
     <p>留空的字段沿用项目档案。保存只影响这部作品。</p>
     <ProfileInputs profile={current?.localProfile ?? {}} fallback={fallback}/>
@@ -121,8 +121,8 @@ export function EditorFields({ base, intent }: Editing) {
       <label>项目姓名<input autoFocus name="name" required defaultValue={ch?.name}/></label>
       <label>人物类型<input name="characterType" required defaultValue={ch?.characterType ?? '人物'}/></label>
     </div>
-    <label>别名及称谓<textarea name="aliases" rows={2} defaultValue={ch?.aliases.join('\n')} placeholder="每行一个"/></label>
-    <label>人物简介<textarea name="description" rows={3} defaultValue={editorText(ch?.description ?? '')}/></label>
+    <label>别名及称谓<textarea aria-label="别名及称谓" name="aliases" rows={2} defaultValue={ch?.aliases.join('\n')} placeholder="每行一个"/></label>
+    <label>人物简介<textarea aria-label="人物简介" name="description" rows={3} defaultValue={editorText(ch?.description ?? '')}/></label>
     <h3>项目档案</h3>
     <p>这些资料由同一项目中的作品共享。作品特有的称谓和细节可在「作品」页单独填写。</p>
     <ProfileInputs profile={ch?.profile ?? {}}/>
@@ -134,10 +134,11 @@ export function EditorFields({ base, intent }: Editing) {
   }
   if (intent.type === 'assignWork') return <Participation base={base} intent={intent}/>
   const end = intent.type === 'endRelation'
+  const start = intent.type === 'endRelation' && base.relations.get(intent.relationId)?.validFromEventId
   const eventPicker = <label>{end ? '结束事件' : '起始事件'}
     <select name="event" aria-label={end ? '结束事件' : '起始事件'} required={end} defaultValue="">
       <option value="">{end ? '请选择触发事件' : '暂未指定'}</option>
-      {base.data.events.filter(row => !row.archived).map(row => <option key={row.id} value={row.id}>{row.title}</option>)}
+      {base.data.events.filter(row => !row.archived && row.id !== start).map(row => <option key={row.id} value={row.id}>{row.title}</option>)}
     </select>
   </label>
   if (intent.type === 'endRelation') {
