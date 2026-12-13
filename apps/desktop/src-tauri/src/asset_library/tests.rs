@@ -443,6 +443,16 @@ fn an_explicit_recovery_records_the_selected_deposit_even_with_a_matching_legacy
             .relative,
         path
     );
+    stored
+        .borrow_mut()
+        .insert(path.clone(), b"altered old copy".to_vec());
+    let external = import(&mut db, ACTOR, &importing(1, None), &given, |p, c| {
+        files(&stored, p, c, bytes)
+    })
+    .unwrap();
+    assert_eq!(external.selected_version_id, saved.selected_version_id);
+    assert_eq!(external.versions.len(), 2);
+    assert_eq!(stored.borrow()[&path], b"altered old copy");
 }
 
 #[cfg(windows)]
