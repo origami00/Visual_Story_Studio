@@ -39,6 +39,7 @@ for(const reversed of [false,true]){
     const ids=reply.value.operations.map(row=>row.commandId)
     assert.equal(new Set(ids).size,ids.length,'verified operation receipts must not be counted twice')
     assert.ok(!JSON.stringify(reply.value).includes(original),'activity never returns prose')
+    if(stage==='reopened'){await stats.getByRole('table',{name:'写作记录',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:`/tmp/vss-batch-activity-${reversed?'reversed':'forward'}.png`})}
     await stats.getByRole('button',{name:'关闭写作统计',exact:true}).click();await stats.waitFor({state:'detached'})
    }
    async function save(text,expectedSaves){
@@ -72,7 +73,7 @@ for(const reversed of [false,true]){
    assert.equal(commands.filter(command=>command==='restore_version').length,0)
    const persistence=await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))
    assert.ok(!persistence.includes(original)&&!persistence.includes(replacement),'no batch prose in browser persistence')
-   await page.screenshot({path:`/tmp/vss-batch-activity-${reversed?'reversed':'forward'}.png`})
+   await page.screenshot({path:`/tmp/vss-batch-activity-${reversed?'reversed':'forward'}-history.png`})
    console.log(`PASS ${label}: native verified activity, system excluded, author +7/-2, daily saves 3, session saves 2, reopened session zero and readable history`)
   },{
    testName:`business_api::batch::tests::revert_tests::batch_activity_${reversed?'reversed':'forward'}`,
