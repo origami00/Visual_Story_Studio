@@ -79,3 +79,5 @@
 }
 
 .structure-detail [data-located=true]{outline:2px solid #83b7dc;outline-offset:3px}
+.node-writing-links{margin-block:20px;padding-block:12px;border-block:1px solid var(--line)}
+.node-writing-links>p{color:var(--muted);line-height:1.6}.node-writing-links ul{padding-left:0;list-style:none}.node-writing-links li{margin-block:6px}.node-writing-links button{overflow-wrap:anywhere;max-width:100%}
