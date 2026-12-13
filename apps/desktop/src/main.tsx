@@ -11,9 +11,12 @@ import { Writing, saveLabels } from './Writing'
 import { EditorActivation } from './Desk'
 import { RecoveryDialog } from './RecoveryDialog'
 import { CharacterPanel } from './characters/CharacterPanel'
+import { WorldbookPanel } from './worldbook/WorldbookPanel'
+import type { UsageTarget } from './worldbook/types'
 import type { StructuralChange } from './historyApi'
 import './studio.css'
 
+type ProjectPanel = { kind: 'cast' | 'lore'; id?: string }
 type Popup = 'project' | 'work' | 'commands' | 'help' | 'reset'
 const titles = {project:'新建项目',work:'新建作品',commands:'搜索命令',help:'操作与快捷键',reset:'恢复默认布局'}
 
@@ -27,8 +30,8 @@ function Studio() {
   const [reset, resetKey] = useState(0)
   const [activation, activate] = useState({ sequence: 0, find: false })
   const [overview, browse] = useState(false)
-  const [cast, showCast] = useState(false)
-  const [castProtected, setCastProtected] = useState(false)
+  const [panel, showPanel] = useState<ProjectPanel>()
+  const [panelProtected, setPanelProtected] = useState(false)
   const [confirmLoss, askDiscard] = useState(false)
   const [chapterForm, setForm] = useState<{kind:ChapterDialogKind;id:string;offset:number}>()
   const [structure, setStructure] = useState<StructuralChange>()
@@ -37,19 +40,32 @@ function Studio() {
   const draft = project?.drafts?.[0]
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || castProtected
-  function protectCast(protectedDraft: boolean) {
-    writer.protectWorkspace(protectedDraft ? '请先保存人物资料，或取消本次编辑。' : undefined)
-    setCastProtected(protectedDraft)
+  const modal = !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || panelProtected
+  function protectPanel(protectedDraft: boolean) {
+    writer.protectWorkspace(protectedDraft ? '请先完成资料提交，或取消本次编辑。' : undefined)
+    setPanelProtected(protectedDraft)
   }
-  function openCast() {
+  function openPanel(next: ProjectPanel) {
     if (!project || busy || modal || writer.composing.current || document.querySelector('dialog[open]')) return
     solo(false)
     search(false)
-    showCast(true)
+    showPanel(next)
+  }
+  function canJump(target: UsageTarget) {
+    return target.type === 'character' || target.type === 'work' || target.type === 'document'
+  }
+  function jumpFromLore(target: UsageTarget) {
+    if (target.projectId !== project?.id || target.archived || panelProtected) return
+    if (target.type === 'character') {
+      openPanel({kind: 'cast', id: target.id})
+    } else {
+      const work = project.works.find(item => target.type === 'work' ? item.id === target.id :
+        target.type === 'document' && item.documentId === target.id && item.id === target.workId)
+      if (work) visit(work.id)
+    }
   }
   function historyAction(intent:'toggle'|'name') {
-    if (!work || cast || busy || writer.composing.current ||
+    if (!work || panel || busy || writer.composing.current ||
         (popup !== 'commands' && (modal || document.querySelector('dialog[open]')))) return
     solo(false)
     browse(false)
@@ -68,22 +84,22 @@ function Studio() {
     writer.clearError()
   }
   function activateEditor(find = false) {
-    if (castProtected) return
-    showCast(false)
+    if (panelProtected) return
+    showPanel(undefined)
     browse(false)
     activate(last => ({ sequence: last.sequence + 1, find }))
   }
   useLayoutEffect(() => {
-    if (!work || cast) return
+    if (!work || panel) return
     const frame = requestAnimationFrame(() => {
       const box = activation.find && document.querySelector<HTMLInputElement>('.find-bar input')
       if (box) { box.focus(); box.select() }
       else writer.field.current?.focus({preventScroll:true})
     })
     return () => cancelAnimationFrame(frame)
-  }, [activation, work?.documentId, chapter?.id, writer.field, cast])
+  }, [activation, work?.documentId, chapter?.id, writer.field, panel])
   function open(kind:Popup) {
-    if (busy || castProtected || writer.composing.current) return
+    if (busy || panelProtected || writer.composing.current) return
     writer.clearError()
     show(kind)
   }
@@ -126,12 +142,12 @@ function Studio() {
     if (target) visitChapter(target.id)
   }
   function focusWriting() {
-    if (writer.composing.current || !work || cast) return
+    if (writer.composing.current || !work || panel) return
     solo(!focus)
     activateEditor()
   }
   function findInText(next:boolean) {
-    if (!work || cast) return
+    if (!work || panel) return
     search(next)
     activateEditor(next)
   }
@@ -140,7 +156,7 @@ function Studio() {
   }
   useEffect(()=>{
     if (!project) {
-      browse(false); search(false); solo(false); showCast(false); askDiscard(false); setForm(undefined)
+      browse(false); search(false); solo(false); showPanel(undefined); askDiscard(false); setForm(undefined)
       showHistory(false); requestHistory(undefined); setStructure(undefined)
     }
     document.title = (chapter ? chapter.title + ' · ' : '') + (work?.title ? work.title + ' · ' : '') + (project ? project.title + ' · ' : '') + 'vss'
@@ -172,19 +188,19 @@ function Studio() {
       key:'Ctrl Alt Z',execute:confirmStructure,disabled:!writer.undo,separate:true},
   ]
   const view:Action[]=[
-    {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work||cast},
-    {label:'在正文中查找',icon:'search',key:'Ctrl F',execute:()=>findInText(true),disabled:!work||cast},
+    {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work||!!panel},
+    {label:'在正文中查找',icon:'search',key:'Ctrl F',execute:()=>findInText(true),disabled:!work||!!panel},
     {label:'增大字号',icon:'plus',key:'Ctrl +',execute:()=>set({font:limit(prefs.font+1,14,30)}),disabled:!work||prefs.font>=30,separate:true},
     {label:'减小字号',icon:'minus',key:'Ctrl −',execute:()=>set({font:limit(prefs.font-1,14,30)}),disabled:!work||prefs.font<=14},
     {label:prefs.light?'切换深色主题':'切换浅色主题',icon:prefs.light?'moon':'sun',execute:()=>set({light:!prefs.light})},
-    {label:'恢复默认布局',icon:'reset',execute:()=>open('reset'),disabled:!work||cast,separate:true},
-    {label:'版本历史',icon:'history',key:'Ctrl H',execute:()=>historyAction('toggle'),checked:historyVisible&&!overview&&!cast,disabled:!work||cast},
+    {label:'恢复默认布局',icon:'reset',execute:()=>open('reset'),disabled:!work||!!panel,separate:true},
+    {label:'版本历史',icon:'history',key:'Ctrl H',execute:()=>historyAction('toggle'),checked:historyVisible&&!overview&&!panel,disabled:!work||!!panel},
   ]
   const help:Action[]=[
     {label:'搜索命令',icon:'search',key:'F3',execute:()=>open('commands')},
     {label:'操作与快捷键',icon:'keyboard',key:'F1',execute:()=>open('help')},
   ]
-  const commandList:Action[]=[...file,...(work && !cast?chapterActions:[]),...view,help[1]]
+  const commandList:Action[]=[...file,...(work && !panel?chapterActions:[]),...view,help[1]]
   useEffect(()=>{
     // Native dialogs and menus can stop bubbling. A browser reload may not
     // discard the manuscript or a pending version name in any of them.
@@ -205,9 +221,9 @@ function Studio() {
       let execute:(()=>void)|undefined
       if (code==='F1') execute=help[1].execute
       if (code==='F3' || (e.ctrlKey && code==='KeyK')) execute=help[0].execute
-      if (e.ctrlKey && code==='KeyN') execute=work && !cast && e.shiftKey ? ()=>chapterAction('create') : create
+      if (e.ctrlKey && code==='KeyN') execute=work && !panel && e.shiftKey ? ()=>chapterAction('create') : create
       if (e.ctrlKey && code==='KeyO' && !project) execute=()=>void writer.open(native.open)
-      if (work && !cast) {
+      if (work && !panel) {
         if (code==='F2') execute=()=>chapterAction('rename')
         if (e.ctrlKey && e.shiftKey && code==='Enter' && !overview) execute=()=>chapterAction('split')
         if (e.altKey && code==='PageUp') execute=()=>jump(-1)
@@ -250,15 +266,18 @@ function Studio() {
         onClick={()=>project?leaveProject():void writer.refreshLibrary()} disabled={!!busy}>
         <Mark/><b>vss</b></button>
       <Menu title="文件" commands={file} busy={!!busy}/>
-      {work && !cast && <Menu title="章节" commands={chapterActions} busy={!!busy}/>}
+      {work && !panel && <Menu title="章节" commands={chapterActions} busy={!!busy}/>}
       <Menu title="视图" commands={view} busy={!!busy}/>
       <Menu title="帮助" commands={help} busy={!!busy}/>
       {project && <nav aria-label="工作区">
-        <button aria-pressed={!cast && (overview || !work)} disabled={castProtected} onClick={()=>{showCast(false);search(false);browse(true)}}><Icon name="layers" size={14}/>总览</button>
-        <button aria-pressed={!!work && !overview && !cast} disabled={castProtected} onClick={()=>work?activateEditor():create()}><Icon name="pen" size={14}/>写作</button>
-        <button aria-pressed={cast} disabled={castProtected || !!busy || !!draft} onClick={openCast}><Icon name="people" size={14}/>人物</button>
+        <button aria-pressed={!panel && (overview || !work)} disabled={panelProtected} onClick={()=>{showPanel(undefined);search(false);browse(true)}}><Icon name="layers" size={14}/>总览</button>
+        <button aria-pressed={!!work && !overview && !panel} disabled={panelProtected} onClick={()=>work?activateEditor():create()}><Icon name="pen" size={14}/>写作</button>
+        <button aria-pressed={panel?.kind === 'cast'} disabled={panelProtected || !!busy || !!draft}
+          onClick={()=>openPanel({kind:'cast'})}><Icon name="people" size={14}/>人物</button>
+        <button aria-pressed={panel?.kind === 'lore'} disabled={panelProtected || !!busy || !!draft}
+          onClick={()=>openPanel({kind:'lore'})}><Icon name="world" size={14}/>世界观</button>
       </nav>}
-      {work && !cast && <div className="version-actions">
+      {work && !panel && <div className="version-actions">
         <button data-testid="open-history" title="版本历史　Ctrl+H" aria-pressed={historyVisible && !overview}
           onClick={()=>historyAction('toggle')} disabled={!!busy}><Icon name="history" size={15}/>版本历史</button>
         <button className="tool" aria-label="创建命名版本" title="创建命名版本　Ctrl+Alt+S"
@@ -275,8 +294,13 @@ function Studio() {
       <button className="tool" aria-label="操作与快捷键" title="操作与快捷键　F1" onClick={()=>open('help')}><Icon name="keyboard"/></button>
     </header>}
     <div className="stage" inert={!!busy}>
-      {cast && project && <CharacterPanel key={project.id} projectId={project.id} documentId={work?.documentId} onProtectedChange={protectCast}/>}
-      {!project ? <Library writer={writer} create={create} help={()=>open('help')}/> : cast ? null : !work ?
+      {project && panel?.kind === 'cast' && <CharacterPanel key={project.id + (panel.id ?? '')}
+        projectId={project.id} documentId={work?.documentId} initialCharacterId={panel.id}
+        onProtectedChange={protectPanel} onInspectLore={id=>openPanel({kind:'lore',id})}/>}
+      {project && panel?.kind === 'lore' && <WorldbookPanel key={project.id + (panel.id ?? '')}
+        projectId={project.id} documentId={work?.documentId} initialEntityId={panel.id}
+        onProtectedChange={protectPanel} onJump={jumpFromLore} canJump={canJump}/>}
+      {!project ? <Library writer={writer} create={create} help={()=>open('help')}/> : panel ? null : !work ?
         <Empty create={create} writer={writer}/> :
         <EditorActivation.Provider value={activation.sequence}>
           <Writing chapterAction={chapterAction} visitChapter={visitChapter} moveChapter={moveChapter} writer={writer} prefs={prefs} set={set} create={create} focus={focus} blocked={modal||!!busy||find}
@@ -290,7 +314,7 @@ function Studio() {
     <footer>
       {focus && <button onClick={focusWriting} aria-label="退出专注模式"><Icon name="unfocus" size={14}/>退出专注</button>}
       {busy || writer.message ? <span className="foot-message" role="status" title={busy||writer.message}>{busy || writer.message}</span> :
-        work && !cast ? <div className="hints"><Icon name="mouse" size={14}/><kbd>Ctrl Shift N</kbd>新建章节<span>·</span><kbd>F2</kbd>重命名<span>·</span>右键 区域菜单</div> :
+        work && !panel ? <div className="hints"><Icon name="mouse" size={14}/><kbd>Ctrl Shift N</kbd>新建章节<span>·</span><kbd>F2</kbd>重命名<span>·</span>右键 区域菜单</div> :
         <span className="hints"><Icon name="keyboard" size={14}/>Ctrl N　新建{project?'作品':'项目'}{!project&&'　　 Ctrl O　打开项目'}</span>}
       <span className="spacer"/>
       {work && saving.status!=='clean' && writer.checkpoint && ('length' in writer.checkpoint

@@ -13,6 +13,7 @@ interface Props {
   onDirtyChange: (dirty: boolean) => void
   onSelect: (entityId: string) => void
   onJump?: (target: UsageTarget) => void
+  canJump?: (target: UsageTarget) => boolean
 }
 
 function uniqueLabels<T extends { id: string }>(rows: readonly T[], key: (row: T) => string, describe: (row: T) => string) {
@@ -45,8 +46,10 @@ function labelsFor(data: WorldbookData) {
   return { names, contexts, targets }
 }
 
-export function LinkPanel({ data, entity, disabled, readOnly, onSelect, onSubmit, onDirtyChange, onJump }: Props) {
+export function LinkPanel({ data, entity, disabled, readOnly, onSelect, onSubmit, onDirtyChange, onJump, canJump }: Props) {
   const { names, contexts, targets } = useMemo(() => labelsFor(data), [data])
+  const activeTargets = [...targets.values()].filter(target => !target.archived)
+  const activeEntities = data.entities.filter(item => !item.archived && item.id !== entity.id)
   const [draft, setDraft] = useState<LinkDraft>()
   const [startedAt, setStartedAt] = useState('')
   const subject = JSON.stringify([data.projectId, data.snapshot, entity.id, entity.revision])
@@ -95,10 +98,10 @@ export function LinkPanel({ data, entity, disabled, readOnly, onSelect, onSubmit
     <div className="wbl-head">
       <strong>{names.get(entity.id)}</strong>
       {!readOnly && !draft && <>
-        <button type="button" disabled={disabled || names.size < 2} onClick={() => edit({
+        <button type="button" disabled={disabled || !activeEntities.length} onClick={() => edit({
           kind: 'relate', targetEntityId: '', relationType: '', description: '',
         })}><Icon name="graph" size={14}/>添加关系</button>
-        <button type="button" disabled={disabled || !targets.size} onClick={() => edit({
+        <button type="button" disabled={disabled || !activeTargets.length} onClick={() => edit({
           kind: 'use', targetType: 'work', targetId: '', usageRole: '', alias: '', contextNote: '',
         })}><Icon name="link" size={14}/>添加引用</button>
       </>}
@@ -118,7 +121,7 @@ export function LinkPanel({ data, entity, disabled, readOnly, onSelect, onSubmit
         <label>目标设定<select aria-label="目标设定" value={draft.targetEntityId} disabled={locked} autoFocus
           onChange={e => setDraft({ ...draft, targetEntityId: e.currentTarget.value })}>
           <option value="">选择另一条设定…</option>
-          {[...names].map(([id, label]) => id !== entity.id && <option key={id} value={id}>{label}</option>)}
+          {activeEntities.map(item => <option key={item.id} value={item.id}>{names.get(item.id)}</option>)}
         </select></label>
         <label>关系类型<input value={draft.relationType} readOnly={locked} placeholder="如 隶属于"
           onChange={e => setDraft({ ...draft, relationType: e.currentTarget.value })}/></label>
@@ -131,11 +134,14 @@ export function LinkPanel({ data, entity, disabled, readOnly, onSelect, onSubmit
             setDraft({ ...draft, targetType: target?.type ?? 'work', targetId: target?.id ?? '' })
           }}>
           <option value="">从当前项目中选择…</option>
-          {[...contexts].map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          {activeTargets.map(item => {
+            const key = targetKey(item.type, item.id)
+            return <option key={key} value={key}>{contexts.get(key)}</option>
+          })}
         </select></label>
         <label>使用角色<input value={draft.usageRole} readOnly={locked} placeholder="如 故事背景"
           onChange={e => setDraft({ ...draft, usageRole: e.currentTarget.value })}/></label>
-        <label>作品内称谓<input value={draft.alias} readOnly={locked} placeholder="可选，仅用于本次引用"
+        <label>本次引用称谓<input aria-label="作品内称谓" value={draft.alias} readOnly={locked} placeholder="可选，仅用于本次引用"
           onChange={e => setDraft({ ...draft, alias: e.currentTarget.value })}/></label>
         <label>引用说明<textarea value={draft.contextNote} readOnly={locked} rows={2}
           onChange={e => setDraft({ ...draft, contextNote: e.currentTarget.value })}/></label>
@@ -164,13 +170,14 @@ export function LinkPanel({ data, entity, disabled, readOnly, onSelect, onSubmit
     {!usages.length && <p>暂无引用</p>}
     {usages.map(use => {
       const key = targetKey(use.targetType, use.targetId)
+      const target = targets.get(key)!
       return <article key={use.id}>
         <div className="wbl-edge">
-          {onJump ? <button type="button" disabled={disabled || !!draft} onClick={() => onJump(targets.get(key)!)}>
+          {onJump && !target.archived && (!canJump || canJump(target)) ? <button type="button" disabled={disabled || !!draft} onClick={() => onJump(target)}>
             <Icon name="focus" size={14}/>{contexts.get(key)}
           </button> : <strong>{contexts.get(key)}</strong>}
           <span>{use.usageRole}</span>
-          {use.alias && <small>作品内称谓 · {use.alias}</small>}
+          {use.alias && <small>{target.workId ? '作品内称谓' : '本次引用称谓'} · {use.alias}</small>}
         </div>
         {use.contextNote && <p>{use.contextNote}</p>}
       </article>

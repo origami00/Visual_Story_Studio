@@ -17,6 +17,7 @@ type Props = {
   onDirtyChange: (next: boolean) => void
   onSubmit: (change: WorldbookCommand) => void
   onJump?: (target: UsageTarget) => void
+  canJump?: (target: UsageTarget) => boolean
 }
 
 function Details({ entity }: { entity: LoreEntity }) {
@@ -37,7 +38,7 @@ const tabs = [['detail', '档案'], ['links', '关联与引用'], ['history', '�
 const defaults = { query: '', entityType: '', worldId: undefined, workId: null }
 type Filter = Parameters<typeof searchLore>[1]
 
-export function Library({ data, guarded, disabled, readOnly, onDirtyChange, onSubmit, onJump, initialId, initialLinks }: Props) {
+export function Library({ data, guarded, disabled, readOnly, onDirtyChange, onSubmit, onJump, canJump, initialId, initialLinks }: Props) {
   const [filter, setFilter] = useState<Filter>(defaults)
   const [selected, select] = useState(initialId ?? '')
   const [section, setSection] = useState<typeof tabs[number][0]>(initialLinks ? 'links' : 'detail')
@@ -50,7 +51,7 @@ export function Library({ data, guarded, disabled, readOnly, onDirtyChange, onSu
   const item = visible.find(entry => entry.id === selected) ?? visible[0]
 
   function begin(original?: LoreEntity, source?: LoreFields) {
-    if (guarded || readOnly) return
+    if (guarded || readOnly || original?.archived) return
     const fields = source ?? original
     setDraft({ original, fields: fields ? loreFields(fields) : {
       name: '', description: '', entityType: filter.entityType, worldId: filter.worldId ?? null,
@@ -65,6 +66,8 @@ export function Library({ data, guarded, disabled, readOnly, onDirtyChange, onSu
     const { original, fields } = draft
     try {
       validateLore(data, fields)
+      if (data.worlds.some(world => world.id === fields.worldId && world.archived))
+        throw new Error('归属世界已归档，请重新选择。')
       if (original && !compareLore(data, original, fields).length) {
         setProblem('内容与正式版本相同，请修改后再提交。')
         return
@@ -138,8 +141,8 @@ export function Library({ data, guarded, disabled, readOnly, onDirtyChange, onSu
       </> : !item ? <p className="wb-empty">{data.entities.length ? '没有符合筛选条件的设定。' : '暂无正式设定。'}</p> : <>
         <div className="wb-heading">
           <div><small>{worldLabel(data, item.worldId)} · {item.entityType}</small><h2>{item.name}</h2></div>
-          <span className="wb-confirmed"><Icon name="checkCircle" size={14}/>已确认 · 版本 {item.revision}</span>
-          {!readOnly && <button type="button" disabled={guarded} onClick={() => begin(item)}>
+          <span className="wb-confirmed"><Icon name="checkCircle" size={14}/>{item.archived ? '已归档' : '已确认'} · 版本 {item.revision}</span>
+          {!readOnly && !item.archived && <button type="button" disabled={guarded} onClick={() => begin(item)}>
             <Icon name="pen" size={14}/>拟定修改</button>}
         </div>
         <div className="wb-sections" role="group" aria-label="设定详情">
@@ -147,11 +150,11 @@ export function Library({ data, guarded, disabled, readOnly, onDirtyChange, onSu
             disabled={guarded} onClick={() => setSection(key)}>{text}</button>)}
         </div>
         {section === 'detail' && <Details entity={item}/>}
-        {section === 'links' && <LinkPanel key={item.id} data={data} entity={item} readOnly={readOnly}
+        {section === 'links' && <LinkPanel key={item.id} data={data} entity={item} readOnly={readOnly || !!item.archived}
           disabled={disabled} onSubmit={onSubmit} onDirtyChange={onDirtyChange}
-          onSelect={openEntity} onJump={guarded ? undefined : onJump}/>}
+          onSelect={openEntity} onJump={guarded ? undefined : onJump} canJump={canJump}/>}
         {section === 'history' && <VersionDesk key={item.id} data={data} entity={item}
-          onReuse={readOnly ? undefined : fields => begin(item, fields)}/>}
+          onReuse={readOnly || item.archived ? undefined : fields => begin(item, fields)}/>}
       </>}
     </div>
   </div>

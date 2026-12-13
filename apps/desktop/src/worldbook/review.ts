@@ -58,7 +58,7 @@ export function validateReview(data: WorldbookData) {
 export function reviewProblem(data: WorldbookData, proposal: LoreProposal) {
   if (proposal.entityId === null) return ''
   const original = data.entities.find(item => item.id === proposal.entityId)
-  if (!original) return '原设定已不可用，无法确认此提案。'
+  if (!original || original.archived) return '原设定已不可用，无法确认此提案。'
   return original.revision === proposal.baseRevision ? '' : '原设定版本已变化，请基于最新版本重新提案。'
 }
 

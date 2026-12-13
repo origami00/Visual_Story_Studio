@@ -11,7 +11,7 @@ export function characterLoreReferences(book: WorldbookData) {
     const entity = entities.get(use.loreEntityId)!
     return {
       projectId: book.projectId, id: use.id, characterId: target.id, type: 'lore' as const,
-      targetId: entity.id, workId: null, label: entity.name, archived: false,
+      targetId: entity.id, workId: null, label: entity.name, archived: !!entity.archived,
       context: [use.usageRole, use.alias, use.contextNote].filter(Boolean).join(' · '),
     }
   })

@@ -91,9 +91,10 @@ export function saveWorld(data: WorldbookData, id: string | null, fields: WorldF
   const options = parentChoices(rows, id)
   checkFields(fields)
   const { name, description, worldType, parentWorldId } = fields
-  if (parentWorldId !== null && !options.some(row => row.world.id === parentWorldId))
+  if (parentWorldId !== null && !options.some(row => row.world.id === parentWorldId && !row.world.archived))
     throw new Error('上级世界必须在当前项目中，且不能是自身或下级世界。')
   const source = data.worlds.find(world => world.id === id)
+  if (source?.archived) throw new Error('世界已归档。')
   return {
     kind: 'saveWorld', projectId: data.projectId, snapshot: data.snapshot,
     worldId: id, revision: source?.revision ?? null,

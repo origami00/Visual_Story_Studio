@@ -15,11 +15,13 @@ import './worldbook.css'
 
 export interface WorldbookProps {
   data: WorldbookData
+  initialEntityId?: string
   /** Resolve on durable acceptance and publish a new immutable data snapshot. */
   onCommit?: (change: WorldbookCommand) => Promise<void | { createdId: string }>
   /** When true, the host must block close, project switches and pane replacement. */
   onProtectedChange?: (protectedInput: boolean) => void
   onJump?: (target: UsageTarget) => void
+  canJump?: (target: UsageTarget) => boolean
 }
 
 export function validateWorldbook(data: WorldbookData) {
@@ -40,12 +42,12 @@ const sections = [
 type Section = typeof sections[number][0]
 type Pending = { source: WorldbookData, command: WorldbookCommand, accepted: boolean, createdId?: string }
 
-export function Worldbook({ data, onCommit, onProtectedChange, onJump }: WorldbookProps) {
+export function Worldbook({ data, initialEntityId, onCommit, onProtectedChange, onJump, canJump }: WorldbookProps) {
   const [section, setSection] = useState<Section>('library')
   const [draft, pin] = useState<WorldbookData>()
   const [sending, setSending] = useState<Pending>()
   const [generation, reset] = useState(0)
-  const [focus, setFocus] = useState<{ proposal?: string, entity?: string, world?: string, links?: boolean }>({})
+  const [focus, setFocus] = useState<{ proposal?: string, entity?: string, world?: string, links?: boolean }>({ entity: initialEntityId })
   const [error, setError] = useState('')
   const [ime, setIme] = useState(false)
   const active = useRef(false)
@@ -65,10 +67,10 @@ export function Worldbook({ data, onCommit, onProtectedChange, onJump }: Worldbo
   useLayoutEffect(() => { onProtectedChange?.(protectedInput) }, [protectedInput, onProtectedChange])
   useLayoutEffect(() => {
     setSection('library')
-    setFocus({})
+    setFocus({ entity: initialEntityId })
     setError('')
     setIme(false)
-  }, [base.projectId])
+  }, [base.projectId, initialEntityId])
   useLayoutEffect(() => {
     if (!sending?.accepted || (!different && sending.source.snapshot === data.snapshot)) return
     // The host may publish before or after the native acknowledgment. Never move
@@ -156,7 +158,7 @@ export function Worldbook({ data, onCommit, onProtectedChange, onJump }: Worldbo
         <span>{error}</span><button type="button" aria-label="关闭提示" onClick={() => setError('')}><Icon name="close"/></button>
       </div>}
       <div className="wb-body" key={JSON.stringify([base.projectId, base.snapshot, generation])}>
-        {section === 'library' && <Library {...common} guarded={!!draft || !!sending} onJump={onJump}
+        {section === 'library' && <Library {...common} guarded={!!draft || !!sending} onJump={onJump} canJump={canJump}
           initialId={focus.entity} initialLinks={focus.links}/>}
         {section === 'worlds' && <WorldPanel {...common} initialId={focus.world}/>}
         {section === 'rules' && <RulePanel data={base}/>}

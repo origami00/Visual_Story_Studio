@@ -52,7 +52,7 @@ export function WorldPanel({ data, disabled, readOnly, onSubmit, onDirtyChange, 
   const canSave = !disabled && !immutable && !unchanged && !!fields?.name.trim()
 
   function begin(world?: World) {
-    if (locked || readOnly) return
+    if (locked || readOnly || world?.archived) return
     const initial: WorldFields = world
       ? { name: world.name, description: world.description, worldType: world.worldType, parentWorldId: world.parentWorldId }
       : { name: '', description: '', worldType: rows.length ? 'custom' : 'main', parentWorldId: null }
@@ -112,7 +112,7 @@ export function WorldPanel({ data, disabled, readOnly, onSubmit, onDirtyChange, 
               style={{ paddingInlineStart: 10 + Math.min(depth, 6) * 12 }} title={labels.get(world.id)}
               aria-pressed={current?.id === world.id} aria-label={labels.get(world.id)}>
               <Icon name={depth ? 'chevronRight' : 'world'} size={14}/>
-              <span>{labels.get(world.id)}</span><small>{worldTypes[world.worldType]}</small>
+              <span>{labels.get(world.id)}</span><small>{world.archived ? '已归档' : worldTypes[world.worldType]}</small>
             </button>
           </li>)}
         </ol>
@@ -141,7 +141,7 @@ export function WorldPanel({ data, disabled, readOnly, onSubmit, onDirtyChange, 
             <select aria-label="上级世界" value={fields.parentWorldId ?? ''} disabled={disabled || immutable}
               onChange={e => update({ parentWorldId: e.currentTarget.value || null })}>
               <option value="">无上级世界</option>
-              {parents.map(({ world }) => <option value={world.id} key={world.id}>{labels.get(world.id)}</option>)}
+              {parents.map(({ world }) => <option value={world.id} key={world.id} disabled={world.archived}>{labels.get(world.id)}</option>)}
             </select>
           </label>
           <label>世界简介
@@ -160,7 +160,7 @@ export function WorldPanel({ data, disabled, readOnly, onSubmit, onDirtyChange, 
         {current ? <>
           <div className="wbw-tools">
             <h2>{current.name}</h2>
-            {!readOnly && <button type="button" disabled={disabled} onClick={() => begin(current)}>
+            {!readOnly && !current.archived && <button type="button" disabled={disabled} onClick={() => begin(current)}>
               <Icon name="pencil" size={14}/>编辑世界
             </button>}
           </div>

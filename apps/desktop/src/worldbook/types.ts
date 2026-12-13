@@ -16,7 +16,7 @@ export interface WorldFields {
   worldType: 'main' | 'parallel' | 'alternate' | 'pocket' | 'custom'
   parentWorldId: string | null
 }
-export interface World extends Versioned, WorldFields {}
+export interface World extends Versioned, WorldFields { archived?: boolean }
 export interface CalendarView extends RecordKey {
   worldId: string | null
   name: string
@@ -37,7 +37,7 @@ export interface LoreFields {
   attributes: readonly { name: string, value: string }[]
   sources: readonly string[]
 }
-export interface LoreEntity extends Versioned, LoreFields {}
+export interface LoreEntity extends Versioned, LoreFields { archived?: boolean }
 export interface LoreRelation extends RecordKey {
   sourceEntityId: string
   targetEntityId: string
@@ -48,6 +48,7 @@ export type TargetType = 'work' | 'storyNode' | 'storyEvent' | 'document' | 'cha
 /** The host resolves each target through its dedicated, project-checked reference. */
 export interface UsageTarget extends RecordKey {
   type: TargetType
+  archived?: boolean
   name: string
   workId: string | null
   worldId: string | null

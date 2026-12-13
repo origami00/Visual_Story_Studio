@@ -74,18 +74,19 @@ export type LinkDraft =
 export function linkCommand(data: WorldbookData, entityId: string, draft: LinkDraft): LinkChange {
   const { entities, targets } = indexLinks(data)
   const source = entities.get(entityId)
-  if (!source) throw new Error('当前设定已失效。')
+  if (!source || source.archived) throw new Error('当前设定已失效。')
   const base = { projectId: data.projectId, snapshot: data.snapshot, entityId, revision: source.revision }
   if (draft.kind === 'relate') {
     const { targetEntityId, relationType, description } = draft
     const target = entities.get(targetEntityId)
-    if (!target || targetEntityId === entityId) throw new Error('请选择另一条已确认的设定。')
+    if (!target || target.archived || targetEntityId === entityId) throw new Error('请选择另一条已确认的设定。')
     if (!named(relationType) || !validText(description)) throw new Error('请填写有效的关系类型和说明。')
     return { ...base, kind: 'relate', targetEntityId, targetRevision: target.revision, relationType, description }
   }
   if (draft.kind !== 'use') throw new Error('未知的关联操作。')
   const { targetType, targetId, usageRole, alias, contextNote } = draft
-  if (!targets.has(targetKey(targetType, targetId))) throw new Error('请从当前项目选择有效的引用目标。')
+  const target = targets.get(targetKey(targetType, targetId))
+  if (!target || target.archived) throw new Error('请从当前项目选择有效的引用目标。')
   if (!named(usageRole) || (alias !== '' && !named(alias)) || !validText(contextNote))
     throw new Error('请核对使用角色、作品内称谓和引用说明。')
   return { ...base, kind: 'use', targetType, targetId, usageRole, alias, contextNote }
