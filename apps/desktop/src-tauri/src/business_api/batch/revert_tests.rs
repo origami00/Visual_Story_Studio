@@ -436,3 +436,18 @@ fn a_different_title_after_consent_is_not_the_approved_description() {
     );
     assert_eq!(batch_counts(&db), (3, 1, 3));
 }
+
+#[path = "activity_fixture.rs"]
+mod activity_fixture;
+
+#[test]
+#[ignore = "driven by tests/studio-batch-activity.mjs on a synthetic project"]
+fn batch_activity_forward() {
+    activity_fixture::serve(false);
+}
+
+#[test]
+#[ignore = "driven by tests/studio-batch-activity.mjs on a synthetic project"]
+fn batch_activity_reversed() {
+    activity_fixture::serve(true);
+}
