@@ -613,6 +613,11 @@ fn typed_story_references_pin_identity_and_survive_a_later_asset_version() {
     ]: [String; 9] = std::array::from_fn(|_| ids::new_id().unwrap());
     db.execute("INSERT INTO structure_templates(id,project_id,name,created_at,updated_at) VALUES(?1,?2,'分册',1,1)",params![template,PROJECT]).unwrap();
     db.execute("INSERT INTO structure_levels(id,template_id,level_index,level_name,created_at,updated_at) VALUES(?1,?2,0,'场',1,1)",params![level,template]).unwrap();
+    db.execute(
+        "UPDATE works SET structure_template_id=?1 WHERE id=?2",
+        params![template, WORK],
+    )
+    .unwrap();
     db.execute("INSERT INTO story_nodes(id,work_id,template_id,level_id,title,created_at,updated_at) VALUES(?1,?2,?3,?4,'初遇',1,1)",params![node,WORK,template,level]).unwrap();
     db.execute("INSERT INTO story_events(id,project_id,title,event_category,created_at,updated_at) VALUES(?1,?2,'风暴','气象',1,1)",params![event,PROJECT]).unwrap();
     db.execute("INSERT INTO characters(id,project_id,name,character_type,created_at,updated_at) VALUES(?1,?2,'飞鸟','伙伴',1,1),(?3,?4,'飞鸟','伙伴',1,1)",params![character,PROJECT,other,FOREIGN]).unwrap();
