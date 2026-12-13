@@ -1,0 +1,26 @@
+/** Stable identities and freshly verified evidence; titles and offsets are never identities. */
+export type SearchKind = 'work'|'document'|'text'|'chapter'|'storyNode'|'storyEvent'|'character'|'loreEntity'|'world'|'timeline'|'settingRule'|'contentVariant'|'comment'
+export interface NavigationContext {
+  workId?:string|null; documentId?:string|null; chapterId?:string|null; nodeId?:string|null
+  variantId?:string|null; blockId?:string|null; worldId?:string|null
+  documentRevision?:number|null; blockRevision?:number|null
+}
+export interface SearchNavigationTarget {
+  projectId:string; kind:SearchKind; id:string; occurrence:string|null; context:NavigationContext
+  revision:number; sha256:string; uri:string
+  selection:{field:string;start:number;end:number;text:string}|null
+}
+export interface SearchReference {id:string;relation:string;title:string;context:string;target:SearchNavigationTarget}
+/**
+ * The host applies its normal save/IME barrier, then checks the target's identity
+ * and expected revision before showing it. UTF-16 spans refer to the LF view of
+ * selection.field, never to a concatenation of a work or an arbitrary DOM node.
+ * `text` targets name a DocumentItem; variants also carry their occurrence ID.
+ * `sha256` hashes the native search projection (fields + context + evidence),
+ * not just a body string. Call resolve/follow immediately before navigation;
+ * do not compare this digest with the editor's manuscript hash.
+ * `comment` quote spans refer to the stored quote; only a verified Text
+ * reference supplies the corresponding body span. Host code must never infer
+ * a paragraph or chapter from a matching title.
+ */
+export type SearchNavigator = (target:SearchNavigationTarget)=>void|Promise<void>
