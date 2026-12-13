@@ -1,6 +1,9 @@
 //! D08 samples real direct-child StoryNodes. Authored scores and automatic
 //! candidates remain separate; the latter carry verifiable input provenance.
 mod analysis;
+pub(crate) mod evidence;
+#[cfg(test)]
+mod evidence_tests;
 mod history;
 mod store;
 #[cfg(test)]

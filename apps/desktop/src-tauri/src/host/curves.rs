@@ -42,3 +42,26 @@ pub(crate) async fn preview_curve_history(
         })
         .await
 }
+
+#[tauri::command]
+pub(crate) async fn read_curve_evidence(
+    window: Window,
+    store: State<'_, Desktop>,
+    project_id: String,
+    document_id: String,
+    work_id: String,
+    series_id: String,
+    character_id: Option<String>,
+) -> Result<crate::curves::evidence::Evidence, String> {
+    owner(&window)?;
+    store
+        .run(move |s| {
+            s.active(&project_id)?.curve_evidence(
+                &document_id,
+                &work_id,
+                &series_id,
+                character_id.as_deref(),
+            )
+        })
+        .await
+}

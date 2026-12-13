@@ -264,6 +264,7 @@ fn run() -> tauri::Result<()> {
                 host::narrative_diagnostics::read_narrative_diagnostics,
                 host::narrative_diagnostics::recheck_narrative_diagnostic,
                 host::curves::read_curves,
+                host::curves::read_curve_evidence,
                 host::curves::mutate_curves,
                 host::curves::preview_curve_history,
                 host::maps::image_map_directory,
