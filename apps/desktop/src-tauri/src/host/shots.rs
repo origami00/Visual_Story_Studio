@@ -26,3 +26,48 @@ pub(crate) async fn mutate_shot_list(
         .run(move |s| s.active(&request.project_id)?.edit_shot_list(&request))
         .await
 }
+
+#[tauri::command]
+pub(crate) async fn preview_edit_exchange(
+    window: Window,
+    store: State<'_, Desktop>,
+    request: crate::shots::exchange::Request,
+) -> Result<crate::shots::exchange::Preview, String> {
+    owner(&window)?;
+    store
+        .run(move |s| {
+            Ok(s.active(&request.project_id)?
+                .edit_exchange(&request)?
+                .preview)
+        })
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn publish_edit_exchange(
+    window: Window,
+    store: State<'_, Desktop>,
+    request: crate::shots::exchange::Request,
+    seal: String,
+) -> Result<Option<String>, String> {
+    owner(&window)?;
+    if seal.len() != 64 || !seal.bytes().all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f')) {
+        return Err("EDIT_EXCHANGE_INVALID".into());
+    }
+    let id = request.project_id.clone();
+    store.run(move |s| s.active(&id).map(|_| ())).await?;
+    let Some(directory) = super::choose(&window, "选择剪辑时间线的导出文件夹").await?
+    else {
+        return Ok(None);
+    };
+    store
+        .run(move |s| {
+            let folder = crate::folder::FolderGuard::open(&directory)?;
+            super::export::check_folder(&folder, s.profile.path())?;
+            s.active(&request.project_id)?
+                .edit_exchange(&request)?
+                .publish(&folder, &seal)
+                .map(Some)
+        })
+        .await
+}

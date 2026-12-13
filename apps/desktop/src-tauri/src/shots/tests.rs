@@ -361,3 +361,126 @@ fn review_checks_the_exact_pinned_source_before_committing_status() {
         "filmed"
     );
 }
+
+#[test]
+fn edit_exchange_seals_real_saved_shots_and_reports_offline_media() {
+    use super::exchange::{self, Rate};
+    let mut scene = Scene::new();
+    for i in 1..=3 {
+        let mut shot = scene.shot();
+        shot.title = format!("旧站 · 镜头 {i} 🎬");
+        shot.duration_ms = Some(62);
+        let request = scene.req(Action::Put {
+            shot: Box::new(shot),
+        });
+        scene.run(&request).unwrap();
+    }
+    let request = exchange::Request {
+        project_id: scene.f.project.clone(),
+        work_id: scene.f.work.id.clone(),
+        document_id: scene.f.work.document_id.clone(),
+        shot_revision: scene.graph().revision,
+        rate: Rate {
+            numerator: 24,
+            denominator: 1,
+        },
+    };
+    let render = |scene: &Scene| {
+        exchange::render(&scene.f.db, &scene.f.project, &request, |file, full| {
+            crate::asset_library::fixture::inspect_edit_media(scene.f.root.path(), file, full)
+        })
+    };
+    let first = render(&scene).unwrap();
+    let seal = first.preview.seal.clone().unwrap();
+    let (name, bytes) = first.into_publication(&seal).unwrap();
+    assert!(name.starts_with("edit-timeline-") && name.ends_with(".otio"));
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(!text.contains("target_url"));
+    assert!(!text.contains(scene.f.root.path().to_str().unwrap()));
+    let value: Value = serde_json::from_str(&text).unwrap();
+    let clips = value["tracks"]["children"][0]["children"]
+        .as_array()
+        .unwrap();
+    assert_eq!(
+        clips
+            .iter()
+            .map(|clip| clip["source_range"]["duration"]["value"].as_u64().unwrap())
+            .collect::<Vec<_>>(),
+        [1, 2, 1]
+    );
+    assert_eq!(clips[0]["name"], "旧站 · 镜头 1 🎬");
+    assert_eq!(
+        clips[0]["media_references"]["DEFAULT_MEDIA"]["OTIO_SCHEMA"],
+        "MissingReference.1"
+    );
+    assert_eq!(
+        clips[0]["metadata"]["vss"]["pinnedMedia"][0]["versionId"],
+        scene.f.version
+    );
+    assert_eq!(
+        clips[0]["metadata"]["vss"]["pinnedMedia"][0]["fileState"],
+        "hash_verified"
+    );
+    assert_eq!(
+        clips[0]["metadata"]["vss"]["pinnedMedia"][0]["registeredSha256"]
+            .as_str()
+            .unwrap()
+            .len(),
+        64
+    );
+    let relative: String = scene
+        .f
+        .db
+        .query_row(
+            "SELECT relative_path FROM assets WHERE id=?1",
+            [&scene.f.asset],
+            |row| row.get(0),
+        )
+        .unwrap();
+    std::fs::remove_file(scene.f.root.path().join(relative)).unwrap();
+    let offline = render(&scene).unwrap();
+    assert_ne!(offline.preview.seal.as_deref(), Some(seal.as_str()));
+    assert_eq!(
+        offline.into_publication(&seal).unwrap_err(),
+        "REVISION_CONFLICT"
+    );
+}
+
+#[test]
+fn edit_exchange_blocks_unknown_duration_and_zero_frame_clips() {
+    use super::exchange::{self, Rate};
+    let mut scene = Scene::new();
+    let mut shot = scene.shot();
+    shot.duration_ms = None;
+    shot.production_status = "draft".into();
+    let create = scene.req(Action::Put {
+        shot: Box::new(shot.clone()),
+    });
+    scene.run(&create).unwrap();
+    let preview = |scene: &Scene| {
+        let request = exchange::Request {
+            project_id: scene.f.project.clone(),
+            work_id: scene.f.work.id.clone(),
+            document_id: scene.f.work.document_id.clone(),
+            shot_revision: scene.graph().revision,
+            rate: Rate {
+                numerator: 24,
+                denominator: 1,
+            },
+        };
+        let result =
+            exchange::render(&scene.f.db, &scene.f.project, &request, |_, _| Ok(())).unwrap();
+        assert!(result.preview.seal.is_none());
+        json!(result.preview)
+    };
+    assert_eq!(preview(&scene)["clips"][0]["issue"], "镜头时长未定。");
+    shot.duration_ms = Some(1);
+    let shorter = scene.req(Action::Put {
+        shot: Box::new(shot),
+    });
+    scene.run(&shorter).unwrap();
+    assert_eq!(
+        preview(&scene)["clips"][0]["issue"],
+        "在所选帧率下不足一帧。"
+    );
+}

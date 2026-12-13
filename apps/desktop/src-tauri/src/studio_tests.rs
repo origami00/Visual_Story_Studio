@@ -98,6 +98,9 @@ pub(crate) fn invoke(
         | "stage_checkpoint"
         | "save_document"
         | "mutate_shot_list"
+        | "preview_edit_exchange"
+        | "publish_edit_exchange"
+        | "verify_edit_exchange_no_clobber_fixture"
         | "save_visual_board"
         | "preview_board_handoff"
         | "publish_board_handoff"
@@ -414,6 +417,70 @@ pub(crate) fn invoke(
             )?))
         }
         "read_character_arcs" => Ok(json!(crate::character_arcs::read(db, project, work_id)?)),
+        "preview_edit_exchange"
+        | "publish_edit_exchange"
+        | "verify_edit_exchange_no_clobber_fixture" => {
+            use crate::shots::exchange;
+            let req: &exchange::Request = decode!();
+            let rendered = exchange::render(db, project, req, |physical, full| {
+                fixture::inspect_edit_media(root, physical, full)
+            })?;
+            if cmd == "preview_edit_exchange" {
+                return Ok(json!(rendered.preview));
+            }
+            let seal = args["seal"].as_str().ok_or("COMMAND_INVALID")?;
+            let folder = root.join("synthetic-edit-exchange");
+            std::fs::create_dir_all(&folder).map_err(|_| "EDIT_EXCHANGE_IO")?;
+            let duplicate = if cmd == "verify_edit_exchange_no_clobber_fixture" {
+                let name = rendered
+                    .preview
+                    .file_name
+                    .as_deref()
+                    .ok_or("EDIT_EXCHANGE_IO")?;
+                let path = folder.join(name);
+                let bytes = std::fs::read(&path).map_err(|_| "EDIT_EXCHANGE_IO")?;
+                Some((path, bytes))
+            } else {
+                None
+            };
+            #[cfg(windows)]
+            let result = rendered.publish(&crate::folder::FolderGuard::open(&folder)?, seal);
+            #[cfg(not(windows))]
+            let result = (|| -> Result<String, String> {
+                let (name, bytes) = rendered.into_publication(seal)?;
+                let mut file =
+                    tempfile::NamedTempFile::new_in(&folder).map_err(|_| "EDIT_EXCHANGE_IO")?;
+                file.write_all(&bytes).map_err(|_| "EDIT_EXCHANGE_IO")?;
+                file.as_file().sync_all().map_err(|_| "EDIT_EXCHANGE_IO")?;
+                file.persist_noclobber(folder.join(&name))
+                    .map_err(|_| "EDIT_EXCHANGE_IO")?;
+                Ok(name)
+            })();
+            if let Some((path, original)) = duplicate {
+                if result.err().as_deref() != Some("EDIT_EXCHANGE_IO")
+                    || std::fs::read(path).map_err(|_| "EDIT_EXCHANGE_IO")? != original
+                {
+                    return Err("EDIT_EXCHANGE_NO_CLOBBER_FAILED".into());
+                }
+                return Ok(json!(true));
+            }
+            Ok(json!(result?))
+        }
+        "reopen_edit_exchange_fixture" => {
+            let name = args["name"].as_str().ok_or("COMMAND_INVALID")?;
+            let digest = name
+                .strip_prefix("edit-timeline-")
+                .and_then(|value| value.strip_suffix(".otio"))
+                .filter(|value| {
+                    value.len() == 20 && value.bytes().all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f'))
+                })
+                .ok_or("COMMAND_INVALID")?;
+            let file = root
+                .join("synthetic-edit-exchange")
+                .join(format!("edit-timeline-{digest}.otio"));
+            let content = std::fs::read_to_string(file).map_err(|_| "EDIT_EXCHANGE_IO")?;
+            Ok(json!(content))
+        }
         "read_shot_list" => Ok(json!(crate::shots::read(db, project, work_id)?)),
         "mutate_shot_list" => Ok(json!(crate::shots::mutate(
             db,

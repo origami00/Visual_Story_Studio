@@ -1,5 +1,6 @@
 //! Film production is work-scoped; a shot references its source and can then
 //! evolve independently of the source board, story node and physical asset.
+pub(crate) mod exchange;
 mod store;
 #[cfg(test)]
 mod tests;

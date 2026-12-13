@@ -420,3 +420,9 @@ mod tests {
         assert_eq!(fs::read(file).unwrap(), b"isolated");
     }
 }
+
+pub(super) fn verify_presence(root: &FolderGuard, physical: &Physical) -> Result<(), String> {
+    let (_file, parent) = recorded(root, physical)?;
+    parent.verify()?;
+    root.verify()
+}
