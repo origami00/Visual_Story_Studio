@@ -47,7 +47,7 @@ fn connect(path: &Path) -> Connection {
     db
 }
 
-fn invoke(
+pub(crate) fn invoke(
     root: &Path,
     picker: &mut crate::asset_library::fixture::Picker,
     db: &mut Connection,
@@ -90,6 +90,7 @@ fn invoke(
         | "mutate_story_usage"
         | "mutate_character_arcs"
         | "mutate_curves"
+        | "recheck_narrative_diagnostic"
         | "mutate_timeline_graph"
         | "mutate_event_graph" => &request["projectId"],
         _ => &args["projectId"],
@@ -338,6 +339,15 @@ fn invoke(
                 actor,
                 &change,
                 || Ok(())
+            )?))
+        }
+        "read_narrative_diagnostics" => Ok(json!(crate::narrative_diagnostics::read(
+            db, project, document, work_id
+        )?)),
+        "recheck_narrative_diagnostic" => {
+            let request = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
+            Ok(json!(crate::narrative_diagnostics::recheck(
+                db, project, &request
             )?))
         }
         "read_event_graph" => Ok(json!(events::read(db, project)?)),

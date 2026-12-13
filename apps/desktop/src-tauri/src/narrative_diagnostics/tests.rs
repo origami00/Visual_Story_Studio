@@ -589,7 +589,10 @@ fn chromium_transport() {
                     .unwrap();
                 let ctx = bootstrap::context(f._root.path(), &f.path, &f.project).unwrap();
                 let r = vss_migration_runner::desktop_development::verify(&ctx, || Ok(())).unwrap();
-                assert_eq!(r.version, 19);
+                assert_eq!(
+                    r.version,
+                    vss_migration_runner::desktop_development::MAXIMUM_SCHEMA
+                );
                 Ok(Value::Null)
             }
             _ => Err("UNSUPPORTED_TEST_COMMAND".into()),
@@ -843,4 +846,140 @@ fn state_evidence_preserves_separate_world_and_timeline_contexts_for_one_event()
         .join("\n");
     assert!(facts.contains("东世界 / 分支 / 隔日清晨"));
     assert!(facts.contains("西世界 / 分支 / 隔日清晨"));
+}
+
+impl Fixture {
+    fn studio_facts(&mut self) -> Value {
+        let event = self.event("选择信任", true);
+        let person = id();
+        let cwl = id();
+        self.db.execute("INSERT INTO characters(id,project_id,name,character_type,created_at,updated_at) VALUES(?1,?2,'阿宁','人物',1,1)",params![person,self.project]).unwrap();
+        self.db.execute("INSERT INTO character_work_links(id,project_id,character_id,work_id,usage_role,created_at,updated_at) VALUES(?1,?2,?3,?4,'主角',1,1)",params![cwl,self.project,person,self.work.id]).unwrap();
+        let state = id();
+        let change = id();
+        let arc = id();
+        self.arc(json!({"kind":"putState","state":{"id":state,"characterId":person,"stateCategory":"信念","stateName":"信任","description":"作者定义","valueType":"boolean"}}));
+        self.arc(json!({"kind":"appendChange","change":{"id":change,"characterId":person,"stateId":state,"eventId":event,"beforeValue":false,"afterValue":true,"changeDescription":"决定同行","importance":3,"effectiveEventTimeId":null,"transferId":null}}));
+        self.arc(json!({"kind":"putArc","arc":{"id":arc,"characterId":person,"initialState":"怀疑","coreBelief":"孤身","centralConflict":"合作","transformationDirection":"信任","finalState":"接纳","arcType":"positive"}}));
+        let series = self.series();
+        self.points(&series, &[(0, 5.0), (2, 8.0)]);
+        let first = self.present(&event, &self.nodes[0], &self.work.id, "独立呈现一");
+        let second = self.present(&event, &self.nodes[0], &self.work.id, "独立呈现二");
+        let cast=self.usage(json!({"kind":"addCharacter","characterWorkLinkId":cwl,"nodeId":self.nodes[0],"description":"正式守夜人"}))["recordId"].as_str().unwrap().to_owned();
+        self.usage(json!({"kind":"saveIncident","eventId":event,"expectedRevision":null,"fields":{"protagonistId":person,"initialEquilibrium":"守夜","disruption":"匿名来信","newDesire":"渡河","dramaticQuestion":"能否渡河","initialObstacle":"停航","lifeChangeDescription":"重拾信任"}}));
+        let clue_view = self.scene(0, json!({"kind":"addClue","text":"钥匙带海盐𠮷"}));
+        let clue = clue_view["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == self.nodes[0])
+            .unwrap()["scene"]["clues"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let extra = self.node(json!(self.level), Some(&self.parent), "归档回收节点");
+        let v = self.scene(0, json!({"kind":"addClue","text":"旧码头的回声"}));
+        let archived_clue = v["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == self.nodes[0])
+            .unwrap()["scene"]["clues"][1]["id"]
+            .clone();
+        self.scene(0,json!({"kind":"resolveClue","clueId":archived_clue,"targetId":extra,"targetRevision":1}));
+        self.structure(json!({"kind":"archive","nodeId":extra}));
+        let curves = serde_json::to_value(
+            crate::curves::read(
+                &self.db,
+                &self.project,
+                &self.work.document_id,
+                &self.work.id,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let point = curves["points"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["nodeId"] == self.nodes[0])
+            .unwrap()["id"]
+            .clone();
+        json!({"projectId":self.project,"documentId":self.work.document_id,"workId":self.work.id,"sourceId":self.nodes[0],"missingId":self.nodes[1],"seriesId":series,"pointId":point,"clueId":clue,"presentationIds":[first,second],"eventId":event,"personId":person,"arcId":arc,"changeId":change,"castId":cast,"archivedId":extra})
+    }
+}
+#[test]
+#[ignore = "full Studio flow driven by tests/narrative-diagnostics-studio.mjs"]
+fn studio_transport() {
+    use std::io::{self, BufRead, Write};
+    let mut f = Fixture::new();
+    let fixture = f.studio_facts();
+    let mut picker = crate::asset_library::fixture::Picker::default();
+    save::save(
+        &mut f.db,
+        &f.project,
+        &f.actor,
+        save::Edit {
+            document: &f.work.document_id,
+            chapter: Some(&f.work.chapters[0].id),
+            expected: f.work.revision,
+            text: "合成初稿",
+            command: &id(),
+        },
+    )
+    .unwrap();
+    let reply = |v: Value| {
+        println!("VSS_TEST {v}");
+        io::stdout().flush().unwrap();
+    };
+    reply(json!({"ready":true,"schema":vss_migration_runner::desktop_development::MAXIMUM_SCHEMA}));
+    let verify = |f: &Fixture| {
+        let ctx = bootstrap::context(f._root.path(), &f.path, &f.project).unwrap();
+        assert_eq!(
+            vss_migration_runner::desktop_development::verify(&ctx, || Ok(()))
+                .unwrap()
+                .version,
+            vss_migration_runner::desktop_development::MAXIMUM_SCHEMA
+        );
+    };
+    for input in io::stdin().lock().lines() {
+        let m: Value = serde_json::from_str(&input.unwrap()).unwrap();
+        let command = m["command"].as_str().unwrap();
+        if command == "open_recent" {
+            f.db = Connection::open(&f.path).unwrap();
+            f.db.execute_batch(
+                "PRAGMA foreign_keys=ON;PRAGMA recursive_triggers=ON;PRAGMA trusted_schema=OFF;",
+            )
+            .unwrap();
+            verify(&f);
+        }
+        let result = if command == "diagnostic_fixture" {
+            Ok(fixture.clone())
+        } else if command == "fixture_resolve_first" {
+            f.scene(0,json!({"kind":"resolveClue","clueId":fixture["clueId"],"targetId":f.nodes[2],"targetRevision":1}));
+            Ok(Value::Null)
+        } else {
+            crate::studio_tests::invoke(
+                f._root.path(),
+                &mut picker,
+                &mut f.db,
+                &f.project,
+                &f.actor,
+                command,
+                &m["args"],
+            )
+        };
+        let mut response = match result {
+            Ok(v) => json!({"value":v}),
+            Err(e) => json!({"error":e}),
+        };
+        response["id"] = m["id"].clone();
+        reply(response);
+    }
+    verify(&f);
+    assert_eq!(
+        f.db.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "ok"
+    );
 }

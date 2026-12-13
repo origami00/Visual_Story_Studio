@@ -77,8 +77,8 @@ function install() {
   }
 }
 
-export async function runStudio(test) {
-  const service=startService()
+export async function runStudio(test,options={}) {
+  const service=startService(options.testName)
   let browser,server
   try {
     const {schema}=await service.started

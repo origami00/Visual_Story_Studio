@@ -3,7 +3,7 @@ import {Icon} from '../Icons'
 import {explain} from '../native'
 import {diagnosticDomains,narrativeDiagnostics,type DiagnosticEvidence,type DiagnosticFinding,type DiagnosticLocation,type DiagnosticReport} from './types'
 import './diagnostics.css'
-export interface NarrativeDiagnosticsProps {projectId:string;documentId:string;workId:string;onClose:()=>void;onLocate?:(location:DiagnosticLocation)=>void|Promise<void>;onDirtyChange?:(protectedRequest:boolean)=>void;initialFindingId?:string}
+export interface NarrativeDiagnosticsProps {projectId:string;documentId:string;workId:string;onClose:()=>void;onLocate?:(location:DiagnosticLocation,confirm?:()=>Promise<DiagnosticLocation|null>)=>void|Promise<void>;onDirtyChange?:(protectedRequest:boolean)=>void;initialFindingId?:string}
 /** Host owns editor navigation; every location first passes a native recheck. */
 export function NarrativeDiagnosticsWorkspace(p:NarrativeDiagnosticsProps){return <Workspace key={JSON.stringify([p.projectId,p.documentId,p.workId])} {...p}/>}
 function Workspace(p:NarrativeDiagnosticsProps){
@@ -21,7 +21,12 @@ function Workspace(p:NarrativeDiagnosticsProps){
    if(result.status==='resolved'){setNotice('这项观察已变化或不再适用，已重新检查。');return}
    if(!result.location)throw new Error('找不到可定位的原始记录，请重新检查。')
    // Release the host guard before asking it to switch editors.
-   callback.current?.(false);await p.onLocate(result.location)
+   callback.current?.(false);await p.onLocate(result.location,async()=>{
+    const checked=await narrativeDiagnostics.recheck({projectId:p.projectId,documentId:p.documentId,workId:p.workId,snapshot:result.report.snapshot,findingId:finding.id,targetKey:evidence.key})
+    if(!alive.current)return null;setReport(checked.report)
+    if(checked.status!=='current'||!checked.location){setNotice('已保存事实发生变化，已重新检查。请核对最新证据后再定位。');return null}
+    return checked.location
+   })
   }catch(cause){if(alive.current)setError(explain(cause))}finally{activeRequest.current=false;if(alive.current)setLocating(false)}
  }
  return <dialog ref={dialog} aria-labelledby={headingId} className="nd-workspace" onCancel={e=>{e.preventDefault();if(!activeRequest.current)p.onClose()}}>

@@ -63,6 +63,10 @@ export interface ArcWorkspaceProps {
   documentId:string
   workId:string
   workTitle:string
+  initialCharacterId?:string
+  initialArcId?:string
+  initialChangeId?:string
+  initialStateId?:string
   onClose:()=>void
   onDirtyChange?:(dirty:boolean)=>void
 }

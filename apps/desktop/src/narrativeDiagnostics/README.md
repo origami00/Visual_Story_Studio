@@ -13,7 +13,9 @@ import {NarrativeDiagnosticsWorkspace} from './narrativeDiagnostics/NarrativeDia
  onDirtyChange={protectPlanningRequest} />
 ```
 
-独立模态工作区，main.tsx 由主控接线。宿主沿用已有保存流程后打开；本模块只检查已保存事实。可选initialFindingId。onDirtyChange仅保护在途定位请求；定位前重新核对，释放保护后调用onLocate，不代表作者内容待保存。
+独立模态工作区，现已接入 Studio 的“故事 → 结构与叙事诊断”。宿主沿用已有保存流程后打开；本模块只检查已保存事实。可选initialFindingId。onDirtyChange仅保护在途定位请求；定位前重新核对，释放保护后调用onLocate，不代表作者内容待保存。
+
+onLocate(location, confirm?) 的可选异步 confirm 会重新核对整条原生证据；宿主在正文保存和输入法屏障后调用它，返回null即停止导航。已有单参数回调仍兼容。StoryWorkspace 的可选initialLocation/initialWorkId使用实际记录ID；main.tsx沿用writer.select(documentId,after,confirm?)，保存后再检查会话、输入法和待保存状态。节点、伏笔和正式出场打开D02，曲线/弧光/事件呈现打开现有领域工具，并显示、聚焦具体记录。已归档节点仅打开归档视图，不自动恢复。
 
 DiagnosticLocation：kind/id/projectId/workId/archived，及可选nodeId/eventId/characterId/seriesId/clueId。kind为node、clue、event、characterArc、stateChange、curveSeries、curvePoint、eventPresentation、sceneCharacter、incitingIncident。ID均为实际身份；激励事件档案用event_id主键。有nodeId时archived表示该节点导航上下文已归档，宿主应打开归档视图，不自动恢复。
 
@@ -58,8 +60,11 @@ pnpm typecheck
 pnpm test --maxWorkers=2
 pnpm build
 VSS_DIAGNOSTIC_EVIDENCE_IMAGE=/tmp/vss-narrative-diagnostics-review.png node tests/narrative-diagnostics-flow.mjs
+CHROMIUM_PATH=/usr/bin/chromium node tests/narrative-diagnostics-studio.mjs
 ```
 
 专属Chromium以固定白名单操作临时合成项目，不能传路径或SQL；真实React invoke→Rust→SQLite，每次诊断/重查后断言无写入。Windows Tauri、NTFS、实体输入法和最终宿主入口仍需主控与Windows门禁；Linux证据不冒充这些结果。
 
 本阶段原生提交5a560af，外置Runner输入跟踪ea154c2；专属截图/tmp/vss-narrative-diagnostics-review.png。Windows窗口、NTFS和真正安装包仍未在Linux运行。
+
+Studio组合阶段基于0f981bc：typecheck、414 Vitest、build通过；独立narrative-diagnostics-studio脚本以实际schema21及54次原生请求通过四组验证：正文先保存与具体伏笔；缺失采样/已写评分/弧光/变化事实；独立呈现/激励档案/正式出场/归档节点；失效证据拒绝、SQLite重开、正文保持及关闭保护释放。反复打开已缓存领域工具时检出了外层dialog遮挡，现由外层showModal后挂载子工具解决，脚本已实际复验。该组合证据不替代Windows门禁。

@@ -11,6 +11,7 @@ import './curves.css'
 export interface CurveWorkspaceProps {
   projectId:string;documentId:string;workId:string;onClose:()=>void;onDirtyChange:(dirty:boolean)=>void
   onOpenNode?:(nodeId:string)=>void
+  initialSeriesId?:string;initialNodeId?:string;initialPointId?:string
 }
 type Draft={value:string;weight:string;locked:boolean;annotation:string;isTurningPoint:boolean}
 function draftFor(sample:CurveSample):Draft {const p=sample.point;return {value:p?String(p.value):'',weight:String(p?.weight??1),locked:p?.locked??false,annotation:p?.annotation??'',isTurningPoint:p?.isTurningPoint??false}}
@@ -18,7 +19,7 @@ function draftFor(sample:CurveSample):Draft {const p=sample.point;return {value:
 export function CurveWorkspace(props:CurveWorkspaceProps) {
   return <Workspace key={JSON.stringify([props.projectId,props.documentId,props.workId])} {...props}/>
 }
-function Workspace({projectId,documentId,workId,onClose,onDirtyChange,onOpenNode}:CurveWorkspaceProps) {
+function Workspace({projectId,documentId,workId,onClose,onDirtyChange,onOpenNode,initialSeriesId,initialNodeId,initialPointId}:CurveWorkspaceProps) {
   const dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null),inFlight=useRef(false),composing=useRef(false),alive=useRef(false)
   const retry=useRef<{signature:string;key:string}|undefined>(undefined),title=useId()
   const [view,setView]=useState<CurveView>(),[load,reload]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState('')
@@ -36,10 +37,24 @@ function Workspace({projectId,documentId,workId,onClose,onDirtyChange,onOpenNode
   useEffect(()=>{
     let current=true;setView(undefined);setError('')
     void curveApi.read(projectId,documentId,workId).then(data=>{
-      if(current){checkScope(data);setView(data)}
+      if(current){checkScope(data)
+        const point=initialPointId?data.points.find(p=>p.id===initialPointId):undefined
+        if(initialPointId&&!point)throw new Error('关联采样已不可用，请重新核对曲线。')
+        const wantedSeries=initialSeriesId??point?.seriesId
+        const selected=wantedSeries?data.series.find(s=>s.id===wantedSeries):undefined
+        if(wantedSeries&&!selected||point&&selected&&point.seriesId!==selected.id)throw new Error('关联系列已不可用，请重新核对曲线。')
+        const nodeId=initialNodeId??point?.nodeId
+        if(nodeId&&(!data.nodes.some(n=>n.id===nodeId&&!n.archived)||selected&&nodeId!==selected.parentNodeId&&!data.analysis.find(a=>a.seriesId===selected.id)?.samples.some(n=>n.nodeId===nodeId)))throw new Error('关联节点已不在这条曲线的采样范围。')
+        if(selected){setParent(selected.parentNodeId);setDefinition(selected.definitionId);setSeries(selected.id)}
+        setView(data)
+      }
     }).catch(cause=>{if(current)setError(curveError(cause))})
     return()=>{current=false}
   },[projectId,documentId,workId,load])
+  useEffect(()=>{
+    if(!view)return;const point=initialPointId?view.points.find(p=>p.id===initialPointId):undefined;const node=initialNodeId??point?.nodeId
+    if(node){const row=dialog.current?.querySelector<HTMLElement>('[data-node-id="'+CSS.escape(node)+'"]');row?.scrollIntoView({block:'center'});row?.focus({preventScroll:true})}
+  },[view,initialNodeId,initialPointId])
   const parents=useMemo(()=>view?orderedCurveParents(view.nodes):[],[view])
   const parent=parents.find(n=>n.id===parentId)??parents[0]
   const definitions=view?.definitions.filter(d=>!d.templateId||d.templateId===view.templateId)??[]
@@ -142,7 +157,7 @@ function Workspace({projectId,documentId,workId,onClose,onDirtyChange,onOpenNode
               <div><dt>首末可信变化</dt><dd>{curveNumber(analysis.delta)}</dd></div></dl>
             <section aria-label="节点评分" className="curve-samples"><div className="curve-section-title"><h3>直接子节点评分</h3><span>保存为人工评分；自动候选独立保留。</span></div>
               {!analysis.samples.length?<p className="curve-empty">这个父节点尚无活动子节点。</p>:<div className="curve-table-scroll"><table><thead><tr><th>节点</th><th>人工评分</th><th>权重</th><th>锁定</th><th>转折</th><th>自动候选</th><th>批注</th><th/></tr></thead><tbody>
-                {analysis.samples.map(sample=>{const draft=drafts[sample.nodeId]??draftFor(sample);const point=sample.point;return <tr key={sample.nodeId} data-node-id={sample.nodeId}>
+                {analysis.samples.map(sample=>{const draft=drafts[sample.nodeId]??draftFor(sample);const point=sample.point;return <tr key={sample.nodeId} tabIndex={-1} data-node-id={sample.nodeId} data-located={initialNodeId===sample.nodeId||!!initialPointId&&point?.id===initialPointId}>
                   <th scope="row"><strong>{sample.title}</strong><small>{point?(point.sourceType==='derived'?'自动派生':point.sourceType==='imported'?'导入评分':'人工评分'):'未评分'}{!sample.trusted&&point?' · 已过期':''}</small></th>
                   <td><input aria-label={'评分：'+sample.title} type="number" step="any" min={definition.scaleMin} max={definition.scaleMax} value={draft.value} disabled={busy||discard} onChange={e=>change(sample,{value:e.target.value})}/></td>
                   <td><input aria-label={'权重：'+sample.title} type="number" step="any" min="0" value={draft.weight} disabled={busy||discard} onChange={e=>change(sample,{weight:e.target.value})}/></td>
