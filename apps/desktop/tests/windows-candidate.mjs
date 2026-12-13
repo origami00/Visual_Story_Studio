@@ -71,6 +71,9 @@ run('node',['tests/studio-analysis.mjs'])
 run('node',['tests/studio-media.mjs'])
 run('node',['tests/studio-playback.mjs'])
 run('node',['tests/studio-boards.mjs'])
+run('node',['tests/studio-shot-review.mjs'])
+run('node',['tests/studio-shot-review-video.mjs'])
+run('node',['tests/studio-board-handoff.mjs'])
 // Both modes must run the real embedded browser. Picker, print and editing
 // scenarios additionally require an interactive desktop and a fixed NTFS drive.
 const scenarios=['webview']
