@@ -69,10 +69,10 @@ function cycleWitnesses(edges:Edge[],positions:Map<string,EventTime[]>,focus?:st
   }
   return findings
 }
-function exact(t:EventTime){return !t.coordinateReadOnly&&t.precision==='exact'&&t.start!==null&&Number.isSafeInteger(t.start)&&
+export function hasExactCoordinates(t:EventTime){return !t.coordinateReadOnly&&t.precision==='exact'&&t.start!==null&&Number.isSafeInteger(t.start)&&
   (t.end===null||Number.isSafeInteger(t.end)&&t.end>=t.start)}
 function coordinatesConflict(r:TimeRelation,a:EventTime,b:EventTime){
-  if(!exact(a)||!exact(b)||(a.calendarId??null)!==(b.calendarId??null))return false
+  if(!hasExactCoordinates(a)||!hasExactCoordinates(b)||(a.calendarId??null)!==(b.calendarId??null))return false
   const aStart=a.start!,bStart=b.start!,aEnd=a.end??aStart,bEnd=b.end??bStart
   switch(r.relationType){
     case 'before':return aEnd>=bStart
