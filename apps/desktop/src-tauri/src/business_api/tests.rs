@@ -432,3 +432,59 @@ fn no_argument_commands_require_an_exact_envelope_and_never_accept_extra_authori
     let duplicate=br#"{"schemaVersion":1,"environmentId":"development","command":{"type":"status","type":"listProjects"}}"#;
     assert!(matches!(parse(duplicate), Err(code) if code==INVALID));
 }
+
+#[test]
+fn a_node_script_cli_rename_is_replayable_and_makes_the_open_editor_stale() {
+    let (mut db, project, actor, script, creation) = screenplay::node::cli_fixture();
+    let lease = "cli-node-script";
+    let change = Rename::new(
+        project.clone(),
+        script.document_id.clone(),
+        "雨夜站台".into(),
+        script.revision,
+        id(),
+    )
+    .unwrap();
+    let rename = |db: &mut Connection, purpose| {
+        let observed = read_document(db, &project, &script.document_id).unwrap();
+        let approval = approve(lease, &actor, purpose, &change, observed, |d| {
+            d.id == script.document_id
+        })
+        .unwrap();
+        operate(db, &project, lease, &actor, purpose, &change, approval)
+            .unwrap()
+            .unwrap()
+    };
+    let saved = rename(&mut db, Purpose::Execute);
+    assert!(!saved.replayed);
+    let checked = rename(&mut db, Purpose::Recover);
+    assert!(checked.replayed);
+    assert_eq!(saved.result_json, checked.result_json);
+    let current = screenplay::node::create(&mut db, &project, &actor, &creation).unwrap();
+    assert_eq!(current.title, "雨夜站台");
+    assert_eq!(current.lines, script.lines);
+    assert_eq!(current.revision, script.revision + 1);
+    let mut edit = screenplay::Request {
+        kind: script.kind,
+        project_id: project.clone(),
+        work_id: script.work_id.clone(),
+        document_id: script.document_id.clone(),
+        expected_revision: script.revision,
+        command_id: id(),
+        lines: script.lines,
+    };
+    edit.lines[0].text = "新动作".into();
+    assert_eq!(
+        screenplay::save(&mut db, &project, &actor, &edit).unwrap_err(),
+        CONFLICT
+    );
+    edit.expected_revision = current.revision;
+    edit.command_id = id();
+    screenplay::save(&mut db, &project, &actor, &edit).unwrap();
+    let history =
+        crate::screenplay_history::list(&db, &project, &script.work_id, &script.document_id)
+            .unwrap();
+    assert_eq!(history[0].snapshot.title, "雨夜站台");
+    assert_eq!(history.last().unwrap().snapshot.title, script.title);
+    assert_eq!(count(&db), 1);
+}

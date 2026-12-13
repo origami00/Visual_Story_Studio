@@ -238,3 +238,94 @@ fn never_accepts_broken_variant_or_historical_provenance_as_standalone() {
     assert!(screenplay::get(&f.db, &f.project, &s.document_id).is_err());
     assert!(variants::list(&f.db, &f.project, &s.work_id).is_err());
 }
+
+pub(crate) fn cli_fixture() -> (Connection, String, String, Snapshot, Create) {
+    let mut f = Fixture::new();
+    let creation = f.request();
+    let script = f.run(&creation).unwrap();
+    (f.db, f.project, f.actor, script, creation)
+}
+
+#[test]
+fn shared_prose_can_fork_and_change_without_rewriting_the_original_screenplay() {
+    let mut f = Fixture::new();
+    let original = f.source.clone();
+    let mut reference = variants::Create {
+        project_id: f.project.clone(),
+        work_id: original.work_id.clone(),
+        node_id: original.node_id.clone(),
+        expected_node_revision: original.node_revision,
+        name: "参考稿".into(),
+        mode: "reference".into(),
+        source_variant_id: Some(original.id.clone()),
+        expected_source_revision: Some(original.revision),
+        expected_source_block_revision: Some(original.block_revision),
+        relation_type: Some("references".into()),
+        command_id: id(),
+    };
+    f.source = variants::create(&mut f.db, &f.project, &f.actor, &reference).unwrap();
+    let creation = f.request();
+    let s = f.run(&creation).unwrap();
+    let owner = link(&f.db, &s.document_id).unwrap();
+    assert_eq!(owner.source_variant_id, f.source.id);
+    assert_eq!(owner.source_block_id, original.block_id);
+    let initial = f.history(&s).unwrap().pop().unwrap();
+    for v in [&f.source, &original] {
+        let request = variants::Edit {
+            project_id: f.project.clone(),
+            work_id: v.work_id.clone(),
+            node_id: v.node_id.clone(),
+            variant_id: v.id.clone(),
+            expected_revision: v.revision,
+            expected_block_revision: v.block_revision,
+            text: if v.reference {
+                "已独立改写参考稿"
+            } else {
+                "后来改写的原版"
+            }
+            .into(),
+            copy_on_write: v.reference,
+            restore_revision_id: None,
+            command_id: id(),
+        };
+        let new = variants::save(&mut f.db, &f.project, &f.actor, &request).unwrap();
+        assert_eq!(new.block_id != original.block_id, v.reference);
+    }
+    let reopened = screenplay::get(&f.db, &f.project, &s.document_id).unwrap();
+    assert_eq!(reopened.lines, s.lines);
+    assert_eq!(f.run(&creation).unwrap().lines, s.lines);
+    screenplay::save(&mut f.db, &f.project, &f.actor, &edit(&reopened)).unwrap();
+    let restored = screenplay_history::restore(
+        &mut f.db,
+        &f.project,
+        &f.actor,
+        &screenplay_history::Restore {
+            project_id: f.project.clone(),
+            work_id: s.work_id.clone(),
+            document_id: s.document_id.clone(),
+            expected_revision: 2,
+            version_id: initial.id,
+            command_id: id(),
+        },
+    )
+    .unwrap();
+    assert_eq!(restored.lines[0].text, original.text);
+    assert_eq!(link(&f.db, &s.document_id).unwrap(), owner);
+    // A different valid prose block in the same Work is not the recorded origin.
+    reference.expected_node_revision = variants::get(&f.db, &f.project, &s.work_id, &original.id)
+        .unwrap()
+        .node_revision;
+    reference.mode = "blank".into();
+    reference.source_variant_id = None;
+    reference.expected_source_revision = None;
+    reference.expected_source_block_revision = None;
+    reference.relation_type = None;
+    reference.command_id = id();
+    let unrelated = variants::create(&mut f.db, &f.project, &f.actor, &reference).unwrap();
+    f.db.execute("UPDATE document_node_links SET metadata_json=json_set(metadata_json,'$.sourceBlockId',?1,'$.sourceBlockRevision',1) WHERE id=?2",
+        params![unrelated.block_id,owner.link_id]).unwrap();
+    assert_eq!(
+        screenplay::get(&f.db, &f.project, &s.document_id).unwrap_err(),
+        LINKED
+    );
+}
