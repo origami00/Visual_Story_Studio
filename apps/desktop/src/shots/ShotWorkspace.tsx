@@ -37,7 +37,8 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   const index=graph?.shots.findIndex(s=>s.id===selected)??-1
   const missing=graph?.shots.filter(s=>s.durationMs===null).length??0
   const known=graph?.shots.reduce((sum,s)=>sum+BigInt(s.durationMs??0),0n)??0n
-  const source=graph?.sources.find(s=>s.itemId===origin)
+  const availableSources=graph?.sources.filter(s=>s.active)??[]
+  const source=availableSources.find(s=>s.itemId===origin)
   useLayoutEffect(()=>{live.current=true;return()=>{live.current=false;notify.current?.(false)}},[])
   useLayoutEffect(()=>{notify.current?.(guarded)},[guarded])
   useEffect(()=>{if(closing && !guarded)onClose()},[closing,guarded,onClose])
@@ -47,7 +48,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
     readShots(projectId,workId).then(g=>{
       if(!active)return
       setGraph(g)
-      const source=g.sources.find(s=>(!initialBoardId || s.boardId===initialBoardId) && (!initialCardId || s.itemId===initialCardId))
+      const source=g.sources.find(s=>s.active && (!initialBoardId || s.boardId===initialBoardId) && (!initialCardId || s.itemId===initialCardId))
       setOrigin(source?.itemId??'')
       setSelected((initialCardId?g.shots.find(s=>s.sourceItemId===initialCardId)?.id:'')||g.shots[0]?.id||'')
       if((initialCardId || initialBoardId) && !source)setNotice('原分镜已停用或不在当前作品，可另选来源。')
@@ -163,9 +164,9 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
         <button disabled={uiDisabled || !graph.shots.length} onClick={()=>void exportSheet()}><Icon name="download" size={14}/>导出交付单</button></div>
       <div className="sh-body"><section className="sh-list" aria-label="镜头顺序"><div className="sh-head"><h3><Icon name="film" size={16}/>拍摄镜头</h3>
         <button className="ev-primary" disabled={uiDisabled} onClick={()=>begin(newShot())}><Icon name="plus" size={14}/>新建镜头</button></div>
-        {!!graph.sources.length && <div className="sh-import"><select aria-label="选择故事板分镜" disabled={uiDisabled} value={source?.itemId??''}
+        {!!availableSources.length && <div className="sh-import"><select aria-label="选择故事板分镜" disabled={uiDisabled} value={source?.itemId??''}
           onChange={e=>setOrigin(e.target.value)}>{!source && <option value="">选择故事板分镜</option>}
-          {graph.sources.map(s=><option key={s.itemId} value={s.itemId}>{s.boardTitle} / {s.title}</option>)}</select>
+          {availableSources.map(s=><option key={s.itemId} value={s.itemId}>{s.boardTitle} / {s.title}</option>)}</select>
           <button disabled={uiDisabled || !source} onClick={()=>{if(source)begin(fromSource(source,graph.assets))}}>从分镜建镜</button></div>}
         {scheduleRows.length?<ol>{scheduleRows.map(({shot:s,start},i)=><li key={s.id}>
           <button disabled={uiDisabled} aria-pressed={selected===s.id} aria-label={'选择镜头 · '+s.title} onClick={()=>select(s.id)}

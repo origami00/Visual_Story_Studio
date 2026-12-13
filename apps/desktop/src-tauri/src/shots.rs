@@ -58,6 +58,7 @@ struct Node {
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct Source {
+    active: bool,
     board_id: String,
     board_title: String,
     item_id: String,
@@ -187,7 +188,8 @@ impl Shot {
         }
         if self.source_type == "board" {
             let source = graph.sources.iter().find(|c| {
-                Some(&c.board_id) == self.source_board_id.as_ref()
+                c.active
+                    && Some(&c.board_id) == self.source_board_id.as_ref()
                     && Some(&c.item_id) == self.source_item_id.as_ref()
             });
             let retained = old.is_some_and(|s| {

@@ -122,6 +122,12 @@ fn retains_archived_source_but_denies_foreign_context_new_stale_sources_and_part
             [&s.card],
         )
         .unwrap();
+    let g = s.graph();
+    assert!(
+        g.sources
+            .iter()
+            .any(|c| c.item_id == s.card && !c.active && c.title == "分镜 1")
+    );
     let mut old = initial.clone();
     old.brief.dialogue = "更新".into();
     let r = s.req(Action::PutShot { shot: old.clone() });

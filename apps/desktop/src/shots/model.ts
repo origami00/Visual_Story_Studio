@@ -7,7 +7,7 @@ export interface Brief {shotSize:string;cameraAngle:string;movement:string;lens:
 export interface Pin {assetId:string;versionId:string;usageRole:string}
 export interface Shot {id:string;title:string;sourceType:'original'|'node'|'board';nodeId:string|null;sourceBoardId:string|null;sourceItemId:string|null
   durationMs:number|null;productionStatus:ProductionStatus;brief:Brief;pins:Pin[]}
-export interface Source {boardId:string;boardTitle:string;itemId:string;title:string;description:string;nodeId:string|null;assetId:string|null;versionId:string|null}
+export interface Source {active:boolean;boardId:string;boardTitle:string;itemId:string;title:string;description:string;nodeId:string|null;assetId:string|null;versionId:string|null}
 export interface Version {assetId:string;versionId:string;title:string;version:number;mimeType:string;availability:string}
 export interface ShotGraph {revision:number;workTitle:string;shots:Shot[];nodes:{id:string;title:string}[];sources:Source[];assets:Version[]}
 export interface ShotWorkspaceProps extends Pick<BoardWorkspaceProps,'projectId'|'workId'|'documentId'|'onClose'|'onDirtyChange'> {initialBoardId?:string;initialCardId?:string}
@@ -65,7 +65,7 @@ export function sourceName(graph:ShotGraph,s:Shot) {
   if(s.sourceType==='original')return '原创建镜'
   if(s.sourceType==='node')return graph.nodes.find(n=>n.id===s.nodeId)?.title??'已停用的作品节点'
   const origin=graph.sources.find(c=>c.itemId===s.sourceItemId && c.boardId===s.sourceBoardId)
-  return origin?origin.boardTitle+' / '+origin.title:'已停用的分镜卡片'
+  return origin?origin.boardTitle+' / '+origin.title+(origin.active?'':'（已停用）'):'已停用的分镜卡片'
 }
 export function delivery(graph:ShotGraph):string {
   const lines=[graph.workTitle+' · 镜头交付单','作品镜头表版本 '+graph.revision+' · '+graph.shots.length+' 个镜头','']

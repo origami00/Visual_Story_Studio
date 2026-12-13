@@ -17,7 +17,7 @@ describe('shot schedule and production delivery',()=>{
     expect(timecode(schedule(g.shots)[1].end)).toBe('00:00:05.650')
   })
   it('copies a stable source frame and only starts production with a duration and visual brief',()=>{
-    const source={boardId:'b',boardTitle:'雪路',itemId:'i',title:'脚印',description:'雪',nodeId:'n',assetId:'a',versionId:'v1'}
+    const source={active:true,boardId:'b',boardTitle:'雪路',itemId:'i',title:'脚印',description:'雪',nodeId:'n',assetId:'a',versionId:'v1'}
     const asset={assetId:'a',versionId:'v1',title:'图',version:1,mimeType:'image/png',availability:'available'}
     const s=fromSource(source,[asset])
     expect(s.pins[0].versionId).toBe('v1');expect(s.brief.visual).toBe('雪')

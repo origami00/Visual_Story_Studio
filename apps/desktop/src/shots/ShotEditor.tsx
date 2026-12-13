@@ -26,11 +26,11 @@ export function ShotEditor({projectId,graph,shot,seconds,duration,change,locked}
         nodeId:null,sourceItemId:null,sourceBoardId:null})}><option value="original">原创建镜</option>
         <option value="node">作品节点</option><option value="board">故事板分镜</option></select></label>
       {shot.sourceType==='board' && <label>来源分镜<select aria-label="来源分镜" value={shot.sourceItemId??''} onChange={e=>{
-        const s=graph.sources.find(s=>s.itemId===e.target.value)
+        const s=graph.sources.find(s=>s.active && s.itemId===e.target.value)
         change({...shot,sourceBoardId:s?.boardId??null,sourceItemId:s?.itemId??null,nodeId:s?.nodeId??null})
       }}><option value="">选择分镜卡片</option>{shot.sourceItemId && !graph.sources.some(s=>s.itemId===shot.sourceItemId) &&
         <option value={shot.sourceItemId}>原分镜已停用</option>}
-        {graph.sources.map(s=><option key={s.itemId} value={s.itemId}>{s.boardTitle} / {s.title}</option>)}</select></label>}
+        {graph.sources.map(s=><option key={s.itemId} value={s.itemId} disabled={!s.active}>{s.boardTitle} / {s.title}{s.active?'':'（已停用）'}</option>)}</select></label>}
       {shot.sourceType==='node' && <label>来源节点<select aria-label="来源节点" value={shot.nodeId??''}
         onChange={e=>change({...shot,nodeId:e.target.value||null})}><option value="">选择作品节点</option>
         {shot.nodeId && !graph.nodes.some(n=>n.id===shot.nodeId) && <option value={shot.nodeId}>原节点已停用</option>}

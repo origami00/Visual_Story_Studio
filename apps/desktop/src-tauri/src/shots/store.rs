@@ -51,10 +51,12 @@ pub(super) fn load(db: &Connection, project: &str, work: &str) -> Result<Graph, 
         },
     )?;
     let sources=rows(db,"SELECT b.id,b.title,c.id,json_extract(c.display_json,'$.title'),json_extract(c.display_json,'$.description'),
-        c.node_id,c.asset_id,c.asset_version_id FROM visual_boards b JOIN board_items c ON c.board_id=b.id AND c.project_id=b.project_id
-        WHERE b.project_id=? AND (b.work_id IS NULL OR b.work_id=?) AND b.status='active' AND c.deleted_at IS NULL
-        AND json_extract(c.display_json,'$.kind')='shot' ORDER BY b.title,b.id,c.z_index",params![project,work],|r|Ok(Source{
-            board_id:r.get(0)?,board_title:r.get(1)?,item_id:r.get(2)?,title:r.get(3)?,description:r.get(4)?,node_id:r.get(5)?,asset_id:r.get(6)?,version_id:r.get(7)?
+        c.node_id,c.asset_id,c.asset_version_id,(b.status='active' AND c.deleted_at IS NULL AND json_extract(c.display_json,'$.kind')='shot') AS selectable
+        FROM visual_boards b JOIN board_items c ON c.board_id=b.id AND c.project_id=b.project_id
+        WHERE b.project_id=?1 AND (b.work_id IS NULL OR b.work_id=?2) AND
+        (selectable OR c.id IN (SELECT source_item_id FROM production_shots WHERE work_id=?2 AND deleted_at IS NULL AND source_item_id IS NOT NULL))
+        ORDER BY b.title,b.id,c.z_index",params![project,work],|r|Ok(Source{
+            board_id:r.get(0)?,board_title:r.get(1)?,item_id:r.get(2)?,title:r.get(3)?,description:r.get(4)?,node_id:r.get(5)?,asset_id:r.get(6)?,version_id:r.get(7)?,active:r.get(8)?
         }))?;
     let assets=rows(db,"SELECT v.asset_id,v.id,i.title,v.version_no,f.mime_type,f.availability_status FROM asset_library_versions v
         JOIN asset_library_items i ON i.asset_id=v.asset_id AND i.project_id=v.project_id JOIN assets f ON f.id=v.file_asset_id AND f.project_id=v.project_id
