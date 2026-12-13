@@ -502,16 +502,7 @@ fn apply_one(
         return Err(CONFLICT.into());
     }
     let (_, value) = patch(chapter, entry.edit)?;
-    let literal = Some((entry.edit.find.as_str(), entry.edit.replace.as_str()));
-    persist_change(
-        tx,
-        project,
-        &work,
-        entry,
-        (trace, transaction),
-        &value,
-        literal,
-    )
+    persist_change(tx, project, &work, entry, (trace, transaction), &value)
 }
 
 fn persist_change(
@@ -521,9 +512,15 @@ fn persist_change(
     entry: Pending<'_>,
     (trace, transaction): (&Value, &str),
     value: &str,
-    literal: Option<(&str, &str)>,
 ) -> Result<Value, String> {
     let chapter = save::selected(work, Some(&entry.edit.chapter_id))?;
+    let mapping = crate::annotations::Mapping::exact(
+        &chapter.text,
+        value,
+        entry.snapshot.offset_bytes,
+        &entry.edit.find,
+        &entry.edit.replace,
+    )?;
     let now = ids::now_ms().max(work.updated_at).max(chapter.updated_at);
     let revision = manuscripts::set_text(tx, work, chapter, value, now)?;
     let (mut forward, mut inverse) = save::changes(chapter, value);
@@ -542,7 +539,7 @@ fn persist_change(
             inverse,
             group: ids::new_id()?,
         },
-        literal,
+        Some(mapping),
     )?;
     Ok(result)
 }

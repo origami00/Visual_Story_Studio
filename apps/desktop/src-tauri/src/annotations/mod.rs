@@ -11,7 +11,7 @@ use crate::{
     save::{self, Command, Effect, sql_error},
 };
 use anchor::Anchor;
-pub(crate) use anchor::{Adjustment, on_record, record_adjustments};
+pub(crate) use anchor::{Adjustment, Mapping, on_record, record_adjustments};
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

@@ -261,6 +261,63 @@ fn prior(after: &Chapter, forward: &Value, inverse: &Value) -> Result<Chapter, S
     Ok(before)
 }
 
+/// Native provenance for an edit. The canonical save delta is the shortest
+/// textual diff and may point to a different occurrence on repeated text.
+#[derive(Clone, Copy)]
+pub(crate) enum Mapping<'a> {
+    All(&'a str, &'a str),
+    One(Span),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Span {
+    start: usize,
+    old_end: usize,
+    new_end: usize,
+}
+
+impl Mapping<'_> {
+    pub(crate) fn exact(
+        before: &str,
+        after: &str,
+        offset: usize,
+        removed: &str,
+        inserted: &str,
+    ) -> Result<Self, String> {
+        let a = offset.checked_add(removed.len()).ok_or(INVALID)?;
+        let b = offset.checked_add(inserted.len()).ok_or(INVALID)?;
+        if before.get(offset..a) != Some(removed)
+            || after.get(offset..b) != Some(inserted)
+            || before[..offset] != after[..offset]
+            || before[a..] != after[b..]
+        {
+            return Err(INVALID.into());
+        }
+        // A deletion between CR and LF can join two logical line breaks.
+        // Include both sides of any split CRLF; never count a partial pair.
+        let split =
+            |text: &str, at: usize| text[..at].ends_with('\r') && text[at..].starts_with('\n');
+        let left = offset - usize::from(split(before, offset) || split(after, offset));
+        let right = usize::from(split(before, a) || split(after, b));
+        Ok(Self::One(Span {
+            start: units(&view(&before[..left])),
+            old_end: units(&view(&before[..a + right])),
+            new_end: units(&view(&after[..b + right])),
+        }))
+    }
+}
+
+impl Span {
+    fn relocate(self, start: usize, length: usize) -> Option<usize> {
+        if start.checked_add(length)? <= self.start {
+            Some(start)
+        } else {
+            // Interior changes leave the annotation for explicit relinking.
+            start.checked_sub(self.old_end)?.checked_add(self.new_end)
+        }
+    }
+}
+
 pub(crate) fn on_record(
     tx: &Transaction<'_>,
     project: &str,
@@ -268,7 +325,7 @@ pub(crate) fn on_record(
     kind: &str,
     now: i64,
     effect: &crate::save::Effect,
-    literal: Option<(&str, &str)>,
+    mapping: Option<Mapping<'_>>,
 ) -> Result<Vec<Adjustment>, String> {
     let (forward, inverse) = (&effect.forward, &effect.inverse);
     let text = matches!(
@@ -324,9 +381,15 @@ pub(crate) fn on_record(
         if live.block_id != old.block_id {
             next.anchor_status = "orphaned".into();
         } else if let Some(before) = &before {
-            let adjusted = match literal {
-                Some((query, replacement)) => {
+            let adjusted = match mapping {
+                Some(Mapping::All(query, replacement)) => {
                     old.anchor.literal(before, live, query, replacement)?
+                }
+                Some(Mapping::One(span)) => {
+                    old.anchor.verify(&before.block_id, before)?;
+                    span.relocate(old.anchor.start, units(&old.anchor.quote))
+                        .map(|start| Anchor::from(live, start, &old.anchor.quote))
+                        .transpose()?
                 }
                 None => old.anchor.adjusted(before, live)?,
             };
@@ -369,4 +432,58 @@ pub(crate) fn record_adjustments(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod mapping_tests {
+    use super::*;
+
+    fn change(before: &str, after: &str, offset: usize, removed: &str, inserted: &str) -> Span {
+        let Mapping::One(span) = Mapping::exact(before, after, offset, removed, inserted).unwrap()
+        else {
+            unreachable!()
+        };
+        span
+    }
+
+    #[test]
+    fn exact_position_distinguishes_identical_text_before_and_after_the_splice() {
+        // The last wave remains the same logical character in both directions.
+        let remove = change("🌊归🌊", "🌊", 0, "🌊归", "");
+        assert_eq!(remove.relocate(3, 2), Some(0));
+        assert_eq!(remove.relocate(0, 2), None);
+        let insert = change("🌊", "🌊归🌊", 0, "", "🌊归");
+        assert_eq!(insert.relocate(0, 2), Some(3));
+        let append = change("🌊", "🌊归🌊", 4, "", "归🌊");
+        assert_eq!(append.relocate(0, 2), Some(0));
+        let middle = change("甲甲", "甲甲甲", 3, "", "甲");
+        assert_eq!(middle.relocate(0, 1), Some(0));
+        assert_eq!(middle.relocate(1, 1), Some(2));
+        assert_eq!(middle.relocate(0, 2), None);
+    }
+
+    #[test]
+    fn byte_offsets_are_mapped_to_normalized_utf16_at_crlf_boundaries() {
+        let prefix = "🌊\r\n海\r";
+        let long = format!("{prefix}舟\n桥");
+        let short = format!("{prefix}\n桥");
+        let remove = change(&long, &short, prefix.len(), "舟", "");
+        let insert = change(&short, &long, prefix.len(), "", "舟");
+        assert_eq!(remove.relocate(7, 1), Some(5));
+        assert_eq!(insert.relocate(5, 1), Some(7));
+        assert_eq!(insert.relocate(3, 1), Some(3));
+        assert_eq!(insert.relocate(3, 2), None);
+        let replace = change("北\r\n河🚢北", "北\r\n河北北", "北\r\n河".len(), "🚢", "北");
+        assert_eq!(replace.relocate(5, 1), Some(4));
+        assert_eq!(replace.relocate(3, 2), None);
+    }
+
+    #[test]
+    fn refuses_a_disagreeing_splice_or_invalid_utf8_boundary() {
+        assert!(Mapping::exact("海", "归", 0, "陆", "归").is_err());
+        assert!(Mapping::exact("海", "归", 1, "", "").is_err());
+        assert!(Mapping::exact("海", "归", usize::MAX, "海", "归").is_err());
+        assert!(Mapping::exact("甲乙", "甲丙丁", 3, "乙", "丙").is_err());
+        assert!(Mapping::exact("甲乙", "海丙", 3, "乙", "丙").is_err());
+    }
 }
