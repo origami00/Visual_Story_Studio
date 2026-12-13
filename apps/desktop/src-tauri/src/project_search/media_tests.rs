@@ -122,6 +122,11 @@ fn primary_pins_use_indexed_reverse_lookups_and_bounded_legacy_reads() {
     let sought = id();
     f.db.execute("INSERT INTO structure_templates(id,project_id,name,created_at,updated_at) VALUES(?1,?2,'合成模板',0,0)",params![template,f.project]).unwrap();
     f.db.execute("INSERT INTO structure_levels(id,template_id,level_index,level_name,created_at,updated_at) VALUES(?1,?2,0,'场',0,0)",params![level,template]).unwrap();
+    f.db.execute(
+        "UPDATE works SET structure_template_id=?1 WHERE id=?2",
+        params![template, f.work.id],
+    )
+    .unwrap();
     f.db.execute("INSERT INTO story_nodes(id,work_id,template_id,level_id,title,created_at,updated_at) VALUES(?1,?2,?3,?4,'潮尺近景',0,0)",params![node,f.work.id,template,level]).unwrap();
     f.db.execute("INSERT INTO visual_boards(id,project_id,work_id,title,board_type,settings_json,created_at,updated_at) VALUES(?1,?2,?3,'测尺板','storyboard','{}',0,0)",params![board,f.project,f.work.id]).unwrap();
     let tx = f.db.unchecked_transaction().unwrap();
