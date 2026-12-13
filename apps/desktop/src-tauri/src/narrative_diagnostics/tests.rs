@@ -1,3 +1,4 @@
+mod clue_paths;
 use super::*;
 use crate::{bootstrap, manuscripts::Work, save};
 use std::path::PathBuf;

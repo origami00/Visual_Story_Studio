@@ -5,7 +5,12 @@ fn shown(value: &Value) -> String {
         _ => value.to_string(),
     }
 }
-fn node_evidence(b: &Builder, node: &Node, clue: Option<&Clue>, extra: Vec<String>) -> Evidence {
+pub(super) fn node_evidence(
+    b: &Builder,
+    node: &Node,
+    clue: Option<&Clue>,
+    extra: Vec<String>,
+) -> Evidence {
     let mut location = b.location(
         if clue.is_some() { "clue" } else { "node" },
         clue.map_or(node.id.as_str(), |c| c.id.as_str()),
@@ -18,6 +23,7 @@ fn node_evidence(b: &Builder, node: &Node, clue: Option<&Clue>, extra: Vec<Strin
     b.evidence(&node.title, facts, location)
 }
 pub(super) fn structure(b: &mut Builder, data: Structure) -> Result<(), String> {
+    super::clue_sequences::observe(b, &data)?;
     let nodes: HashMap<_, _> = data.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
     let active: Vec<_> = data.nodes.iter().filter(|n| !n.archived).collect();
     b.count(
