@@ -30,7 +30,7 @@ LOADER_HASH = "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5"
 # OS imports only. In particular, don't silently drop a Visual C++ or MinGW
 # redistributable, or accept a local DLL named like an operating system DLL.
 WINDOWS_LIBS = frozenset(name + ".dll" for name in """
-advapi32 bcrypt bcryptprimitives cabinet cfgmgr32 comctl32 comdlg32 crypt32
+advapi32 bcrypt bcryptprimitives cabinet cfgmgr32 combase comctl32 comdlg32 crypt32
 cryptbase cryptsp d2d1 d3d11 dcomp dbghelp dnsapi dwmapi dwrite dxgi gdi32
 gdiplus hid imm32 iphlpapi kernel32 kernelbase mpr msvcrt ncrypt netapi32
 normaliz ntdll ole32 oleacc oleaut32 powrprof propsys psapi rpcrt4 runtimeobject
@@ -133,8 +133,11 @@ def publish_archive(output, files, timestamp):
 
 def build(args):
     source = args.source_commit
-    version, rows = portable.source_metadata(ROOT, source)
-    require(not subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=all"], cwd=ROOT),
+    # Verify the original application checkout, even when the distribution
+    # tooling is maintained separately from the tested source revision.
+    root = portable.directory_path(args.source_root)
+    version, rows = portable.source_metadata(root, source)
+    require(not subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=all"], cwd=root),
             "Use a clean source checkout.")
     output = args.out_dir / f"Visual-Story-Studio-{version}-Windows-x64.zip"
     portable.directory_path(output.parent)
@@ -153,7 +156,7 @@ def build(args):
         portable.write_bytes(program, exe)
         notice_dir = temp / "licenses"
         result = notices.generate(argparse.Namespace(
-            source_root=ROOT, source_commit=source, dist=args.dist, target=target, out_dir=notice_dir,
+            source_root=root, source_commit=source, dist=args.dist, target=target, out_dir=notice_dir,
             webview2_sdk=args.webview2_sdk, webview2_sdk_sha256=SDK_HASH, exe=program,
             loader=args.loader, rust_docs=args.rust_docs, mingw_docs=args.mingw_docs))
         text = read(notice_dir / "THIRD-PARTY-NOTICES.txt", 10 * 1024 * 1024)
@@ -163,9 +166,9 @@ def build(args):
         files = {PROGRAM: exe}
         if loader is not None:
             files[LOADER] = loader
-        files.update({"README.txt": readme(version), "LICENSE.txt": read(ROOT / "LICENSE", 128 * 1024),
+        files.update({"README.txt": readme(version), "LICENSE.txt": read(root / "LICENSE", 128 * 1024),
                       "ThirdPartyNotices.txt": text})
-        timestamp = int(subprocess.check_output(["git", "show", "-s", "--format=%ct", source], cwd=ROOT))
+        timestamp = int(subprocess.check_output(["git", "show", "-s", "--format=%ct", source], cwd=root))
         sha = publish_archive(output, files, timestamp)
     return {"archive": output.name, "sha256": sha, "source": source, "version": version,
             "target": target, "schema": len(rows), "windowsImports": dependencies,
@@ -174,6 +177,8 @@ def build(args):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--source-root", type=Path, default=ROOT,
+                   help="Clean application checkout at --source-commit. Defaults to this repository.")
     p.add_argument("--source-commit", required=True)
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--candidate", type=Path, help="MSVC ZIP from windows-package.mjs.")

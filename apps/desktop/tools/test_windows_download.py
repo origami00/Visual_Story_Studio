@@ -57,6 +57,9 @@ class DownloadTests(unittest.TestCase):
     def test_only_system_imports_or_the_pinned_loader(self):
         kernel = "kernel32.dll"
         self.assertEqual(download.audit_program(pe([kernel]), None), [kernel])
+        self.assertEqual(download.audit_program(pe([kernel, "ComBase.DLL"]), None), ["combase.dll", kernel])
+        with self.assertRaises(PackageError):
+            download.audit_program(pe([kernel, "combase-extra.dll"]), None)
         loader = pe(["user32.dll"], dll=True)
         program = pe([kernel, download.LOADER])
         with self.assertRaises(PackageError):
