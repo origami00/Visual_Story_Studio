@@ -222,7 +222,10 @@ fn import(
             "HISTORY_INVALID",
         )?;
         let asset = receipt["asset_id"].as_str().ok_or("HISTORY_INVALID")?;
-        require(receipt["recordId"].as_str()==Some(asset), "HISTORY_INVALID")?;
+        require(
+            receipt["recordId"].as_str() == Some(asset),
+            "HISTORY_INVALID",
+        )?;
         let version = receipt["version_id"].as_str().ok_or("HISTORY_INVALID")?;
         storage::resolve(&tx, project_id, asset, Some(version))?;
         let graph = select(storage::graph(&tx, project_id)?, asset, version);

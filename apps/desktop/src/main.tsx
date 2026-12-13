@@ -301,6 +301,10 @@ function Studio() {
     {label:storyTools.curves,icon:'curve',execute:()=>void writer.enterStory('curves')},
     {label:storyTools.timelines,icon:'clockLine',execute:()=>void writer.enterStory('timelines')},
   ]
+  const visual:Action[]=[
+    {label:storyTools.assets,icon:'image',execute:()=>void writer.enterStory('assets')},
+    {label:storyTools.maps,icon:'map',execute:()=>void writer.enterStory('maps')},
+  ]
   const view:Action[]=[
     {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work},
     {label:'在正文中查找',icon:'search',key:'Ctrl F',execute:()=>findInText(true),disabled:!work},

@@ -11,6 +11,8 @@ mod curves;
 mod events;
 mod export;
 mod history;
+#[cfg(windows)]
+mod maps;
 pub(crate) mod replace;
 pub(crate) mod structure;
 mod timelines;

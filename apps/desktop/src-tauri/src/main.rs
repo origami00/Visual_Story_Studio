@@ -32,6 +32,7 @@ mod history;
 mod host;
 mod ids;
 mod manuscripts;
+mod maps;
 #[cfg(windows)]
 mod picker;
 mod project;
@@ -165,6 +166,9 @@ fn run() -> tauri::Result<()> {
             host::curves::read_curves,
             host::curves::mutate_curves,
             host::curves::preview_curve_history,
+            host::maps::image_map_directory,
+            host::maps::image_map_preview,
+            host::maps::image_map_commit,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,

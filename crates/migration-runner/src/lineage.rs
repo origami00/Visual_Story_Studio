@@ -205,6 +205,15 @@ pub(crate) const STORY_MIGRATIONS: &[Migration] = &[
         post_checks: COMMON_CHECKS,
         sql: include_str!("../database/migrations/016_asset_library.sql"),
     },
+    Migration {
+        version: 17,
+        name: "image_maps",
+        sha256: "3c4bdcbce93413058e876fd3dbaf832ba7de6ca44caa52d4a3b21abc024e5397",
+        depends_on: Some(16),
+        script_resource: "database/migrations/017_image_maps.sql",
+        post_checks: COMMON_CHECKS,
+        sql: include_str!("../database/migrations/017_image_maps.sql"),
+    },
 ];
 
 pub(crate) fn sha256(bytes: &[u8]) -> String {

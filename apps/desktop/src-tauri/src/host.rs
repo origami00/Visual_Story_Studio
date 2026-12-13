@@ -8,6 +8,7 @@ pub(crate) mod events;
 pub(crate) mod export;
 pub(crate) mod history;
 pub(crate) mod management;
+pub(crate) mod maps;
 pub(crate) mod structure;
 pub(crate) mod timelines;
 pub(crate) mod worldbook;

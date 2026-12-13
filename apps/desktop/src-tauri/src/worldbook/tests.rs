@@ -3,7 +3,7 @@ use crate::characters::tests::{Fixture, connect};
 use rusqlite::{Connection, params};
 use types::{LoreFields, ReviewRequest, TargetType, WorldFields, WorldType};
 
-fn fixture() -> (Fixture, Connection) {
+pub(crate) fn fixture() -> (Fixture, Connection) {
     let fixture = Fixture::new();
     let db = connect(&fixture.path);
     let version: i64 = db
