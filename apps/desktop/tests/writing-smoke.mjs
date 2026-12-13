@@ -20,7 +20,8 @@ await access(exe)
 const helper = fileURLToPath(new URL('./native-dialog.ps1', import.meta.url))
 const exercise = randomUUID()
 const mode = (process.argv[4] || '--core').replace(/^--/, '')
-const webviewMode = mode === 'webview'
+const controllerMode = mode === 'webview'
+const webviewMode = controllerMode || mode === 'webview-cdp'
 const exportMode = ['export','export-scale','export-pdf'].includes(mode)
 assert.ok(exportMode || webviewMode || ['backup','upgrade-work','core','editing','chapters','chapter-failure','chapter-legacy','chapter-layout',
   'history','history-structure','history-recovery','history-performance','history-guards'].includes(mode),'Unknown mode')
@@ -68,25 +69,44 @@ async function launch(program=exe) {
   verifiedChild=undefined
   assert.equal(basename(program),'vss-desktop-dev.exe')
   if (program!==exe) evidence.legacySha256=createHash('sha256').update(await readFile(program)).digest('hex')
-  const server=createServer()
-  server.listen(0,'127.0.0.1')
-  await once(server,'listening')
-  const {port}=server.address()
-  await new Promise(done=>server.close(done))
-  const base='http://127.0.0.1:'+port
-  const env={...process.env,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-address=127.0.0.1 --remote-debugging-port='+port,
-    WEBVIEW2_USER_DATA_FOLDER:join(root,'isolated-webview')}
+  const env={...process.env}
+  let port,base
+  if (!controllerMode) {
+    const server=createServer()
+    server.listen(0,'127.0.0.1')
+    await once(server,'listening')
+    port=server.address().port
+    await new Promise(done=>server.close(done))
+    base='http://127.0.0.1:'+port
+    env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-address=127.0.0.1 --remote-debugging-port='+port
+    env.WEBVIEW2_USER_DATA_FOLDER=join(root,'isolated-webview')
+  }
   launchedAt=Date.now()
+  if (controllerMode) {
+    // Use the exact running WebView2 controller and its private exercise
+    // profile. No open debugger, no path, code or project provided by CI.
+    for (const key of Object.keys(env)) {
+      if (/^WEBVIEW2_(?:ADDITIONAL_BROWSER_ARGUMENTS|USER_DATA_FOLDER|PIPE_FOR_SCRIPT_DEBUGGER)$/i.test(key)) delete env[key]
+    }
+    env.VSS_CATALOG_EXERCISE=exercise
+  }
   app=spawn(program,['--exercise='+exercise],{env,stdio:['ignore','ignore','pipe'],cwd:root})
   // Exercise diagnostics are fixed markers, never raw stderr or command lines.
-  let marker=''
+  let marker='', controllerPid, controllerResult, controllerFailed=false
   app.stderr.setEncoding('utf8')
   app.stderr.on('data',chunk=>{
     const lines=(marker+chunk).split('\n')
     marker=lines.pop().slice(-128)
     for(const line of lines){
       const value=line.trim()
+      if (controllerMode) {
+        const pid=/^VSS_EXERCISE webview-pid (\d+)$/u.exec(value)
+        const summary=/^VSS_EXERCISE result (\d+) (\d+) ([0-9.]+) ((?:Edg|Chrome)\/[0-9.]+) (\d+) (\d+) (\d+)$/u.exec(value)
+        if (pid) controllerPid=Number(pid[1])
+        if (summary) controllerResult=summary
+        if (/^VSS_EXERCISE (?:probe-failed|startup-failed|runtime-unavailable)$/u.test(value)) controllerFailed=true
+        if (pid || summary || /^VSS_EXERCISE (?:probe-failed|catalog [a-z]+)$/u.test(value)) console.log(value)
+      }
       if(/^VSS_EXERCISE (?:builder|isolated-profile|window-build|window-built|startup-failed|runtime-unavailable|runtime [0-9.]{1,48})$/u.test(value)){
         console.log(value)
         ;(evidence.startup??=[]).push(value)
@@ -97,6 +117,33 @@ async function launch(program=exe) {
   child.once('error',error=>{evidence.startError=error.code??'SPAWN_FAILED'})
   child.once('exit',(code,signal)=>evidence.exits.push({pid:child.pid,code,signal,at:new Date().toISOString()}))
   console.log('Launched own process',app.pid)
+  if (controllerMode) {
+    await until(()=>{
+      if (controllerFailed) return true
+      return controllerPid && controllerResult
+    },150000,'the controller catalog proof')
+    assert.equal(controllerFailed,false,'Embedded WebView2 exercise failed')
+    const [,w,h,dpi,agent,recents,registered,invalid]=controllerResult
+    const webview={width:Number(w),height:Number(h),scale:Number(dpi),agent}
+    assert.ok(webview.width>0 && webview.height>0 && webview.scale>0)
+    assert.ok(controllerPid>0 && controllerPid!==child.pid)
+    const response=await nativeControl('identify',undefined,undefined,false,['-WebviewProcess',String(controllerPid)]).completed
+    const native=/^FIXTURE (\d+) (\d+) (\d+) (\d+)\s*$/mu.exec(response)
+    const endpoint=/^WEBVIEW (\d+) 0 exercise-profile\s*$/mu.exec(response)
+    assert.ok(native && endpoint && child.exitCode===null,'Missing HWND or native browser identity proof')
+    assert.equal(Number(native[1]),child.pid)
+    assert.ok(Number(native[2])>0 && Number(native[3])>0)
+    assert.equal(Number(endpoint[1]),controllerPid)
+    evidence.ipc={listProjects:Number(recents),registeredProjects:Number(registered),invalidRegistrations:Number(invalid)}
+    assert.deepEqual(evidence.ipc,{listProjects:0,registeredProjects:0,invalidRegistrations:0})
+    evidence.webview=webview
+    evidence.launches.push({pid:child.pid,exe:program,readyMs:Date.now()-launchedAt,sha256:evidence.exeSha256,
+      webview,hwnd:native[2],dpi:Number(native[3]),startTicks:native[4],parent:process.pid,
+      webviewPid:controllerPid,debugPort:0,userDataRoot:'exercise-profile',bindingsEmpty:true,transport:'webview2-controller'})
+    evidence.projectCenter=true
+    await pass('Controller PID, HWND, isolated WebView2 profile, empty catalogs and Project Center interaction verified')
+    return
+  }
   const conn = await until(async()=>{
     const r=await fetch(base+'/json/version',{signal:AbortSignal.timeout(1500),redirect:'error'})
     if(!r.ok) return
@@ -175,7 +222,7 @@ async function exited() {
     once(app,'exit'), delay(90000,undefined,{ref:false}).then(()=>{throw Error('VSS did not exit cleanly')})
   ])
   assert.equal(app.exitCode,0)
-  await browser.close().catch(()=>{})
+  await browser?.close().catch(()=>{})
   page=null
 }
 // Never look up and kill a process by name or PID. The original child handle
@@ -200,7 +247,7 @@ async function crashFixture() {
   assert.ok(signal==='SIGKILL' || (code!==null && code!==0))
   crashes.push({pid:child.pid,code,signal,at:new Date().toISOString(),launch:evidence.launches.length})
   verifiedChild=undefined
-  await browser.close().catch(()=>{})
+  await browser?.close().catch(()=>{})
   page=null
   await persist()
 }
@@ -553,30 +600,32 @@ async function openProject(legacyDigest) {
 async function hostedWebviewChecks() {
   await launch()
   const native=evidence.launches[0]
-  await page.getByRole('heading',{name:'本机项目',exact:true}).waitFor()
-  await page.getByText('还没有本机项目',{exact:true}).waitFor()
-  const recents=await page.evaluate(async()=>window.__TAURI_INTERNALS__.invoke('list_projects'))
-  assert.deepEqual(recents,[])
-  evidence.ipc={listProjects:recents.length}
-  await pass('Windows HWND and its embedded loopback WebView2 own isolated data; native list_projects returned an empty registry')
+  if (!controllerMode) {
+    await page.getByRole('heading',{name:'本机项目',exact:true}).waitFor()
+    await page.getByText('还没有本机项目',{exact:true}).waitFor()
+    const recents=await page.evaluate(async()=>window.__TAURI_INTERNALS__.invoke('list_projects'))
+    assert.deepEqual(recents,[])
+    evidence.ipc={listProjects:recents.length}
+    await pass('Windows HWND and its embedded loopback WebView2 own isolated data; native list_projects returned an empty registry')
 
-  // DOM clicks run the real renderer without a foreground desktop or shell input.
-  await button('本机项目中心').evaluate(control=>{
-    if (control.disabled) throw Error('Project Center is unavailable')
-    control.click()
-  })
-  const center=page.getByRole('dialog',{name:'本机项目中心',exact:true})
-  await center.getByText('0 个项目',{exact:true}).waitFor()
-  await center.getByText('没有可显示的本机项目。',{exact:true}).waitFor()
-  const registry=await page.evaluate(async()=>window.__TAURI_INTERNALS__.invoke('list_registered_projects'))
-  assert.deepEqual(registry,{projects:[],invalidCount:0})
-  evidence.ipc.registeredProjects=registry.projects.length
-  evidence.ipc.invalidRegistrations=registry.invalidCount
-  evidence.projectCenter=true
-  await pass('Project Center opened and native list_registered_projects returned the isolated empty catalog')
+    // DOM clicks run the real renderer without a foreground desktop or shell input.
+    await button('本机项目中心').evaluate(control=>{
+      if (control.disabled) throw Error('Project Center is unavailable')
+      control.click()
+    })
+    const center=page.getByRole('dialog',{name:'本机项目中心',exact:true})
+    await center.getByText('0 个项目',{exact:true}).waitFor()
+    await center.getByText('没有可显示的本机项目。',{exact:true}).waitFor()
+    const registry=await page.evaluate(async()=>window.__TAURI_INTERNALS__.invoke('list_registered_projects'))
+    assert.deepEqual(registry,{projects:[],invalidCount:0})
+    evidence.ipc.registeredProjects=registry.projects.length
+    evidence.ipc.invalidRegistrations=registry.invalidCount
+    evidence.projectCenter=true
+    await pass('Project Center opened and native list_registered_projects returned the isolated empty catalog')
 
-  await center.getByRole('button',{name:'关闭项目中心',exact:true}).evaluate(control=>control.click())
-  await center.waitFor({state:'hidden'})
+    await center.getByRole('button',{name:'关闭项目中心',exact:true}).evaluate(control=>control.click())
+    await center.waitFor({state:'hidden'})
+  }
   assert.deepEqual(await readdir(location),[])
   assert.deepEqual(await readdir(existing),['unrelated.txt'])
   assert.equal(await readFile(join(existing,'unrelated.txt'),'utf8'),'must remain unchanged')
@@ -614,7 +663,7 @@ try {
   if (mode==='history-performance') await (await import('./history-performance.mjs')).run(ctx)
   if (mode==='history-guards') await (await import('./history-guards.mjs')).run(ctx,resolve(process.argv[5]||''))
   if (exportMode) await (await import('./export-flow.mjs')).run(ctx)
-  const expected={webview:1,export:2,'export-scale':2,'export-pdf':1,backup:3,'upgrade-work':3,'chapter-failure':2,'chapter-legacy':5,'chapter-layout':2,
+  const expected={webview:1,'webview-cdp':1,export:2,'export-scale':2,'export-pdf':1,backup:3,'upgrade-work':3,'chapter-failure':2,'chapter-legacy':5,'chapter-layout':2,
     history:3,'history-structure':2,'history-recovery':7,'history-performance':2,'history-guards':3}
   assert.equal(evidence.exits.length,expected[mode]??3)
   assert.ok(receipts.length>0)
