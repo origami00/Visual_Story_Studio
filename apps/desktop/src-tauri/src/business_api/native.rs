@@ -272,7 +272,69 @@ fn run(call: Call, exercise: Option<&str>) -> Result<Value, String> {
         }
         Call::BatchApply { selection } => run_batch(&profile, Purpose::Execute, selection),
         Call::BatchRecover { selection } => run_batch(&profile, Purpose::Recover, selection),
+        Call::PreviewChapterStructure { draft } => {
+            let (project, binding) = open(profile.path(), &draft.project_id)?;
+            let scope = format!(
+                "作品 ID：{}\n文档 ID：{}\n章节 ID：{}",
+                draft.work_id, draft.document_id, draft.chapter_id,
+            );
+            if !consent(&format!(
+                "生成章节结构预览，输出位置和摘要。\n{}\n{scope}\n\n允许本次读取？",
+                label(&binding),
+            )) {
+                return Err(DENIED.into());
+            }
+            profile.verify().map_err(|_| PROFILE)?;
+            let plan = project
+                .cli_chapter_structure_preview(profile.path(), draft)
+                .map_err(safe_error)?;
+            profile.verify().map_err(|_| PROFILE)?;
+            serde_json::to_value(plan).map_err(|_| "INTERNAL_ERROR".into())
+        }
+        Call::ApplyChapterStructure { plan } => {
+            run_chapter_structure(&profile, Purpose::Execute, plan)
+        }
+        Call::RecoverChapterStructure { plan } => {
+            run_chapter_structure(&profile, Purpose::Recover, plan)
+        }
     }
+}
+
+fn run_chapter_structure(
+    profile: &FolderGuard,
+    purpose: Purpose,
+    plan: chapter_structure::Plan,
+) -> Result<Value, String> {
+    let (mut project, binding) = open(profile.path(), &plan.draft.project_id)?;
+    profile.verify().map_err(|_| PROFILE)?;
+    let replayed = project
+        .cli_chapter_structure_preflight(profile.path(), purpose, &plan)
+        .map_err(safe_error)?;
+    let scope = format!(
+        "{}\n作品 ID：{}\n文档 ID：{}\n章节 ID：{}\n基准修订：{}\n预览指纹：{}",
+        label(&binding),
+        plan.draft.work_id,
+        plan.draft.document_id,
+        plan.draft.chapter_id,
+        plan.draft.expected_revision,
+        plan.fingerprint,
+    );
+    let message = if replayed || purpose == Purpose::Recover {
+        format!("允许本次核对章节结构操作的封存收据？\n{scope}")
+    } else {
+        format!(
+            "允许本次提交章节结构修改？\n{scope}\n\n{}",
+            plan.confirmation(safe_label)
+        )
+    };
+    let lease = ids::new_id().map_err(|_| DENIED)?;
+    let approval = chapter_structure::approve(&lease, project.cli_actor(), purpose, plan, || {
+        consent(&message)
+    })?;
+    profile.verify().map_err(|_| PROFILE)?;
+    project
+        .cli_chapter_structure_operate(profile.path(), &lease, purpose, approval)
+        .map_err(safe_error)
 }
 
 fn run_batch(
@@ -369,6 +431,8 @@ fn safe_error(error: String) -> String {
         | "BATCH_EXACT_MATCH_REQUIRED"
         | "BATCH_DRAFT_PENDING"
         | "BATCH_PREVIEW_MISMATCH"
+        | "CHAPTER_DRAFT_PENDING"
+        | "CHAPTER_PREVIEW_MISMATCH"
         | "RESULT_LIMIT" => error,
         _ => DENIED.into(),
     }
@@ -420,7 +484,9 @@ pub(crate) fn dispatch() -> Option<i32> {
                 | "IDEMPOTENCY_KEY_REUSED"
                 | "BATCH_EXACT_MATCH_REQUIRED"
                 | "BATCH_PREVIEW_MISMATCH"
-                | "BATCH_DRAFT_PENDING" => 5,
+                | "BATCH_DRAFT_PENDING"
+                | "CHAPTER_DRAFT_PENDING"
+                | "CHAPTER_PREVIEW_MISMATCH" => 5,
                 _ => 4,
             };
             (code, json!({"ok":false,"code":error}))

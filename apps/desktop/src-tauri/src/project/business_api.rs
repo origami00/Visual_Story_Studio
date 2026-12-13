@@ -1,5 +1,7 @@
 use super::Project;
-use crate::business_api::{self, Approval, Document, Purpose, Rename, RenameReply, batch, inspect};
+use crate::business_api::{
+    self, Approval, Document, Purpose, Rename, RenameReply, batch, chapter_structure, inspect,
+};
 use serde_json::Value;
 use std::path::Path;
 
@@ -14,6 +16,63 @@ impl Project {
         let result = business_api::read_document(&self.db, self.id(), id)?;
         self.authorize(profile)?;
         Ok(result)
+    }
+
+    pub(crate) fn cli_chapter_structure_preview(
+        &self,
+        profile: &Path,
+        draft: chapter_structure::Draft,
+    ) -> Result<chapter_structure::Plan, String> {
+        self.authorize(profile)?;
+        self.verify()?;
+        let plan = chapter_structure::preview(&self.db, self.id(), draft)?;
+        self.authorize(profile)?;
+        self.verify()?;
+        Ok(plan)
+    }
+
+    pub(crate) fn cli_chapter_structure_preflight(
+        &self,
+        profile: &Path,
+        purpose: Purpose,
+        plan: &chapter_structure::Plan,
+    ) -> Result<bool, String> {
+        self.authorize(profile)?;
+        self.verify()?;
+        let replayed =
+            chapter_structure::preflight(&self.db, self.id(), &self.binding.actor, purpose, plan)?;
+        self.authorize(profile)?;
+        self.verify()?;
+        Ok(replayed)
+    }
+
+    pub(crate) fn cli_chapter_structure_operate(
+        &mut self,
+        profile: &Path,
+        lease: &str,
+        purpose: Purpose,
+        approval: chapter_structure::Approval,
+    ) -> Result<Value, String> {
+        self.authorize(profile)?;
+        self.verify()?;
+        let response = chapter_structure::operate(
+            &mut self.db,
+            &self.binding.id,
+            lease,
+            &self.binding.actor,
+            purpose,
+            approval,
+        )?;
+        self.authorize(profile)
+            .and_then(|()| self.verify())
+            .map_err(|_| {
+                if purpose == Purpose::Execute {
+                    "MIGRATION_COMMIT_UNKNOWN"
+                } else {
+                    "COMMAND_PERMISSION_DENIED"
+                }
+            })?;
+        Ok(response)
     }
 
     pub(crate) fn cli_documents(&self, profile: &Path) -> Result<Vec<Document>, String> {
