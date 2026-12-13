@@ -32,10 +32,12 @@ src/recoveryCopy/PreservationInspector.tsx 为独立 React 路由，入参 proje
 
 剧本逐原生元素读取和另存，不拼接为声称字节相同的整本文稿；变体以真实 node/variant 与拥有块核验。历史只显示已有不可变 Revision 检查点，选中时核对原始快照 SHA-256、归属与封闭操作/收据链，未创建虚拟历史。早于归档格式的剧本/变体、归档的剧本/变体、软删除对象和未知结构给出明确保留诊断；增量操作及其他快照继续留在完整副本，不声称全部历史已投影。
 
-进入其他文稿/记录或分页后需重新确认另存。请求串行，未完成原生读取/另存期间关闭排队。浏览器没有本地正文缓存、文件权限或恢复副本写入口。
+进入其他文稿/记录或分页后需重新确认另存。请求串行，未完成原生读取/另存期间关闭会请求取消并排队，目录能力在退出时释放。浏览器没有本地正文缓存、文件权限或恢复副本写入口。
 
 ## 验证边界
 
 Portable SQLite 测试检查物理 RO/query_only、真实归属、关闭原连接后独立读回当前/封存正文、剧本元素、变体、归档小说、schema 004 不升级及 Unicode/混合行尾分页。Windows 专项检查故障原库与三个 sidecar 保全、旧登记不重绑、重复核验、缺失字节不修复、文件 pins、陈旧上下文与独立导出位置；本轮仅完成交叉编译，实际 Windows 执行待实机。
 
 Linux Chromium tests/preservation-flow.mjs 使用合成 IPC 检查独立副本选择、完整分页、历史切换、重新确认原生另存、陈旧拒绝、关闭排队和 token 释放，不替代 NTFS/真实 Tauri 或断电测试。源正文和 sidecar 的真实字节检查由 Rust SQLite/Windows 专项分别承担。
+
+本轮实际运行：统一 test-core 为 96 passed、2 ignored（新增 6 项）；前端为 409/409；产品与合成 fixture 类型检查、Vite build、preservation-flow 合成 Chromium 通过。Windows GNU 全目标交叉检查通过；实际 Windows 原生测试、NTFS 句柄与真实对话框/断电验证未执行。未改迁移或主依赖。

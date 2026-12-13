@@ -55,6 +55,10 @@ export interface ReplaceRequest {
 export interface Choice { selection: string; name: string; path: string }
 
 const explanations: Record<string, string> = {
+  RECOVERY_COPY_STALE: '保全来源、登记或所选文本已变化。请重新读取本机记录并核验副本。',
+  RECOVERY_COPY_INVALID: '保全副本或只读文本校验未通过。请保留原项目、日志及完整副本。',
+  RECOVERY_TEXT_BUDGET: '选中正文超过只读检查预算，完整内容仍保留在副本中。',
+
   WORK_UPDATED_CONFLICT: '作品信息已变更，请重新载入作品中心后再试。',
   RECOVERY_INVALID: '恢复缓冲完整性校验失败，原记录已保留。请备份完整项目目录。',
   RECOVERY_PENDING: '请先处理此目标已有的恢复草稿，再继续编辑。',
