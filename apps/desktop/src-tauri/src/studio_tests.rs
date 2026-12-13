@@ -69,6 +69,8 @@ fn invoke(
         "import_asset"
         | "mutate_asset_library"
         | "image_map_preview"
+        | "atlas_generate_preview"
+        | "atlas_commit"
         | "image_map_commit"
         | "character_commit"
         | "worldbook_commit"
@@ -83,6 +85,7 @@ fn invoke(
         | "set_primary_variant"
         | "stage_checkpoint"
         | "save_document"
+        | "mutate_shot_list"
         | "save_visual_board"
         | "mutate_story_usage"
         | "mutate_character_arcs"
@@ -256,6 +259,22 @@ fn invoke(
             fixture::image(db, root, project, asset, Some(version))?;
             Ok(json!(crate::maps::preview(db, project, req)?))
         }
+        "atlas_directory" => Ok(json!(crate::atlas::load(db, project)?)),
+        "atlas_generate_preview" => {
+            let req = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
+            Ok(json!(crate::atlas::preview(db, project, req)?))
+        }
+        "atlas_commit" => {
+            let req = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
+            Ok(json!(crate::atlas::commit(
+                db,
+                project,
+                actor,
+                document,
+                req,
+                |tx, a, v| fixture::pin_image(tx, root, project, a, v)
+            )?))
+        }
         "image_map_commit" => {
             let req: crate::maps::Request =
                 serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
@@ -269,6 +288,14 @@ fn invoke(
             )?))
         }
         "read_character_arcs" => Ok(json!(crate::character_arcs::read(db, project, work_id)?)),
+        "read_shot_list" => Ok(json!(crate::shots::read(db, project, work_id)?)),
+        "mutate_shot_list" => Ok(json!(crate::shots::mutate(
+            db,
+            project,
+            actor,
+            decode!(),
+            |tx, a, v| fixture::pin_version(tx, root, project, a, v)
+        )?)),
         "read_visual_boards" => Ok(json!(crate::boards::read(db, project, work_id)?)),
         "save_visual_board" => Ok(json!(crate::boards::save(
             db,

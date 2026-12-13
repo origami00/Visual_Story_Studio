@@ -3,7 +3,7 @@ use crate::characters::tests::{Fixture, connect};
 use geometry::{Calibration, Kind};
 use types::{Details, MarkFields};
 
-fn map_fixture() -> (Fixture, Connection) {
+pub(crate) fn map_fixture() -> (Fixture, Connection) {
     let (fixture, db) = crate::worldbook::tests::fixture();
     let old: i64 = db
         .pragma_query_value(None, "user_version", |row| row.get(0))
@@ -28,7 +28,7 @@ fn map_fixture() -> (Fixture, Connection) {
     (fixture, db)
 }
 
-fn asset(db: &Connection, project: &str, existing: Option<&Image>) -> Image {
+pub(crate) fn asset(db: &Connection, project: &str, existing: Option<&Image>) -> Image {
     let file = ids::new_id().unwrap();
     let filename = format!("{file}.png");
     db.execute("INSERT INTO assets(id,project_id,asset_type,file_name,relative_path,mime_type,file_size,hash,availability_status,created_at,updated_at)

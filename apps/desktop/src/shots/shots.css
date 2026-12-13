@@ -1,0 +1,45 @@
+.sh-shell { height:100%;width:100% }
+.sh-summary,.sh-head,.sh-head h3,.sh-import,.sh-list-actions,.sh-alert { display:flex;align-items:center;gap:9px }
+.sh-summary { padding:11px 18px;background:var(--top);border-bottom:1px solid var(--rule);gap:clamp(18px,4vw,55px) }
+.sh-summary>div { display:grid;gap:1px;min-width:0 }
+.sh-summary>div:first-child { min-width:100px;max-width:34% }
+.sh-summary h3,.sh-summary strong,.sh-list li strong,.sh-detail .sh-head h3 { overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.sh-summary strong,.sh-number,.sh-list li small { font-family:var(--mono);font-variant-numeric:tabular-nums }
+.sh-summary strong { color:var(--strong);font-size:16px }
+.sh-summary button { margin-left:auto;border:1px solid var(--rule) }
+.sh-body { min-height:0;flex:1;display:grid;grid-template-columns:minmax(245px,34%) minmax(0,1fr) }
+.sh-list,.sh-detail { min-width:0;min-height:0;display:flex;flex-direction:column }
+.sh-list { border-right:1px solid var(--rule);background:var(--top) }
+.sh-head { min-height:50px;justify-content:space-between;padding:9px 14px;border-bottom:1px solid var(--rule);background:var(--panel) }
+.sh-detail .sh-head>div { min-width:0 }
+.sh-head small { display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.sh-import { padding:8px 12px;border-bottom:1px solid var(--rule) }
+.sh-import select,.sh-editor :is(input,select,textarea) { min-width:0;padding:6px 8px;width:100%;background:var(--input);border:1px solid var(--rule);border-radius:4px;color:var(--ink) }
+.sh-import select { flex:1 }
+.sh-import button,.sh-list-actions button,.sh-add-pin,.sh-alert button { border:1px solid var(--rule);background:var(--panel) }
+.sh-list ol { margin:0;padding:4px 5px;list-style:none;overflow:auto;flex:1 }
+.sh-list li button { display:grid;grid-template-columns:32px minmax(0,1fr) max-content;align-items:center;text-align:left;gap:7px;width:100%;padding:8px;border:1px solid transparent }
+.sh-list li button[aria-pressed=true] { background:color-mix(in srgb,var(--select) 28%,var(--top));border-color:color-mix(in srgb,var(--ring) 48%,var(--rule)) }
+.sh-list li button:disabled[aria-pressed=true] { opacity:.85 }
+.sh-list li button span:not(.sh-number) { display:grid;gap:2px;min-width:0 }
+.sh-number { font-size:11px;color:var(--muted) }.sh-list li small { font-size:10px;white-space:nowrap }
+.sh-list em { font-size:10px;font-style:normal;color:var(--soft) }
+.sh-list em[data-status=approved] { color:var(--green) }.sh-list em[data-status=planned] { color:var(--orange) }
+.sh-list-actions { padding:8px 12px;border-top:1px solid var(--rule) }
+.sh-editor { min-height:0;overflow:auto;padding:0 18px 25px;background:var(--canvas);user-select:text }
+.sh-editor fieldset { display:grid;grid-template-columns:minmax(0,1fr);gap:9px;padding:15px 0 18px;margin:0;border:none;border-bottom:1px solid var(--rule);min-width:0 }
+.sh-editor legend { float:left;width:100%;font-weight:600;font-size:13px;margin-bottom:2px;padding:0 }
+.sh-editor label { display:grid;gap:4px;font-size:12px;color:var(--soft);min-width:0 }
+.sh-pair { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px }
+.sh-editor textarea { resize:vertical;min-height:49px;user-select:text }
+.sh-pin { display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:8px;border:1px solid var(--rule);padding:4px 8px;border-radius:4px }
+.sh-pin>.asset-image { height:38px;background:var(--input) }.sh-pin>div { display:grid;gap:1px }.sh-pin strong { overflow-wrap:anywhere }
+.sh-add-pin { justify-self:start }.sh-alert { flex-wrap:wrap;color:var(--orange);padding:8px 15px;border-bottom:1px solid var(--rule);background:var(--top) }.sh-alert button { color:var(--ink) }
+.sh-empty { display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;padding:20px;gap:8px;text-align:center;color:var(--soft) }
+.sh-padding { padding:18px }
+@media(max-width:720px){
+  .sh-body { display:flex;flex-direction:column;overflow:auto }.sh-list,.sh-detail { flex:none }.sh-list { border-right:none;border-bottom:1px solid var(--rule) }
+  .sh-list ol { max-height:210px }.sh-detail .sh-head { position:sticky;top:0;z-index:2 }.sh-editor { overflow:visible;padding:0 12px 20px }
+  .sh-empty { padding:18px }.sh-summary { flex-wrap:wrap;padding:8px 12px;gap:5px 16px }.sh-summary>div:first-child { min-width:50px }
+  .sh-summary strong { font-size:13px }.sh-shell .ev-status { overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+}

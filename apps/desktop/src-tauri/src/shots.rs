@@ -1,0 +1,331 @@
+//! Film production is work-scoped; a shot references its source and can then
+//! evolve independently of the source board, story node and physical asset.
+mod store;
+#[cfg(test)]
+mod tests;
+
+use crate::{
+    ids,
+    save::{Command, Effect, require_one, sql_error},
+};
+use rusqlite::{Connection, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::collections::HashSet;
+
+const SCOPE: &str = "SHOT_SCOPE_INVALID";
+const INVALID: &str = "COMMAND_INVALID";
+const MAX: i64 = serde_jcs::MAX_SAFE_INTEGER as i64;
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Brief {
+    shot_size: String,
+    camera_angle: String,
+    movement: String,
+    lens: String,
+    visual: String,
+    dialogue: String,
+    sound: String,
+    notes: String,
+}
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Pin {
+    asset_id: String,
+    version_id: String,
+    usage_role: String,
+}
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Shot {
+    id: String,
+    title: String,
+    source_type: String,
+    node_id: Option<String>,
+    source_board_id: Option<String>,
+    source_item_id: Option<String>,
+    duration_ms: Option<i64>,
+    production_status: String,
+    brief: Brief,
+    pins: Vec<Pin>,
+}
+#[derive(Debug, Serialize, PartialEq, Eq)]
+struct Node {
+    id: String,
+    title: String,
+}
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct Source {
+    active: bool,
+    board_id: String,
+    board_title: String,
+    item_id: String,
+    title: String,
+    description: String,
+    node_id: Option<String>,
+    asset_id: Option<String>,
+    version_id: Option<String>,
+}
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct Version {
+    asset_id: String,
+    version_id: String,
+    title: String,
+    version: i64,
+    mime_type: String,
+    availability: String,
+}
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Graph {
+    revision: i64,
+    work_title: String,
+    shots: Vec<Shot>,
+    nodes: Vec<Node>,
+    sources: Vec<Source>,
+    assets: Vec<Version>,
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum Action {
+    #[serde(rename = "putShot")]
+    Put { shot: Box<Shot> },
+    #[serde(rename = "removeShot")]
+    Remove { id: String },
+    #[serde(rename = "moveShot")]
+    Move {
+        id: String,
+        before_id: Option<String>,
+    },
+}
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Request {
+    pub project_id: String,
+    document_id: String,
+    work_id: String,
+    command_id: String,
+    expected_revision: i64,
+    action: Action,
+}
+
+fn label(v: &str, max: usize) -> bool {
+    !v.trim().is_empty() && v.chars().count() <= max && !v.chars().any(char::is_control)
+}
+fn text(v: &str) -> bool {
+    v.chars().count() <= 20000
+        && !v
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\r' | '\n' | '\t'))
+}
+impl Shot {
+    fn valid(&self) -> bool {
+        let mut pins = HashSet::new();
+        let source = match self.source_type.as_str() {
+            "original" => {
+                self.node_id.is_none()
+                    && self.source_board_id.is_none()
+                    && self.source_item_id.is_none()
+            }
+            "node" => {
+                self.node_id.is_some()
+                    && self.source_board_id.is_none()
+                    && self.source_item_id.is_none()
+            }
+            "board" => self.source_board_id.is_some() && self.source_item_id.is_some(),
+            _ => false,
+        };
+        source
+            && ids::valid_id(&self.id)
+            && label(&self.title, 150)
+            && [&self.node_id, &self.source_board_id, &self.source_item_id]
+                .into_iter()
+                .all(|id| id.as_deref().is_none_or(ids::valid_id))
+            && self.duration_ms.is_none_or(|v| (1..=MAX).contains(&v))
+            && matches!(
+                self.production_status.as_str(),
+                "draft" | "planned" | "filmed" | "approved"
+            )
+            && [
+                &self.brief.shot_size,
+                &self.brief.camera_angle,
+                &self.brief.movement,
+                &self.brief.lens,
+            ]
+            .into_iter()
+            .all(|v| v.is_empty() || label(v, 100))
+            && [
+                &self.brief.visual,
+                &self.brief.dialogue,
+                &self.brief.sound,
+                &self.brief.notes,
+            ]
+            .into_iter()
+            .all(|v| text(v))
+            && self.pins.iter().all(|p| {
+                ids::valid_id(&p.asset_id)
+                    && ids::valid_id(&p.version_id)
+                    && label(&p.usage_role, 64)
+                    && pins.insert((&p.version_id, p.usage_role.trim()))
+            })
+    }
+
+    fn validate_references(&self, graph: &Graph, old: Option<&Shot>) -> Result<(), String> {
+        if self.node_id.as_ref().is_some_and(|id| {
+            !graph.nodes.iter().any(|n| &n.id == id)
+                && old.is_none_or(|s| s.node_id != self.node_id)
+        }) {
+            return Err(SCOPE.into());
+        }
+        if self.source_type == "board" {
+            let source = graph.sources.iter().find(|c| {
+                c.active
+                    && Some(&c.board_id) == self.source_board_id.as_ref()
+                    && Some(&c.item_id) == self.source_item_id.as_ref()
+            });
+            let retained = old.is_some_and(|s| {
+                s.source_item_id == self.source_item_id
+                    && s.source_board_id == self.source_board_id
+                    && s.node_id == self.node_id
+            });
+            if !retained && source.is_none_or(|c| c.node_id != self.node_id) {
+                return Err(SCOPE.into());
+            }
+        }
+        for p in &self.pins {
+            if !graph.assets.iter().any(|a| {
+                a.asset_id == p.asset_id
+                    && a.version_id == p.version_id
+                    && a.availability == "available"
+            }) && old.is_none_or(|s| !s.pins.contains(p))
+            {
+                return Err(SCOPE.into());
+            }
+        }
+        if self.production_status != "draft"
+            && (self.duration_ms.is_none() || self.brief.visual.trim().is_empty())
+        {
+            return Err("SHOT_BRIEF_INCOMPLETE".into());
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn read(db: &Connection, p: &str, w: &str) -> Result<Graph, String> {
+    let tx = db.unchecked_transaction().map_err(sql_error)?;
+    let g = store::load(&tx, p, w)?;
+    tx.commit().map_err(sql_error)?;
+    Ok(g)
+}
+
+pub(crate) fn mutate<VersionPin>(
+    db: &mut Connection,
+    p: &str,
+    actor: &str,
+    r: &Request,
+    mut pin_version: impl FnMut(&Connection, &str, &str) -> Result<VersionPin, String>,
+) -> Result<Graph, String> {
+    let target = match &r.action {
+        Action::Put { shot } => &shot.id,
+        Action::Remove { id } | Action::Move { id, .. } => id,
+    };
+    if r.project_id != p
+        || !ids::valid_id(&r.document_id)
+        || !ids::valid_id(&r.work_id)
+        || !ids::valid_id(target)
+        || !(0..MAX).contains(&r.expected_revision)
+    {
+        return Err(INVALID.into());
+    }
+    let cmd = Command::new(
+        p,
+        actor,
+        &r.command_id,
+        "production_shot.edit",
+        json!({"documentId":r.document_id,"workId":r.work_id,"expectedRevision":r.expected_revision,"action":r.action}),
+    )?;
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(sql_error)?;
+    let graph = store::load(&tx, p, &r.work_id)?;
+    let context:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM documents WHERE id=? AND work_id=? AND deleted_at IS NULL AND status<>'archived')",
+        params![r.document_id,r.work_id],|r|r.get(0)).map_err(sql_error)?;
+    if !context {
+        return Err(SCOPE.into());
+    }
+    if let Some(receipt) =
+        cmd.replay_scoped(&tx, &r.document_id, "production_shot", Some(target))?
+    {
+        if receipt != json!({"revision":r.expected_revision+1})
+            || graph.revision <= r.expected_revision
+        {
+            return Err("HISTORY_INVALID".into());
+        }
+        tx.commit().map_err(sql_error)?;
+        return Ok(graph);
+    }
+    if graph.revision != r.expected_revision {
+        return Err("REVISION_CONFLICT".into());
+    }
+    let index = graph.shots.iter().position(|s| &s.id == target);
+    let old = index.map(|i| &graph.shots[i]);
+    let now = ids::now_ms();
+    let mut held = Vec::new();
+    match &r.action {
+        Action::Put { shot } => {
+            if !shot.valid() {
+                return Err(INVALID.into());
+            }
+            shot.validate_references(&graph, old)?;
+            let mut checked = HashSet::new();
+            for pin in &shot.pins {
+                if old.is_none_or(|previous| !previous.pins.contains(pin))
+                    && checked.insert((&pin.asset_id, &pin.version_id))
+                {
+                    held.push(pin_version(&tx, &pin.asset_id, &pin.version_id)?);
+                }
+            }
+            store::put(&tx, p, &r.work_id, shot, now)?;
+        }
+        Action::Remove { id } => {
+            if old.is_none() {
+                return Err(SCOPE.into());
+            }
+            require_one(tx.execute("UPDATE production_shots SET deleted_at=max(updated_at,?1),updated_at=max(updated_at,?1)
+                WHERE id=?2 AND work_id=?3 AND deleted_at IS NULL",params![now,id,r.work_id]))?;
+        }
+        Action::Move { id, before_id } => {
+            let Some(from) = index else {
+                return Err(SCOPE.into());
+            };
+            if before_id.as_ref() == Some(id) {
+                return Err(INVALID.into());
+            }
+            let mut order: Vec<_> = graph.shots.iter().map(|s| &s.id).collect();
+            order.remove(from);
+            let at = match before_id {
+                Some(id) => order.iter().position(|p| *p == id).ok_or(SCOPE)?,
+                None => order.len(),
+            };
+            order.insert(at, id);
+            store::reorder(&tx, &r.work_id, &order)?;
+        }
+    }
+    require_one(tx.execute("UPDATE works SET shot_list_revision=shot_list_revision+1,updated_at=max(updated_at,?1) WHERE id=?2 AND project_id=?3 AND shot_list_revision=?4",
+        params![now,r.work_id,p,r.expected_revision]))?;
+    let after = store::load(&tx, p, &r.work_id)?;
+    cmd.commit_scoped(tx,&r.document_id,"production_shot",target,now,Effect{
+        result:json!({"revision":after.revision}),forward:json!({"action":r.action,"revision":after.revision}),
+        inverse:json!({"shot":old,"beforeId":index.and_then(|i|graph.shots.get(i+1)).map(|s|&s.id)}),group:ids::new_id()?
+    })?;
+    drop(held);
+    Ok(after)
+}

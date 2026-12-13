@@ -4,8 +4,10 @@ import type { UsageTarget } from './worldbook/types'
 import { Icon } from './Icons'
 import './storyWorkspace.css'
 
+const Shots = lazy(() => import('./shots/ShotWorkspace').then(m => ({default:m.ShotWorkspace})))
 const Boards = lazy(() => import('./boards/BoardWorkspace').then(m=>({default:m.BoardWorkspace})))
 const Assets = lazy(() => import('./assets/AssetWorkspace').then(m => ({default:m.AssetWorkspace})))
+const Atlas = lazy(() => import('./atlas/AtlasWorkspace').then(m => ({default:m.AtlasWorkspace})))
 const Maps = lazy(() => import('./maps/MapWorkspace').then(m => ({default:m.MapWorkspace})))
 const Arcs = lazy(() => import('./arcs/ArcWorkspace').then(m => ({default:m.ArcWorkspace})))
 const Curves = lazy(() => import('./curves/CurveWorkspace').then(m => ({default:m.CurveWorkspace})))
@@ -14,7 +16,7 @@ const Events = lazy(() => import('./events/EventWorkspace').then(m => ({default:
 const Cast = lazy(() => import('./characters/CharacterPanel').then(m => ({default: m.CharacterPanel})))
 const Lore = lazy(() => import('./worldbook/WorldbookPanel').then(m => ({default: m.WorldbookPanel})))
 export const storyTools = {
-  assets: '视觉资产', maps: '图片地图', boards:'故事板',
+  assets: '视觉资产', maps: '图片地图', atlas:'地理图集', boards:'故事板', shots:'镜头管理',
   arcs: '人物状态与弧光', curves: '故事曲线与分析',
   cast: '人物档案与关系', lore: '世界观与设定集', events: '故事事件与因果网络', timelines: '多世界与时间线',
 }
@@ -43,7 +45,7 @@ class PanelBoundary extends Component<{children: ReactNode; close: () => void}> 
 }
 
 export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate, notice}: Props) {
-  const [{tool,id},setPage] = useState<{tool:StoryTool;id?:string}>({tool:initial})
+  const [{tool,id,cardId},setPage] = useState<{tool:StoryTool;id?:string;cardId?:string}>({tool:initial})
   const ref = useRef<HTMLDialogElement>(null)
   const dirty = useRef(false)
   const composing = useRef(false)
@@ -65,13 +67,13 @@ export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate
     dirty.current = value
     if (!value) warn('')
   }
-  function navigate(tool:StoryTool,id?:string) {
+  function navigate(tool:StoryTool,id?:string,cardId?:string) {
     if (composing.current || dirty.current) {
       warn('请先保存修改或取消本次编辑。')
       return
     }
     warn('')
-    setPage({tool,id})
+    setPage({tool,id,cardId})
   }
   function targetWork(target:UsageTarget) {
     return project.works.find(w=>target.type==='work' ? w.id===target.id
@@ -116,8 +118,11 @@ export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate
           initialCharacterId={id} onProtectedChange={changed} onInspectLore={key=>navigate('lore',key)}/>}
         {tool==='lore' && <Lore key={id} projectId={project.id} documentId={work.documentId}
           initialEntityId={id} onProtectedChange={changed} canJump={canJump} onJump={jump}/>}
-        {tool==='boards' && <Boards {...shared} workId={work.id}/>}
+        {tool==='boards' && <Boards {...shared} workId={work.id}
+          onOpenShots={(board,card)=>navigate('shots',board,card)}/>}
+        {tool==='shots' && <Shots {...shared} workId={work.id} initialBoardId={id} initialCardId={cardId}/>}
         {tool==='assets' && <Assets {...shared} workId={work.id}/>}
+        {tool==='atlas' && <Atlas {...shared} workId={work.id}/>}
         {tool==='maps' && <Maps {...shared} workId={work.id}/>}
         {tool==='arcs' && <Arcs {...shared} workId={work.id} workTitle={work.title}/>}
         {tool==='curves' && <Curves {...shared} workId={work.id}

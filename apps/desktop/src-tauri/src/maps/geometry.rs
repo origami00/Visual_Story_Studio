@@ -1,11 +1,11 @@
 use serde::{Deserialize, Serialize};
 
 const EPSILON: f64 = 1e-9;
-pub(super) type Vertex = [f64; 2];
+pub(crate) type Vertex = [f64; 2];
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum Kind {
+pub(crate) enum Kind {
     Point,
     Line,
     Area,
@@ -58,7 +58,7 @@ fn intersects(a: Vertex, b: Vertex, c: Vertex, d: Vertex) -> bool {
         || (s.abs() < EPSILON && between(b, c, d))
 }
 
-pub(super) fn validate(kind: Kind, vertices: &[Vertex]) -> bool {
+pub(crate) fn validate(kind: Kind, vertices: &[Vertex]) -> bool {
     let n = vertices.len();
     if n > 512
         || vertices.iter().any(|v| !valid(*v))

@@ -1,0 +1,16 @@
+.atlas-layout { grid-template-columns:minmax(0,1fr) minmax(255px,340px) }
+.atlas-tools button { min-width:34px }
+.atlas-editor .atlas-vertices { max-height:135px; overflow:auto; padding:3px; border:1px solid var(--rule); min-height:35px }
+.atlas-vertices > div { display:flex; align-items:center; justify-content:space-between }
+.atlas-vertices button[aria-pressed=true] { color:var(--on-blue); background:var(--select) }
+.atlas-list select { width:100%; margin-bottom:6px }
+.atlas-details dl { display:grid; grid-template-columns:minmax(80px,1fr) auto; gap:4px 8px; padding:7px; background:var(--canvas) }
+.atlas-details dt { color:var(--soft) }
+.atlas-details dd { text-align:right }
+.atlas-details details ul { padding-inline-start:13px }
+.atlas-details details li { display:flex; justify-content:space-between; align-items:center; gap:5px; min-height:30px }
+.atlas-details details button { background:var(--raised) }
+@container (max-width:725px) {
+  .atlas-layout { grid-template-columns:minmax(0,1fr) }
+  .atlas-details dl { max-width:420px }
+}

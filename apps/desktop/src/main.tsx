@@ -304,7 +304,9 @@ function Studio() {
   const visual:Action[]=[
     {label:storyTools.assets,icon:'image',execute:()=>void writer.enterStory('assets')},
     {label:storyTools.boards,icon:'grid',execute:()=>void writer.enterStory('boards')},
+    {label:storyTools.shots,icon:'film',execute:()=>void writer.enterStory('shots')},
     {label:storyTools.maps,icon:'map',execute:()=>void writer.enterStory('maps')},
+    {label:storyTools.atlas,icon:'map',execute:()=>void writer.enterStory('atlas')},
   ]
   const view:Action[]=[
     {label:'专注写作',icon:'focus',key:'Alt Shift F',execute:focusWriting,checked:focus,disabled:!work},

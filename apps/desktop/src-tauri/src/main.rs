@@ -10,6 +10,7 @@ compile_error!(
 
 mod annotations;
 mod asset_library;
+mod atlas;
 mod binding;
 mod boards;
 mod bootstrap;
@@ -43,6 +44,7 @@ mod project_tests;
 mod save;
 mod screenplay;
 mod screenplay_history;
+mod shots;
 mod snapshots;
 mod structure_undo;
 #[cfg(test)]
@@ -102,6 +104,8 @@ fn run() -> tauri::Result<()> {
         .invoke_handler(tauri::generate_handler![
             host::boards::read_visual_boards,
             host::boards::save_visual_board,
+            host::shots::read_shot_list,
+            host::shots::mutate_shot_list,
             host::asset_library::read_asset_library,
             host::asset_library::list_asset_recovery_candidates,
             host::asset_library::select_asset_recovery_candidate,
@@ -177,6 +181,9 @@ fn run() -> tauri::Result<()> {
             host::maps::image_map_commit,
             host::presentations::read_story_usage,
             host::presentations::mutate_story_usage,
+            host::atlas::atlas_directory,
+            host::atlas::atlas_generate_preview,
+            host::atlas::atlas_commit,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,

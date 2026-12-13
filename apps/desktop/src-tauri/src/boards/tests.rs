@@ -8,18 +8,18 @@ use std::io::{self, BufRead, Write};
 fn id() -> String {
     ids::new_id().unwrap()
 }
-struct Fixture {
-    root: tempfile::TempDir,
-    db: Connection,
-    project: String,
-    actor: String,
-    work: Work,
-    node: String,
-    asset: String,
-    version: String,
+pub(crate) struct Fixture {
+    pub(crate) root: tempfile::TempDir,
+    pub(crate) db: Connection,
+    pub(crate) project: String,
+    pub(crate) actor: String,
+    pub(crate) work: Work,
+    pub(crate) node: String,
+    pub(crate) asset: String,
+    pub(crate) version: String,
 }
 impl Fixture {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("boards.sqlite");
         let project = id();
@@ -74,7 +74,7 @@ impl Fixture {
             VALUES(?,?,'reference','山色.png',?,'image/png',?,?,'available',1,1)",params![asset,project,relative,image.len() as i64,hash]).unwrap();
         db.execute("INSERT INTO asset_library_items(asset_id,project_id,title,created_at,updated_at) VALUES(?,?,'山色',1,1)",params![asset,project]).unwrap();
         db.execute("INSERT INTO asset_library_versions(id,asset_id,project_id,file_asset_id,version_no,source_name,width,height,created_at)
-            VALUES(?,?,?,?,1,'山色.png',1,1,1)",params![version,asset,project,asset]).unwrap();
+            VALUES(?,?,?,?,1,'山色.png',48,32,1)",params![version,asset,project,asset]).unwrap();
         Self {
             root,
             db,
@@ -86,7 +86,7 @@ impl Fixture {
             version,
         }
     }
-    fn reopen(&mut self) {
+    pub(crate) fn reopen(&mut self) {
         self.db = Connection::open_with_flags(
             self.root.path().join("boards.sqlite"),
             OpenFlags::SQLITE_OPEN_READ_WRITE,
@@ -97,6 +97,11 @@ impl Fixture {
                 "PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA recursive_triggers=ON",
             )
             .unwrap()
+    }
+    pub(crate) fn seed_board(&mut self) -> (String, String) {
+        let r = self.request();
+        self.save(&r).unwrap();
+        (r.board.id, r.board.cards[0].id.clone())
     }
     fn request(&self) -> Request {
         let card = |i: i32| Card {
@@ -279,10 +284,14 @@ fn chromium_transport() {
                     && args["assetId"] == f.asset
                     && args["versionId"] == f.version =>
             {
-                Ok(
-                    json!({"assetId":f.asset,"versionId":f.version,"mimeType":"image/png","width":1,"height":1,
-                    "bytesBase64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="}),
+                crate::asset_library::fixture::image(
+                    &f.db,
+                    f.root.path(),
+                    &f.project,
+                    &f.asset,
+                    Some(&f.version),
                 )
+                .map(|image| json!(image))
             }
             _ => Err(SCOPE.into()),
         };
