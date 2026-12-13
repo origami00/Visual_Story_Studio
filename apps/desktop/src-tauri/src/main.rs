@@ -9,6 +9,7 @@ compile_error!(
 );
 
 mod annotations;
+mod assembly;
 mod asset_library;
 mod atlas;
 mod binding;
@@ -173,6 +174,9 @@ fn run() -> tauri::Result<()> {
                 host::resolve_creative_draft,
                 host::screenplay_history,
                 host::restore_screenplay,
+                host::list_assemblies,
+                host::save_assembly,
+                host::assembly_history,
                 host::list_variants,
                 host::variant_history,
                 host::create_variant,

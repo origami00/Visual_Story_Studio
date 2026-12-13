@@ -79,6 +79,7 @@ pub(crate) fn invoke(
         | "restore_screenplay"
         | "save_screenplay"
         | "check_screenplay_save"
+        | "save_assembly"
         | "save_variant"
         | "create_variant"
         | "check_variant_save"
@@ -157,6 +158,11 @@ pub(crate) fn invoke(
             crate::creative_recovery::resolve(db, project, actor, decode!())?;
             view(db)
         }
+        "list_assemblies" => Ok(json!(crate::assembly::list(db, project, work_id)?)),
+        "assembly_history" => Ok(json!(crate::assembly::history::list(
+            db, project, work_id, document
+        )?)),
+        "save_assembly" => Ok(json!(crate::assembly::save(db, project, actor, decode!())?)),
         "list_variants" => Ok(json!(crate::variants::list(db, project, work_id)?)),
         "variant_history" => Ok(json!(crate::variants::history(
             db,

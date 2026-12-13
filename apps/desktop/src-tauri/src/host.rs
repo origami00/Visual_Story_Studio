@@ -550,6 +550,39 @@ pub async fn check_screenplay_save(
 }
 
 #[tauri::command]
+pub async fn list_assemblies(
+    store: State<'_, Desktop>,
+    project_id: String,
+    work_id: String,
+) -> Result<crate::assembly::Catalog, String> {
+    store
+        .run(move |s| s.active(&project_id)?.assemblies(&work_id))
+        .await
+}
+#[tauri::command]
+pub async fn assembly_history(
+    store: State<'_, Desktop>,
+    project_id: String,
+    work_id: String,
+    document_id: String,
+) -> Result<Vec<crate::assembly::history::Version>, String> {
+    store
+        .run(move |s| {
+            s.active(&project_id)?
+                .assembly_history(&work_id, &document_id)
+        })
+        .await
+}
+#[tauri::command]
+pub async fn save_assembly(
+    store: State<'_, Desktop>,
+    request: crate::assembly::Request,
+) -> Result<crate::assembly::Saved, String> {
+    store
+        .run(move |s| s.active(&request.project_id)?.save_assembly(&request))
+        .await
+}
+#[tauri::command]
 pub async fn list_variants(
     store: State<'_, Desktop>,
     project_id: String,

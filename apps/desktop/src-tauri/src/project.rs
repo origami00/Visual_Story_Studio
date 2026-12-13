@@ -99,7 +99,7 @@ pub(crate) fn project_view(
     let (works, catalog) = manuscripts::list(&tx, project)?;
     let (scripts, manuscript_documents): (Vec<_>, Vec<_>) = catalog
         .into_iter()
-        .filter(|d| !d.archived)
+        .filter(|d| !d.archived && d.kind != "assembly")
         .partition(|d| d.kind == "screenplay");
     for entry in &scripts {
         crate::screenplay::read_catalog_entry(&tx, project, entry)?;
@@ -530,6 +530,28 @@ impl Project {
 }
 
 impl Project {
+    pub(crate) fn assemblies(&self, work: &str) -> Result<crate::assembly::Catalog, String> {
+        self.verify()?;
+        crate::assembly::list(&self.db, self.id(), work)
+    }
+    pub(crate) fn assembly_history(
+        &self,
+        work: &str,
+        document: &str,
+    ) -> Result<Vec<crate::assembly::history::Version>, String> {
+        self.verify()?;
+        crate::assembly::history::list(&self.db, self.id(), work, document)
+    }
+    pub(crate) fn save_assembly(
+        &mut self,
+        request: &crate::assembly::Request,
+    ) -> Result<crate::assembly::Saved, String> {
+        self.verify()?;
+        let result =
+            crate::assembly::save(&mut self.db, &self.binding.id, &self.binding.actor, request)?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        Ok(result)
+    }
     pub(crate) fn variants(&self, work: &str) -> Result<crate::variants::Catalog, String> {
         self.verify()?;
         let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;

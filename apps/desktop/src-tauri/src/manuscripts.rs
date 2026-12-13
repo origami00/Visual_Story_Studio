@@ -84,7 +84,7 @@ const SELECT_WORK: &str = "
     LEFT JOIN documents d ON d.work_id=w.id AND d.deleted_at IS NULL
     WHERE p.id=?1 AND p.deleted_at IS NULL AND (?2 IS NULL OR d.id=?2)
       AND (?3 OR w.archived_at IS NULL)
-      AND (d.id IS NULL OR d.editor_type<>'screenplay')
+      AND (d.id IS NULL OR d.editor_type NOT IN ('screenplay','assembly'))
     ORDER BY d.updated_at DESC, w.created_at DESC, w.id";
 
 // Start at today's placements and follow provenance backwards. Only a live
@@ -267,6 +267,7 @@ pub fn list(
 ) -> Result<(Vec<Work>, Vec<crate::documents::Entry>), String> {
     require_project(db, project)?;
     let catalog = crate::documents::list(db, project)?;
+    crate::assembly::validate_catalog(db, project, &catalog)?;
     Ok((read(db, project, None, false)?, catalog))
 }
 

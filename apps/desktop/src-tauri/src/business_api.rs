@@ -352,6 +352,8 @@ pub(crate) fn operate(
     {
         return Err(CONFLICT.into());
     }
+    let assembly =
+        crate::assembly::history::before_rename(&tx, project, &current.work_id, &current.id)?;
     let legacy_block = retain_legacy_revision(&tx, project, &current)?;
     let now = ids::now_ms();
     let next = request.expected_revision + 1;
@@ -367,6 +369,9 @@ pub(crate) fn operate(
             current.revision
         ],
     ))?;
+    if let Some(before) = assembly {
+        crate::assembly::history::rename(&tx, before, &request.title, command.transaction(), now)?;
+    }
     let result = json!({"document_id":request.document_id,"title":request.title,"revision":next});
     let response = reply(result.clone(), false, request)?;
     command.commit_scoped(tx,&request.document_id,"document",&request.document_id,now,Effect{
