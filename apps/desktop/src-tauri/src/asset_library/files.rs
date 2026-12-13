@@ -7,16 +7,13 @@ use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
     io::{ErrorKind, Read, Seek, SeekFrom, Write},
-    mem,
-    os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle},
+    os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
     path::{Path, PathBuf},
-    ptr,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DEVICE, FILE_ATTRIBUTE_DIRECTORY,
     FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
     FILE_SHARE_READ, FILE_TYPE_DISK, GetFileInformationByHandle, GetFileType,
-    SetFileInformationByHandle,
 };
 
 pub(crate) struct Selected {
@@ -242,38 +239,7 @@ pub(super) fn image(
 }
 
 fn rename_owned(file: &File, destination: &Path) -> Result<(), String> {
-    use std::ffi::c_void;
-    #[repr(C)]
-    struct Rename {
-        replace: u32,
-        root: *mut c_void,
-        length: u32,
-        filename: [u16; 1],
-    }
-    let wide: Vec<u16> = destination.as_os_str().encode_wide().collect();
-    let offset = mem::offset_of!(Rename, filename);
-    let bytes = offset + wide.len() * 2;
-    let mut buffer = vec![0usize; bytes.div_ceil(mem::size_of::<usize>())];
-    // SAFETY: the buffer is aligned and initialized for a FILE_RENAME_INFO,
-    // and the file was opened exclusively with DELETE access for this rename.
-    unsafe {
-        (*buffer.as_mut_ptr().cast::<Rename>()).length = (wide.len() * 2) as u32;
-        ptr::copy_nonoverlapping(
-            wide.as_ptr(),
-            buffer.as_mut_ptr().cast::<u8>().add(offset).cast(),
-            wide.len(),
-        );
-        if SetFileInformationByHandle(
-            file.as_raw_handle(),
-            3,
-            buffer.as_ptr().cast(),
-            bytes as u32,
-        ) == 0
-        {
-            return Err(UNAVAILABLE.into());
-        }
-    }
-    Ok(())
+    crate::folder::rename_new(file, destination).map_err(|_| UNAVAILABLE.into())
 }
 
 #[cfg(test)]

@@ -241,44 +241,8 @@ pub(super) fn save(profile: &FolderGuard, catalog: &mut Catalog) -> Result<(), S
 
 #[cfg(windows)]
 fn publish_record(file: &File, destination: &Path) -> Result<(), String> {
-    use std::{
-        ffi::c_void,
-        mem,
-        os::windows::{ffi::OsStrExt, io::AsRawHandle},
-        ptr,
-    };
-    use windows_sys::Win32::Storage::FileSystem::SetFileInformationByHandle;
-    #[repr(C)]
-    struct Rename {
-        replace: u32,
-        root: *mut c_void,
-        length: u32,
-        filename: [u16; 1],
-    }
-    let wide: Vec<u16> = destination.as_os_str().encode_wide().collect();
-    let offset = mem::offset_of!(Rename, filename);
-    let length = offset + wide.len() * 2;
-    let mut buffer = vec![0usize; length.div_ceil(mem::size_of::<usize>())];
-    let header = buffer.as_mut_ptr().cast::<Rename>();
-    // SAFETY: word-aligned buffer has room for the header and UTF-16 name.
-    unsafe {
-        (*header).length = (wide.len() * 2) as u32;
-        ptr::copy_nonoverlapping(
-            wide.as_ptr(),
-            buffer.as_mut_ptr().cast::<u8>().add(offset).cast(),
-            wide.len(),
-        );
-        if SetFileInformationByHandle(
-            file.as_raw_handle(),
-            3,
-            buffer.as_ptr().cast(),
-            length as u32,
-        ) == 0
-        {
-            return Err("备份设置发生并发变化，未覆盖原记录。".into());
-        }
-    }
-    Ok(())
+    crate::folder::rename_new(file, destination)
+        .map_err(|_| "备份设置发生并发变化，未覆盖原记录。".to_owned())
 }
 
 #[cfg(windows)]
