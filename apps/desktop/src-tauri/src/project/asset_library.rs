@@ -32,9 +32,11 @@ impl Project {
             return Err("COMMAND_PERMISSION_DENIED".into());
         }
         self.verify()?;
+        let pin = std::cell::RefCell::new(None);
         let result =
             asset_library::mutate(&mut self.db, &self.binding.actor, request, |physical| {
-                asset_library::verify_file(&self.directory, physical)
+                pin.replace(Some(asset_library::pin_file(&self.directory, physical)?));
+                Ok(())
             })?;
         self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
         Ok(result)

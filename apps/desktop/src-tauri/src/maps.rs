@@ -369,13 +369,13 @@ fn apply(
     Ok(change)
 }
 
-pub(crate) fn commit(
+pub(crate) fn commit<Pin>(
     db: &mut Connection,
     project: &str,
     actor: &str,
     document_id: &str,
     request: Request,
-    verified_image: Result<(), String>,
+    pin_image: impl FnOnce(&Connection, &str, &str) -> Result<Pin, String>,
 ) -> Result<ResultData, String> {
     if request.project_id != project
         || !ids::valid_id(document_id)
@@ -444,12 +444,14 @@ pub(crate) fn commit(
     if !valid {
         return Err("COMMAND_PERMISSION_DENIED".into());
     }
-    // A replay verifies its durable receipt before requiring the file again.
-    verified_image?;
     let before = read::data(&tx, project)?;
     if before.snapshot != request.snapshot {
         return Err(CONFLICT.into());
     }
+    let image_pin = request
+        .image_version()
+        .map(|(asset, version)| pin_image(&tx, asset, version))
+        .transpose()?;
     let now = ids::now_ms();
     let change = apply(&before, &tx, &request.edit, command.transaction(), now)?;
     let data = read::data(&tx, project)?;
@@ -464,5 +466,6 @@ pub(crate) fn commit(
         result:json!(receipt),forward:json!({"edit":request.edit,"previousSnapshot":receipt.previous_snapshot,"snapshot":receipt.snapshot}),
         inverse:change.before,group:ids::new_id()?,
     })?;
+    drop(image_pin);
     Ok(ResultData { data, receipt })
 }

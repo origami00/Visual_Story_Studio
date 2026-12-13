@@ -140,3 +140,30 @@ pub(crate) fn image(
         })
     }
 }
+
+#[cfg(windows)]
+pub(crate) fn pin_image(
+    db: &Connection,
+    root: &Path,
+    project: &str,
+    asset: &str,
+    version: &str,
+) -> Result<AssetPin, String> {
+    super::pin_image(
+        db,
+        &crate::folder::FolderGuard::open(root)?,
+        project,
+        asset,
+        version,
+    )
+}
+#[cfg(not(windows))]
+pub(crate) fn pin_image(
+    db: &Connection,
+    root: &Path,
+    project: &str,
+    asset: &str,
+    version: &str,
+) -> Result<(), String> {
+    image(db, root, project, asset, Some(version)).map(drop)
+}

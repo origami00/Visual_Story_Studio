@@ -235,31 +235,45 @@ fn recorded(root: &FolderGuard, physical: &Physical) -> Result<(File, FolderGuar
     Ok((file, parent))
 }
 
-pub(super) fn verify_pinned(
-    root: &FolderGuard,
-    physical: &Physical,
-) -> Result<(File, FolderGuard), String> {
+/// Keep both the checked file and its ancestor chain fixed through a domain commit.
+pub(crate) struct AssetPin {
+    _file: File,
+    _parent: FolderGuard,
+}
+
+pub(super) struct ImageRead {
+    pub(super) pin: AssetPin,
+    pub(super) bytes: Vec<u8>,
+    pub(super) width: u32,
+    pub(super) height: u32,
+}
+
+pub(super) fn verify_pinned(root: &FolderGuard, physical: &Physical) -> Result<AssetPin, String> {
     let (file, parent) = recorded(root, physical)?;
     let (size, hash, _) = stream(file.try_clone().map_err(|_| UNAVAILABLE)?, None, 0)?;
     require_match(physical, size, &hash)?;
     parent.verify()?;
     root.verify()?;
-    Ok((file, parent))
+    Ok(AssetPin {
+        _file: file,
+        _parent: parent,
+    })
 }
 
 pub(super) fn verify(root: &FolderGuard, physical: &Physical) -> Result<(), String> {
     verify_pinned(root, physical).map(drop)
 }
 
-pub(super) fn image(
-    root: &FolderGuard,
-    physical: &Physical,
-) -> Result<(Vec<u8>, u32, u32), String> {
+pub(super) fn image(root: &FolderGuard, physical: &Physical) -> Result<ImageRead, String> {
     if physical.kind != "image" || !(1..=media::MAX_PREVIEW as i64).contains(&physical.size) {
         return Err(super::PREVIEW_INVALID.into());
     }
     let (file, parent) = recorded(root, physical)?;
-    let (size, hash, bytes) = stream(file, None, media::MAX_PREVIEW)?;
+    let (size, hash, bytes) = stream(
+        file.try_clone().map_err(|_| UNAVAILABLE)?,
+        None,
+        media::MAX_PREVIEW,
+    )?;
     require_match(physical, size, &hash)?;
     parent.verify()?;
     root.verify()?;
@@ -269,7 +283,15 @@ pub(super) fn image(
     }
     let (width, height) =
         media::dimensions(&physical.mime, &bytes).ok_or(super::PREVIEW_INVALID)?;
-    Ok((bytes, width, height))
+    Ok(ImageRead {
+        pin: AssetPin {
+            _file: file,
+            _parent: parent,
+        },
+        bytes,
+        width,
+        height,
+    })
 }
 
 fn rename_owned(file: &File, destination: &Path) -> Result<(), String> {

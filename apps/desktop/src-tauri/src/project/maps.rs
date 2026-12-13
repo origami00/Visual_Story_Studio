@@ -18,16 +18,21 @@ impl Project {
         request: Request,
     ) -> Result<ResultData, String> {
         self.verify()?;
-        let evidence = request.image_version().map_or(Ok(()), |(asset, version)| {
-            self.verify_asset_image(asset, version).map(|_| ())
-        });
         let data = maps::commit(
             &mut self.db,
             &self.binding.id,
             &self.binding.actor,
             document_id,
             request,
-            evidence,
+            |tx, asset, version| {
+                crate::asset_library::pin_image(
+                    tx,
+                    &self.directory,
+                    &self.binding.id,
+                    asset,
+                    version,
+                )
+            },
         )?;
         self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
         Ok(data)
