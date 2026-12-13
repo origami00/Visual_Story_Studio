@@ -10,6 +10,7 @@ pub(crate) mod events;
 pub(crate) mod export;
 pub(crate) mod extensions;
 pub(crate) mod history;
+pub(crate) mod history_pack;
 pub(crate) mod interchange;
 pub(crate) mod management;
 pub(crate) mod maps;

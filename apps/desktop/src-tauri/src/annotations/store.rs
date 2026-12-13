@@ -1,6 +1,7 @@
 use super::*;
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Stored {
     pub id: String,
     pub version: i64,
@@ -18,7 +19,7 @@ pub(super) struct Stored {
     pub anchor: Anchor,
 }
 impl Stored {
-    pub fn present(&self, work: &Work, actor: &str) -> Result<Annotation, String> {
+    pub(super) fn validate_archive(&self) -> Result<(), String> {
         if !ids::valid_id(&self.id)
             || !ids::valid_id(&self.anchor_id)
             || !ids::valid_id(&self.author)
@@ -38,6 +39,10 @@ impl Stored {
         }
         body(&self.kind, &self.body)?;
         self.anchor.validate()?;
+        Ok(())
+    }
+    pub fn present(&self, work: &Work, actor: &str) -> Result<Annotation, String> {
+        self.validate_archive()?;
         let chapter = work
             .chapters
             .iter()

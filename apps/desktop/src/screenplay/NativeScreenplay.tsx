@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from '../UI'
 import { DocumentUtilityDialog } from '../DocumentUtilityDialog'
 import { explain } from '../native'
@@ -8,6 +8,7 @@ import type { ScriptGuard } from './useScriptDraft'
 import type { ScriptSnapshot } from './session'
 import { screenplayHost, screenplayHistory, restoreScreenplay, type RestoreScript, type ScriptVersion } from './native'
 const Interchange = lazy(() => import('../interchange/InterchangeWorkspace').then(module => ({default: module.InterchangeWorkspace})))
+const HistoryPack=lazy(()=>import('../historyPack/HistoryPackDialog').then(m=>({default:m.HistoryPackDialog})))
 const labels:Record<string,string>={initial:'初稿',manual:'保存',pre_restore:'恢复前',post_restore:'恢复后'}
 export function NativeScreenplay({initial,closeRequest,onClose,onImported}:{initial:ScriptSnapshot;closeRequest:number;onClose:()=>void;onImported?:(snapshot:ScriptSnapshot)=>void}){
  const [current,setCurrent]=useState(initial)
@@ -17,6 +18,8 @@ export function NativeScreenplay({initial,closeRequest,onClose,onImported}:{init
  const [versions,setVersions]=useState<ScriptVersion[]>([])
  const [selected,select]=useState<ScriptVersion>()
  const [show,setShow]=useState(false)
+ const [archiving,setArchiving]=useState(false)
+ const archiveTarget=useMemo(()=>({kind:'screenplay' as const,workId:current.workId,documentId:current.documentId}),[current.workId,current.documentId])
  const [exchange,setExchange]=useState(false)
  const [exchangeDirty,setExchangeDirty]=useState(false)
  const [busy,setBusy]=useState(false)
@@ -27,9 +30,10 @@ export function NativeScreenplay({initial,closeRequest,onClose,onImported}:{init
  const lastClose=useRef(closeRequest)
  const [editorClose,requestEditorClose]=useState(0)
  useEffect(()=>{
+  if(archiving){lastClose.current=closeRequest;return}
   if(lastClose.current!==closeRequest){lastClose.current=closeRequest;closeQueued.current=true}
   if(closeQueued.current&&!busy&&!pending.current&&!exchangeDirty){closeQueued.current=false;setShow(false);setExchange(false);requestEditorClose(n=>n+1)}
- },[closeRequest,busy,exchangeDirty])
+ },[closeRequest,busy,exchangeDirty,archiving])
  async function openHistory(){
   if(unavailable)return
   // A failed refresh must leave no stale version available for restoration.
@@ -54,7 +58,7 @@ export function NativeScreenplay({initial,closeRequest,onClose,onImported}:{init
   <div className="variant-header"><span>剧本文档 · {current.title}</span><span className="spacer"/>
    <button type="button" disabled={cast.loading} onClick={cast.refresh}>刷新人物档案</button>
    <button disabled={unavailable} onClick={()=>setExchange(true)}>剧本格式交换</button>
-   <button disabled={unavailable} onClick={()=>void openHistory()}>剧本历史</button></div>
+   <button disabled={unavailable} onClick={()=>void openHistory()}>剧本历史</button><button disabled={unavailable} onClick={()=>setArchiving(true)}>历史归档副本</button></div>
   {cast.error&&<p className="story-panel-message" role="status">人物档案暂不可用，已有台本名仍可编辑。</p>}
   <ScreenplayStudio key={lease} initial={current} characters={cast.characters} host={screenplayHost} autoSaveMs={1200} onGuardChange={setGuard} closeRequest={editorClose}
    onClose={()=>{if(busy||pending.current||exchangeDirty)closeQueued.current=true;else onClose()}}/>
@@ -64,6 +68,7 @@ export function NativeScreenplay({initial,closeRequest,onClose,onImported}:{init
      initialMode="export" onClose={()=>setExchange(false)} onDirtyChange={setExchangeDirty} onImported={onImported}/>
    </Suspense>
   </DocumentUtilityDialog>}
+  {archiving&&<Suspense fallback={<p role="status">正在打开历史归档工具…</p>}><HistoryPack returnLabel="返回剧本" projectId={current.projectId} target={archiveTarget} closeRequest={closeRequest} onClose={requested=>{setArchiving(false);if(requested)closeQueued.current=true}}/></Suspense>}
   {show&&<Dialog title="剧本历史" busy={busy||!!pending.current} error={error} close={()=>{if(!pending.current)setShow(false)}}>
    {busy&&!selected&&<p role="status">正在读取剧本历史…</p>}
    {!busy&&!selected&&!error&&<p>当前没有已保存的剧本历史。</p>}

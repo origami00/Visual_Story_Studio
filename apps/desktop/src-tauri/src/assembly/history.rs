@@ -170,3 +170,53 @@ pub(crate) fn rename(
     }
     capture(tx, &before, transaction, now)
 }
+
+/// Archive only the arrangement. Historical source text was never captured.
+pub(crate) fn archive_current(
+    db: &Connection,
+    project: &str,
+    work: &str,
+    document: &str,
+) -> Result<Layout, String> {
+    let doc = store::read(db, project, work, document)?;
+    verify_head(db, &doc)?;
+    Ok(doc)
+}
+pub(crate) fn archive_version(
+    db: &Connection,
+    project: &str,
+    work: &str,
+    document: &str,
+    id: &str,
+) -> Result<Layout, String> {
+    let doc = store::read(db, project, work, document)?;
+    versions(db, &doc, false)?
+        .into_iter()
+        .find(|v| v.id == id)
+        .map(|v| v.layout)
+        .ok_or_else(|| HISTORY.into())
+}
+pub(crate) fn validate_archive_layout(layout: &Layout) -> Result<(), String> {
+    if ![&layout.project_id, &layout.work_id, &layout.document_id]
+        .iter()
+        .all(|id| ids::valid_id(id))
+        || ids::title(&layout.title)? != layout.title
+        || !(1..=MAX).contains(&layout.revision)
+    {
+        return Err(HISTORY.into());
+    }
+    let mut used = HashSet::new();
+    for p in &layout.placements {
+        if [&p.node_id, &p.source_item_id, &p.variant_id]
+            .iter()
+            .any(|id| !ids::valid_id(id))
+            || [&p.link_id, &p.body_item_id]
+                .into_iter()
+                .chain(p.title_item_id.iter())
+                .any(|id| !ids::valid_id(id) || !used.insert(id))
+        {
+            return Err(HISTORY.into());
+        }
+    }
+    Ok(())
+}

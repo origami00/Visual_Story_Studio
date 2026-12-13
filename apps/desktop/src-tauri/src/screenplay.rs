@@ -96,7 +96,7 @@ pub(crate) struct Receipt {
     pub command_id: String,
     pub revision: i64,
 }
-fn key(s: &str) -> bool {
+pub(crate) fn valid_line_key(s: &str) -> bool {
     !s.trim().is_empty() && s.len() <= 256 && !s.contains('\0')
 }
 fn block_type(kind: &str) -> String {
@@ -108,7 +108,7 @@ pub(crate) fn validate(lines: &[Line]) -> Result<(), String> {
         return Err(INVALID.into());
     }
     for line in lines {
-        if !key(&line.key)
+        if !valid_line_key(&line.key)
             || !keys.insert(&line.key)
             || !KINDS.contains(&line.kind.as_str())
             || line.read_only == Some(true)
@@ -159,7 +159,8 @@ pub(crate) fn validate(lines: &[Line]) -> Result<(), String> {
         }
         if let Some(sources) = &line.source_keys {
             let distinct: HashSet<_> = sources.iter().collect();
-            if distinct.len() != sources.len() || sources.iter().any(|s| !key(s) || s == &line.key)
+            if distinct.len() != sources.len()
+                || sources.iter().any(|s| !valid_line_key(s) || s == &line.key)
             {
                 return Err("INVALID_SOURCE".into());
             }

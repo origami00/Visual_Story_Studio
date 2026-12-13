@@ -32,22 +32,22 @@ pub(crate) struct Source {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Placement {
-    link_id: String,
-    node_id: String,
-    variant_id: String,
-    source_item_id: String,
-    title_item_id: Option<String>,
-    body_item_id: String,
+    pub(crate) link_id: String,
+    pub(crate) node_id: String,
+    pub(crate) variant_id: String,
+    pub(crate) source_item_id: String,
+    pub(crate) title_item_id: Option<String>,
+    pub(crate) body_item_id: String,
 }
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Layout {
-    project_id: String,
-    work_id: String,
-    document_id: String,
-    title: String,
-    revision: i64,
-    placements: Vec<Placement>,
+    pub(crate) project_id: String,
+    pub(crate) work_id: String,
+    pub(crate) document_id: String,
+    pub(crate) title: String,
+    pub(crate) revision: i64,
+    pub(crate) placements: Vec<Placement>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

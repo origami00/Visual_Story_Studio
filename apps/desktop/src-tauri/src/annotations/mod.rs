@@ -320,3 +320,56 @@ pub(crate) fn change(
     )?;
     Ok(result)
 }
+
+/// Validate the exact archived operation envelope without attaching an old
+/// anchor to today's text, or claiming a full annotation snapshot exists.
+pub(crate) fn validate_archive_operation(
+    kind: &str,
+    target: &str,
+    forward: &str,
+    inverse: &str,
+) -> Result<(), String> {
+    if ![
+        "comment.create",
+        "comment.edit",
+        "comment.status",
+        "comment.reattach",
+        "comment.anchor_adjust",
+    ]
+    .contains(&kind)
+    {
+        return Err("HISTORY_PACK_UNSUPPORTED".into());
+    }
+    let after: Stored = serde_json::from_str(forward).map_err(|_| INVALID)?;
+    let before: Option<Stored> = serde_json::from_str(inverse).map_err(|_| INVALID)?;
+    after.validate_archive()?;
+    if after.id != target {
+        return Err(INVALID.into());
+    }
+    if let Some(old) = before {
+        old.validate_archive()?;
+        if old.id != after.id
+            || old.author != after.author
+            || old.kind != after.kind
+            || old.created_at != after.created_at
+            || after.updated_at < old.updated_at
+        {
+            return Err(INVALID.into());
+        }
+        if kind == "comment.anchor_adjust" {
+            if after.version != old.version + 1
+                || after.anchor_id != old.anchor_id
+                || after.anchor_revision != old.anchor_revision + 1
+                || after.body != old.body
+                || after.status != old.status
+            {
+                return Err(INVALID.into());
+            }
+        } else if kind == "comment.create" || after.version != old.version + 1 {
+            return Err(INVALID.into());
+        }
+    } else if kind != "comment.create" || after.version != 1 {
+        return Err(INVALID.into());
+    }
+    Ok(())
+}
