@@ -16,6 +16,7 @@ spec.loader.exec_module(portable)
 EXERCISE_FORMAT = "vss.desktop.development.portable-exercise.v1"
 STEPS = (
     "stage-two-verified-releases",
+    "read-only-preflight-verifies-candidate",
     "real-windows-lock-rejects-activation",
     "activate-candidate-with-previous-retained",
     "reject-damaged-active-copy",

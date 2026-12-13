@@ -22,12 +22,16 @@ RUNS = {
     "core": (3, 8), "editing": (3, 4), "chapters": (3, 5), "chapter-failure": (2, 4),
     "chapter-layout": (2, 5), "history-structure": (2, 4), "history-recovery": (7, 5),
     "backup": (3, 6), "export": (2, 14), "export-scale": (2, 14), "export-pdf": (1, 2),
-    "upgrade-work": (3, 3),
+    "upgrade-work": (4, 5),
 }
+RETRY_UPGRADE = "Unresolved recovery evidence blocks confirmation and a fresh approval retries from intact 004"
+LEGACY_REOPEN = "The pinned 004 executable rejects the upgraded project and its unregistered offline copy, preserving both"
 REQUIRED_UPGRADE = {
     "Candidate E created, saved and closed a bound 004 fixture with a named version",
     "Cancel leaves database and backups untouched. Explicit migration preserves registration, content, history, receipts and verified source backup",
     "Search by description, rename, archive last work, reopen and restore preserve every content block, version and command identity",
+    RETRY_UPGRADE,
+    LEGACY_REOPEN,
 }
 RUN_NAME = re.compile(r"vss-writing-([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\Z")
 MAX_REPORT = 4 * 1024 * 1024
@@ -150,7 +154,7 @@ def verified_launches(report, mode, candidate_sha, legacy_sha):
         portable.require(isinstance(launch, dict) and isinstance(exit_record, dict)
                          and type(launch.get("pid")) is int and launch["pid"] > 0 and launch["pid"] == exit_record.get("pid"),
                          f"Launch and exit process identities differ: {mode}.")
-        expected_sha = legacy_sha if mode == "upgrade-work" and index == 0 else candidate_sha
+        expected_sha = legacy_sha if mode == "upgrade-work" and index in {0, count - 1} else candidate_sha
         path = launch.get("exe")
         portable.require(launch.get("sha256") == expected_sha and text(path, 2048)
                          and PureWindowsPath(path).is_absolute() and PureWindowsPath(path).name.lower() == portable.EXE,
@@ -172,12 +176,49 @@ def verified_launches(report, mode, candidate_sha, legacy_sha):
     return pids
 
 
-def runtime_record(folder, exercise_id, candidate_sha, legacy_sha):
+def verify_upgrade(report, candidate, legacy_sha):
+    upgrade = report.get("upgrade")
+    portable.require(isinstance(upgrade, dict) and upgrade.get("legacy") == legacy_sha,
+                     "The upgrade trace is missing or names a different legacy executable.")
+    for stage, lineage in (("before", candidate["lineage"][:4]),
+                           ("upgraded", candidate["lineage"]), ("final", candidate["lineage"])):
+        observed = upgrade.get(stage)
+        portable.require(isinstance(observed, dict) and observed.get("versions") == lineage,
+                         f"The upgrade trace does not match the packaged migration lineage: {stage}.")
+    retry = upgrade.get("rejectedConfirmation")
+    portable.require(isinstance(retry, dict) and portable.is_hex(upgrade.get("source"))
+                     and portable.is_hex(upgrade.get("registration"))
+                     and retry.get("databaseSha256") == upgrade["source"]
+                     and retry.get("bindingSha256") == upgrade["registration"]
+                     and portable.is_hex(retry.get("journalBeforeSha256"))
+                     and retry.get("journalAfterSha256") == retry["journalBeforeSha256"],
+                     "The failed upgrade confirmation did not preserve its source, binding and recovery evidence.")
+    legacy = upgrade.get("legacyReopen")
+    portable.require(isinstance(legacy, dict) and type(legacy.get("newerSchema")) is int
+                     and legacy["newerSchema"] == candidate["schema"] and candidate["schema"] > 4
+                     and legacy.get("copiedSchema") == 4
+                     and legacy.get("originalRejection") == "DATABASE_SCHEMA_NEWER_THAN_APP"
+                     and legacy.get("copyRejection") == "BINDING_MISMATCH",
+                     "The 004 executable did not demonstrate both upgrade and binding refusal.")
+    before = legacy.get("before")
+    keys = {"databaseSha256", "bindingSha256", "descriptorSha256", "backupSha256", "manifestSha256"}
+    portable.require(isinstance(before, dict) and set(before) == keys
+                     and all(portable.is_hex(before[key]) for key in keys)
+                     and legacy.get("after") == before
+                     and before["bindingSha256"] == upgrade["registration"]
+                     and before["databaseSha256"] != upgrade["source"]
+                     and before["backupSha256"] == upgrade.get("preMigration") == legacy.get("copiedSha256")
+                     and before["manifestSha256"] == upgrade.get("preMigrationManifest"),
+                     "Legacy reopen did not preserve the upgraded database, binding, descriptor and backup pair.")
+
+
+def runtime_record(folder, exercise_id, candidate, legacy_sha):
     result, digest = read_proof(folder / "results.json")
     mode = result.get("mode")
     portable.require(isinstance(mode, str) and mode in RUNS and result.get("exercise") == exercise_id
                      and result.get("complete") is True and result.get("errors") == []
                      and "failure" not in result, "A Windows runtime record is missing or incomplete.")
+    candidate_sha = candidate["exeSha256"]
     portable.require(result.get("exeSha256") == candidate_sha, f"Runtime binary differs: {mode}.")
     if mode == "upgrade-work":
         portable.require(result.get("legacySha256") == legacy_sha,
@@ -192,7 +233,11 @@ def runtime_record(folder, exercise_id, candidate_sha, legacy_sha):
                          f"Invalid runtime assertion record: {mode}.")
         labels.add(entry["label"])
     if mode == "upgrade-work":
-        portable.require(REQUIRED_UPGRADE <= labels, "Upgrade evidence omitted preservation, cancellation or recovery checks.")
+        portable.require(REQUIRED_UPGRADE <= labels, "Upgrade evidence omitted preservation, cancellation, recovery or legacy checks.")
+        for label, index in ((RETRY_UPGRADE, 1), (LEGACY_REOPEN, 3)):
+            portable.require(any(entry["label"] == label and entry["pid"] == result["launches"][index]["pid"]
+                                 for entry in receipts), "An upgrade assertion named a different process.")
+        verify_upgrade(result, candidate, legacy_sha)
     _, required_assertions = RUNS[mode]
     portable.require(len(labels) >= required_assertions, f"Runtime assertions are incomplete: {mode}.")
     return mode, digest
@@ -223,7 +268,7 @@ def runtime_proof(directory, candidate, legacy_sha):
         if match is None:
             continue
         path = portable.directory_path(item)
-        mode, digest = runtime_record(path, match[1], candidate["exeSha256"], legacy_sha)
+        mode, digest = runtime_record(path, match[1], candidate, legacy_sha)
         portable.require(mode not in reports, f"Duplicate Windows run: {mode}. Use one reviewed record per mode.")
         reports[mode] = digest
         runs[mode] = path

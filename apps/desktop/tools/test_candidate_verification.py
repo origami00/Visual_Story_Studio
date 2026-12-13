@@ -9,14 +9,15 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from candidate_evidence import MANUAL_CHECKS, REQUIRED_UPGRADE, RUNS, identity, manual_template, validate
+from candidate_evidence import LEGACY_REOPEN, MANUAL_CHECKS, REQUIRED_UPGRADE, RETRY_UPGRADE, RUNS, identity, manual_template, validate
 from candidate_exercise import EXERCISE_FORMAT, STEPS, create_project, exercise, portable, project_fingerprint, release
-from test_windows_portable import archive_for
+from test_windows_portable import ROWS, archive_for
 
 OBSERVED = "2026-12-13T08:00:00.000Z"
 LEGACY_SHA = "9" * 64
 PREVIOUS_COMMIT = "a" * 40
 CANDIDATE_COMMIT = "b" * 40
+CANDIDATE_ROWS = ROWS + [[5, "d09_assets", "4" * 64]]
 
 
 class CandidateVerificationTests(unittest.TestCase):
@@ -26,8 +27,8 @@ class CandidateVerificationTests(unittest.TestCase):
         self.folder = Path(temp.name)
         self.previous_zip = self.folder / "previous.zip"
         self.candidate_zip = self.folder / "candidate.zip"
-        self.previous_sha = archive_for(self.previous_zip, commit=PREVIOUS_COMMIT)
-        self.candidate_sha = archive_for(self.candidate_zip, commit=CANDIDATE_COMMIT)
+        self.previous_sha = archive_for(self.previous_zip, rows=CANDIDATE_ROWS, commit=PREVIOUS_COMMIT)
+        self.candidate_sha = archive_for(self.candidate_zip, rows=CANDIDATE_ROWS, commit=CANDIDATE_COMMIT)
         self.previous = release(self.previous_zip, self.previous_sha, PREVIOUS_COMMIT)
         self.candidate = release(self.candidate_zip, self.candidate_sha, CANDIDATE_COMMIT)
         self.exercise_path = self.folder / "exercise.json"
@@ -53,7 +54,7 @@ class CandidateVerificationTests(unittest.TestCase):
             launches, exits, crashes = [], [], []
             for index in range(count):
                 pid = 1051 + index
-                sha = LEGACY_SHA if mode == "upgrade-work" and index == 0 else self.candidate["exeSha256"]
+                sha = LEGACY_SHA if mode == "upgrade-work" and index in {0, count - 1} else self.candidate["exeSha256"]
                 launch = {"exe": r"C:\vss\vss-desktop-dev.exe", "pid": pid, "sha256": sha,
                           "webview": {"agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}}
                 launches.append(launch)
@@ -63,11 +64,28 @@ class CandidateVerificationTests(unittest.TestCase):
                 if code:
                     crashes.append({**exit_record, "launch": index + 1})
             labels = REQUIRED_UPGRADE if mode == "upgrade-work" else {f"Synthetic assertion {i}" for i in range(assertions)}
+            assertion_pid = {RETRY_UPGRADE: 1052, LEGACY_REOPEN: 1054}
             report = {"mode": mode, "exercise": exercise_id, "exeSha256": self.candidate["exeSha256"],
-                      "receipts": [{"pid": 1051, "label": label, "at": OBSERVED} for label in sorted(labels)],
+                      "receipts": [{"pid": assertion_pid.get(label, 1051), "label": label, "at": OBSERVED}
+                                   for label in sorted(labels)],
                       "errors": [], "crashes": crashes, "exits": exits, "launches": launches, "complete": True}
             if mode == "upgrade-work":
                 report["legacySha256"] = LEGACY_SHA
+                reopened = {
+                    "databaseSha256": "a" * 64, "bindingSha256": "b" * 64, "descriptorSha256": "c" * 64,
+                    "backupSha256": "d" * 64, "manifestSha256": "e" * 64,
+                }
+                report["upgrade"] = {
+                    "legacy": LEGACY_SHA, "before": {"versions": ROWS}, "upgraded": {"versions": CANDIDATE_ROWS},
+                    "final": {"versions": CANDIDATE_ROWS}, "source": "0" * 64, "registration": "b" * 64,
+                    "preMigration": "d" * 64, "preMigrationManifest": "e" * 64,
+                    "rejectedConfirmation": {"databaseSha256": "0" * 64, "bindingSha256": "b" * 64,
+                                             "journalBeforeSha256": "1" * 64, "journalAfterSha256": "1" * 64},
+                    "legacyReopen": {"newerSchema": 5, "copiedSchema": 4, "copiedSha256": "d" * 64,
+                                     "originalRejection": "DATABASE_SCHEMA_NEWER_THAN_APP",
+                                     "copyRejection": "BINDING_MISMATCH",
+                                     "before": reopened, "after": reopened.copy()},
+                }
             report_path = directory / "results.json"
             self.save(report_path, report)
             self.runtime[mode] = report_path, report
@@ -120,9 +138,34 @@ class CandidateVerificationTests(unittest.TestCase):
         with self.assertRaisesRegex(portable.PackageError, "different executable"):
             self.valid()
         result["launches"][1]["sha256"] = self.candidate["exeSha256"]
+        result["launches"][3]["sha256"] = self.candidate["exeSha256"]
+        self.save(path, result)
+        with self.assertRaisesRegex(portable.PackageError, "different executable"):
+            self.valid()
+        result["launches"][3]["sha256"] = LEGACY_SHA
         result["receipts"].pop()
         self.save(path, result)
         with self.assertRaisesRegex(portable.PackageError, "omitted preservation"):
+            self.valid()
+
+    def test_upgrade_evidence_rejects_changed_recovery_source_or_retained_pair(self):
+        self.make_reports()
+        path, report = self.runtime["upgrade-work"]
+        retry = report["upgrade"]["rejectedConfirmation"]
+        retry["journalAfterSha256"] = "2" * 64
+        self.save(path, report)
+        with self.assertRaisesRegex(portable.PackageError, "preserve its source"):
+            self.valid()
+        retry["journalAfterSha256"] = retry["journalBeforeSha256"]
+        legacy = report["upgrade"]["legacyReopen"]
+        legacy["after"]["manifestSha256"] = "0" * 64
+        self.save(path, report)
+        with self.assertRaisesRegex(portable.PackageError, "did not preserve"):
+            self.valid()
+        legacy["after"] = legacy["before"].copy()
+        report["upgrade"]["final"]["versions"] = ROWS
+        self.save(path, report)
+        with self.assertRaisesRegex(portable.PackageError, "packaged migration lineage"):
             self.valid()
 
     def test_manual_record_cannot_skip_a_review_or_reference_another_binary(self):

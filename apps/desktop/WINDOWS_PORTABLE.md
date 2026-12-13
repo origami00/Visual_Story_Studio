@@ -25,18 +25,24 @@ $portableRoot = 'C:\vss-candidates\portable-exercise'
 New-Item -ItemType Directory $portableRoot
 python -B apps/desktop/tools/windows-portable.py init $portableRoot
 python -B apps/desktop/tools/windows-portable.py stage $portableRoot C:\vss-candidates\vss-development.zip --sha256 $expectedArchiveSha256
-python -B apps/desktop/tools/windows-portable.py activate $portableRoot $expectedArchiveSha256
+$plan = python -B apps/desktop/tools/windows-portable.py preflight $portableRoot $expectedArchiveSha256 | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw '候选程序预检失败。' }
+$plan
+# 核对两个程序摘要和项目兼容版本后，再运行：
+python -B apps/desktop/tools/windows-portable.py activate $portableRoot $expectedArchiveSha256 --expected-pointer-sha256 $plan.expectedPointerSha256
 python -B apps/desktop/tools/windows-portable.py current $portableRoot
 ```
 
-`stage` 核验归档，再在独立目录写入并重读。显式 `activate` 重新核验后原子切换 `current.json`，继续跟踪上一程序目录。当前程序副本损坏时，回退会用保留的原始 ZIP 核实其谱系。若复制、校验或指针替换失败，运行 `current` 读取实际状态。保留原有目录和失败记录。没有有效活动指针时，重新选择已经核验的程序副本。
+`stage` 核验归档，再在独立目录写入并重读。`preflight` 用实际激活规则核验暂存程序、当前程序、完整 SQLite 迁移谱系和版本，返回两个程序摘要、各自可打开的数据库版本，以及本次切换后是否保留同谱系程序回退。检查在程序目录内只读执行。显式 `activate` 会重新核验，使用计划中的指针摘要可阻止激活陈旧计划。激活原子切换 `current.json` 并记录上一程序目录。当前程序副本损坏时，回退用保留的原始 ZIP 核实其谱系。复制、校验或指针替换失败时，运行 `current` 读取实际状态并保留失败记录。
 
 `rollback <程序目录>` 只切换到已验证的同谱系前一程序。若谱系已变化，保持当前程序登记并使用项目的备份和维护流程核对数据兼容性。项目升级前备份由应用的明确确认流程产生。便携指针切换不启动程序，也不迁移或恢复项目数据库。
+
+打开工程前，在本机项目中心诊断已登记项目，核对实际 SQLite 版本和工程目录。明确升级时，应用在 `backups/pre-migration` 留存带项目、环境、源版本和数据库摘要的独立备份。升级中断时保留整个工程与日志，关闭占用进程后重新诊断，以最后确认版本重新审批。如果诊断要求 SQLite 恢复，需先按维护流程保全和处理现场。旧程序拒绝较高版本的活动数据库，离线副本与活动工程的本机登记分别核验。需要回看升级前的数据时，保留成对的备份数据库和清单，在独立位置核验保全副本。
 
 ## Windows 测试证据
 
 - 在交互式 Windows 桌面上，用 `current` 输出的实际程序路径运行 `apps/desktop/tests/writing-smoke.mjs <候选 EXE> <证据父目录> --core`。验收输出的程序 SHA-256 应与 ZIP 清单一致。另可通过 `tests/windows-candidate.mjs --desktop` 执行现有合成场景，请分别保留其编译和运行摘要。
-- 合成旧版升级使用固定 SHA 的 004 开发候选。现有 `tests/writing-smoke.mjs <新 EXE> <证据父目录> --upgrade-work <旧 EXE>` 验证暂不升级、明确备份升级、原稿和已登记身份保留。独立存放两份程序。
+- 合成旧版升级使用固定 SHA 的 004 开发候选。现有 `tests/writing-smoke.mjs <新 EXE> <证据父目录> --upgrade-work <旧 EXE>` 验证暂不升级、保全未处理日志、重新审批、备份升级、原稿与已登记身份保留。随后重新启动同一个 004 程序，核验它拒绝已升级工程和跨位置的未登记离线副本，且原库、登记、描述文件、备份和清单摘要一致。独立存放两份程序。
 - 可在任意系统运行 `python -B apps/desktop/tools/test_windows_portable.py -v`，覆盖 PE 资源、确定性归档、校验拒绝、指针写入失败、同谱系程序回退与跨谱系拒绝。此项属于静态程序和文件操作测试，Windows 运行结果另行取得。
 
 ## 候选并存演练与 V0.1 证据验收
@@ -57,7 +63,7 @@ python -B $tool exercise @candidateArgs @previousArgs --out $portableReport
 
 演练实际保留两个副本、打开 Windows 不共享删除的指针句柄、确认失败切换保留旧程序、切换到候选、拒绝损坏的活动副本并回退到旧程序。它在各阶段核对独立合成 SQLite 项目及资源。演练只保留报告，临时项目及程序目录由工具回收。
 
-在具备 WebView2 的交互式 Windows 桌面运行下面两条命令。运行器从已验证 ZIP 取出候选 EXE，发起现有的隔离 Windows 场景，并把每次启动与 EXE SHA-256 对照。`upgrade-work` 先用经摘要验证的 004 EXE 建立合成旧项目，再用同一开发候选验证取消、备份升级、原有身份和内容保留。另外运行现有独立备份与导出验证器，核对已产生的合成证据。原有 `windows-candidate.mjs` 的 debug 构建记录可单独留存。
+在具备 WebView2 的交互式 Windows 桌面运行下面两条命令。运行器从已验证 ZIP 取出候选 EXE，发起隔离 Windows 场景，把每次启动与 EXE SHA-256 对照。`upgrade-work` 依次启动 004、候选、候选、004，并核对迁移谱系、拒绝操作对应的进程和保全摘要。另用现有独立备份与导出验证器核对合成证据。`windows-candidate.mjs` 的 debug 构建记录可单独留存。
 
 ```powershell
 python -B $tool runtime @candidateArgs --legacy-exe $legacyExe --legacy-exe-sha256 $legacyExeSha --runtime-evidence $runtimePath
@@ -82,4 +88,4 @@ python -B $tool verify @candidateArgs @previousArgs --exercise-report $portableR
 node apps/desktop/tests/windows-package.mjs (git rev-parse HEAD)
 ```
 
-该流程校验归档内容、PE 资源、源码提交、迁移谱系和程序摘要。它在新的临时程序目录暂存并选择候选，从同一份解包后的 EXE 核验 CLI、隔离的原生项目中心和 WebView2 正常关闭。任务日志输出提交、ZIP SHA-256、EXE SHA-256 和数据库版本。任务不会上传程序、覆盖现有安装或发布软件。发行权限、人工验收与真实旧版升级仍按单独流程处理。
+该流程校验归档内容、PE 资源、源码提交、迁移谱系和程序摘要。它在新的临时程序目录暂存并选择候选，从同一份解包后的 EXE 核验 CLI、隔离的原生项目中心和 WebView2 正常关闭。任务日志输出提交、ZIP SHA-256、EXE SHA-256 和数据库版本。正式分发仍需由产品所有者批准渠道、签名主体与签名验证流程，另行取得人工验收及上述旧版升级的原生运行证据。
