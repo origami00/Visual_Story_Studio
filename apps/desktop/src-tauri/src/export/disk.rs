@@ -297,6 +297,17 @@ mod native {
         filename: [u16; 1],
     }
     fn rename(file: &File, destination: &Path) -> Result<(), String> {
+        try_rename(file, destination).map_err(rename_error)
+    }
+
+    fn rename_error(error: std::io::Error) -> String {
+        match error.raw_os_error() {
+            Some(80 | 183) => CONFLICT.into(),
+            _ => io_message(error),
+        }
+    }
+
+    fn try_rename(file: &File, destination: &Path) -> std::io::Result<()> {
         let wide: Vec<u16> = destination.as_os_str().encode_wide().collect();
         let offset = mem::offset_of!(Rename, filename);
         let length = offset + wide.len() * 2;
@@ -317,7 +328,7 @@ mod native {
                 length as u32,
             ) == 0
             {
-                return Err(CONFLICT.into());
+                return Err(std::io::Error::last_os_error());
             }
         }
         Ok(())
@@ -456,10 +467,48 @@ mod native {
             locked.push(member.reopen(root)?);
         }
         // Keep all verified handles until the final directory membership check.
-        if std::fs::read_dir(root).map_err(|_| IO)?.count() != locked.len() {
+        let count = std::fs::read_dir(root)
+            .map_err(|_| IO)?
+            .try_fold(0usize, |n, entry| entry.map(|_| n + 1))
+            .map_err(|_| IO)?;
+        if count != locked.len() {
             return Err(CONFLICT.into());
         }
+        drop(locked);
         Ok(())
+    }
+
+    // NTFS refuses directory renames while a child still has a live handle,
+    // even just after a close. Never retry a collision. Keep the directory
+    // pinned and re-verify every member before every no-replace attempt.
+    fn commit_group(
+        folder: &crate::folder::FolderGuard,
+        staging: &Path,
+        members: &[Member],
+        cancelled: &AtomicBool,
+        mut publish: impl FnMut() -> std::io::Result<()>,
+    ) -> Result<(), String> {
+        let mut delays = [10, 25, 50, 100, 200].into_iter();
+        loop {
+            check_cancel(cancelled)?;
+            folder.verify()?;
+            verify_group(staging, members, Some(cancelled))?;
+            check_cancel(cancelled)?;
+            match publish() {
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    #[cfg(test)]
+                    eprintln!("NTFS group publish failed: {error:?}");
+                    if matches!(error.raw_os_error(), Some(5 | 32 | 33))
+                        && let Some(delay) = delays.next()
+                    {
+                        std::thread::sleep(std::time::Duration::from_millis(delay));
+                        continue;
+                    }
+                    return Err(rename_error(error));
+                }
+            }
+        }
     }
 
     #[cfg(test)]
@@ -513,9 +562,9 @@ mod native {
                 }
                 folder.verify()?;
                 before_commit();
-                verify_group(&staging, &members, Some(cancelled))?;
-                check_cancel(cancelled)?;
-                rename(&directory.file, &target)
+                commit_group(folder, &staging, &members, cancelled, || {
+                    try_rename(&directory.file, &target)
+                })
             })();
             if let Err(error) = publication {
                 // The directory itself remains pinned by our original handle.
@@ -590,6 +639,37 @@ mod native {
     #[cfg(test)]
     mod fault_tests {
         use super::*;
+        #[test]
+        fn a_sharing_violation_rechecks_content_and_never_retries_a_collision() {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();
+            let path = dir.path().join("paper.txt");
+            let mut staged = stage_file(&path, b"old", &AtomicBool::new(false)).unwrap();
+            let member = Member {
+                name: "paper.txt".into(),
+                identity: inspect(&staged.file, false).unwrap(),
+                sha256: format!("{:x}", Sha256::digest(b"old")),
+            };
+            staged.remove = false;
+            drop(staged);
+            let members = [member];
+            let cancelled = AtomicBool::new(false);
+            let mut attempts = 0;
+            let result = commit_group(&folder, dir.path(), &members, &cancelled, || {
+                attempts += 1;
+                Err(std::io::Error::from_raw_os_error(183))
+            });
+            assert_eq!(result.unwrap_err(), CONFLICT);
+            assert_eq!(attempts, 1);
+            let result = commit_group(&folder, dir.path(), &members, &cancelled, || {
+                attempts += 1;
+                std::fs::write(&path, b"new").unwrap();
+                Err(std::io::Error::from_raw_os_error(32))
+            });
+            assert_eq!(result.unwrap_err(), CONFLICT);
+            assert_eq!(attempts, 2);
+            assert_eq!(std::fs::read(path).unwrap(), b"new");
+        }
         #[test]
         fn a_staged_member_replaced_by_another_writer_survives_cleanup() {
             let dir = tempfile::tempdir().unwrap();
