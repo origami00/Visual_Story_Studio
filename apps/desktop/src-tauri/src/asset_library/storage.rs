@@ -59,7 +59,7 @@ fn rows(db: &Connection, sql: &str, project: &str) -> Result<Vec<Value>, String>
 }
 
 pub(super) fn graph(db: &Connection, project: &str) -> Result<Graph, String> {
-    let refs = typed::unions();
+    let refs = typed::unions(db)?;
     Ok(Graph{
         revision:revision(db,project)?,
         assets:rows(db,&format!("SELECT json_object('id',i.asset_id,'title',i.title,'fileName',f.file_name,'description',i.description,
@@ -258,7 +258,7 @@ fn add_reference(
         ids::valid_id(asset_id) && ids::valid_id(target_id) && name(usage_role, 100),
         INVALID,
     )?;
-    let refs = typed::unions();
+    let refs = typed::unions(db)?;
     require(
         !exists(
             db,
@@ -304,7 +304,7 @@ fn add_reference(
 }
 
 fn remove_reference(db: &Connection, project: &str, id: &str, now: i64) -> Result<Value, String> {
-    let refs = typed::unions();
+    let refs = typed::unions(db)?;
     let previous=db.query_row(&format!("SELECT {REF_JSON} FROM ({refs}) WHERE project_id=?1 AND id=?2 AND deleted_at IS NULL"),
         params![project,id],|r|r.get::<_,String>(0)).optional().map_err(save::sql_error)?.ok_or(SCOPE)?;
     let previous: Value = serde_json::from_str(&previous).map_err(|_| "HISTORY_INVALID")?;

@@ -722,6 +722,22 @@ fn typed_story_references_pin_identity_and_survive_a_later_asset_version() {
         [&event],
     )
     .unwrap();
+    db.execute(
+        "UPDATE story_nodes SET status='archived' WHERE id=?1",
+        [&node],
+    )
+    .unwrap();
+    let q = TargetQuery {
+        project_id: PROJECT.into(),
+        document_id: DOCUMENT.into(),
+        target_type: "storyNode".into(),
+        query: node.clone(),
+        after_id: None,
+    };
+    assert!(search_targets(&db, PROJECT, &q).unwrap().items.is_empty());
+    let mut obsolete = link("storyNode", &node, 1);
+    obsolete["reference"]["usageRole"] = json!("场地");
+    assert!(mutate(&mut db, ACTOR, &editing(revision, obsolete), |_| Ok(())).is_err());
     let newer = import(
         &mut db,
         ACTOR,
@@ -746,6 +762,13 @@ fn typed_story_references_pin_identity_and_survive_a_later_asset_version() {
         .find(|r| r["targetId"] == event)
         .unwrap();
     assert!(archived["targetTitle"].is_null());
+    let hidden_node = newer
+        .references
+        .iter()
+        .find(|r| r["targetId"] == node)
+        .unwrap();
+    assert!(hidden_node["targetTitle"].is_null());
+    assert!(hidden_node["currentRevision"].is_null());
     let removed = mutate(
         &mut db,
         ACTOR,
