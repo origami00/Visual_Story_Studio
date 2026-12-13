@@ -73,3 +73,13 @@ python -B $tool verify @candidateArgs @previousArgs --exercise-report $portableR
 验收工具对缺项、跳过、候选身份或证据摘要不一致返回非零退出码。输出 `evidenceComplete` 时，工具已校验同一候选的便携演练、原生运行记录和人工提交材料。所有者依据治理流程复核证据来源及最终候选。
 
 `python -B apps/desktop/tools/test_candidate_verification.py -v` 验证本工具的证据拒绝路径。在 Windows x64 NTFS 运行时还会执行原生文件锁演练。程序包和产品运行时沿用现有依赖。
+
+## 托管 Windows 验证
+
+源分支名以 `codex/vss-windows-package-` 开头的候选 PR 会额外运行 `portable-candidate`。任务检出该 PR 的完整 head SHA，执行便携包与证据测试，再从干净源码构建无签名的 Development ZIP。在仓库根目录也可以用同一条命令复验。
+
+```powershell
+node apps/desktop/tests/windows-package.mjs (git rev-parse HEAD)
+```
+
+该流程校验归档内容、PE 资源、源码提交、迁移谱系和程序摘要。它在新的临时程序目录暂存并选择候选，从同一份解包后的 EXE 核验 CLI、隔离的原生项目中心和 WebView2 正常关闭。任务日志输出提交、ZIP SHA-256、EXE SHA-256 和数据库版本。任务不会上传程序、覆盖现有安装或发布软件。发行权限、人工验收与真实旧版升级仍按单独流程处理。

@@ -37,3 +37,38 @@ jobs:
         shell: pwsh
         working-directory: apps/desktop
         run: node tests/windows-candidate.mjs --check
+
+
+  portable-candidate:
+    # Keep the release-profile exercise on designated Development candidates.
+    # The job has no publication step and never operates on an installed app.
+    if: startsWith(github.head_ref, 'codex/vss-windows-package-')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: '11.7.0'
+          run_install: false
+      - name: Install the audited MSVC toolchain
+        shell: pwsh
+        run: rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc --component rustfmt --component clippy
+      - name: Validate package identities, failure handling and NTFS rollback
+        shell: pwsh
+        run: |
+          python -X utf8 -B apps/desktop/tools/test_windows_portable.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -X utf8 -B apps/desktop/tools/test_candidate_verification.py -v
+      - name: Stage the exact Development ZIP and check its running EXE
+        shell: pwsh
+        env:
+          VSS_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node apps/desktop/tests/windows-package.mjs $env:VSS_HEAD
