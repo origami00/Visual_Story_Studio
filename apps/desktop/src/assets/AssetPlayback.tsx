@@ -119,7 +119,7 @@ export function AssetPlayback({binding}: {binding:MediaBinding}) {
   return <div className="asset-playback" aria-label={video?'视频预览':'音频预览'}>
     {ready && props ? <>
       {video
-        ? <video {...props} playsInline ref={element=>{ if (element) player.current=element }}/>
+        ? <video {...props} playsInline onResize={()=>{if(loaded)loadedMetadata()}} ref={element=>{ if (element) player.current=element }}/>
         : <audio {...props} ref={element=>{ if (element) player.current=element }}/>}
       <div className="asset-playback-controls">
         <button type="button" className="ev-text-action" disabled={!loaded} onClick={()=>void toggle()}>

@@ -47,7 +47,7 @@ export function AssetInspector({projectId,library,asset,version,selectVersion,ed
         binding={{projectId,assetId:asset.id,versionId:version.id,libraryRevision:library.revision,
           mimeType:mime as PlaybackMime,sha256:version.sha256,fileSize:version.fileSize}}/> :
       <div className="asset-placeholder"><Icon name={assetIcon(asset)} size={32}/>
-        <span>{status==='missing' || status==='hash_mismatch' ? statusNames[status] : (['audio','video'].includes(asset.assetType)?'本地预览支持 8 MiB 以内的 WAV PCM 与 WebM':typeName(asset)+' · 文件信息可在下方查看')}</span></div>}</div>
+        <span>{status==='missing' || status==='hash_mismatch' ? statusNames[status] : (['audio','video'].includes(asset.assetType)?'本地预览支持 8 MiB、5 分钟以内的 WAV PCM 与 WebM':typeName(asset)+' · 文件信息可在下方查看')}</span></div>}</div>
     <nav className="asset-panel-tabs" aria-label="资产信息">
       <button type="button" aria-pressed={tab==='source'} onClick={()=>setTab('source')}>来源与版本</button>
       <button type="button" aria-pressed={tab==='references'} onClick={()=>setTab('references')}>引用 · {references.length}</button></nav>
