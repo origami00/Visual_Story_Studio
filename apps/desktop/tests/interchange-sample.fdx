@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FinalDraft DocumentType="Script" Template="No" Version="1">
+  <Content>
+    <Paragraph Type="Scene Heading" Number="42A"><Text>INT. 车站 - 夜</Text></Paragraph>
+    <Paragraph Type="Action"><Text Style="Bold">纸片写着“灯 &amp; 船”</Text><Text>，留在窗台。</Text></Paragraph>
+    <Paragraph Type="Character"><Text>阿岑 (低声) (V.O.)</Text></Paragraph>
+    <Paragraph Type="Parenthetical"><Text>（停顿）</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>看见末班车了吗？&#32;&lt;🪶&gt;</Text></Paragraph>
+    <Paragraph Type="Transition"><Text>淡出</Text></Paragraph>
+  </Content>
+  <TitlePage><Content>
+    <Paragraph Type="General"><Text>桥上的灯</Text></Paragraph>
+    <Paragraph Type="General"><Text>合成作者</Text></Paragraph>
+  </Content></TitlePage>
+  <HeaderAndFooter FooterFirstPage="No" FooterVisible="No" HeaderFirstPage="No" HeaderVisible="Yes" StartingPage="1">
+    <Header><Paragraph Alignment="Right"><DynamicLabel Type="Page #"/></Paragraph></Header><Footer/>
+  </HeaderAndFooter>
+  <PageLayout BackgroundColor="#FFFFFFFFFFFF" LeftMargin="108.0" RightMargin="72.0" DocumentLeading="Normal"/>
+  <ElementSettings Type="Action">
+    <FontSpec Font="Courier" Size="12" AdornmentStyle="0"/><ParagraphSpec Alignment="Left" SpaceBefore="12"/>
+  </ElementSettings>
+</FinalDraft>

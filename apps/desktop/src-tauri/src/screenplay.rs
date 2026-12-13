@@ -365,17 +365,45 @@ pub(crate) fn create(
     title: &str,
     command_id: &str,
 ) -> Result<Snapshot, String> {
+    create_with_seed(db, project, actor, work, title, command_id, None)
+}
+
+pub(crate) fn import(
+    db: &mut Connection,
+    project: &str,
+    actor: &str,
+    work: &str,
+    title: &str,
+    command_id: &str,
+    source: &crate::interchange::Parsed,
+) -> Result<Snapshot, String> {
+    validate(&source.lines)?;
+    create_with_seed(db, project, actor, work, title, command_id, Some(source))
+}
+
+fn create_with_seed(
+    db: &mut Connection,
+    project: &str,
+    actor: &str,
+    work: &str,
+    title: &str,
+    command_id: &str,
+    source: Option<&crate::interchange::Parsed>,
+) -> Result<Snapshot, String> {
     let title = ids::title(title)?;
     if !ids::valid_id(work) {
         return Err(INVALID.into());
     }
-    let command = Command::new(
-        project,
-        actor,
-        command_id,
-        "screenplay.create",
-        json!({"work_id":work,"title":title}),
-    )?;
+    let command_kind = if source.is_some() {
+        "screenplay.import"
+    } else {
+        "screenplay.create"
+    };
+    let payload = match source {
+        Some(source) => json!({"work_id":work,"title":title,"source":source.source,"contract":1}),
+        None => json!({"work_id":work,"title":title}),
+    };
+    let command = Command::new(project, actor, command_id, command_kind, payload)?;
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sql_error)?;
@@ -384,7 +412,15 @@ pub(crate) fn create(
         return Err("TARGET_NOT_FOUND".into());
     }
     if let Some(reply) = command.replay(&tx)? {
-        let snapshot = get(&tx, project, reply["documentId"].as_str().ok_or(INVALID)?)?;
+        let target = reply["documentId"].as_str().ok_or(INVALID)?;
+        let active: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM documents WHERE id=?1 AND work_id=?2 AND deleted_at IS NULL AND status<>'archived')",
+            params![target,work], |row| row.get(0),
+        ).map_err(sql_error)?;
+        if !active {
+            return Err("TARGET_NOT_FOUND".into());
+        }
+        let snapshot = get(&tx, project, target)?;
         if snapshot.work_id != work {
             return Err("HISTORY_INVALID".into());
         }
@@ -395,25 +431,35 @@ pub(crate) fn create(
     let document = ids::new_id()?;
     let now = ids::now_ms();
     require_one(tx.execute("INSERT INTO documents(id,work_id,title,document_type,format,editor_type,settings_json,created_at,updated_at) VALUES(?1,?2,?3,'screenplay','screenplay','screenplay','{\"vss_screenplay\":1}',?4,?4)",params![document,work,title,now]))?;
-    let line = Line {
-        key: ids::new_id()?,
-        kind: "action".into(),
-        text: String::new(),
-        scene: None,
-        speech: None,
-        source_keys: None,
-        read_only: None,
-    };
-    insert_line(&tx, &document, &line, 0, now)?;
+    if let Some(source) = source {
+        for (index, line) in source.lines.iter().enumerate() {
+            insert_line(&tx, &document, line, index, now)?;
+        }
+    } else {
+        let line = Line {
+            key: ids::new_id()?,
+            kind: "action".into(),
+            text: String::new(),
+            scene: None,
+            speech: None,
+            source_keys: None,
+            read_only: None,
+        };
+        insert_line(&tx, &document, &line, 0, now)?;
+    }
     let snapshot = get(&tx, project, &document)?;
     capture(&tx, &snapshot, command.transaction(), now, "initial")?;
+    let forward = match source {
+        Some(source) => json!({"created":snapshot,"source":source.source}),
+        None => json!({"created":snapshot}),
+    };
     command.commit(
         tx,
         &snapshot.work(),
         now,
         Effect {
             result: json!({"documentId":document}),
-            forward: json!({"created":snapshot}),
+            forward,
             inverse: json!({"documentId":document,"deleted":true}),
             group: ids::new_id()?,
         },

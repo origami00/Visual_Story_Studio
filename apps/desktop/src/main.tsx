@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useWriter } from './useWriter'
 import { explain, native, type ChapterDialogKind } from './native'
@@ -22,6 +22,7 @@ import { RecoveryDialog } from './RecoveryDialog'
 import type { StructuralChange } from './historyApi'
 import type { ScriptSnapshot } from './screenplay'
 import { openScreenplay, createScreenplay } from './screenplay/native'
+import { DocumentUtilityDialog } from './DocumentUtilityDialog'
 import { variantNative, type Catalog as VariantCatalog } from './variants/native'
 import { AuxiliaryWindow } from './workspaceWindows/AuxiliaryWindow'
 import { WorkspacePanel } from './workspaceWindows/WorkspacePanel'
@@ -33,6 +34,10 @@ const StructureWorkspace = deferredDialog('故事骨架', () => import('./struct
 const ExportDialog = deferredDialog('导出作品', () => import('./ExportDialog').then(m => m.ExportDialog))
 const BackupDialog = deferredDialog('项目备份与恢复', () => import('./BackupDialog').then(m => m.BackupDialog))
 const WorkSearchDialog = deferredDialog('跨章节查找与替换', () => import('./WorkSearchDialog').then(m => m.WorkSearchDialog))
+const Extensions = lazy(() => import('./extensions/ExtensionsWorkspace').then(module => ({default: module.ExtensionsWorkspace})))
+const Interchange = lazy(() => import('./interchange/InterchangeWorkspace').then(module => ({default: module.InterchangeWorkspace})))
+type ScreenplayEditor = typeof import('./screenplay/NativeScreenplay').NativeScreenplay
+type DocumentUtility = {kind: 'extensions'} | {kind: 'exchange'; Editor: ScreenplayEditor}
 
 type Popup = 'project' | 'work' | 'commands' | 'help' | 'reset'
 const titles = {project:'新建项目',work:'新建作品',commands:'搜索命令',help:'操作与快捷键',reset:'恢复默认布局'}
@@ -59,7 +64,9 @@ function Studio() {
   const [historyIntent, requestHistory] = useState<'toggle'|'show'|'name'>()
   const annotations = useAnnotations(writer, enterChapter, writer.markHistoryDialog)
   const writingStats = useWritingStats(writer, writer.markHistoryDialog, readWritingActivity)
-  const [script, setScript] = useState<{snapshot:ScriptSnapshot; Editor:typeof import('./screenplay/NativeScreenplay').NativeScreenplay}>()
+  const [script, setScript] = useState<{snapshot:ScriptSnapshot; Editor:ScreenplayEditor}>()
+  const [documentUtility, setDocumentUtility] = useState<DocumentUtility>()
+  const [utilityDirty, setUtilityDirty] = useState(false)
   const [variantPanel,setVariantPanel] = useState<{workId:string;title:string;catalog:VariantCatalog;Editor:typeof import('./variants/VariantStudio').VariantStudio}>()
   const [closeScriptRequest, requestScriptClose] = useState(0)
   const quitFromScript = useRef(false)
@@ -105,7 +112,7 @@ function Studio() {
   const creativeDraft = !draft ? project?.creativeDrafts?.[0] : undefined
   const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
   const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = !!creativeDraft || annotations.visible || writingStats.visible || workSearch || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
+  const modal = !!documentUtility || !!creativeDraft || annotations.visible || writingStats.visible || workSearch || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
   useWorkspaceLocation(async request=>{
     if (request.projectId!==project?.id || modal || busy || script || variantPanel || writer.composing.current) return false
     const {workId,documentId,chapterId}=request.target
@@ -133,6 +140,40 @@ function Studio() {
       writer.markPlanningDialog(true)
       showStory(true)
     })
+  }
+  function openDocumentUtility(kind: DocumentUtility['kind']) {
+    if (!ready || busy || writer.composing.current || modal && popup !== 'commands') return
+    if (kind === 'exchange' && (!project || !work)) return
+    void writer.openDocument(async () => {
+      const utility: DocumentUtility = kind === 'extensions'
+        ? {kind}
+        : {kind, Editor: (await import('./screenplay/NativeScreenplay')).NativeScreenplay}
+      writer.markHistoryDialog(true)
+      show(undefined)
+      setDocumentUtility(utility)
+    })
+  }
+  function closeDocumentUtility() {
+    if (utilityDirty) return
+    writer.markHistoryDialog(false)
+    setDocumentUtility(undefined)
+    activateEditor()
+  }
+  function openImportedScript(snapshot: ScriptSnapshot, Editor: ScreenplayEditor) {
+    if (!project || !work || snapshot.projectId !== project.id || snapshot.workId !== work.id) return
+    setCreatedScripts(items => [...(items ?? []), {
+      documentId: snapshot.documentId, workId: snapshot.workId, title: snapshot.title, kind: 'screenplay',
+    }])
+    writer.markHistoryDialog(false)
+    setDocumentUtility(undefined)
+    setUtilityDirty(false)
+    if (script && quitFromScript.current) {
+      quitFromScript.current = false
+      setScript(undefined)
+      void writer.leave('quit')
+    } else {
+      setScript({snapshot, Editor})
+    }
   }
   function closeStory() {
     showStory(false)
@@ -269,6 +310,8 @@ function Studio() {
       label:'小说文稿 · '+item.title+(workManuscripts.some((x,i)=>i!==index && x.title===item.title)?' · '+(index+1):''),
       icon:'document' as const, checked:item.documentId===work?.documentId, execute:()=>visit(item.documentId),
     })) : []),
+    {label:'本章扩展',icon:'layers',execute:()=>openDocumentUtility('extensions')},
+    {label:'从文件导入剧本',icon:'folderOpen',execute:()=>openDocumentUtility('exchange')},
     {label:'正文变体',icon:'layers',execute:editVariants},
     {label:'新建剧本',icon:'filePlus',execute:()=>editScript()},
     ...workScripts.map((item,index)=>({
@@ -279,6 +322,7 @@ function Studio() {
   const file: Action[] = [
     {label:project?'新建作品':'新建项目',icon:project?'filePlus':'folderPlus',key:'Ctrl N',execute:create,disabled:!ready},
     ...(!project ? [
+      {label:'管理扩展',icon:'layers' as const,execute:()=>openDocumentUtility('extensions'),disabled:!ready},
       {label:'打开项目',icon:'folderOpen' as const,key:'Ctrl O',execute:()=>void writer.open(native.open),disabled:!ready},
       {label:'本机项目中心',icon:'layers' as const,execute:openProjectCenter,disabled:!ready},
     ] : []),
@@ -404,7 +448,7 @@ function Studio() {
   </div>
   if (script) return <div className="studio" data-theme={prefs.light?'light':'dark'}>
     <script.Editor key={script.snapshot.documentId} initial={script.snapshot}
-      closeRequest={closeScriptRequest} onClose={()=>{
+      closeRequest={closeScriptRequest} onImported={snapshot=>openImportedScript(snapshot,script.Editor)} onClose={()=>{
         setScript(undefined)
         if (quitFromScript.current) { quitFromScript.current=false; void writer.leave('quit') }
       }}/>
@@ -500,6 +544,17 @@ function Studio() {
 
     {!project && projectCenter && !writer.upgrade && <ProjectCenter onClose={closeProjectCenter}
       onOpen={id=>void writer.open(()=>native.recent(id))} opening={!!busy} openError={error}/>}
+    {documentUtility && <DocumentUtilityDialog label={documentUtility.kind === 'extensions' ? '扩展' : '剧本格式交换'}
+      dirty={utilityDirty} onClose={closeDocumentUtility}>
+      <Suspense fallback={<p role="status" className="story-panel-message">正在打开文稿工具…</p>}>
+        {documentUtility.kind === 'extensions'
+          ? <Extensions projectId={project?.id} documentId={work?.documentId} chapterId={chapter?.id}
+            documentRevision={work?.revision} onClose={closeDocumentUtility} onDirtyChange={setUtilityDirty}/>
+          : project && work && <Interchange projectId={project.id} workId={work.id}
+            onClose={closeDocumentUtility} onDirtyChange={setUtilityDirty}
+            onImported={snapshot=>openImportedScript(snapshot,documentUtility.Editor)}/>}
+      </Suspense>
+    </DocumentUtilityDialog>}
     {writer.upgrade && <UpgradeDialog writer={writer} info={writer.upgrade}/>}
     {project && work && writer.storyTool && <StoryWorkspace tool={writer.storyTool} project={project} work={work}
       onClose={writer.closeStory} notice={error||writer.message}
