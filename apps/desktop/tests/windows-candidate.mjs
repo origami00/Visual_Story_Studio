@@ -66,27 +66,46 @@ run('node',['tests/studio-creative.mjs'])
 run('node',['tests/studio-analysis.mjs'])
 run('node',['tests/studio-media.mjs'])
 run('node',['tests/studio-boards.mjs'])
-if(mode==='--desktop') {
-  // Requires an interactive Windows desktop, WebView2, Python and a fixed NTFS drive.
-  for(const scenario of ['core','editing','chapters','chapter-failure','chapter-layout',
-    'history-structure','history-recovery','backup','export','export-scale','export-pdf']) {
-    const before=new Set(readdirSync(evidence))
-    run('node',['tests/writing-smoke.mjs',exe,evidence,'--'+scenario])
-    const newRuns=readdirSync(evidence).filter(n=>!before.has(n)&&/^vss-writing-[0-9a-f-]{36}$/u.test(n))
-    assert.equal(newRuns.length,1)
-    const folder=join(evidence,newRuns[0])
-    const report=JSON.parse(readFileSync(join(folder,'results.json'),'utf8'))
-    assert.equal(report.complete,true)
-    assert.equal(report.mode,scenario)
-    assert.equal(report.exeSha256,result.exeSha256)
-    if(scenario==='export') {
-      const manifest=join(folder,'export-manifest.json')
-      const verification=run('python',['-X','utf8','-I','-B','tests/verify-export.py',manifest],true)
-      JSON.parse(verification)
-      writeFileSync(join(folder,'export-verification.json'),verification+'\n',{flag:'wx'})
-    }
-    if(scenario==='backup')run('python',['-X','utf8','-I','-B','tests/verify-backup.py',folder])
+// Both modes must run the real embedded browser. Picker, print and editing
+// scenarios additionally require an interactive desktop and a fixed NTFS drive.
+const scenarios=['webview']
+if(mode==='--desktop') scenarios.push('core','editing','chapters','chapter-failure','chapter-layout',
+  'history-structure','history-recovery','backup','export','export-scale','export-pdf')
+for(const scenario of scenarios) {
+  const before=new Set(readdirSync(evidence))
+  run('node',['tests/writing-smoke.mjs',exe,evidence,'--'+scenario])
+  const newRuns=readdirSync(evidence).filter(n=>!before.has(n)&&/^vss-writing-[0-9a-f-]{36}$/u.test(n))
+  assert.equal(newRuns.length,1)
+  const folder=join(evidence,newRuns[0])
+  const report=JSON.parse(readFileSync(join(folder,'results.json'),'utf8'))
+  assert.equal(report.complete,true)
+  assert.equal(report.mode,scenario)
+  assert.equal(report.exeSha256,result.exeSha256)
+  if(scenario==='webview') {
+    assert.equal(report.projectCenter,true)
+    assert.equal(report.nativeClose,true)
+    assert.deepEqual(report.ipc,{listProjects:0,registeredProjects:0,invalidRegistrations:0})
+    assert.equal(report.launches.length,1)
+    assert.equal(report.exits.length,1)
+    const launch=report.launches[0]
+    assert.equal(launch.sha256,result.exeSha256)
+    assert.equal(launch.bindingsEmpty,true)
+    assert.ok(launch.webviewPid>0 && launch.debugPort>0 && Number(launch.hwnd)>0)
+    assert.ok(['exercise-profile','test-root'].includes(launch.userDataRoot))
+    assert.equal(report.exits[0].pid,launch.pid)
+    assert.equal(report.exits[0].code,0)
+    assert.equal(report.exits[0].signal,null)
+    result.webview={profile:launch.userDataRoot,agent:launch.webview.agent,
+      isolatedCatalog:true,projectCenter:true,normalExit:true}
+    console.log('Passed native EXE + WebView2',JSON.stringify(result.webview))
   }
+  if(scenario==='export') {
+    const manifest=join(folder,'export-manifest.json')
+    const verification=run('python',['-X','utf8','-I','-B','tests/verify-export.py',manifest],true)
+    JSON.parse(verification)
+    writeFileSync(join(folder,'export-verification.json'),verification+'\n',{flag:'wx'})
+  }
+  if(scenario==='backup')run('python',['-X','utf8','-I','-B','tests/verify-backup.py',folder])
 }
 result.complete=true
 record()

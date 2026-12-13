@@ -20,8 +20,9 @@ await access(exe)
 const helper = fileURLToPath(new URL('./native-dialog.ps1', import.meta.url))
 const exercise = randomUUID()
 const mode = (process.argv[4] || '--core').replace(/^--/, '')
+const webviewMode = mode === 'webview'
 const exportMode = ['export','export-scale','export-pdf'].includes(mode)
-assert.ok(exportMode || ['backup','upgrade-work','core','editing','chapters','chapter-failure','chapter-legacy','chapter-layout',
+assert.ok(exportMode || webviewMode || ['backup','upgrade-work','core','editing','chapters','chapter-failure','chapter-legacy','chapter-layout',
   'history','history-structure','history-recovery','history-performance','history-guards'].includes(mode),'Unknown mode')
 const root = resolve(process.argv[3] || tmpdir(), 'vss-writing-' + exercise)
 const location = join(root,'中文测试 01')
@@ -56,7 +57,8 @@ async function until(get, limit, label) {
   let failure
   do {
     try {const x=await get();if (x) return x} catch(e) { failure=e }
-    if (app && app.exitCode!==null) throw Error('Application exited during ' + label + ' (' + app.exitCode + ')')
+    if (app && (app.exitCode!==null || app.signalCode!==null)) throw Error('Application exited during ' + label + ' (' + app.exitCode + ')')
+    if (evidence.startError) throw Error('Windows process could not start (' + evidence.startError + ')')
     await delay(240)
   } while (Date.now()<end)
   throw Error('Timeout waiting for ' + label + (failure?' '+failure.message:''))
@@ -78,14 +80,34 @@ async function launch(program=exe) {
   launchedAt=Date.now()
   app=spawn(program,['--exercise='+exercise],{env,stdio:'ignore',cwd:root})
   const child=app
+  child.once('error',error=>{evidence.startError=error.code??'SPAWN_FAILED'})
   child.once('exit',(code,signal)=>evidence.exits.push({pid:child.pid,code,signal,at:new Date().toISOString()}))
   console.log('Launched own process',app.pid)
   const conn = await until(async()=>{
-    const r=await fetch(base+'/json/version',{signal:AbortSignal.timeout(1500)})
+    const r=await fetch(base+'/json/version',{signal:AbortSignal.timeout(1500),redirect:'error'})
     if(!r.ok) return
     const info=await r.json()
     return info.webSocketDebuggerUrl
   }, 240000,'the local test WebView2')
+  let webviewProof
+  if (webviewMode) {
+    const debuggerUrl=new URL(conn)
+    assert.equal(debuggerUrl.protocol,'ws:')
+    assert.equal(debuggerUrl.hostname,'127.0.0.1')
+    assert.equal(debuggerUrl.port,String(port))
+    assert.match(debuggerUrl.pathname,/^\/devtools\/browser\/[0-9a-f-]+$/u)
+    assert.equal(debuggerUrl.username+debuggerUrl.password+debuggerUrl.search+debuggerUrl.hash,'')
+    const response=await nativeControl('identify',undefined,undefined,false,['-DebugPort',String(port)]).completed
+    const native=/^FIXTURE (\d+) (\d+) (\d+) (\d+)\s*$/mu.exec(response)
+    const endpoint=/^WEBVIEW (\d+) (\d+) (test-root|exercise-profile)\s*$/mu.exec(response)
+    assert.ok(native && endpoint && child.exitCode===null,'Missing native Window or WebView2 ownership evidence')
+    assert.equal(Number(native[1]),child.pid)
+    assert.ok(Number(native[2])>0 && Number(native[3])>0)
+    assert.equal(Number(endpoint[2]),port)
+    assert.ok(Number(endpoint[1])>0 && Number(endpoint[1])!==child.pid)
+    webviewProof={hwnd:native[2],dpi:Number(native[3]),startTicks:native[4],parent:process.pid,
+      webviewPid:Number(endpoint[1]),debugPort:port,userDataRoot:endpoint[3],bindingsEmpty:true}
+  }
   browser=await chromium.connectOverCDP(conn,{timeout:60000})
   page=await until(()=>browser.contexts().flatMap(cx=>cx.pages()).find(p=>/^https?:\/\/tauri\.localhost(?:\/|$)/.test(p.url())),60000,'vss')
   page.on('pageerror', e=>errors.push(e.message))
@@ -96,6 +118,7 @@ async function launch(program=exe) {
   evidence.webview=await page.evaluate(()=>({width:innerWidth,height:innerHeight,scale:devicePixelRatio,agent:navigator.userAgent}))
   const launchRecord={pid:child.pid,exe:program,readyMs:Date.now()-launchedAt,
     sha256:program===exe?evidence.exeSha256:evidence.legacySha256,webview:evidence.webview}
+  if (webviewProof) Object.assign(launchRecord,webviewProof)
   evidence.launches.push(launchRecord)
   if (mode==='history-recovery'||mode==='backup'||mode==='upgrade-work'||exportMode) {
     if (mode!=='upgrade-work') assert.equal(program,exe)
@@ -107,11 +130,12 @@ async function launch(program=exe) {
   }
   console.log('Native window ready',Date.now()-launchedAt,'ms')
 }
-function nativeControl(action, title, folder, arm=false) {
+function nativeControl(action, title, folder, arm=false, extra=[]) {
   const args=['-NoProfile','-NonInteractive','-File',helper,'-AppPid',String(app.pid),'-Exercise',exercise,'-Action',action,'-TimeoutSeconds','45']
   if (folder) args.push('-Folder',folder)
   if (title) args.push('-Title',title)
   if (arm) args.push('-AwaitInput')
+  args.push(...extra)
   const child=spawn('powershell.exe',args,{windowsHide:true,env:{...process.env,VSS_NATIVE_TEST_ROOT:root,
     VSS_TEST_EXE:app.spawnfile,VSS_TEST_PARENT:String(process.pid)},timeout:150000})
   let out=''
@@ -512,6 +536,46 @@ async function openProject(legacyDigest) {
   }
   await draft().waitFor()
 }
+async function hostedWebviewChecks() {
+  await launch()
+  const native=evidence.launches[0]
+  await page.getByRole('heading',{name:'本机项目',exact:true}).waitFor()
+  await page.getByText('还没有本机项目',{exact:true}).waitFor()
+  const recents=await page.evaluate(async()=>window.__TAURI_INTERNALS__.invoke('list_projects'))
+  assert.deepEqual(recents,[])
+  evidence.ipc={listProjects:recents.length}
+  await pass('Windows HWND and its embedded loopback WebView2 own isolated data; native list_projects returned an empty registry')
+
+  // DOM clicks run the real renderer without a foreground desktop or shell input.
+  await button('本机项目中心').evaluate(control=>{
+    if (control.disabled) throw Error('Project Center is unavailable')
+    control.click()
+  })
+  const center=page.getByRole('dialog',{name:'本机项目中心',exact:true})
+  await center.getByText('0 个项目',{exact:true}).waitFor()
+  await center.getByText('没有可显示的本机项目。',{exact:true}).waitFor()
+  const registry=await page.evaluate(async()=>window.__TAURI_INTERNALS__.invoke('list_registered_projects'))
+  assert.deepEqual(registry,{projects:[],invalidCount:0})
+  evidence.ipc.registeredProjects=registry.projects.length
+  evidence.ipc.invalidRegistrations=registry.invalidCount
+  evidence.projectCenter=true
+  await pass('Project Center opened and native list_registered_projects returned the isolated empty catalog')
+
+  await center.getByRole('button',{name:'关闭项目中心',exact:true}).evaluate(control=>control.click())
+  await center.waitFor({state:'hidden'})
+  assert.deepEqual(await readdir(location),[])
+  assert.deepEqual(await readdir(existing),['unrelated.txt'])
+  assert.equal(await readFile(join(existing,'unrelated.txt'),'utf8'),'must remain unchanged')
+  assert.deepEqual(await readdir(exportsDir),[])
+  await nativeControl('close',undefined,undefined,false,[
+    '-ExpectedWindow',native.hwnd,'-ExpectedStartTicks',native.startTicks,
+  ]).completed
+  await exited()
+  assert.equal(app.signalCode,null)
+  evidence.nativeClose=true
+  await pass('The same verified native HWND accepted WM_CLOSE and the application exited normally')
+}
+
 const ctx={
   launch,exited,pass,button,input,draft,snap,folderDialog,nativeControl,crashFixture,
   databaseCheck,denyWrites,release,inspectDatabase,location,root,exportsDir,database,
@@ -521,6 +585,7 @@ const ctx={
   chapterMenu:async name=>button(name+'的章节操作').click(),
 }
 try {
+  if (webviewMode) await hostedWebviewChecks()
   if (mode==='backup') await (await import('./backup-flow.mjs')).run(ctx)
   if (mode==='upgrade-work') await (await import('./upgrade-work-flow.mjs')).run(ctx,resolve(process.argv[5]||''))
   if (mode==='editing') await editingChecks()
@@ -535,7 +600,7 @@ try {
   if (mode==='history-performance') await (await import('./history-performance.mjs')).run(ctx)
   if (mode==='history-guards') await (await import('./history-guards.mjs')).run(ctx,resolve(process.argv[5]||''))
   if (exportMode) await (await import('./export-flow.mjs')).run(ctx)
-  const expected={export:2,'export-scale':2,'export-pdf':1,backup:3,'upgrade-work':3,'chapter-failure':2,'chapter-legacy':5,'chapter-layout':2,
+  const expected={webview:1,export:2,'export-scale':2,'export-pdf':1,backup:3,'upgrade-work':3,'chapter-failure':2,'chapter-legacy':5,'chapter-layout':2,
     history:3,'history-structure':2,'history-recovery':7,'history-performance':2,'history-guards':3}
   assert.equal(evidence.exits.length,expected[mode]??3)
   assert.ok(receipts.length>0)
