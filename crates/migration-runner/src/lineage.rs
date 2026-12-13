@@ -178,6 +178,24 @@ pub(crate) const STORY_MIGRATIONS: &[Migration] = &[
         post_checks: COMMON_CHECKS,
         sql: include_str!("../database/migrations/013_annotations.sql"),
     },
+    Migration {
+        version: 14,
+        name: "character_arcs",
+        sha256: "a2221a48fe254404e57bcdc10422ff839ee9e399391c8e365279dad8edaa512f",
+        depends_on: Some(13),
+        script_resource: "database/migrations/014_character_arcs.sql",
+        post_checks: COMMON_CHECKS,
+        sql: include_str!("../database/migrations/014_character_arcs.sql"),
+    },
+    Migration {
+        version: 15,
+        name: "story_curves",
+        sha256: "c182deeeed38fdccc4cd6339e2a2da0941746db5b6db90811545f41076e2df7e",
+        depends_on: Some(14),
+        script_resource: "database/migrations/015_story_curves.sql",
+        post_checks: COMMON_CHECKS,
+        sql: include_str!("../database/migrations/015_story_curves.sql"),
+    },
 ];
 
 pub(crate) fn sha256(bytes: &[u8]) -> String {

@@ -240,20 +240,26 @@ fn verify_story_subjects(
     version: i64,
     problems: &mut Vec<ScopeViolation>,
 ) -> Result<()> {
-    for (introduced, table, kind) in [
-        (7, "story_events", "story_event"),
-        (8, "characters", "character"),
-        (10, "lore_entities", "lore_entity"),
+    for (introduced, table, kind, has_archive_status) in [
+        (7, "story_events", "story_event", true),
+        (8, "characters", "character", true),
+        (10, "lore_entities", "lore_entity", true),
+        (14, "character_arcs", "character_arc", false),
     ] {
         if version < introduced {
             continue;
         }
+        let archive = if has_archive_status {
+            "WHEN c.status='archived' THEN 'archived'"
+        } else {
+            ""
+        };
         let sql = format!(
             "SELECT 'revision_subject', c.id, 7, ?2 FROM {table} c
              LEFT JOIN revision_subjects s ON s.subject_type=?2 AND s.subject_id=c.id
              WHERE c.project_id IS NOT ?1 OR s.project_id IS NOT c.project_id
                 OR s.lifecycle_state IS NOT CASE WHEN c.deleted_at IS NOT NULL THEN 'deleted'
-                   WHEN c.status='archived' THEN 'archived' ELSE 'active' END
+                   {archive} ELSE 'active' END
              UNION ALL
              SELECT 'revision_subject', s.subject_id, 7, ?2 FROM revision_subjects s
              LEFT JOIN {table} c ON c.id=s.subject_id AND c.project_id=s.project_id

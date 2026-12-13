@@ -229,8 +229,7 @@ impl<'a> Command<'a> {
             .map_err(|_| "MIGRATION_COMMIT_UNKNOWN".to_owned())
     }
 
-    /// Record a started command without committing its caller's transaction.
-    /// A batch may contain several individually replayable chapter saves.
+    /// A caller can record multiple independently replayable edits in a single transaction.
     pub(crate) fn record(
         self,
         tx: &Transaction<'_>,

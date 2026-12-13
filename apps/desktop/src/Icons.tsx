@@ -2,6 +2,7 @@ const strokes = {
   folder: 'M2.5 6V5a1 1 0 0 1 1-1h6l2.5 3h8.5a1 1 0 0 1 1 1v10.5a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1V6Zm0 4h19',
   folderOpen: 'M2 17V5h7l3 3h8v3M2 19l3-8h17l-3 8Z',
   world: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM3 12h18M12 3c-5 4-5 14 0 18 5-4 5-14 0-18Z',
+  curve: 'M3 3v17h18M4 15C8 15 7 7 11 7s3 7 6 7 3-6 4-9',
   graph: 'M3 4h6v5H3zM15 15h6v5h-6zM9 6.5c8 0-2 11 6 11M14 6.5h3M20 6.5h1M3 17.5h2',
   film: 'M3 4h18v16H3zM3 8h18M3 16h18M8 4v4m8-4v4M8 16v4m8-4v4',
   image: 'M3 4h18v16H3zM3 17l5-5 3 3 4-5 6 7M8 8h.1',

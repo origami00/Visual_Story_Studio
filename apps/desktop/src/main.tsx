@@ -297,6 +297,8 @@ function Studio() {
     {label:storyTools.cast,icon:'people',execute:()=>void writer.enterStory('cast')},
     {label:storyTools.lore,icon:'world',execute:()=>void writer.enterStory('lore')},
     {label:storyTools.events,icon:'graph',execute:()=>void writer.enterStory('events')},
+    {label:storyTools.arcs,icon:'people',execute:()=>void writer.enterStory('arcs')},
+    {label:storyTools.curves,icon:'curve',execute:()=>void writer.enterStory('curves')},
     {label:storyTools.timelines,icon:'clockLine',execute:()=>void writer.enterStory('timelines')},
   ]
   const view:Action[]=[
