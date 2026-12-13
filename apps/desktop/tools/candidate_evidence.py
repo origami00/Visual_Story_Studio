@@ -22,8 +22,30 @@ RUNS = {
     "core": (3, 8), "editing": (3, 4), "chapters": (3, 5), "chapter-failure": (2, 4),
     "chapter-layout": (2, 5), "history-structure": (2, 4), "history-recovery": (7, 5),
     "backup": (3, 6), "export": (2, 14), "export-scale": (2, 14), "export-pdf": (1, 2),
-    "upgrade-work": (4, 5),
+    "upgrade-work": (4, 5), "webview": (1, 2), "history-performance": (2, 5),
 }
+EXTENDED_RUNS = {
+    "workspace-windows": (3, 3), "cli-inspect": (2, 1), "cli-batch-edit": (2, 1),
+    "cli-chapter-structure": (2, 1),
+}
+REQUIRED_EXTENSIONS = {
+    "workspace-windows": {
+        "A separate native WebView receives saved text while IPC and browser storage isolate the editor",
+        "Independent targets remain stable and cross-window navigation flushes pending text",
+        "Restart restores remembered and named task layouts, an empty task closes their exact window set, and main exit closes all windows",
+    },
+    "cli-inspect": {
+        "Separate CLI process honored project lock, cancel and scoped native consent; metadata read preserved project bytes",
+    },
+    "cli-batch-edit": {
+        "Native CLI cancelled and atomically edited two reopened prose documents of one Work, recovered sealed receipts, and rejected a stale plan",
+    },
+    "cli-chapter-structure": {
+        "The native CLI previewed, cancelled and committed exact chapter operations; reopen preserved text and archived identities",
+    },
+}
+RUN_GROUPS = {"release": RUNS, "extensions": EXTENDED_RUNS}
+ALL_RUNS = {**RUNS, **EXTENDED_RUNS}
 RETRY_UPGRADE = "Unresolved recovery evidence blocks confirmation and a fresh approval retries from intact 004"
 LEGACY_REOPEN = "The pinned 004 executable rejects the upgraded project and its unregistered offline copy, preserving both"
 REQUIRED_UPGRADE = {
@@ -138,7 +160,7 @@ def verified_launches(report, mode, candidate_sha, legacy_sha):
     launches = report.get("launches")
     exits = report.get("exits")
     crashes = report.get("crashes")
-    count, _ = RUNS[mode]
+    count, _ = ALL_RUNS[mode]
     portable.require(isinstance(launches, list) and isinstance(exits, list)
                      and len(launches) == len(exits) == count and isinstance(crashes, list)
                      and len(crashes) == (3 if mode == "history-recovery" else 0),
@@ -160,8 +182,21 @@ def verified_launches(report, mode, candidate_sha, legacy_sha):
                          and PureWindowsPath(path).is_absolute() and PureWindowsPath(path).name.lower() == portable.EXE,
                          f"A native process used a different executable: {mode}.")
         view = launch.get("webview")
-        portable.require(isinstance(view, dict) and text(view.get("agent"), 1024)
-                         and "Windows NT" in view["agent"], f"Missing native Windows WebView evidence: {mode}.")
+        portable.require(isinstance(view, dict) and text(view.get("agent"), 1024),
+                         f"Missing native Windows WebView evidence: {mode}.")
+        if mode == "webview":
+            portable.require(
+                re.fullmatch(r"(?:Edg|Chrome)/[0-9.]+", view["agent"]) is not None
+                and launch.get("transport") == "webview2-controller"
+                and type(launch.get("debugPort")) is int and launch["debugPort"] == 0
+                and launch.get("userDataRoot") == "exercise-profile" and launch.get("bindingsEmpty") is True
+                and type(launch.get("webviewPid")) is int and launch["webviewPid"] > 0
+                and launch["webviewPid"] != launch["pid"]
+                and all(type(view.get(key)) in {int, float} and 0 < view[key] for key in ("width", "height", "scale"))
+                and isinstance(launch.get("hwnd"), str) and launch["hwnd"].isdigit() and int(launch["hwnd"]) > 0,
+                "The packaged WebView2 controller and its isolated native window were not verified.")
+        else:
+            portable.require("Windows NT" in view["agent"], f"Missing native Windows WebView evidence: {mode}.")
         portable.require(utc_timestamp(exit_record.get("at")), f"Invalid exit time: {mode}.")
         crash = by_launch.get(index + 1)
         if crash is None:
@@ -212,10 +247,13 @@ def verify_upgrade(report, candidate, legacy_sha):
                      "Legacy reopen did not preserve the upgraded database, binding, descriptor and backup pair.")
 
 
-def runtime_record(folder, exercise_id, candidate, legacy_sha):
+def runtime_record(folder, exercise_id, candidate, legacy_sha, selected):
     result, digest = read_proof(folder / "results.json")
     mode = result.get("mode")
-    portable.require(isinstance(mode, str) and mode in RUNS and result.get("exercise") == exercise_id
+    portable.require(isinstance(mode, str) and mode in ALL_RUNS, "Unknown Windows runtime evidence mode.")
+    if mode not in selected:
+        return None
+    portable.require(result.get("exercise") == exercise_id
                      and result.get("complete") is True and result.get("errors") == []
                      and "failure" not in result, "A Windows runtime record is missing or incomplete.")
     candidate_sha = candidate["exeSha256"]
@@ -238,7 +276,20 @@ def runtime_record(folder, exercise_id, candidate, legacy_sha):
             portable.require(any(entry["label"] == label and entry["pid"] == result["launches"][index]["pid"]
                                  for entry in receipts), "An upgrade assertion named a different process.")
         verify_upgrade(result, candidate, legacy_sha)
-    _, required_assertions = RUNS[mode]
+    if mode == "webview":
+        portable.require(result.get("projectCenter") is True and result.get("nativeClose") is True
+                         and result.get("ipc") == {"listProjects": 0, "registeredProjects": 0, "invalidRegistrations": 0},
+                         "The packaged WebView2 launch omitted its native project center or verified close.")
+    if mode == "history-performance":
+        history = result.get("historyPerformance")
+        portable.require(isinstance(history, dict) and history.get("status") == "validation"
+                         and history.get("evidencePreserved") is True and history.get("observedNormalExits") == 2
+                         and history.get("processExits") == result["exits"],
+                         "The packaged history performance run omitted its real process or integrity evidence.")
+    if mode in REQUIRED_EXTENSIONS:
+        portable.require(REQUIRED_EXTENSIONS[mode] <= labels,
+                         f"The extension is missing its native behavior assertions: {mode}.")
+    _, required_assertions = ALL_RUNS[mode]
     portable.require(len(labels) >= required_assertions, f"Runtime assertions are incomplete: {mode}.")
     return mode, digest
 
@@ -257,9 +308,11 @@ def verify_oracle(mode, run_directory):
     return portable.full_hash(result.stdout)
 
 
-def runtime_proof(directory, candidate, legacy_sha):
-    portable.release_key(legacy_sha)
-    portable.require(legacy_sha != candidate["exeSha256"], "The legacy and candidate binaries must differ.")
+def runtime_proof(directory, candidate, legacy_sha, group="release"):
+    if group == "release":
+        portable.release_key(legacy_sha)
+        portable.require(legacy_sha != candidate["exeSha256"], "The legacy and candidate binaries must differ.")
+    required = RUN_GROUPS[group]
     root = portable.directory_path(directory)
     reports = {}
     runs = {}
@@ -268,14 +321,17 @@ def runtime_proof(directory, candidate, legacy_sha):
         if match is None:
             continue
         path = portable.directory_path(item)
-        mode, digest = runtime_record(path, match[1], candidate, legacy_sha)
+        accepted = runtime_record(path, match[1], candidate, legacy_sha, required)
+        if accepted is None:
+            continue
+        mode, digest = accepted
         portable.require(mode not in reports, f"Duplicate Windows run: {mode}. Use one reviewed record per mode.")
         reports[mode] = digest
         runs[mode] = path
-    missing = set(RUNS) - reports.keys()
-    portable.require(not missing, f"Missing Windows runtime evidence: {', '.join(sorted(missing))}.")
-    independent = {mode: verify_oracle(mode, runs[mode]) for mode in ("backup", "export")}
-    return reports, independent
+    missing = required.keys() - reports.keys()
+    portable.require(not missing, f"Missing Windows runtime evidence ({group}): {', '.join(sorted(missing))}.")
+    independent = {mode: verify_oracle(mode, runs[mode]) for mode in ("backup", "export")} if group == "release" else {}
+    return {mode: reports[mode] for mode in required}, independent
 
 
 def validate(previous, candidate, exercise_path, runtime_dir, manual_path, legacy_sha):

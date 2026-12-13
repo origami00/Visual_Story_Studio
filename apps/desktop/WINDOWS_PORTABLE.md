@@ -95,3 +95,27 @@ node apps/desktop/tests/windows-package.mjs (git rev-parse HEAD)
 ```powershell
 node apps/desktop/tests/windows-upgrade-services.mjs <已检出固定提交的独立目录> (git rev-parse HEAD)
 ```
+
+## 本机候选检查
+
+在干净工作树用已就绪的锁定工具和依赖执行。Linux 执行打包工具单测、类型与前端测试、构建、Rust 格式、原生服务、迁移 Runner 和大型项目的 SQLite/Chromium 检查。它记录 Windows 专项缺项。可用 `--windows-cross-check` 额外检查 GNU Windows 目标编译。证据目录应在源码树外。
+
+```bash
+python -B apps/desktop/tools/windows-candidate-verification.py local \
+  --commit "$(git rev-parse HEAD)" --evidence /tmp/vss-local-candidate
+```
+
+Windows x64 的完整候选检查需要已核验散列的候选 ZIP、同迁移谱系的前一 ZIP、固定 004 EXE 和所有者人工复核。交互式 Windows 桌面运行以下命令。已有同一候选的报告时，可用 `--exercise-report`、`--runtime-evidence`、`--extension-evidence` 分别重新核验实际留存证据。
+
+```powershell
+python -B apps/desktop/tools/windows-candidate-verification.py local `
+  --commit (git rev-parse HEAD) --evidence "$env:TEMP\vss-local-candidate" `
+  --candidate-zip $candidateZip --candidate-sha256 $candidateZipSha `
+  --previous-zip $previousZip --previous-sha256 $previousZipSha --previous-commit $previousCommit `
+  --legacy-exe $legacyExe --legacy-exe-sha256 $legacyExeSha --manual-review $manualReview `
+  --with-extensions --require-windows
+```
+
+`report.json` 为每步记录状态和日志摘要，并保留提交、产品版本、逐版迁移谱系与候选 EXE 摘要。发布运行组包括包内 WebView2 启动、长文/中文输入、升级回退和既有写作、导出及备份用例。独立扩展组核验辅助窗、CLI 查询、批量编辑和章节结构。缺少原生报告时对应组保持未完成。`windowsAdmission.eligible` 要求 Windows x64、两组原生证据、人工复核及全部本机必选检查齐备。部分执行可用重复的 `--only <步骤>`，有任何受选的本机必选检查失败或无法执行时返回非零状态。
+
+`--reuse <前次目录>` 可复用同一源码提交、同一主机平台、相同工具及步骤输入下已通过且日志摘要一致的本机检查。`--reuse-step <步骤>` 进一步限定复用范围。原生证据与 ZIP 每次重新核验。

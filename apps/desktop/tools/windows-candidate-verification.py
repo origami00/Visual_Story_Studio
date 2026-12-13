@@ -8,8 +8,9 @@ import sys
 import tempfile
 from zipfile import BadZipFile
 
-from candidate_evidence import MANUAL_CHECKS, RUNS, manual_template, runtime_proof, validate
+from candidate_evidence import MANUAL_CHECKS, RUN_GROUPS, manual_template, runtime_proof, validate
 from candidate_exercise import check_current, exercise, portable, release, require_windows
+from candidate_local import add_arguments, local
 
 
 def package_arguments(parser, name):
@@ -27,14 +28,17 @@ def write_result(path, result):
         portable.write_bytes(directory / path.name, data)
 
 
-def runtime(archive, candidate, legacy_path, legacy_sha, output):
+def runtime(archive, candidate, legacy_path, legacy_sha, output, group="release"):
     require_windows()
-    portable.release_key(legacy_sha)
-    portable.require(legacy_sha != candidate["exeSha256"], "The legacy and candidate binaries must differ.")
-    legacy_parent = portable.directory_path(legacy_path.parent)
-    portable.require(legacy_path.name.lower() == portable.EXE, "Use the recorded legacy Development executable.")
-    legacy_contents = portable.read_regular(legacy_parent / legacy_path.name, portable.MAX_EXE)
-    portable.require(portable.full_hash(legacy_contents) == legacy_sha, "The legacy executable SHA-256 differs.")
+    legacy_contents = None
+    if group == "release":
+        portable.release_key(legacy_sha)
+        portable.require(legacy_sha != candidate["exeSha256"], "The legacy and candidate binaries must differ.")
+        portable.require(legacy_path is not None, "Release runtime verification needs the recorded 004 executable.")
+        legacy_parent = portable.directory_path(legacy_path.parent)
+        portable.require(legacy_path.name.lower() == portable.EXE, "Use the recorded legacy Development executable.")
+        legacy_contents = portable.read_regular(legacy_parent / legacy_path.name, portable.MAX_EXE)
+        portable.require(portable.full_hash(legacy_contents) == legacy_sha, "The legacy executable SHA-256 differs.")
     parent = portable.portable_root(output.parent)
     output = parent / output.name
     output.mkdir()
@@ -54,16 +58,17 @@ def runtime(archive, candidate, legacy_path, legacy_sha, output):
         legacy = scratch / "legacy"
         legacy.mkdir()
         legacy_executable = legacy / portable.EXE
-        portable.write_bytes(legacy_executable, legacy_contents)
-        for mode in RUNS:
+        if legacy_contents is not None:
+            portable.write_bytes(legacy_executable, legacy_contents)
+        for mode in RUN_GROUPS[group]:
             executable = check_current(root, candidate)
             args = ["node", str(smoke), str(executable), str(output), "--" + mode]
             if mode == "upgrade-work":
                 args.append(str(legacy_executable))
             subprocess.run(args, cwd=smoke.parent.parent, check=True)
-        reports, independent = runtime_proof(output, candidate, legacy_sha)
+        reports, independent = runtime_proof(output, candidate, legacy_sha, group=group)
     return {"candidateExeSha256": candidate["exeSha256"], "legacyExeSha256": legacy_sha,
-            "runtimeReports": reports, "independentVerification": independent}
+            "group": group, "runtimeReports": reports, "independentVerification": independent}
 
 
 def main():
@@ -73,6 +78,7 @@ def main():
     validate_cli = sub.add_parser("verify", help="Require all recorded runtime and owner review evidence.")
     runtime_cli = sub.add_parser("runtime", help="Run native Windows checks against the packaged executable.")
     template = sub.add_parser("manual-template", help="Prepare an incomplete exact-candidate review document.")
+    add_arguments(sub.add_parser("local", help="Run layered checks with preinstalled tools and record local evidence."))
     for command in (exercise_cli, validate_cli, runtime_cli, template):
         package_arguments(command, "candidate")
         command.add_argument("--out", type=Path, help="Write a new evidence file, or print JSON if omitted.")
@@ -81,12 +87,17 @@ def main():
     validate_cli.add_argument("--exercise-report", required=True, type=Path)
     validate_cli.add_argument("--runtime-evidence", required=True, type=Path)
     validate_cli.add_argument("--manual-review", required=True, type=Path)
-    for command in (validate_cli, runtime_cli):
-        command.add_argument("--legacy-exe-sha256", required=True, help="Independently recorded SHA-256 of the 004 legacy EXE.")
-    runtime_cli.add_argument("--legacy-exe", required=True, type=Path)
+    validate_cli.add_argument("--legacy-exe-sha256", required=True, help="Independently recorded SHA-256 of the 004 legacy EXE.")
+    runtime_cli.add_argument("--legacy-exe-sha256", help="Independently recorded SHA-256 required for the release group.")
+    runtime_cli.add_argument("--legacy-exe", type=Path)
+    runtime_cli.add_argument("--group", choices=RUN_GROUPS, default="release")
     runtime_cli.add_argument("--runtime-evidence", required=True, type=Path, help="New directory for synthetic runtime evidence.")
     args = parser.parse_args()
     try:
+        if args.action == "local":
+            result, status = local(args)
+            write_result(None, result)
+            return status
         candidate = release(args.candidate_zip, args.candidate_sha256, args.candidate_commit)
         if args.action == "manual-template":
             result = manual_template(candidate)
@@ -95,7 +106,7 @@ def main():
                     print(f"{key}  {label}", file=sys.stderr)
         elif args.action == "runtime":
             result = runtime(args.candidate_zip, candidate, args.legacy_exe, args.legacy_exe_sha256,
-                             args.runtime_evidence)
+                             args.runtime_evidence, group=args.group)
         else:
             previous = release(args.previous_zip, args.previous_sha256, args.previous_commit)
             if args.action == "exercise":
