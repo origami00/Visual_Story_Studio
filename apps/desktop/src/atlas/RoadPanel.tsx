@@ -1,6 +1,7 @@
 import {useLayoutEffect,useRef,useState} from 'react'
 import type {Feature} from './api'
 import type {Vertex} from '../maps/api'
+import roadWorkerUrl from './roadNetwork.worker.ts?worker&url'
 import {packRoads,routePoints,pixelText,type Choice,type ComponentSummary,type CompactPath,type LocatedStop,type RoadQuery,type WorkerReply} from './roadAnalysis'
 
 const empty:Choice={id:'',index:0}
@@ -53,7 +54,7 @@ export function RoadPanel({features,atlasId,image,obsolete,busy,verify,onPath,on
     if(running.current)release()
     running.current=false;setCalculating(false);setPath(undefined);setDisconnected(undefined);onPath([]);setError('');setStepCount(24)
   }
-  function read(route:boolean){
+  async function read(route:boolean){
     clear();setGroupCount(12)
     if(!ready||!image)return
     const token=generation.current
@@ -62,12 +63,13 @@ export function RoadPanel({features,atlasId,image,obsolete,busy,verify,onPath,on
       release();running.current=false;setGroups(undefined);setCalculating(false);setError(message)
     }
     try {
+      running.current=true;setCalculating(true)
       const query:RoadQuery={stops:route?[from,to]:undefined}
       if(!worker.current){
-        query.input=packRoads(roads,atlasId,image)
-        worker.current=new Worker(new URL('./roadNetwork.worker.ts',import.meta.url),{type:'module'})
+        query.input=await packRoads(roads,atlasId,image,()=>token===generation.current)
+        if(token!==generation.current)return
+        worker.current=new Worker(roadWorkerUrl,{type:'module'})
       }
-      running.current=true;setCalculating(true)
       worker.current.onerror=e=>{e.preventDefault();failed('路网计算未能完成，请重试。')}
       worker.current.onmessage=async({data}:MessageEvent<WorkerReply>)=>{
         if(token!==generation.current)return

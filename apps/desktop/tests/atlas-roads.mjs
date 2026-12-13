@@ -128,14 +128,16 @@ await runStudio(async({page,open,request,commands})=>{
   // The worker receives only geometry. Measure the bounded worst case on the same
   // Chromium page without writing artificial bulk measurements into the author's project.
   const large=await page.evaluate(async()=>{
-    const {packRoads}=await import('/src/atlas/roadAnalysis.ts')
+    const {packRoads,routePoints}=await import('/src/atlas/roadAnalysis.ts')
     const count=128,perRoad=512
     const roads=Array.from({length:count},(_,r)=>({
       id:'segment-'+r,revision:1,archived:false,featureType:'road',atlasId:'large-synthetic',vertices:Array.from({length:perRoad},(_,v)=>[(r*(perRoad-1)+v)/(count*(perRoad-1)),0.5]),
     }))
     const raster={width:4096,height:1024},atlas='large-synthetic'
-    const begin=performance.now(),input=packRoads(roads,atlas,raster),packed=performance.now()
-    const worker=new Worker('/src/atlas/roadNetwork.worker.ts?worker_file&type=module',{type:'module'})
+    let packingYields=0
+    const begin=performance.now(),input=await packRoads(roads,atlas,raster,()=>{packingYields++;return true}),packed=performance.now()
+    const {default:workerUrl}=await import('/src/atlas/roadNetwork.worker.ts?worker&url')
+    const worker=new Worker(workerUrl,{type:'module'})
     let ticks=0
     const timer=setInterval(()=>ticks++,10)
     const request=(message,transfer=[])=>new Promise((resolve,reject)=>{
@@ -148,12 +150,13 @@ await runStudio(async({page,open,request,commands})=>{
       const stops=[{id:roads[0].id,index:0},{id:roads.at(-1).id,index:perRoad-1}]
       const first=await request({input,stops},[input.coordinates.buffer]),computed=performance.now()
       const reverse=await request({stops:stops.slice().reverse()}),end=performance.now()
-      return {packedMs:Math.round(packed-begin),firstMs:Math.round(computed-packed),repeatMs:Math.round(end-computed),
+      const drawn=routePoints(roads,stops[0],first.path)
+      return {drawPoints:drawn.length,projectionMs:Math.round(performance.now()-end),packingYields,packedMs:Math.round(packed-begin),firstMs:Math.round(computed-packed),repeatMs:Math.round(end-computed),
         ticks,segments:first.path.segments.length/4,distance:first.path.pixels,reverse:reverse.path.pixels,
         firstReverse:[...reverse.path.segments.slice(0,3)],groups:first.groups.length,vertices:first.groups[0].vertices}
     }finally{clearInterval(timer);worker.terminate()}
   })
-  assert.equal(large.segments,65408);assert.equal(large.vertices,65409);assert.equal(large.groups,1)
+  assert.ok(large.packingYields>0);assert.equal(large.drawPoints,65409);assert.equal(large.segments,65408);assert.equal(large.vertices,65409);assert.equal(large.groups,1)
   assert.ok(Math.abs(large.distance-4096)<1e-8&&Math.abs(large.reverse-4096)<1e-8)
   assert.deepEqual(large.firstReverse,[127,511,510]);assert.ok(large.ticks>0)
   console.log('Road worker, synthetic 65,536 saved coordinates',JSON.stringify(large))

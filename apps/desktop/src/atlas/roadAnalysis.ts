@@ -13,16 +13,23 @@ export type WorkerReply=RoadResult|{error:string}
 export interface LocatedStop {road:Feature;index:number}
 
 // Send only saved geometry and identity. The original authoring objects stay on the UI thread.
-export function packRoads(roads:Feature[],atlasId:string,size:{width:number;height:number}):RoadInput {
+export async function packRoads(roads:Feature[],atlasId:string,size:{width:number;height:number},isCurrent=()=>true):Promise<RoadInput> {
   if(roads.some(r=>r.atlasId!==atlasId||r.archived||r.featureType!=='road'))throw Error('道路已离开当前图册或已归档，请重新读取。')
   const count=roads.reduce((total,road)=>total+road.vertices.length,0)
   if(count>roadVertexLimit)throw Error('本图册超过 65,536 个道路顶点，无法完整核对路网。')
-  const coordinates=new Float64Array(count*2)
-  let offset=0
-  const entries=roads.map(road=>{
+  const coordinates=new Float64Array(count*2),entries:RoadEntry[]=[]
+  let offset=0,sliceStart=performance.now()
+  for(const road of roads){
+    // Native roads have at most 512 vertices. Yield between roads on a large
+    // frame so that packing the transferable buffer also remains cancellable.
+    if(count>=8192&&(!offset||performance.now()-sliceStart>=6)){
+      await new Promise<void>(resolve=>setTimeout(resolve,0))
+      if(!isCurrent())throw Error('路网计算已取消。')
+      sliceStart=performance.now()
+    }
     for(const [x,y] of road.vertices){coordinates[offset++]=x;coordinates[offset++]=y}
-    return {id:road.id,revision:road.revision,end:offset}
-  })
+    entries.push({id:road.id,revision:road.revision,end:offset})
+  }
   return {atlasId,width:size.width,height:size.height,roads:entries,coordinates}
 }
 

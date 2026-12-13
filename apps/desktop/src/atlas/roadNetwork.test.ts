@@ -65,10 +65,10 @@ describe('fixed atlas road geometry',()=>{
 
 
 describe('road worker input and rendered path',()=>{
-  it('transfers saved coordinates and identity while retaining the authored geometry',()=>{
+  it('transfers saved coordinates and identity while retaining the authored geometry',async()=>{
     const a=road('近岸',[[0,0],[.25,0]],{description:'作者工作笔记'})
     const b=road('渡桥',[[.25,0],[.25,1]])
-    const wire=packRoads([a,b],atlas,raster)
+    const wire=await packRoads([a,b],atlas,raster)
     const clone=structuredClone(wire,{transfer:[wire.coordinates.buffer]})
     expect(wire.coordinates.byteLength).toBe(0)
     expect([...clone.coordinates]).toEqual([0,0,.25,0,.25,0,.25,1])
@@ -77,10 +77,16 @@ describe('road worker input and rendered path',()=>{
     expect(routePoints([a,b],{id:b.id,index:1},{segments:Float64Array.of(1,1,0,100,0,1,0,50),pixels:150}))
       .toEqual([[.25,1],[.25,0],[0,0]])
   })
-  it('rejects another atlas, hidden road and other feature types before transfer',()=>{
+  it('rejects another atlas, hidden road and other feature types before transfer',async()=>{
     for(const feature of [road('归档',[],{archived:true}),road('外图',[],{atlasId:'另一图'}),road('河',[],{featureType:'river'})]){
-      expect(()=>packRoads([feature],atlas,raster)).toThrow('当前图册')
+      await expect(packRoads([feature],atlas,raster)).rejects.toThrow('当前图册')
     }
+  })
+  it('can stop packing a large frame before transferring it',async()=>{
+    const points=Array.from({length:512},(_,i):Vertex=>[i/511,.5])
+    const roads=Array.from({length:16},(_,i)=>road(String(i),points))
+    const task=packRoads(roads,atlas,raster,()=>false)
+    await expect(task).rejects.toThrow('已取消')
   })
   it('preserves subpixel source distances in the visible measurement',()=>{
     expect(pixelText(0)).toBe('0.00');expect(Number(pixelText(.000012))).toBe(.000012)
