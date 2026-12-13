@@ -6,6 +6,7 @@ import {EditExchange,type EditExchangeContext} from './EditExchange'
 import {ShotReview} from './ShotReview'
 import {ShotSourceReview,type ShotSourceContext} from './ShotSourceReview'
 import {ShotPreflight} from './ShotPreflight'
+import {ShotSubtitles} from './ShotSubtitles'
 import {ShotQueueFilters} from './ShotQueueFilters'
 import {emptyFilters,hasFilters,productionQueue,queueIssues,visibleQueue} from './productionQueue'
 import {delivery,durationText,fromSource,issues,mutateShots,newShot,parseDuration,readShots,reviewEvidenceLabel,sourceName,statusLabels,timecode,
@@ -23,6 +24,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   const [exchange,setExchange]=useState<EditExchangeContext|null>(null)
   const [sourceReview,setSourceReview]=useState<ShotSourceContext|null>(null)
   const [preflight,setPreflight]=useState(false)
+  const [subtitles,setSubtitles]=useState(false)
   const [filters,setFilters]=useState(emptyFilters)
   const [sourcePending,setSourcePending]=useState(false)
   const [publishing,setPublishing]=useState(false)
@@ -47,7 +49,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
   const secondsShown=draft?seconds:durationText(stored?.durationMs??null)
   const changed=!!draft && (!stored || JSON.stringify(draft)!==JSON.stringify(stored) || seconds!==durationText(stored.durationMs))
   const guarded=changed || composing || busy || !!pending || !!confirm || publishing || sourcePending
-  const locked=busy || !!pending || conflict || !!confirm || !!exchange || !!sourceReview || preflight
+  const locked=busy || !!pending || conflict || !!confirm || !!exchange || !!sourceReview || preflight || subtitles
   const scheduleRows=useMemo(()=>graph?productionQueue(graph):[],[graph])
   const visible=useMemo(()=>graph?visibleQueue(graph,scheduleRows,filters):[],[graph,scheduleRows,filters])
   const filtered=hasFilters(filters)
@@ -89,6 +91,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
     if(sourceReview){setSourceReview(null);return}
     if(exchange){setExchange(null);return}
     if(preflight){setPreflight(false);return}
+    if(subtitles){setSubtitles(false);return}
     if(changed || conflict){setConfirm('close');return}
     onClose()
   }
@@ -192,6 +195,7 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
         <button type="button" disabled={uiDisabled || review || !graph.shots.length} onClick={()=>setPreflight(true)}>交付前检查</button>
         <button type="button" disabled={uiDisabled || review || !graph.shots.length}
           onClick={()=>setExchange({projectId,workId,documentId,shotRevision:graph.revision})}>剪辑时间线交换</button>
+        <button type="button" disabled={uiDisabled || review} onClick={()=>setSubtitles(true)}>导出对白字幕</button>
         <button disabled={uiDisabled || review || !graph.shots.length} onClick={()=>void exportSheet()}><Icon name="download" size={14}/>导出交付单</button></div>
       {review?<ShotReview projectId={projectId} graph={graph} initialId={selected} locked={locked} frameRevision={refreshFrame}
         onLocate={showShot}
@@ -233,6 +237,9 @@ function Workspace({projectId,workId,documentId,initialBoardId,initialCardId,onC
     </>}
     {exchange&&<EditExchange context={exchange} onPublishing={setPublishing} onClose={()=>{if(!publishing)setExchange(null)}}
       onReload={()=>{setExchange(null);void reload(false)}}/>}
+    {subtitles && graph && <ShotSubtitles projectId={projectId} workId={workId} shotRevision={graph.revision}
+      onPublishing={setPublishing} onClose={()=>{if(!publishing)setSubtitles(false)}}
+      onReload={()=>{setSubtitles(false);void reload(false)}}/>}
     {preflight && <ShotPreflight projectId={projectId} workId={workId} documentId={documentId}
       onClose={()=>setPreflight(false)} onLocate={(snapshot,id)=>{setPreflight(false);setGraph(snapshot);showShot(id)}}/>}
     {sourceReview&&<ShotSourceReview context={sourceReview} onPending={setSourcePending}
