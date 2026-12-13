@@ -2,18 +2,6 @@
 ALTER TABLE projects ADD COLUMN character_arc_graph_revision INTEGER NOT NULL DEFAULT 0
     CHECK(character_arc_graph_revision BETWEEN 0 AND 9007199254740991);
 
--- An empty set leaves the Project-level character unrestricted. Scope changes
--- constrain newly recorded facts without redacting older observations.
-CREATE TABLE character_world_scopes (
-    project_id TEXT NOT NULL,
-    character_id TEXT NOT NULL,
-    world_id TEXT NOT NULL,
-    PRIMARY KEY(character_id,world_id),
-    FOREIGN KEY(character_id,project_id) REFERENCES characters(id,project_id) ON DELETE RESTRICT,
-    FOREIGN KEY(world_id,project_id) REFERENCES worlds(id,project_id) ON DELETE RESTRICT
-) STRICT;
-CREATE INDEX idx_character_world_scope_world ON character_world_scopes(world_id);
-
 CREATE TABLE character_states (
     id TEXT PRIMARY KEY NOT NULL,
     project_id TEXT NOT NULL,
@@ -111,14 +99,10 @@ WHEN NEW.effective_event_time_id IS NOT NULL BEGIN
         SELECT 1 FROM event_times p JOIN timelines t ON t.id=p.timeline_id AND t.project_id=p.project_id
         WHERE p.id=NEW.effective_event_time_id AND p.event_id=NEW.event_id AND p.project_id=NEW.project_id
           AND p.timeline_id=NEW.effective_timeline_id AND p.deleted_at IS NULL AND t.deleted_at IS NULL
-          AND (NOT EXISTS(SELECT 1 FROM character_world_scopes q WHERE q.character_id=NEW.character_id)
-            OR EXISTS(SELECT 1 FROM character_world_scopes q WHERE q.character_id=NEW.character_id AND q.world_id=t.world_id))
           AND (NEW.transfer_id IS NULL OR EXISTS(
               SELECT 1 FROM timeline_transfers tt
               WHERE tt.id=NEW.transfer_id AND tt.project_id=NEW.project_id AND tt.trigger_event_id=NEW.event_id
                 AND tt.target_event_time_id=p.id AND tt.target_timeline_id=t.id AND tt.deleted_at IS NULL
-                AND (NOT EXISTS(SELECT 1 FROM character_world_scopes q WHERE q.character_id=NEW.character_id)
-                  OR EXISTS(SELECT 1 FROM character_world_scopes q WHERE q.character_id=NEW.character_id AND q.world_id=tt.source_world_id))
           ))
     );
 END;
