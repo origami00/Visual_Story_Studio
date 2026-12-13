@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 const FORMAT: &str = "vss.development.binding.v1";
 const SUFFIX: &str = ".dev-project.json";
@@ -29,7 +30,7 @@ pub struct Binding {
     root_id: Identity,
     database_id: Identity,
     #[serde(skip)]
-    registration_id: Option<Identity>,
+    registration_generation: Option<(Identity, SystemTime)>,
 }
 
 #[cfg(windows)]
@@ -75,7 +76,7 @@ impl Binding {
             database: database.into(),
             root_id,
             database_id,
-            registration_id: None,
+            registration_generation: None,
         };
         let bytes = serde_json::to_vec(&binding).map_err(|_| WRITE_FAILED)?;
         if bytes.len() as u64 > MAX_BYTES {
@@ -94,7 +95,7 @@ impl Binding {
             .map_err(|_| WRITE_FAILED)?;
         drop(file);
         let stored = Self::read_record(&file_path, id)?;
-        binding.registration_id = stored.registration_id;
+        binding.registration_generation = stored.registration_generation;
         if stored != binding {
             return Err(CHANGED.into());
         }
@@ -133,7 +134,11 @@ impl Binding {
         {
             return Err(INVALID.into());
         }
-        binding.registration_id = Some(identity);
+        let written = file
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .map_err(|_| INVALID)?;
+        binding.registration_generation = Some((identity, written));
         Ok((binding, file))
     }
 
@@ -143,7 +148,7 @@ impl Binding {
     pub(crate) fn pin_current(&self, profile: &Path) -> Result<PinnedRegistration, String> {
         let directory = folder::FolderGuard::open(profile)?;
         let (current, file) = Self::open_record(&record(directory.path(), &self.id)?, &self.id)?;
-        if &current != self || self.registration_id.is_none() {
+        if &current != self || self.registration_generation.is_none() {
             return Err(CHANGED.into());
         }
         directory.verify()?;
@@ -346,7 +351,7 @@ mod tests {
         let enrollment = Binding::register(&profile, &root, &database, &id, "合成项目").unwrap();
         let path = record(&profile, &id).unwrap();
         let original = fs::read(&path).unwrap();
-        assert!(!String::from_utf8_lossy(&original).contains("registration_id"));
+        assert!(!String::from_utf8_lossy(&original).contains("registration_generation"));
         let pinned = enrollment.pin_current(&profile).unwrap();
         assert!(fs::write(&path, &original).is_err());
         let retired = profile.join("old-binding");

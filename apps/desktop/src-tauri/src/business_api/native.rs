@@ -122,7 +122,11 @@ fn permit_read(binding: &Binding, operation: &str, document: Option<&str>) -> Re
     }
 }
 
-fn run(call: Call, exercise: Option<&str>) -> Result<Value, String> {
+fn run(
+    call: Call,
+    exercise: Option<&str>,
+    failed_item: &mut Option<batch::FailedItem>,
+) -> Result<Value, String> {
     if matches!(call, Call::Status {}) {
         return Ok(
             json!({"environment":"development","schemaVersion":1,"authorization":"interactive-native-per-request"}),
@@ -247,10 +251,14 @@ fn run(call: Call, exercise: Option<&str>) -> Result<Value, String> {
         }
         Call::BatchPreview { draft } => {
             let (project, binding) = open(profile.path(), &draft.project_id)?;
-            permit_read(&binding, "生成章节批量替换预览，读取位置和校验指纹。", None)?;
+            permit_read(
+                &binding,
+                "生成章节批量替换预览，读取位置、校验指纹和命中处两侧各最多 24 个字符。",
+                None,
+            )?;
             let plan = project
                 .cli_batch_preview(profile.path(), draft)
-                .map_err(safe_error)?;
+                .map_err(|failure| batch_error(failure, failed_item))?;
             serde_json::to_value(plan).map_err(|_| "INTERNAL_ERROR".into())
         }
         Call::ListBatchChapters {
@@ -270,8 +278,12 @@ fn run(call: Call, exercise: Option<&str>) -> Result<Value, String> {
                 .cli_batch_chapters(profile.path(), &document_id)
                 .map_err(safe_error)
         }
-        Call::BatchApply { selection } => run_batch(&profile, Purpose::Execute, selection),
-        Call::BatchRecover { selection } => run_batch(&profile, Purpose::Recover, selection),
+        Call::BatchApply { selection } => {
+            run_batch(&profile, Purpose::Execute, selection, failed_item)
+        }
+        Call::BatchRecover { selection } => {
+            run_batch(&profile, Purpose::Recover, selection, failed_item)
+        }
         Call::PreviewChapterStructure { draft } => {
             let (project, binding) = open(profile.path(), &draft.project_id)?;
             let scope = format!(
@@ -341,33 +353,35 @@ fn run_batch(
     profile: &FolderGuard,
     purpose: Purpose,
     selection: batch::Selection,
+    failed_item: &mut Option<batch::FailedItem>,
 ) -> Result<Value, String> {
     let (mut project, binding) = open(profile.path(), &selection.plan.draft.project_id)?;
+    let intent = project
+        .cli_batch_intent(profile.path(), purpose, &selection)
+        .map_err(|failure| batch_error(failure, failed_item))?;
     let lease = ids::new_id().map_err(|_| DENIED)?;
     let plan_id = selection.plan.draft.batch_id.clone();
     let preview_fingerprint = selection.plan.fingerprint.clone();
     let approval = batch::approve(&lease, project.cli_actor(), purpose, selection, |items| {
-        match purpose {
-            Purpose::Recover => consent(&format!(
+        match &intent {
+            batch::Intent::Receipt => consent(&format!(
                 "允许读取这批已选章节改写的封存收据？\n{}\n批次：{}\n预览指纹：{}\n选中命令：{}\n\n这里只读取收据。",
                 label(&binding), plan_id, preview_fingerprint,
                 items.iter().map(|(edit, _)| edit.command_id.as_str()).collect::<Vec<_>>().join("\n")
             )),
-            Purpose::Execute => items.iter().enumerate().all(|(index, (edit, snapshot))| {
-                let Ok((document, chapter_title)) = project.cli_batch_target(
-                    profile.path(), &edit.document_id, &edit.chapter_id,
-                ) else {
-                    return false;
-                };
-                if document.work_id != snapshot.work_id {
+            batch::Intent::Change(details) => items.len() == details.len()
+                && items.iter().zip(details).enumerate().all(|(index, ((edit, snapshot), detail))| {
+                if project.cli_binding(profile.path()).is_err() {
                     return false;
                 }
+                let document = &detail.document;
                 consent(&format!(
-                    "确认批次中的第 {} / {} 项。取消任一项将取消本次全部提交。\n{}\n作品：{}\n作品 ID：{}\n文档：{}\n章节：{}\n文档 ID：{}\n章节 ID：{}\n基准修订：{}\n行号：{}（UTF-8 偏移 {}）\n\n原文片段：{:?}\n替换为：{:?}\n\n源正文 SHA-256：{}\n修改后正文 SHA-256：{}\n\n批次：{}\n命令：{}\n预览指纹：{}",
+                    "确认批次中的第 {} / {} 项。取消任一项将取消本次全部提交。\n{}\n作品：{}\n作品 ID：{}\n文档：{}\n章节：{}\n文档 ID：{}\n章节 ID：{}\n基准修订：{}\n行号：{}（UTF-8 偏移 {}）\n\n{}\n\n原文片段：{:?}\n替换为：{:?}\n\n源正文 SHA-256：{}\n修改后正文 SHA-256：{}\n\n批次：{}\n命令：{}\n预览指纹：{}",
                     index + 1, items.len(), label(&binding), safe_label(&document.work_title),
-                    document.work_id, safe_label(&document.title), safe_label(&chapter_title),
-                    document.id, edit.chapter_id, edit.expected_revision, snapshot.line,
-                    snapshot.offset_bytes, edit.find, edit.replace, snapshot.before_sha256,
+                    document.work_id, safe_label(&document.title), safe_label(&detail.chapter_title),
+                    document.id, edit.chapter_id, edit.expected_revision, detail.line,
+                    snapshot.offset_bytes, render_difference(&detail.difference),
+                    edit.find, edit.replace, snapshot.before_sha256,
                     snapshot.after_sha256, plan_id, edit.command_id, preview_fingerprint
                 ))
             }),
@@ -376,7 +390,42 @@ fn run_batch(
     profile.verify().map_err(|_| PROFILE)?;
     project
         .cli_batch_operate(profile.path(), &lease, purpose, approval)
-        .map_err(safe_error)
+        .map_err(|failure| batch_error(failure, failed_item))
+}
+
+fn render_difference(difference: &batch::LineDifference) -> String {
+    fn visible(text: &str) -> String {
+        let mut result = String::new();
+        for ch in text.chars() {
+            match ch {
+                ' ' => result.push('␠'),
+                '\t' => result.push('⇥'),
+                '\u{a0}' => result.push_str("\\u{a0}"),
+                '\u{3000}' => result.push_str("\\u{3000}"),
+                _ => result.extend(ch.escape_debug()),
+            }
+        }
+        result
+    }
+    let start = if difference.omitted_prefix { "…" } else { "" };
+    let end = if difference.omitted_suffix { "…" } else { "" };
+    format!(
+        "变更行预览（␠ 表示空格，⇥ 表示制表符，… 表示省略的上下文）\n− {start}{}{end}\n+ {start}{}{end}\n原行尾：{}",
+        visible(&difference.before),
+        visible(&difference.after),
+        difference.original_line_ending.label(),
+    )
+}
+
+fn batch_error(failure: batch::Failure, failed_item: &mut Option<batch::FailedItem>) -> String {
+    let code = safe_error(failure.code);
+    if matches!(
+        code.as_str(),
+        CONFLICT | MISSING | "BATCH_EXACT_MATCH_REQUIRED" | "BATCH_DRAFT_PENDING"
+    ) {
+        *failed_item = failure.item;
+    }
+    code
 }
 
 fn rename(profile: &FolderGuard, purpose: Purpose, request: &Rename) -> Result<Value, String> {
@@ -438,7 +487,10 @@ fn safe_error(error: String) -> String {
     }
 }
 
-fn execute(args: &mut impl Iterator<Item = OsString>) -> Result<Value, String> {
+fn execute(
+    args: &mut impl Iterator<Item = OsString>,
+    failed_item: &mut Option<batch::FailedItem>,
+) -> Result<Value, String> {
     let exercise = args.next();
     let exercise = match exercise.as_ref() {
         None => None,
@@ -459,7 +511,7 @@ fn execute(args: &mut impl Iterator<Item = OsString>) -> Result<Value, String> {
         .take((MAX_REQUEST + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|_| INVALID)?;
-    run(parse(&bytes)?, exercise)
+    run(parse(&bytes)?, exercise, failed_item)
 }
 
 pub(crate) fn dispatch() -> Option<i32> {
@@ -474,7 +526,8 @@ pub(crate) fn dispatch() -> Option<i32> {
             AttachConsole(u32::MAX);
         }
     }
-    let (code, body) = match execute(&mut args) {
+    let mut failed_item = None;
+    let (code, body) = match execute(&mut args, &mut failed_item) {
         Ok(result) => (0, json!({"ok":true,"result":result})),
         Err(error) => {
             let code = match error.as_str() {
@@ -489,7 +542,11 @@ pub(crate) fn dispatch() -> Option<i32> {
                 | "CHAPTER_PREVIEW_MISMATCH" => 5,
                 _ => 4,
             };
-            (code, json!({"ok":false,"code":error}))
+            let mut body = json!({"ok":false,"code":error});
+            if let Some(item) = failed_item {
+                body["failedItem"] = json!(item);
+            }
+            (code, body)
         }
     };
     let mut out = io::stdout().lock();
@@ -563,10 +620,25 @@ mod tests {
                 .is_err()
         );
         fs::write(&registration, original).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&registration)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(2))
+            .unwrap();
         assert_eq!(
             project.current_work(&work.document_id).unwrap().chapters[0].text,
             "旧风景。"
         );
+        assert!(project.cli_document(&profile, &work.document_id).is_err());
+        let project_id = project.id().to_owned();
+        drop(project);
+        let mut project = Project::open(
+            &profile,
+            FolderGuard::open(&root).unwrap(),
+            Some(&project_id),
+        )
+        .unwrap();
         let recover = batch::approve(
             &lease,
             project.cli_actor(),
@@ -625,6 +697,21 @@ mod tests {
                 .is_err()
         );
         fs::write(&registration, old_bytes).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&registration)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(2))
+            .unwrap();
+        assert!(project.cli_document(&profile, &work.document_id).is_err());
+        let project_id = project.id().to_owned();
+        drop(project);
+        let mut project = Project::open(
+            &profile,
+            FolderGuard::open(&root).unwrap(),
+            Some(&project_id),
+        )
+        .unwrap();
         assert_eq!(
             project.cli_document(&profile, &work.document_id).unwrap(),
             prior

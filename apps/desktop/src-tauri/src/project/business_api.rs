@@ -147,9 +147,9 @@ impl Project {
         &self,
         profile: &Path,
         draft: batch::Draft,
-    ) -> Result<batch::Plan, String> {
+    ) -> Result<batch::Plan, batch::Failure> {
         let _registration = self.pin_cli_registration(profile)?;
-        let result = batch::preview(&self.db, self.id(), draft)?;
+        let result = batch::preview_diagnostic(&self.db, self.id(), draft)?;
         self.verify()?;
         Ok(result)
     }
@@ -165,17 +165,16 @@ impl Project {
         Ok(result)
     }
 
-    #[cfg(windows)]
-    pub(crate) fn cli_batch_target(
+    pub(crate) fn cli_batch_intent(
         &self,
         profile: &Path,
-        document: &str,
-        chapter: &str,
-    ) -> Result<(Document, String), String> {
+        purpose: Purpose,
+        selection: &batch::Selection,
+    ) -> Result<batch::Intent, batch::Failure> {
         let _registration = self.pin_cli_registration(profile)?;
-        let target = batch::consent_target(&self.db, self.id(), document, chapter)?;
+        let intent = batch::intent(&self.db, self.id(), &self.binding.actor, purpose, selection)?;
         self.verify()?;
-        Ok(target)
+        Ok(intent)
     }
 
     pub(crate) fn cli_batch_operate(
@@ -184,9 +183,9 @@ impl Project {
         lease: &str,
         purpose: Purpose,
         approval: batch::Approval,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, batch::Failure> {
         let _registration = self.pin_cli_registration(profile)?;
-        let result = batch::operate(
+        let result = batch::operate_diagnostic(
             &mut self.db,
             &self.binding.id,
             lease,
