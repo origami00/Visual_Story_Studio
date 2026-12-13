@@ -12,6 +12,9 @@ export function orderedCurveParents(nodes:readonly CurveNode[]) {
   return result
 }
 
+export function sampleX(index:number,count:number) {
+  return count<2 ? 350 : 55+index*590/(count-1)
+}
 export function curveGeometry(analysis:CurveAnalysis,min:number,max:number) {
   if (!Number.isFinite(min)||!Number.isFinite(max)||min>=max) throw new Error('曲线尺度无效。')
   const points=analysis.samples.map((sample,index)=>{
@@ -20,7 +23,7 @@ export function curveGeometry(analysis:CurveAnalysis,min:number,max:number) {
     if (!Number.isFinite(value)||value<min||value>max) throw new Error('评分超出曲线尺度。')
     const span=max-min
     const ratio=Number.isFinite(span)?(value-min)/span:(value/2-min/2)/(max/2-min/2)
-    return {id:sample.nodeId,x:analysis.samples.length<2?350:55+index*590/(analysis.samples.length-1),y:235-ratio*205,
+    return {id:sample.nodeId,x:sampleX(index,analysis.samples.length),y:235-ratio*205,
       value,label:sample.title,locked:sample.point.locked,turning:sample.point.isTurningPoint}
   })
   const segments:NonNullable<typeof points[number]>[][]=[]

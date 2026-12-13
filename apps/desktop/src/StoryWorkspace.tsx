@@ -1,6 +1,7 @@
 import { Component, lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Project, Work } from './native'
 import type { StoryInitialLocation,StoryNavigationConfirm } from './storyLocation'
+import type { CurveOrigin } from './curves/CurveEvidence'
 import type { DiagnosticLocation } from './narrativeDiagnostics/types'
 import type { UsageTarget } from './worldbook/types'
 import { Icon } from './Icons'
@@ -62,11 +63,12 @@ export function StoryWorkspace({tool:initial, project, work:activeWork, onClose,
   const missingWork=documentHint?!hinted:!!initialWorkId&&!project.works.some(w=>w.id===initialWorkId)
   const [{tool,id,cardId,traceEventId,location},setPage] = useState<StoryPage>({tool:initial,id:initialLocation?.id,location:initialLocation})
   const locationKind=location?.kind
-  const seedData=tool===initial&&id===initialLocation?.id?initialData:undefined
+  const seedData=location===initialLocation&&tool===initial&&id===initialLocation?.id?initialData:undefined
   const ref = useRef<HTMLDialogElement>(null)
   const [opened,setOpened]=useState(false)
   const dirty = useRef(false)
   const composing = useRef(false)
+  const [curveOrigin,setCurveOrigin]=useState<CurveOrigin>()
   const [warning, warn] = useState('')
   useLayoutEffect(() => {
     const dialog = ref.current!
@@ -94,6 +96,7 @@ export function StoryWorkspace({tool:initial, project, work:activeWork, onClose,
       return
     }
     warn('')
+    setCurveOrigin(undefined)
     setPage(next)
   }
   function navigate(tool:StoryTool,id?:string,cardId?:string) {
@@ -145,6 +148,11 @@ export function StoryWorkspace({tool:initial, project, work:activeWork, onClose,
       event.preventDefault()
       requestClose()
     }}>
+    {curveOrigin && (tool==='arcs'||tool==='events') && <header className="story-panel-bar"><button type="button" onClick={()=>{
+      if(dirty.current||composing.current){warn('请先保存修改或取消本次编辑。');return}
+      warn('')
+      setPage({tool:'curves',location:{kind:curveOrigin.pointId?'curvePoint':'curveSeries',id:curveOrigin.pointId??curveOrigin.seriesId,seriesId:curveOrigin.seriesId,nodeId:curveOrigin.nodeId}})
+    }}>返回曲线采样</button></header>}
     {(tool==='cast'||tool==='lore') && <header className="story-panel-bar">
       <button onClick={()=>navigate('cast')} aria-pressed={tool==='cast'}><Icon name="people"/>人物</button>
       <button onClick={()=>navigate('lore')} aria-pressed={tool==='lore'}><Icon name="world"/>世界观</button>
@@ -170,7 +178,8 @@ export function StoryWorkspace({tool:initial, project, work:activeWork, onClose,
         {tool==='atlas' && <Atlas {...shared} workId={work.id}/>}
         {tool==='maps' && <Maps {...shared} workId={work.id}/>}
         {tool==='arcs' && <Arcs key={JSON.stringify(location)} {...shared} workId={work.id} workTitle={work.title} initialCharacterId={location?.characterId??(location?undefined:id)} initialStateId={cardId} initialArcId={location?.kind==='characterArc'?location.id:undefined} initialChangeId={location?.kind==='stateChange'?location.id:undefined}/>}
-        {tool==='curves' && <Curves key={JSON.stringify(location)} {...shared} workId={work.id} initialSeriesId={location?.seriesId??(location?.kind==='curveSeries'?location.id:undefined)} initialPointId={location?.kind==='curvePoint'?location.id:undefined} initialNodeId={location?.nodeId}
+        {tool==='curves' && <Curves key={JSON.stringify(location)} {...shared} evidenceOrigin={curveOrigin} onEvidence={(target,confirm,origin)=>
+          locateDiagnostic(target,async()=>{const fresh=await confirm();if(fresh)setCurveOrigin(origin);return fresh})} workId={work.id} initialSeriesId={location?.seriesId??(location?.kind==='curveSeries'?location.id:undefined)} initialPointId={location?.kind==='curvePoint'?location.id:undefined} initialNodeId={location?.nodeId}
           onOpenNode={node=>{if(!dirty.current && !composing.current) onNavigate(work,node)}}/>}
         {tool==='timelines' && <Timelines {...shared} initialTimelineId={id} initialData={seedData?.timelines} onOpenEvent={id=>navigate('events',id)}
           onOpenNode={(workId,id)=>jump({projectId:project.id,type:'storyNode',id,workId,worldId:null,name:''})}/>}

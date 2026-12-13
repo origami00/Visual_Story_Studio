@@ -1,7 +1,7 @@
 import { useEffect,useId,useLayoutEffect,useMemo,useRef,useState } from 'react'
 import { applyEditorChange,editorText } from '../lineEndings'
 import { curveApi,curveError,type CurveAction,type CurveSample,type CurveView,type SampleInput } from './curveApi'
-import { CurveChart } from './CurveChart'
+import { CurveEvidence, type OpenCurveEvidence, type CurveOrigin } from './CurveEvidence'
 import { DefinitionForm,SeriesForm } from './CurveForms'
 import { curveNumber,orderedCurveParents } from './geometry'
 import { CurveHistory } from './CurveHistory'
@@ -10,6 +10,8 @@ import './curves.css'
 
 export interface CurveWorkspaceProps {
   projectId:string;documentId:string;workId:string;onClose:()=>void;onDirtyChange:(dirty:boolean)=>void
+  evidenceOrigin?:CurveOrigin
+  onEvidence?:OpenCurveEvidence
   onOpenNode?:(nodeId:string)=>void
   initialSeriesId?:string;initialNodeId?:string;initialPointId?:string
 }
@@ -19,7 +21,7 @@ function draftFor(sample:CurveSample):Draft {const p=sample.point;return {value:
 export function CurveWorkspace(props:CurveWorkspaceProps) {
   return <Workspace key={JSON.stringify([props.projectId,props.documentId,props.workId])} {...props}/>
 }
-function Workspace({projectId,documentId,workId,onClose,onDirtyChange,onOpenNode,initialSeriesId,initialNodeId,initialPointId}:CurveWorkspaceProps) {
+function Workspace({projectId,documentId,workId,onClose,onDirtyChange,onOpenNode,onEvidence,evidenceOrigin,initialSeriesId,initialNodeId,initialPointId}:CurveWorkspaceProps) {
   const dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null),inFlight=useRef(false),composing=useRef(false),alive=useRef(false)
   const retry=useRef<{signature:string;key:string}|undefined>(undefined),title=useId()
   const [view,setView]=useState<CurveView>(),[load,reload]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState('')
@@ -151,7 +153,7 @@ function Workspace({projectId,documentId,workId,onClose,onDirtyChange,onOpenNode
             <option value="">不对比</option>{series.filter(s=>s.id!==selected.id).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
           </select></label>}</div>
           {selected&&analysis?<>
-            <CurveChart definition={definition} series={selected} analysis={analysis} compare={compare} comparison={comparison}/>
+            <CurveEvidence key={selected.id} view={view} onReload={()=>reload(n=>n+1)} origin={evidenceOrigin?.seriesId===selected.id?evidenceOrigin:undefined} onOpen={onEvidence} locked={protectedInput} initialNodeId={initialNodeId} definition={definition} series={selected} analysis={analysis} compare={compare} comparison={comparison}/>
             <dl className="curve-stats"><div><dt>可信采样</dt><dd>{analysis.scored} / {analysis.total}</dd></div><div><dt>未评分</dt><dd>{analysis.missing}</dd></div>
               <div><dt>过期派生</dt><dd>{analysis.stale}</dd></div><div><dt>算术均值</dt><dd>{curveNumber(analysis.mean)}</dd></div><div><dt>范围</dt><dd>{curveNumber(analysis.minimum)}—{curveNumber(analysis.maximum)}</dd></div>
               <div><dt>首末可信变化</dt><dd>{curveNumber(analysis.delta)}</dd></div></dl>
