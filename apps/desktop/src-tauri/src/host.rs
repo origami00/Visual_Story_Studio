@@ -1,5 +1,6 @@
 pub(crate) mod asset_library;
 pub(crate) mod backup;
+pub(crate) mod boards;
 pub(crate) mod character_arcs;
 pub(crate) mod characters;
 pub(crate) mod curves;
@@ -9,6 +10,7 @@ pub(crate) mod export;
 pub(crate) mod history;
 pub(crate) mod management;
 pub(crate) mod maps;
+pub(crate) mod presentations;
 pub(crate) mod structure;
 pub(crate) mod timelines;
 pub(crate) mod worldbook;

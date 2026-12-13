@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../Icons'
 import { explain } from '../native'
 import { indexScenes } from './catalog'
@@ -21,6 +21,7 @@ export interface SceneBoardProps {
   onProtectedChange?: (value: boolean) => void
   onJump?: SceneJump
   onChapter?: (link: ChapterLink) => void
+  renderAssociations?: (nodeId:string,disabled:boolean) => ReactNode
 }
 
 type Draft = { base: SceneBoardData, nodeId: string } &
@@ -60,7 +61,7 @@ const views = [
   ['cards', '看板', 'grid'], ['list', '列表', 'menu'], ['clues', '线索', 'graph'],
 ] as const
 
-export function SceneBoard({ data, onCommit, onProtectedChange, onJump, onChapter }: SceneBoardProps) {
+export function SceneBoard({ data, onCommit, onProtectedChange, onJump, onChapter, renderAssociations }: SceneBoardProps) {
   const [view, setView] = useState<SceneView>('cards')
   const [selected, select] = useState('')
   const [query, setQuery] = useState('')
@@ -234,6 +235,7 @@ export function SceneBoard({ data, onCommit, onProtectedChange, onJump, onChapte
           onSave={() => {
             if (draft?.kind === 'fields') void submit(() => editScene(board, node.id, draft.fields))
           }}/>}
+        {renderAssociations?.(node.id,guarded||denied)}
         {(links.length > 0 || board.structureOnly) && <div className="sc-chapters">
           <strong>关联章节</strong>
           {links.length === 0 && <small>尚未关联正文</small>}

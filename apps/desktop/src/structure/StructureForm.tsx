@@ -7,10 +7,11 @@ interface Props {
   onDismiss: () => void
   children: ReactNode
   protect?: boolean
+  forceProtect?: boolean
   danger?: boolean
 }
 
-export function StructureForm({ title, submit, onSubmit, onDismiss, children, protect = true, danger = false }: Props) {
+export function StructureForm({ title, submit, onSubmit, onDismiss, children, protect = true, forceProtect = false, danger = false }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const submitting = useRef(false)
@@ -31,7 +32,7 @@ export function StructureForm({ title, submit, onSubmit, onDismiss, children, pr
 
   function dismiss() {
     if (submitting.current || composing.current) return
-    if (dirty && protect) setDiscard(true)
+    if ((dirty || forceProtect) && protect) setDiscard(true)
     else onDismiss()
   }
   return <dialog ref={dialog} className="structure-form" aria-labelledby={titleId}

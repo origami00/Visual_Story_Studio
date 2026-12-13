@@ -6,6 +6,15 @@ const SCHEMA: &str = "vss.scene.v1";
 const RELATION_SCHEMA: &str = "vss.scene_relation.v1";
 const RELATION: &str = "foreshadows";
 
+fn view_project(db: &Connection, work: &Work) -> Result<String, String> {
+    db.query_row(
+        "SELECT project_id FROM works WHERE id=?1",
+        [&work.id],
+        |r| r.get(0),
+    )
+    .map_err(sql)
+}
+
 pub(super) fn draft_status() -> String {
     "draft".into()
 }
@@ -355,8 +364,22 @@ pub(super) fn apply(
             ] {
                 text(value)?
             }
-            if !fields.character_ids.is_empty() || !fields.event_ids.is_empty() {
-                return Err("人物和事件须先通过本作品的原生目录校验。".into());
+            let (characters, events) = crate::presentations::node_reference_ids(
+                tx,
+                &view_project(tx, work)?,
+                &work.document_id,
+                &work.id,
+                id,
+            )?;
+            let same = |ids: &[String], actual: &HashSet<String>| {
+                ids.len() == actual.len()
+                    && ids.iter().collect::<HashSet<_>>().len() == ids.len()
+                    && ids.iter().all(|id| actual.contains(id))
+            };
+            if !same(&fields.character_ids, &characters) || !same(&fields.event_ids, &events) {
+                return Err(
+                    "人物或事件呈现已变化，请重新读取。新增、终止关联须使用正式关联面板。".into(),
+                );
             }
             let documents: HashSet<_> = view
                 .links

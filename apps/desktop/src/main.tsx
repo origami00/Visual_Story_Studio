@@ -303,6 +303,7 @@ function Studio() {
   ]
   const visual:Action[]=[
     {label:storyTools.assets,icon:'image',execute:()=>void writer.enterStory('assets')},
+    {label:storyTools.boards,icon:'grid',execute:()=>void writer.enterStory('boards')},
     {label:storyTools.maps,icon:'map',execute:()=>void writer.enterStory('maps')},
   ]
   const view:Action[]=[

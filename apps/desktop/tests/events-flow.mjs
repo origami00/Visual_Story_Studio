@@ -11,6 +11,7 @@ let readFailure = false
 let unknownId
 let unknownRetried = false
 function invoke(command, payload) {
+  if(command==='read_story_usage')return {available:false,projectId:'project-fixture',snapshot:'',revision:0,works:[],nodes:[],characters:[],events:[],eventWorkLinks:[],characterWorkLinks:[],presentations:[],sceneCharacters:[],incidentProfiles:[]}
   if (command === 'read_event_graph') {
     assert.deepEqual(payload, {projectId: 'project-fixture'})
     if (readFailure) throw new Error('READ_FAILED')

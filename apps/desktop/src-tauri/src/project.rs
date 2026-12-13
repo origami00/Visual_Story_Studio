@@ -5,6 +5,7 @@ mod annotations;
 mod asset_library;
 #[cfg(windows)]
 pub(crate) mod backup;
+mod boards;
 mod character_arcs;
 mod characters;
 mod curves;
@@ -13,6 +14,7 @@ mod export;
 mod history;
 #[cfg(windows)]
 mod maps;
+mod presentations;
 pub(crate) mod replace;
 pub(crate) mod structure;
 mod timelines;

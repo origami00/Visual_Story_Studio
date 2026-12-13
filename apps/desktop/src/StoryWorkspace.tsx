@@ -4,6 +4,7 @@ import type { UsageTarget } from './worldbook/types'
 import { Icon } from './Icons'
 import './storyWorkspace.css'
 
+const Boards = lazy(() => import('./boards/BoardWorkspace').then(m=>({default:m.BoardWorkspace})))
 const Assets = lazy(() => import('./assets/AssetWorkspace').then(m => ({default:m.AssetWorkspace})))
 const Maps = lazy(() => import('./maps/MapWorkspace').then(m => ({default:m.MapWorkspace})))
 const Arcs = lazy(() => import('./arcs/ArcWorkspace').then(m => ({default:m.ArcWorkspace})))
@@ -13,7 +14,7 @@ const Events = lazy(() => import('./events/EventWorkspace').then(m => ({default:
 const Cast = lazy(() => import('./characters/CharacterPanel').then(m => ({default: m.CharacterPanel})))
 const Lore = lazy(() => import('./worldbook/WorldbookPanel').then(m => ({default: m.WorldbookPanel})))
 export const storyTools = {
-  assets: '视觉资产', maps: '图片地图',
+  assets: '视觉资产', maps: '图片地图', boards:'故事板',
   arcs: '人物状态与弧光', curves: '故事曲线与分析',
   cast: '人物档案与关系', lore: '世界观与设定集', events: '故事事件与因果网络', timelines: '多世界与时间线',
 }
@@ -115,6 +116,7 @@ export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate
           initialCharacterId={id} onProtectedChange={changed} onInspectLore={key=>navigate('lore',key)}/>}
         {tool==='lore' && <Lore key={id} projectId={project.id} documentId={work.documentId}
           initialEntityId={id} onProtectedChange={changed} canJump={canJump} onJump={jump}/>}
+        {tool==='boards' && <Boards {...shared} workId={work.id}/>}
         {tool==='assets' && <Assets {...shared} workId={work.id}/>}
         {tool==='maps' && <Maps {...shared} workId={work.id}/>}
         {tool==='arcs' && <Arcs {...shared} workId={work.id} workTitle={work.title}/>}

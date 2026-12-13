@@ -11,6 +11,7 @@ compile_error!(
 mod annotations;
 mod asset_library;
 mod binding;
+mod boards;
 mod bootstrap;
 mod chapter_cut;
 mod chapter_store;
@@ -35,6 +36,7 @@ mod manuscripts;
 mod maps;
 #[cfg(windows)]
 mod picker;
+mod presentations;
 mod project;
 #[cfg(test)]
 mod project_tests;
@@ -98,6 +100,8 @@ fn run() -> tauri::Result<()> {
         .manage(host::export::Jobs::default())
         .on_window_event(exit_guard::on_window_event)
         .invoke_handler(tauri::generate_handler![
+            host::boards::read_visual_boards,
+            host::boards::save_visual_board,
             host::asset_library::read_asset_library,
             host::asset_library::list_asset_recovery_candidates,
             host::asset_library::select_asset_recovery_candidate,
@@ -171,6 +175,8 @@ fn run() -> tauri::Result<()> {
             host::maps::image_map_directory,
             host::maps::image_map_preview,
             host::maps::image_map_commit,
+            host::presentations::read_story_usage,
+            host::presentations::mutate_story_usage,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,
