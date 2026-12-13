@@ -93,3 +93,104 @@ pub(super) fn verify_operations(
         _ => Err(INVALID_HISTORY.into()),
     }
 }
+
+/// Proof used when reading a historical batch without retaining its original
+/// selection. Derive the pre-batch document head from the one transaction.
+/// Its rows can be interleaved with visits to other documents.
+pub(crate) struct AppliedBatch<'a> {
+    pub project: &'a str,
+    pub transaction: &'a str,
+    pub digest: &'a str,
+    pub sealed: &'a Value,
+    pub after: &'a str,
+    pub delta: (usize, &'a str, &'a str),
+}
+
+impl EditSpan {
+    pub(crate) fn verify(&self, db: &Connection, applied: AppliedBatch<'_>) -> Result<(), String> {
+        let AppliedBatch {
+            project,
+            transaction,
+            digest,
+            sealed,
+            after,
+            delta: (position, removed, inserted),
+        } = applied;
+        let trace = &sealed["batch"];
+        let actor = trace["actor_id"].as_str().ok_or(INVALID_HISTORY)?;
+        let document = sealed["document_id"].as_str().ok_or(INVALID_HISTORY)?;
+        let command = sealed["command_id"].as_str().ok_or(INVALID_HISTORY)?;
+        let chapter = sealed["chapter_id"].as_str().ok_or(INVALID_HISTORY)?;
+        let revision = sealed["revision"].as_i64().ok_or(INVALID_HISTORY)?;
+        let expected: i64 = db
+            .query_row(
+                "SELECT MIN(json_extract(r.result_json,'$.revision'))-1
+             FROM edit_operations o JOIN command_receipts r ON r.operation_id=o.id
+                AND r.project_id=o.project_id AND r.environment_id=o.environment_id
+                AND r.transaction_id=o.transaction_id AND r.command_id=o.command_id
+             WHERE o.project_id=?1 AND o.transaction_id=?2 AND o.environment_id='development'
+                AND o.source='system' AND o.sequence_no=1 AND o.operation_type='chapter.save'
+                AND o.target_type='document' AND o.target_id=?3",
+                rusqlite::params![project, transaction, document],
+                |row| row.get(0),
+            )
+            .map_err(|_| INVALID_HISTORY)?;
+        let stop = position
+            .checked_add(inserted.len())
+            .ok_or(INVALID_HISTORY)?;
+        if expected < 1
+            || expected >= revision
+            || revision - expected > MAX_ITEMS as i64
+            || after.get(position..stop) != Some(inserted)
+        {
+            return Err(INVALID_HISTORY.into());
+        }
+        let mut before = after.to_owned();
+        before.replace_range(position..stop, removed);
+        let offset = self.offset_bytes;
+        let old_end = offset
+            .checked_add(self.delete_bytes)
+            .ok_or(INVALID_HISTORY)?;
+        let new_end = offset
+            .checked_add(self.insert_bytes)
+            .ok_or(INVALID_HISTORY)?;
+        let original = before.get(offset..old_end).ok_or(INVALID_HISTORY)?;
+        let updated = after.get(offset..new_end).ok_or(INVALID_HISTORY)?;
+        if before[..offset] != after[..offset]
+            || before[old_end..] != after[new_end..]
+            || hash_bytes(original.as_bytes()) != self.removed_sha256
+            || hash_bytes(updated.as_bytes()) != self.inserted_sha256
+            || hash_bytes(before.as_bytes()) != sealed["before_sha256"]
+            || hash_bytes(after.as_bytes()) != sealed["after_sha256"]
+        {
+            return Err(INVALID_HISTORY.into());
+        }
+        let edit = Edit {
+            command_id: command.into(),
+            document_id: document.into(),
+            chapter_id: chapter.into(),
+            expected_revision: expected,
+            find: original.into(),
+            replace: updated.into(),
+        };
+        let payload = json!({"batch":trace,"edit":edit,"result_revision":revision});
+        if Command::request_digest(
+            project,
+            actor,
+            command,
+            "chapter.save",
+            &payload,
+            "desktop_cli",
+        )? != digest
+        {
+            return Err(INVALID_HISTORY.into());
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn present_span<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<EditSpan>, D::Error> {
+    EditSpan::deserialize(d).map(Some)
+}
