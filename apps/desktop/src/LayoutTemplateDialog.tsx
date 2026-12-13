@@ -7,7 +7,7 @@ import {
   type ApplyLayout, type Layouts, type TaskWindows, type Template,
 } from './layoutTemplates'
 import './layoutTemplates.css'
-const Exchange=deferredDialog('布局安全交换',()=>import('./layoutExchange/LayoutExchangeDialog').then(m=>({default:m.LayoutExchangeDialog})))
+const Exchange=deferredDialog('布局安全交换',()=>import('./layoutExchange/LayoutExchangeDialog').then(m=>m.LayoutExchangeDialog))
 
 export type LayoutDialogProps = {
   layouts: Layouts
