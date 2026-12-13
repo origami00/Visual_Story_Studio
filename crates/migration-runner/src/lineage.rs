@@ -223,6 +223,15 @@ pub(crate) const STORY_MIGRATIONS: &[Migration] = &[
         post_checks: COMMON_CHECKS,
         sql: include_str!("../database/migrations/018_visual_boards.sql"),
     },
+    Migration {
+        version: 19,
+        name: "event_presentations",
+        sha256: "39109f0cf09f79fe966cbc5b85116ed02786ab853cb192469d9ac61afb19ffcc",
+        depends_on: Some(18),
+        script_resource: "database/migrations/019_event_presentations.sql",
+        post_checks: COMMON_CHECKS,
+        sql: include_str!("../database/migrations/019_event_presentations.sql"),
+    },
 ];
 
 pub(crate) fn sha256(bytes: &[u8]) -> String {

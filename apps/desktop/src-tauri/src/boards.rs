@@ -192,7 +192,9 @@ pub(crate) fn save(
     if !context || r.board.work_id.as_ref().is_some_and(|w| w != &r.work_id) {
         return Err(SCOPE.into());
     }
-    if let Some(receipt) = command.replay_scoped(&tx,&r.document_id,"visual_board",Some(&r.board.id))? {
+    if let Some(receipt) =
+        command.replay_scoped(&tx, &r.document_id, "visual_board", Some(&r.board.id))?
+    {
         if receipt != json!({"revision":r.expected_revision+1})
             || graph.revision <= r.expected_revision
         {
@@ -213,16 +215,15 @@ pub(crate) fn save(
         }) {
             return Err(SCOPE.into());
         }
-        if let (Some(a), Some(v)) = (&card.asset_id, &card.version_id) {
-            if !graph
+        if let (Some(a), Some(v)) = (&card.asset_id, &card.version_id)
+            && !graph
                 .assets
                 .iter()
                 .any(|i| &i.asset_id == a && &i.version_id == v && i.availability == "available")
-                && previous
-                    .is_none_or(|c| c.asset_id != card.asset_id || c.version_id != card.version_id)
-            {
-                return Err(SCOPE.into());
-            }
+            && previous
+                .is_none_or(|c| c.asset_id != card.asset_id || c.version_id != card.version_id)
+        {
+            return Err(SCOPE.into());
         }
     }
     let now = ids::now_ms();

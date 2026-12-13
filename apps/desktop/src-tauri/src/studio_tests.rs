@@ -84,6 +84,7 @@ fn invoke(
         | "stage_checkpoint"
         | "save_document"
         | "save_visual_board"
+        | "mutate_story_usage"
         | "mutate_character_arcs"
         | "mutate_curves"
         | "mutate_timeline_graph"
@@ -267,7 +268,7 @@ fn invoke(
         }
         "read_character_arcs" => Ok(json!(crate::character_arcs::read(db, project, work_id)?)),
         "read_visual_boards" => Ok(json!(crate::boards::read(db, project, work_id)?)),
-        "save_visual_board" => Ok(json!(crate::boards::save(db, project, actor,decode!())?)),
+        "save_visual_board" => Ok(json!(crate::boards::save(db, project, actor, decode!())?)),
         "mutate_character_arcs" => Ok(json!(crate::character_arcs::mutate(db, actor, decode!())?)),
         "read_curves" => Ok(json!(crate::curves::read(db, project, document, work_id)?)),
         "mutate_curves" => Ok(json!(crate::curves::mutate(
@@ -288,6 +289,21 @@ fn invoke(
         "mutate_timeline_graph" => {
             let change = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
             Ok(json!(crate::timelines::mutate(db, actor, &change)?))
+        }
+        "read_story_usage" => Ok(json!(crate::presentations::load(
+            db,
+            project,
+            args["documentId"].as_str().ok_or("COMMAND_INVALID")?
+        )?)),
+        "mutate_story_usage" => {
+            let change = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
+            Ok(json!(crate::presentations::mutate(
+                db,
+                project,
+                actor,
+                &change,
+                || Ok(())
+            )?))
         }
         "read_event_graph" => Ok(json!(events::read(db, project)?)),
         "mutate_event_graph" => {

@@ -36,6 +36,7 @@ mod manuscripts;
 mod maps;
 #[cfg(windows)]
 mod picker;
+mod presentations;
 mod project;
 #[cfg(test)]
 mod project_tests;
@@ -174,6 +175,8 @@ fn run() -> tauri::Result<()> {
             host::maps::image_map_directory,
             host::maps::image_map_preview,
             host::maps::image_map_commit,
+            host::presentations::read_story_usage,
+            host::presentations::mutate_story_usage,
             host::history::history_list,
             host::history::history_preview,
             host::history::name_version,
