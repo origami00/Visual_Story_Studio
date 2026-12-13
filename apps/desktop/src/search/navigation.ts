@@ -1,9 +1,10 @@
 /** Stable identities and freshly verified evidence; titles and offsets are never identities. */
+export type SearchMode = 'literal'|'semantic'
 export type SearchKind = 'work'|'document'|'text'|'chapter'|'storyNode'|'storyEvent'|'character'|'loreEntity'|'world'|'timeline'|'settingRule'|'contentVariant'|'comment'
 export interface NavigationContext {
   workId?:string|null; documentId?:string|null; chapterId?:string|null; nodeId?:string|null
   variantId?:string|null; blockId?:string|null; worldId?:string|null
-  documentRevision?:number|null; blockRevision?:number|null
+  documentRevision?:number|null; blockRevision?:number|null;usageId?:string|null;usageRevision?:number|null
 }
 export interface SearchNavigationTarget {
   projectId:string; kind:SearchKind; id:string; occurrence:string|null; context:NavigationContext
@@ -16,6 +17,8 @@ export interface SearchReference {id:string;relation:string;title:string;context
  * and expected revision before showing it. UTF-16 spans refer to the LF view of
  * selection.field, never to a concatenation of a work or an arbitrary DOM node.
  * `text` targets name a DocumentItem; variants also carry their occurrence ID.
+ * A Character occurrence names its CharacterWorkLink and carries usageId /
+ * usageRevision plus workId; a null occurrence names the shared character.
  * `sha256` hashes the native search projection (fields + context + evidence),
  * not just a body string. Call resolve/follow immediately before navigation;
  * do not compare this digest with the editor's manuscript hash.

@@ -42,6 +42,7 @@ fn wrap(kind: Kind, mut select: String, payload: Payload) -> Spec {
         "n.description",
         "v.description",
         "r.resolution_note",
+        "u.display_name",
     ] {
         let expression = format!("coalesce({column},'')");
         let guarded = format!(
@@ -74,6 +75,8 @@ fn wrap(kind: Kind, mut select: String, payload: Payload) -> Spec {
         "v.name",
         "v.description",
         "c.body",
+        "u.display_name",
+        "u.role_description",
     ] {
         let guarded =
             format!("CASE WHEN octet_length({column})<=8388608 THEN {column} ELSE NULL END");
@@ -89,6 +92,7 @@ fn wrap(kind: Kind, mut select: String, payload: Payload) -> Spec {
         "r.conditions_json",
         "r.consequences_json",
         "a.anchor_data_json",
+        "u.local_profile_override_json",
     ] {
         // This also protects json(...) values, before JSON parsing in SQLite.
         let guarded = format!(
@@ -104,6 +108,9 @@ fn wrap(kind: Kind, mut select: String, payload: Payload) -> Spec {
 }
 pub(super) fn specs(comments: bool) -> Vec<Spec> {
     let mut result=vec![
+      wrap(Kind::Character,format!("SELECT json_object('id',c.id,'occurrence',u.id,'title',c.name,'revision',c.revision,'context',json_object('workId',w.id,'usageId',u.id,'usageRevision',u.revision),'fields',json_object('workDisplayName',coalesce(u.display_name,''),'workRole',u.role_description),'evidence',json_object('usageId',u.id,'usageRevision',u.revision,'usageRole',u.usage_role)),json_object('profile',json(u.local_profile_override_json))
+        FROM characters c JOIN character_work_links u ON u.character_id=c.id AND u.project_id=c.project_id JOIN works w ON w.id=u.work_id AND w.project_id=u.project_id WHERE c.project_id=?1 AND c.deleted_at IS NULL AND c.status<>'archived' AND u.status='active' AND w.deleted_at IS NULL AND w.archived_at IS NULL
+          AND (?2 IS NULL OR w.id=?2) AND (?3 IS NULL OR {}) AND (?4 IS NULL OR c.id=?4) AND (?5 IS NULL OR u.id=?5) ORDER BY c.id,u.id",project_world_work("w.id")),Payload::Character),
       wrap(Kind::ContentVariant,format!("SELECT json_object('id',v.id,'title',v.name,'revision',v.revision,'context',json_object('workId',w.id,'nodeId',n.id,'variantId',v.id),'fields',json_object('title',v.name,'description',coalesce(v.description,''))),NULL
         FROM content_variants v JOIN story_nodes n ON n.id=v.node_id JOIN works w ON w.id=n.work_id WHERE w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND n.deleted_at IS NULL AND n.status<>'archived' AND v.deleted_at IS NULL AND v.status<>'archived'
           AND (?2 IS NULL OR w.id=?2) AND (?3 IS NULL OR {}) AND (?4 IS NULL OR v.id=?4) AND ?5 IS NULL ORDER BY v.id",node_world("n.id","w.id")),Payload::None),

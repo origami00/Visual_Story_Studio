@@ -426,11 +426,20 @@ fn bridge() {
     use std::io::{self, BufRead, Write};
     let mut f = Fixture::new();
     f.body("🌊甲\r\n共同灯塔正文尾");
-    f.seed();
+    let (_, lore, _, _, _, character) = f.seed();
+    let related_work =
+        save::create_work(&mut f.db, &f.project, &f.actor, "异乡归途", &id()).unwrap();
+    f.db.execute("INSERT INTO character_work_links(id,project_id,character_id,work_id,usage_role,display_name,role_description,created_at,updated_at) VALUES(?1,?2,?3,?4,'visitor','海上旅人','以别名出现的同一人物',0,0)",params![id(),f.project,character,related_work.id]).unwrap();
+    let other_world = id();
+    let other_lore = id();
+    let semantic_edge = id();
+    f.db.execute("INSERT INTO worlds(id,project_id,name,world_type,created_at,updated_at) VALUES(?1,?2,'平行海岸','parallel',0,0)",params![other_world,f.project]).unwrap();
+    f.db.execute("INSERT INTO lore_entities(id,project_id,world_id,entity_type,name,created_at,updated_at) VALUES(?1,?2,?3,'地点','异乡港',0,0)",params![other_lore,f.project,other_world]).unwrap();
+    f.db.execute("INSERT INTO lore_relations(id,project_id,source_entity_id,target_entity_id,relation_type,description,created_at,updated_at) VALUES(?1,?2,?3,?4,'对应地点','正式记录的跨世界对应',0,0)",params![semantic_edge,f.project,lore,other_lore]).unwrap();
     let state = runtime::SearchState::default();
     println!(
         "VSS_SEARCH_BRIDGE {}",
-        json!({"ready":true,"scope":{"projectId":f.project,"documentId":f.work.document_id,"workId":f.work.id}})
+        json!({"ready":true,"scope":{"projectId":f.project,"documentId":f.work.document_id,"workId":f.work.id,"relatedWorkId":related_work.id,"otherWorldId":other_world,"characterId":character}})
     );
     io::stdout().flush().unwrap();
     for line in io::stdin().lock().lines() {
@@ -483,6 +492,14 @@ fn bridge() {
                 }
                 "changeBody" => {
                     f.body("共同灯塔变化后的正文");
+                    Value::Null
+                }
+                "changeSemanticEdge" => {
+                    f.db.execute(
+                        "UPDATE lore_relations SET status='archived' WHERE id=?1",
+                        [&semantic_edge],
+                    )
+                    .unwrap();
                     Value::Null
                 }
                 "cacheCount" => json!(state.cached()),
@@ -696,4 +713,94 @@ fn cancel_and_release_invalidate_inflight_snapshot_leases() {
     state.release(&f.project, &page.snapshot_id).unwrap();
     assert!(data.cancelled.load(Ordering::Acquire));
     assert!(data.page(0).is_err());
+}
+#[test]
+fn semantic_work_display_name_has_its_own_usage_evidence_and_scope() {
+    let f = Fixture::new();
+    let (_, _, _, _, _, character) = f.seed();
+    let usage: String =
+        f.db.query_row(
+            "SELECT id FROM character_work_links WHERE character_id=?1",
+            [&character],
+            |row| row.get(0),
+        )
+        .unwrap();
+    f.db.execute(
+        "UPDATE character_work_links SET display_name='海上旅人' WHERE id=?1",
+        [&usage],
+    )
+    .unwrap();
+    let mut query = f.query("海上旅人", vec![Kind::Document]);
+    query.mode = Mode::Semantic;
+    let data = capture(&f.db, query, &AtomicBool::new(false)).unwrap();
+    let hit = data
+        .hits
+        .iter()
+        .find(|h| h.target.id == f.work.document_id)
+        .unwrap();
+    let seed = &hit.evidence.as_ref().unwrap().seed;
+    assert_eq!(seed.target.id, character);
+    assert_eq!(seed.target.occurrence.as_ref(), Some(&usage));
+    assert_eq!(seed.target.context.usage_revision, Some(1));
+    assert_eq!(seed.field, "workDisplayName");
+    resolve(&f.db, &data, &hit.id).unwrap();
+    f.db.execute("UPDATE character_work_links SET display_name='更新的作品别名',revision=revision+1 WHERE id=?1",[usage]).unwrap();
+    assert_eq!(resolve(&f.db, &data, &hit.id).unwrap_err(), STALE);
+}
+#[test]
+fn semantic_temporal_and_cross_world_paths_need_live_explicit_facts() {
+    let f = Fixture::new();
+    let (world, _, timeline, _, event, _) = f.seed();
+    let other_world = id();
+    let other_timeline = id();
+    let other_event = id();
+    let temporal = id();
+    let transfer = id();
+    f.db.execute("INSERT INTO worlds(id,project_id,name,world_type,created_at,updated_at) VALUES(?1,?2,'平行海岸','parallel',0,0)",params![other_world,f.project]).unwrap();
+    f.db.execute("INSERT INTO timelines(id,project_id,world_id,name,time_model,created_at,updated_at) VALUES(?1,?2,?3,'海岸时间线','branching',0,0)",params![other_timeline,f.project,other_world]).unwrap();
+    f.db.execute("INSERT INTO story_events(id,project_id,title,description,event_category,importance,narrative_functions_json,created_at,updated_at) VALUES(?1,?2,'抵达海岸','独立事件','抵达',1,'[]',0,0)",params![other_event,f.project]).unwrap();
+    let mut query = f.query("共同灯塔来信", vec![Kind::StoryEvent]);
+    query.mode = Mode::Semantic;
+    let before = capture(&f.db, query.clone(), &AtomicBool::new(false)).unwrap();
+    assert!(!before.hits.iter().any(|h| h.target.id == other_event));
+    f.db.execute("INSERT INTO time_relations(id,project_id,source_event_id,target_event_id,timeline_id,relation_type,description,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,'before','有记录的先后',0,0)",params![temporal,f.project,event,other_event,timeline]).unwrap();
+    f.db.execute("INSERT INTO timeline_transfers(id,project_id,source_world_id,source_timeline_id,target_world_id,target_timeline_id,trigger_event_id,transfer_type,description,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,'portal','有记录的穿越',0,0)",params![transfer,f.project,world,timeline,other_world,other_timeline,event]).unwrap();
+    let data = capture(&f.db, query, &AtomicBool::new(false)).unwrap();
+    let hit = data
+        .hits
+        .iter()
+        .find(|h| h.target.id == other_event)
+        .unwrap();
+    assert_eq!(
+        hit.evidence.as_ref().unwrap().steps[0].relation,
+        "明确时间关系"
+    );
+    resolve(&f.db, &data, &hit.id).unwrap();
+    f.db.execute(
+        "UPDATE time_relations SET deleted_at=1 WHERE id=?1",
+        [temporal],
+    )
+    .unwrap();
+    assert_eq!(resolve(&f.db, &data, &hit.id).unwrap_err(), STALE);
+    let mut query = f.query("共同灯塔世界", vec![Kind::World]);
+    query.mode = Mode::Semantic;
+    let data = capture(&f.db, query.clone(), &AtomicBool::new(false)).unwrap();
+    let hit = data
+        .hits
+        .iter()
+        .find(|h| h.target.id == other_world)
+        .unwrap();
+    assert_eq!(
+        hit.evidence.as_ref().unwrap().steps[0].relation,
+        "明确跨世界转移"
+    );
+    resolve(&f.db, &data, &hit.id).unwrap();
+    f.db.execute(
+        "UPDATE story_events SET status='archived' WHERE id=?1",
+        [event],
+    )
+    .unwrap();
+    assert_eq!(resolve(&f.db, &data, &hit.id).unwrap_err(), STALE);
+    let next = capture(&f.db, query, &AtomicBool::new(false)).unwrap();
+    assert!(!next.hits.iter().any(|h| h.target.id == other_world));
 }

@@ -132,6 +132,10 @@ pub(crate) struct Context {
     #[serde(default)]
     pub work_id: Option<String>,
     #[serde(default)]
+    pub usage_id: Option<String>,
+    #[serde(default)]
+    pub usage_revision: Option<i64>,
+    #[serde(default)]
     pub document_id: Option<String>,
     #[serde(default)]
     pub chapter_id: Option<String>,

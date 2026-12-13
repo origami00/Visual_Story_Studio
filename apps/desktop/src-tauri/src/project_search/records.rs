@@ -253,6 +253,7 @@ fn valid(record: &Record) -> Result<(), String> {
             .is_some_and(|s| !ids::valid_id(s))
         || [
             c.work_id.as_deref(),
+            c.usage_id.as_deref(),
             c.document_id.as_deref(),
             c.chapter_id.as_deref(),
             c.node_id.as_deref(),
@@ -264,7 +265,7 @@ fn valid(record: &Record) -> Result<(), String> {
         .flatten()
         .any(|s| !ids::valid_id(s))
         || !(1..=MAX_SAFE).contains(&record.revision)
-        || [c.document_revision, c.block_revision]
+        || [c.document_revision, c.block_revision, c.usage_revision]
             .into_iter()
             .flatten()
             .any(|n| !(1..=MAX_SAFE).contains(&n))

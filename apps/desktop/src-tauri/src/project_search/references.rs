@@ -1,6 +1,7 @@
 //! Typed relationship traversal over existing canonical links. Every destination
 //! is loaded through the same active-target reader before it can be followed.
 use super::*;
+mod time;
 use rusqlite::{Connection, params};
 use std::collections::HashSet;
 const LIMIT: usize = 100;
@@ -19,7 +20,8 @@ fn query(
     relation: &str,
     edges: &mut Vec<Edge>,
 ) -> Result<(), String> {
-    let mut q = db.prepare_cached(sql).map_err(sql_error)?;
+    let sql = time::active_edges(sql);
+    let mut q = db.prepare_cached(&sql).map_err(sql_error)?;
     let mut rows = q.query(params![project, id]).map_err(sql_error)?;
     while let Some(row) = rows.next().map_err(sql_error)? {
         if edges.len() > LIMIT * 3 {
@@ -82,7 +84,7 @@ pub(super) fn read_budget(
                 "作品使用事件",
             )?;
             add(
-                "SELECT id,character_id,role_description,NULL FROM character_work_links WHERE project_id=?1 AND work_id=?2 AND status='active' ORDER BY id LIMIT 101",
+                "SELECT id,character_id,role_description,id FROM character_work_links WHERE project_id=?1 AND work_id=?2 AND status='active' ORDER BY id LIMIT 101",
                 Kind::Character,
                 "作品人物",
             )?;
@@ -205,6 +207,11 @@ pub(super) fn read_budget(
             )?;
         }
         Kind::Character => {
+            add(
+                "SELECT u.id,u.character_id,coalesce(u.display_name,''),u.id FROM character_work_links u WHERE u.project_id=?1 AND u.character_id=?2 AND u.status='active' ORDER BY u.id LIMIT 101",
+                Kind::Character,
+                "作品内人物表现",
+            )?;
             add(
                 "SELECT id,work_id,role_description,NULL FROM character_work_links WHERE project_id=?1 AND character_id=?2 AND status='active' ORDER BY id LIMIT 101",
                 Kind::Work,
@@ -354,6 +361,19 @@ pub(super) fn read_budget(
                 "批注锚点所在正文",
             )?;
         }
+    }
+    time::read(db, project, key, &mut edges)?;
+    if key.kind == Kind::Character && key.occurrence.is_some() {
+        edges.push(Edge {
+            id: format!("canonical:{}", source.occurrence.as_deref().unwrap_or("")),
+            key: Key {
+                kind: Kind::Character,
+                id: key.id.clone(),
+                occurrence: None,
+            },
+            relation: "共享人物身份".into(),
+            context: String::new(),
+        });
     }
     if let Some(world) = &source.context.world_id {
         if key.kind != Kind::World {
