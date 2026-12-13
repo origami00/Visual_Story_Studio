@@ -8,8 +8,8 @@ import { FindBar } from './FindBar'
 import { Icon } from './Icons'
 import { Desk, EditorActivation, type Pane, type HistoryControl } from './Desk'
 import { HistoryPane } from './HistoryPane'
-import { explain, type Chapter, type ChapterDialogKind, type Work } from './native'
-import { count, stamp, type Preferences } from './settings'
+import { explain, type ChapterDialogKind, type Work } from './native'
+import { chapterCount, stamp, type Preferences } from './settings'
 import { ChapterList } from './ChapterList'
 import './chapter-writing.css'
 import type { Writer } from './useWriter'
@@ -35,16 +35,6 @@ type Props = {
   moveChapter:(id:string,index:number)=>void
 }
 
-// Chapter values are immutable. Recount just the edited chapter on each input.
-const cachedCounts = new WeakMap<Chapter,ReturnType<typeof count>>()
-function chapterCount(item: Chapter) {
-  let result=cachedCounts.get(item)
-  if (!result) {
-    result=count(item.text)
-    cachedCounts.set(item,result)
-  }
-  return result
-}
 function total(work:Work) {
   return work.chapters.reduce((sum,c)=>c.archived ? sum : sum+chapterCount(c).characters,0)
 }

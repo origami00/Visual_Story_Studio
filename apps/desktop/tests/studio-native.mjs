@@ -77,27 +77,31 @@ function install() {
   }
 }
 
-export async function runStudio(test) {
-  const service=startService()
+export async function runStudio(test,{testName,timeoutMs=8000}={}) {
+  const service=startService(testName)
   let browser,server
   try {
-    const {schema}=await service.started
+    const ready=await service.started
+    const {schema}=ready
     const errors=[]
     const commands=[]
+    const samples=[]
     server=await createServer({root,configFile:false,logLevel:'error',
       server:{host:'127.0.0.1',port:0,hmr:false,watch:null}})
     await server.listen()
     const url='http://127.0.0.1:'+server.httpServer.address().port+'/'
     browser=await chromium.launch({headless:true,executablePath:chromiumExecutable()})
     const page=await browser.newPage({viewport:{width:1216,height:764}})
-    page.setDefaultTimeout(8000)
+    page.setDefaultTimeout(timeoutMs)
     // Vite compiles lazy imports on the first navigation of a cold CI worker.
-    page.setDefaultNavigationTimeout(45000)
+    page.setDefaultNavigationTimeout(Math.max(45000,timeoutMs))
     page.on('pageerror',err=>errors.push(err.message))
     await page.route('**/*',route=>route.request().url().startsWith(url)?route.continue():route.abort())
     await page.exposeFunction('testCommand',async(command,args)=>{
       commands.push(command)
+      const start=performance.now()
       const data=await service.request(command,args)
+      if(data.nativeMs!==undefined)samples.push({command,nativeMs:data.nativeMs,pipeMs:performance.now()-start})
       if(data.error) errors.push(command+' '+data.error)
       return data
     })
@@ -108,11 +112,12 @@ export async function runStudio(test) {
       await page.locator('textarea.prose').waitFor()
     }
     try {
+      const start=performance.now()
       await open()
-      await test({page,open,commands,schema})
+      await test({page,open,commands,schema,ready,samples,openMs:performance.now()-start})
       assert.deepEqual(errors,[])
     } catch(error) {
-      console.error({errors,commands,screen:await page.locator('body').innerText().catch(()=>'(closed)')})
+      console.error({errors,commands,screen:(await page.locator('body').innerText().catch(()=>'(closed)')).slice(0,2000)})
       throw error
     }
     console.log('Passed synthetic Chromium + Rust/SQLite, schema', schema, commands.length,'requests')

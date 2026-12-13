@@ -92,15 +92,14 @@ pub(crate) fn project_view(
 ) -> Result<ProjectView, String> {
     let project = &summary.id;
     let tx = db.unchecked_transaction().map_err(save::sql_error)?;
-    let catalog = crate::documents::list(&tx, project)?;
+    let (works, catalog) = manuscripts::list(&tx, project)?;
     let scripts: Vec<_> = catalog
         .into_iter()
         .filter(|d| d.kind == "screenplay")
         .collect();
     for entry in &scripts {
-        crate::screenplay::get(&tx, project, &entry.document_id)?;
+        crate::screenplay::read_catalog_entry(&tx, project, entry)?;
     }
-    let works = manuscripts::list(&tx, project)?;
     let mut drafts = Vec::new();
     for work in &works {
         drafts.extend(crate::checkpoints::pending(&tx, project, actor, work)?);
