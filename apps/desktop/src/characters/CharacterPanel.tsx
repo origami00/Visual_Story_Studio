@@ -10,16 +10,20 @@ interface Props {
   projectId: string
   documentId?: string
   initialCharacterId?: string
+  initialWorkId?:string
+  initialData?:CharacterData
   onInspectLore?: (entityId: string) => void
   onProtectedChange: (protectedDraft: boolean) => void
 }
 
-export function CharacterPanel({ projectId, documentId, initialCharacterId, onInspectLore, onProtectedChange }: Props) {
+export function CharacterPanel({ projectId, documentId, initialCharacterId,initialWorkId,initialData, onInspectLore, onProtectedChange }: Props) {
   const [retry, setRetry] = useState(0)
-  const [data, setData] = useState<CharacterData>()
+  const [data, setData] = useState<CharacterData|undefined>(initialData)
   const [failure, setFailure] = useState('')
+  const seeded=useRef(!!initialData)
   const current = useRef(false)
   useEffect(() => {
+    if(seeded.current){seeded.current=false;current.current=true;return()=>{current.current=false}}
     let active = true
     current.current = true
     castNative.load(projectId).then(next => {
@@ -63,7 +67,7 @@ export function CharacterPanel({ projectId, documentId, initialCharacterId, onIn
   if (data) return <>
     {!documentId && <p className="cast-session-note">新建作品并打开正文后可以编辑人物档案。</p>}
     {failure && <p className="cast-error" role="alert">{failure}</p>}
-    <CharacterWorkspace data={data} initialCharacterId={initialCharacterId}
+    <CharacterWorkspace data={data} initialCharacterId={initialCharacterId} initialWorkId={initialWorkId}
       onInspect={onInspectLore ? location => void inspect(location) : undefined}
       onCommit={documentId ? commit : undefined}
       onProtectedChange={onProtectedChange}/>

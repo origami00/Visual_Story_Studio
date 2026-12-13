@@ -16,6 +16,9 @@ interface Props {
   projectId: string
   documentId?: string
   initialEntityId?: string
+  initialWorldId?:string
+  initialRuleId?:string
+  initialData?:WorldbookData
   onProtectedChange: (draft: boolean) => void
   onJump?: (target: UsageTarget) => void
   canJump?: (target: UsageTarget) => boolean
@@ -44,13 +47,15 @@ function published(data: WorldbookData, change: WorldbookCommand, id: string) {
   }
 }
 
-export function WorldbookPanel({ projectId, documentId, initialEntityId, onProtectedChange, onJump, canJump }: Props) {
+export function WorldbookPanel({ projectId, documentId, initialEntityId,initialWorldId,initialRuleId,initialData,onProtectedChange, onJump, canJump }: Props) {
   const [version, refresh] = useState(0)
-  const [data, setData] = useState<WorldbookData>()
+  const [data, setData] = useState<WorldbookData|undefined>(initialData)
   const [failure, setFailure] = useState('')
+  const seeded=useRef(!!initialData)
   const current = useRef(false)
   const pending = useRef<{ fingerprint: string; key: string } | undefined>(undefined)
   useEffect(() => {
+    if(seeded.current){seeded.current=false;current.current=true;return()=>{current.current=false}}
     let active = true
     current.current = true
     load(projectId).then(next => { if (active) setData(next) }).catch(error => {
@@ -125,7 +130,7 @@ export function WorldbookPanel({ projectId, documentId, initialEntityId, onProte
   return <>
     {!documentId && <p className="cast-session-note">新建作品并打开正文后可以编辑世界观资料。</p>}
     {failure && <p role="alert" className="wb-notice">{failure}</p>}
-    <Worldbook data={data} initialEntityId={initialEntityId}
+    <Worldbook data={data} initialEntityId={initialEntityId} initialWorldId={initialWorldId} initialRuleId={initialRuleId}
       onCommit={documentId ? commit : undefined} onProtectedChange={onProtectedChange}
       onJump={onJump ? target => void locate(target) : undefined} canJump={canJump}/>
   </>

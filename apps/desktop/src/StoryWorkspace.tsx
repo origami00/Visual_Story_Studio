@@ -2,6 +2,7 @@ import { Component, lazy, Suspense, useLayoutEffect, useRef, useState, type Reac
 import type { Project, Work } from './native'
 import type { UsageTarget } from './worldbook/types'
 import { Icon } from './Icons'
+import type { StoryLocation,StoryInitialData } from './search/prepareLocation'
 import './storyWorkspace.css'
 
 const Shots = lazy(() => import('./shots/ShotWorkspace').then(m => ({default:m.ShotWorkspace})))
@@ -28,6 +29,9 @@ interface Props {
   work: Work
   onClose: () => void
   onNavigate: (work:Work, nodeId?:string) => void
+  initialLocation?:StoryLocation
+  initialWorkId?:string
+  initialData?:StoryInitialData
   notice: string
 }
 
@@ -44,8 +48,9 @@ class PanelBoundary extends Component<{children: ReactNode; close: () => void}> 
   }
 }
 
-export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate, notice}: Props) {
-  const [{tool,id,cardId},setPage] = useState<{tool:StoryTool;id?:string;cardId?:string}>({tool:initial})
+export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate, notice,initialLocation,initialWorkId,initialData}: Props) {
+  const [{tool,id,cardId,locationKind},setPage] = useState<{tool:StoryTool;id?:string;cardId?:string;locationKind?:string}>({tool:initial,id:initialLocation?.id,locationKind:initialLocation?.kind})
+  const seedData=tool===initial&&id===initialLocation?.id?initialData:undefined
   const ref = useRef<HTMLDialogElement>(null)
   const dirty = useRef(false)
   const composing = useRef(false)
@@ -115,9 +120,9 @@ export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate
     <PanelBoundary close={onClose}>
       <Suspense fallback={<div className="story-panel-message" role="status">正在打开{storyTools[tool]}…</div>}>
         {tool==='cast' && <Cast key={id} projectId={project.id} documentId={work.documentId}
-          initialCharacterId={id} onProtectedChange={changed} onInspectLore={key=>navigate('lore',key)}/>}
+          initialCharacterId={id} initialWorkId={initialWorkId} initialData={seedData?.cast} onProtectedChange={changed} onInspectLore={key=>navigate('lore',key)}/>}
         {tool==='lore' && <Lore key={id} projectId={project.id} documentId={work.documentId}
-          initialEntityId={id} onProtectedChange={changed} canJump={canJump} onJump={jump}/>}
+          initialEntityId={locationKind==='world'||locationKind==='settingRule'?undefined:id} initialWorldId={locationKind==='world'?id:undefined} initialRuleId={locationKind==='settingRule'?id:undefined} initialData={seedData?.lore} onProtectedChange={changed} canJump={canJump} onJump={jump}/>}
         {tool==='boards' && <Boards {...shared} workId={work.id}
           onOpenShots={(board,card)=>navigate('shots',board,card)}/>}
         {tool==='shots' && <Shots {...shared} workId={work.id} initialBoardId={id} initialCardId={cardId}/>}
@@ -127,8 +132,8 @@ export function StoryWorkspace({tool:initial, project, work, onClose, onNavigate
         {tool==='arcs' && <Arcs {...shared} workId={work.id} workTitle={work.title}/>}
         {tool==='curves' && <Curves {...shared} workId={work.id}
           onOpenNode={node=>{if(!dirty.current && !composing.current) onNavigate(work,node)}}/>}
-        {tool==='timelines' && <Timelines {...shared}/>}
-        {tool==='events' && <Events {...shared} initialEventId={id} works={project.works}/>}
+        {tool==='timelines' && <Timelines {...shared} initialTimelineId={id} initialData={seedData?.timelines}/>}
+        {tool==='events' && <Events {...shared} initialEventId={id} initialData={seedData?.events} works={project.works}/>}
       </Suspense>
     </PanelBoundary>
     {(warning || notice) && <div className="story-panel-notice" role="status">{warning || notice}</div>}

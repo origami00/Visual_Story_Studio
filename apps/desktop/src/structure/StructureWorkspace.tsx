@@ -16,6 +16,7 @@ interface Props {
   work: Work
   currentId: string
   initialNodeId?: string
+  initialData?:StructureView
   onOpenChapter: (workId:string, chapterId:string) => void
   onClose: () => void
 }
@@ -25,7 +26,7 @@ type Panel = {kind:'template'|'history'} | {kind:'create';parentId:string|null;l
 export function StructureWorkspace(props:Props) {
   return <Workspace key={JSON.stringify([props.project.id,props.work.id])} {...props}/>
 }
-function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNodeId }: Props) {
+function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNodeId,initialData }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const choices = useRef<HTMLDivElement>(null)
@@ -34,11 +35,11 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
   const previousRequest = useRef<{signature:string; id:string} | undefined>(undefined)
   const drag = useRef<{id:string; pointer:number; x:number; y:number; frame:number} | null>(null)
   const titleId = useId()
-  const [view, setView] = useState<StructureView>()
+  const [view, setView] = useState<StructureView|undefined>(initialData)
   const [load, setLoad] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [selection, setSelection] = useState<string|null>(null)
+  const [selection, setSelection] = useState<string|null>(initialNodeId??null)
   const [panel, setPanel] = useState<Panel>()
   const [text, setText] = useState('')
   const [levelId, setLevelId] = useState('')
@@ -62,7 +63,7 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
     [linkedOnly,view?.links,work.documentId,currentId])
   const visible = useMemo(() => matchRows(rows,text,levelId,archived,linked,cards ? new Set() : folded),
     [rows,text,levelId,archived,linked,cards,folded])
-  const selected = visible.find(row => row.node.id === selection)?.node ?? visible[0]?.node
+  const selected = visible.find(row => row.node.id === selection)?.node ?? (initialNodeId&&selection===initialNodeId?undefined:visible[0]?.node)
   const level = selected && levels.get(selected.levelId)
   const nextLevel = level?.allowChildren ? template?.levels.find(l => l.index === level.index+1) : undefined
   const rootLevel = template?.levels.find(l => l.index === 1)
@@ -77,7 +78,9 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
     heading.current?.focus()
     return () => { alive.current = false; if (drag.current) cancelAnimationFrame(drag.current.frame); el.close() }
   }, [])
+  const seeded=useRef(!!initialData)
   useEffect(() => {
+    if(seeded.current){seeded.current=false;let current=true;void storyUsage.read(project.id,work.documentId).then(data=>{if(current)setUsage(data)}).catch(()=>{if(current)setError('正式叙事关联未读取，请重新读取后编辑。')});return()=>{current=false}}
     let current = true
     setError('')
     setView(undefined)
@@ -270,9 +273,9 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
             </div>
           })}
         </div></section>
-        <section className="structure-detail" aria-label="节点详情">
+        <section className="structure-detail" aria-label="节点详情" data-entity-kind="storyNode" data-entity-id={selected?.id}>
           {selected ? <>
-            <small>{level?.name} · 修订 {selected.revision}</small><h3>{selected.title}</h3>
+            <small>{level?.name} · 修订 {selected.revision}</small><h3 data-search-field="title">{selected.title}</h3>
             <div className="structure-actions">{selected.archived ?
               <button disabled={busy || selected.archiveRootId !== selected.id ||
                 (!!selected.parentId && !view.nodes.some(n => n.id === selected.parentId && !n.archived))}
@@ -283,9 +286,9 @@ function Workspace({ project, work, currentId, onClose, onOpenChapter, initialNo
                 <button disabled={busy} onClick={() => setPanel({kind:'copy',node:selected})}>复制</button>
                 <button disabled={busy} onClick={() => setPanel({kind:'archive',node:selected})}>归档</button>
               </>}</div>
-            <h4>摘要</h4><p>{selected.summary || '—'}</p><h4>备注</h4><p>{selected.notes || '—'}</p>
+            <h4>摘要</h4><p data-search-field="summary">{selected.summary || '—'}</p><h4>备注</h4><p data-search-field="description">{selected.notes || '—'}</p>
             {Object.keys(selected.attributes).length > 0 && <><h4>属性</h4><dl>
-              {Object.entries(selected.attributes).map(([k,v]) => <div className="structure-attr" key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+              {Object.entries(selected.attributes).map(([k,v]) => <div className="structure-attr" key={k}><dt>{k}</dt><dd data-search-field={'attributes/'+k.replace(/~/g,'~0').replace(/\//g,'~1')}>{v}</dd></div>)}
             </dl></>}
             <h4>关联正文</h4>
             {links.length ? <ul>{links.map(link => <li key={link.id}>

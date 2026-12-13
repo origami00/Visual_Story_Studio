@@ -16,6 +16,8 @@ import './worldbook.css'
 export interface WorldbookProps {
   data: WorldbookData
   initialEntityId?: string
+  initialWorldId?:string
+  initialRuleId?:string
   /** Resolve on durable acceptance and publish a new immutable data snapshot. */
   onCommit?: (change: WorldbookCommand) => Promise<void | { createdId: string }>
   /** When true, the host must block close, project switches and pane replacement. */
@@ -42,12 +44,12 @@ const sections = [
 type Section = typeof sections[number][0]
 type Pending = { source: WorldbookData, command: WorldbookCommand, accepted: boolean, createdId?: string }
 
-export function Worldbook({ data, initialEntityId, onCommit, onProtectedChange, onJump, canJump }: WorldbookProps) {
-  const [section, setSection] = useState<Section>('library')
+export function Worldbook({ data, initialEntityId,initialWorldId,initialRuleId,onCommit, onProtectedChange, onJump, canJump }: WorldbookProps) {
+  const [section, setSection] = useState<Section>(initialWorldId?'worlds':initialRuleId?'rules':'library')
   const [draft, pin] = useState<WorldbookData>()
   const [sending, setSending] = useState<Pending>()
   const [generation, reset] = useState(0)
-  const [focus, setFocus] = useState<{ proposal?: string, entity?: string, world?: string, rule?: string, links?: boolean }>({ entity: initialEntityId })
+  const [focus, setFocus] = useState<{ proposal?: string, entity?: string, world?: string, rule?: string, links?: boolean }>({ entity: initialEntityId,world:initialWorldId,rule:initialRuleId })
   const [error, setError] = useState('')
   const [ime, setIme] = useState(false)
   const active = useRef(false)
@@ -66,11 +68,11 @@ export function Worldbook({ data, initialEntityId, onCommit, onProtectedChange, 
 
   useLayoutEffect(() => { onProtectedChange?.(protectedInput) }, [protectedInput, onProtectedChange])
   useLayoutEffect(() => {
-    setSection('library')
-    setFocus({ entity: initialEntityId })
+    setSection(initialWorldId?'worlds':initialRuleId?'rules':'library')
+    setFocus({ entity: initialEntityId,world:initialWorldId,rule:initialRuleId })
     setError('')
     setIme(false)
-  }, [base.projectId, initialEntityId])
+  }, [base.projectId, initialEntityId,initialWorldId,initialRuleId])
   useLayoutEffect(() => {
     if (!sending?.accepted || (!different && sending.source.snapshot === data.snapshot)) return
     // The host may publish before or after the native acknowledgment. Never move

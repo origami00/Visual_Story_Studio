@@ -26,4 +26,4 @@ export interface SearchReference {id:string;relation:string;title:string;context
  * reference supplies the corresponding body span. Host code must never infer
  * a paragraph or chapter from a matching title.
  */
-export type SearchNavigator = (target:SearchNavigationTarget)=>void|Promise<void>
+export type SearchNavigator = (target:SearchNavigationTarget,confirm?:()=>Promise<SearchNavigationTarget>)=>void|Promise<void>
