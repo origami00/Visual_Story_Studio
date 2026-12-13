@@ -25,6 +25,7 @@ await runStudio(async({page,open,commands})=>{
   await field('选择世界').selectOption({label:'北堤'})
   await tracked.selectOption('')
   scope=await tab('作品呈现')
+  await field('呈现作品').selectOption({label:'远山'})
   assert.match(await scope.locator('article').first().innerText(),/顺序 1 · 寄回潮票/)
   await field('呈现作品').selectOption({label:'潮汐手记'})
   assert.match(await scope.locator('article').first().innerText(),/顺序 1 · 接到潮票/)

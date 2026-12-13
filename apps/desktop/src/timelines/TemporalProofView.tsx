@@ -89,9 +89,9 @@ function Evidence({data,lineId,worldId,follow,pending,eventsEnabled,nodesEnabled
   const rules=(graph.rules??[]).filter(r=>r.scope==='project'||r.lineId===lineId||r.worldId&&r.worldId===worldId)
   const sourceIds=(label:string,ids:string[])=><details><summary>{label}</summary>{ids.map((id,i)=><code key={i}>{id}</code>)}</details>
   return <>
-    <div className="tl-proof-toolbar"><label>跟踪事件<select value={selected} onChange={e=>{cancelNavigation();select(e.target.value);setLimit(50)}}>
+    <div className="tl-proof-toolbar"><label>跟踪事件<select aria-label="跟踪事件" value={selected} onChange={e=>{cancelNavigation();select(e.target.value);setLimit(50)}}>
       <option value="">全部事件</option>{graph.events.map(e=><option key={e.id} value={e.id}>{e.title} · {e.id.slice(-6)}</option>)}</select></label>
-    {panel==='narrative'&&<label>呈现作品<select value={workId} onChange={e=>{cancelNavigation();chooseWork(e.target.value);setLimit(50)}}>
+    {panel==='narrative'&&<label>呈现作品<select aria-label="呈现作品" value={workId} onChange={e=>{cancelNavigation();chooseWork(e.target.value);setLimit(50)}}>
       {data.works.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>}</div>
     <nav aria-label="核对维度">{(Object.keys(panels) as Panel[]).map(k=><button key={k} type="button" aria-pressed={panel===k} onClick={()=>{cancelNavigation();setPanel(k);setLimit(50)}}>{panels[k]}</button>)}</nav>
     <section aria-label={panels[panel]}>
