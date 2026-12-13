@@ -1,4 +1,5 @@
 //! Development-only backup authority. Renderer paths are never input authority.
+pub(crate) mod inspection;
 mod storage;
 use super::{Desktop, choose};
 use crate::{folder::FolderGuard, ids};
@@ -81,6 +82,7 @@ pub enum Purpose {
     Backup,
     Restore,
     Verify,
+    Inspect,
 }
 
 struct Token {
@@ -257,6 +259,7 @@ pub async fn backup_choose(
         Purpose::Backup => "选择备份保存文件夹",
         Purpose::Restore => "选择恢复副本保存文件夹",
         Purpose::Verify => "选择待校验的备份文件夹",
+        Purpose::Inspect => "选择只读核验的保全副本文件夹",
     };
     let Some(path) = choose(&window, title).await? else {
         return Ok(None);

@@ -4,16 +4,17 @@ import { Dialog } from '../UI'
 import { applyEditorChange, editorText } from '../lineEndings'
 import { VariantSession } from './session'
 import { variantNative, type Catalog, type Create, type Primary, type Variant, type Version } from './native'
+import type { MergeTarget } from '../advancedHistory/native'
 import './variants.css'
 const historyLabels:Record<string,string>={initial:'初稿',manual:'保存',pre_restore:'恢复前',post_restore:'恢复后'}
 const relationLabels:Record<string,string>={derived_from:'派生',copied_from:'复制',translated_from:'翻译',references:'引用'}
-export function VariantStudio({projectId,workId,title,initial,closeRequest,onClose}:{
-  projectId:string;workId:string;title:string;initial:Catalog;closeRequest:number;onClose:()=>void
+export function VariantStudio({projectId,workId,title,initial,closeRequest,onClose,preferredVariantId,onAdvanced}:{
+  projectId:string;workId:string;title:string;initial:Catalog;closeRequest:number;onClose:()=>void;preferredVariantId?:string;onAdvanced?:(target:MergeTarget)=>void|Promise<void>
 }) {
   const [catalog,setCatalog]=useState(initial)
-  const first=initial.nodes[0]
+  const first=initial.nodes.find(n=>n.variants.some(v=>v.id===preferredVariantId))??initial.nodes[0]
   const [nodeId,setNode]=useState(first?.id ?? '')
-  const [session,setSession]=useState(()=>{const v=first?.variants.find(v=>v.isPrimary) ?? first?.variants[0];return v ? new VariantSession(v,variantNative,()=>crypto.randomUUID()) : undefined})
+  const [session,setSession]=useState(()=>{const v=first?.variants.find(v=>v.id===preferredVariantId) ?? first?.variants.find(v=>v.isPrimary) ?? first?.variants[0];return v ? new VariantSession(v,variantNative,()=>crypto.randomUUID()) : undefined})
   const [text,setText]=useState(session?.current.text ?? '')
   const [copy,setCopy]=useState(false)
   const [busy,setBusy]=useState(false)
@@ -112,6 +113,7 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
     if(e.ctrlKey && e.code==='KeyW'){e.preventDefault();guard(onClose)}
   }}>
     <header className="variant-header"><strong>{title} · 正文变体</strong><span className="spacer"/>
+      {onAdvanced&&<button disabled={busy||dirty||!!form||!!session?.pending||!current||current.reference} title={current?.reference?'引用稿请先明确复制后编辑并保存，再合并':undefined} onClick={()=>{if(!current)return;guard(()=>onAdvanced({kind:'variant',workId,nodeId:current.nodeId,variantId:current.id,expectedRevision:current.revision,expectedBlockRevision:current.blockRevision,copyOnWrite:false}))}}>高级版本</button>}
       <button disabled={busy} onClick={()=>guard(onClose)}>返回作品</button></header>
     <div className="variant-content">
       <aside>

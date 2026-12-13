@@ -216,10 +216,19 @@ fn read(
     document: Option<&str>,
     include_archived: bool,
 ) -> Result<Vec<Work>, String> {
+    read_query(db, project, document, include_archived, SELECT_WORK)
+}
+fn read_query(
+    db: &Connection,
+    project: &str,
+    document: Option<&str>,
+    include_archived: bool,
+    sql: &str,
+) -> Result<Vec<Work>, String> {
     if !valid_id(project) || document.is_some_and(|id| !valid_id(id)) {
         return Err(UNSUPPORTED.into());
     }
-    let mut statement = db.prepare_cached(SELECT_WORK).map_err(database_error)?;
+    let mut statement = db.prepare_cached(sql).map_err(database_error)?;
     let mut rows = statement
         .query(params![project, document, include_archived])
         .map_err(database_error)?;
@@ -277,7 +286,7 @@ pub fn get(db: &Connection, project: &str, document: &str) -> Result<Work, Strin
         .ok_or_else(|| "当前项目中找不到这份正文。".into())
 }
 
-/// Only work metadata commands may inspect parked manuscripts.
+/// Read-only preservation inspection and work metadata may inspect parked manuscripts.
 pub(crate) fn get_including_archived(
     db: &Connection,
     project: &str,
@@ -288,6 +297,37 @@ pub(crate) fn get_including_archived(
         .ok_or_else(|| "当前项目中找不到这份正文。".into())
 }
 
+/// Strictly read-only preservation reader. Pre-006 copies have no Work archive
+/// column; omit only that unavailable filter, retaining every body/shape check.
+/// This cannot be used with a live writable or query-enabled connection.
+pub(crate) fn get_preserved(
+    db: &Connection,
+    project: &str,
+    document: &str,
+) -> Result<Work, String> {
+    if !db.is_readonly(rusqlite::MAIN_DB).map_err(database_error)?
+        || !db
+            .pragma_query_value(None, "query_only", |r| r.get::<_, bool>(0))
+            .map_err(database_error)?
+    {
+        return Err(UNSUPPORTED.into());
+    }
+    let has_archive: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('works') WHERE name='archived_at')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(database_error)?;
+    let sql = if has_archive {
+        SELECT_WORK.to_owned()
+    } else {
+        SELECT_WORK.replace("(?3 OR w.archived_at IS NULL)", "(?3 OR 1)")
+    };
+    read_query(db, project, Some(document), true, &sql)?
+        .pop()
+        .ok_or_else(|| UNSUPPORTED.into())
+}
 pub fn create(tx: &Transaction<'_>, project: &str, name: &str, now: i64) -> Result<Work, String> {
     let name = name.trim();
     if name.is_empty() || name.chars().any(char::is_control) {

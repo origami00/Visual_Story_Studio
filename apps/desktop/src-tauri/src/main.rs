@@ -8,6 +8,7 @@ compile_error!(
     "The VSS desktop executable requires Windows. Use cargo test for portable service checks."
 );
 
+mod advanced_history;
 mod annotations;
 mod assembly;
 mod asset_library;
@@ -41,12 +42,14 @@ mod interchange;
 mod large_project_tests;
 mod manuscripts;
 mod maps;
+mod merge_engine;
 #[cfg(windows)]
 mod picker;
 mod presentations;
 mod project;
 #[cfg(test)]
 mod project_tests;
+mod recovery_read;
 mod save;
 mod screenplay;
 mod screenplay_history;
@@ -202,6 +205,16 @@ fn run() -> tauri::Result<()> {
                 host::interchange::preview_screenplay_exchange,
                 host::interchange::publish_screenplay_exchange,
                 host::interchange::release_screenplay_exchange,
+                host::backup::inspection::recovery_copy_sources,
+                host::backup::inspection::recovery_copy_choose,
+                host::backup::inspection::recovery_copy_inspect,
+                host::backup::inspection::recovery_copy_read,
+                host::backup::inspection::recovery_copy_export,
+                host::merge_sources,
+                host::merge_preview,
+                host::merge_review,
+                host::merge_current,
+                host::merge_commit,
                 host::list_assemblies,
                 host::save_assembly,
                 host::assembly_history,
