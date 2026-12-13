@@ -84,44 +84,55 @@ fn history_rows(
         let value: Value = serde_json::from_str(&raw).map_err(|_| INVALID)?;
         let snapshot: Snapshot =
             serde_json::from_value(value["document"].clone()).map_err(|_| INVALID)?;
-        if value["schema"] != "vss.screenplay_snapshot.v1"
-            || snapshot.kind != "screenplay"
+        if snapshot.kind != "screenplay"
             || snapshot.project_id != project
             || snapshot.work_id != work
             || snapshot.document_id != document
             || !(1..=serde_jcs::MAX_SAFE_INTEGER as i64).contains(&snapshot.revision)
             || value["sections"] != json!([])
-            || value["nodeLinks"] != json!([])
         {
             return Err(INVALID.into());
         }
         screenplay::validate(&snapshot.lines)?;
-        let items = value["items"].as_array().ok_or(INVALID)?;
-        if items.len() != snapshot.lines.len() {
-            return Err(INVALID.into());
-        }
-        let mut placements = std::collections::HashSet::new();
-        let mut blocks = std::collections::HashSet::new();
-        for (index, (item, line)) in items.iter().zip(&snapshot.lines).enumerate() {
-            let id = item["id"].as_str().ok_or(INVALID)?;
-            let block = item["standaloneContentBlockId"].as_str().ok_or(INVALID)?;
-            if !ids::valid_id(id)
-                || !placements.insert(id)
-                || !ids::valid_id(block)
-                || !blocks.insert(block)
-                || item["documentId"] != document
-                || item["sortOrder"] != index
-                || item["itemType"] != "standalone_content"
-                || item["originDocumentId"] != document
-                || item["ownerDocumentId"] != document
-                || item["blockRevision"] != 1
-                || item["blockType"] != format!("vss.screenplay.{}.v1", line.kind)
-            {
+        if let Some(owner) = screenplay::node::binding(db, document)? {
+            screenplay::node::verify_snapshot(
+                db,
+                &owner,
+                &snapshot,
+                &value,
+                &row.get::<_, String>(5).map_err(sql_error)?,
+            )?;
+        } else {
+            if value["schema"] != "vss.screenplay_snapshot.v1" || value["nodeLinks"] != json!([]) {
                 return Err(INVALID.into());
             }
-            let valid:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM content_blocks WHERE id=?1 AND origin_document_id=?2 AND owner_document_id=?2 AND revision=1 AND block_type=?3 AND content_json=?4 AND deleted_at IS NULL)",params![block,document,item["blockType"].as_str().ok_or(INVALID)?,serde_json::to_string(line).map_err(|_|INVALID)?],|r|r.get(0)).map_err(sql_error)?;
-            if !valid {
+            let items = value["items"].as_array().ok_or(INVALID)?;
+            if items.len() != snapshot.lines.len() {
                 return Err(INVALID.into());
+            }
+            let mut placements = std::collections::HashSet::new();
+            let mut blocks = std::collections::HashSet::new();
+            for (index, (item, line)) in items.iter().zip(&snapshot.lines).enumerate() {
+                let id = item["id"].as_str().ok_or(INVALID)?;
+                let block = item["standaloneContentBlockId"].as_str().ok_or(INVALID)?;
+                if !ids::valid_id(id)
+                    || !placements.insert(id)
+                    || !ids::valid_id(block)
+                    || !blocks.insert(block)
+                    || item["documentId"] != document
+                    || item["sortOrder"] != index
+                    || item["itemType"] != "standalone_content"
+                    || item["originDocumentId"] != document
+                    || item["ownerDocumentId"] != document
+                    || item["blockRevision"] != 1
+                    || item["blockType"] != format!("vss.screenplay.{}.v1", line.kind)
+                {
+                    return Err(INVALID.into());
+                }
+                let valid:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM content_blocks WHERE id=?1 AND origin_document_id=?2 AND owner_document_id=?2 AND revision=1 AND block_type=?3 AND content_json=?4 AND deleted_at IS NULL)",params![block,document,item["blockType"].as_str().ok_or(INVALID)?,serde_json::to_string(line).map_err(|_|INVALID)?],|r|r.get(0)).map_err(sql_error)?;
+                if !valid {
+                    return Err(INVALID.into());
+                }
             }
         }
         let id: String = row.get(0).map_err(sql_error)?;

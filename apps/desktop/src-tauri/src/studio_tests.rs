@@ -91,6 +91,7 @@ pub(crate) fn invoke(
         | "save_assembly"
         | "save_variant"
         | "create_variant"
+        | "create_node_screenplay"
         | "check_variant_save"
         | "set_primary_variant"
         | "stage_checkpoint"
@@ -213,6 +214,12 @@ pub(crate) fn invoke(
             project,
             work_id,
             args["variantId"].as_str().ok_or("COMMAND_INVALID")?
+        )?)),
+        "create_node_screenplay" => Ok(json!(crate::screenplay::node::create(
+            db,
+            project,
+            actor,
+            decode!()
         )?)),
         "create_variant" => Ok(json!(crate::variants::create(
             db,

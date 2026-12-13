@@ -574,6 +574,20 @@ impl Project {
         tx.commit().map_err(save::sql_error)?;
         Ok(result)
     }
+    pub(crate) fn create_node_screenplay(
+        &mut self,
+        request: &crate::screenplay::node::Create,
+    ) -> Result<crate::screenplay::Snapshot, String> {
+        self.verify()?;
+        let result = crate::screenplay::node::create(
+            &mut self.db,
+            &self.binding.id,
+            &self.binding.actor,
+            request,
+        )?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        Ok(result)
+    }
     pub(crate) fn create_variant(
         &mut self,
         request: &crate::variants::Create,

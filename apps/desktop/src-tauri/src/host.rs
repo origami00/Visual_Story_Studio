@@ -609,6 +609,18 @@ pub async fn variant_history(
         .await
 }
 #[tauri::command]
+pub async fn create_node_screenplay(
+    store: State<'_, Desktop>,
+    request: crate::screenplay::node::Create,
+) -> Result<crate::screenplay::Snapshot, String> {
+    store
+        .run(move |s| {
+            s.active(&request.project_id)?
+                .create_node_screenplay(&request)
+        })
+        .await
+}
+#[tauri::command]
 pub async fn create_variant(
     store: State<'_, Desktop>,
     request: crate::variants::Create,
