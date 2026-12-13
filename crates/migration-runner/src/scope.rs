@@ -169,6 +169,8 @@ pub(crate) fn verify(db: &Connection, ctx: &MigrationContext, version: i64) -> R
     } else if ctx.is_product() {
         read(db, LEGACY_HISTORY, [&ctx.project_id], &mut problems)?;
     }
+    #[cfg(feature = "desktop-development-story")]
+    verify_story_subjects(db, ctx, version, &mut problems)?;
     if problems.is_empty() {
         return Ok(());
     }
@@ -224,6 +226,39 @@ fn read(
         .code(ErrorCode::MigrationIntegrityFailed)?;
     for problem in results {
         problems.push(problem.code(ErrorCode::MigrationIntegrityFailed)?);
+    }
+    Ok(())
+}
+
+// A syntactically valid typed subject can still point at no canonical fact, or
+// mark an archived fact as active. Check only domains installed at this step.
+// All table names and subject kinds come from this compiled list.
+#[cfg(feature = "desktop-development-story")]
+fn verify_story_subjects(
+    db: &Connection,
+    ctx: &MigrationContext,
+    version: i64,
+    problems: &mut Vec<ScopeViolation>,
+) -> Result<()> {
+    for (introduced, table, kind) in [
+        (7, "story_events", "story_event"),
+        (8, "characters", "character"),
+    ] {
+        if version < introduced {
+            continue;
+        }
+        let sql = format!(
+            "SELECT 'revision_subject', c.id, 7, ?2 FROM {table} c
+             LEFT JOIN revision_subjects s ON s.subject_type=?2 AND s.subject_id=c.id
+             WHERE c.project_id IS NOT ?1 OR s.project_id IS NOT c.project_id
+                OR s.lifecycle_state IS NOT CASE WHEN c.deleted_at IS NOT NULL THEN 'deleted'
+                   WHEN c.status='archived' THEN 'archived' ELSE 'active' END
+             UNION ALL
+             SELECT 'revision_subject', s.subject_id, 7, ?2 FROM revision_subjects s
+             LEFT JOIN {table} c ON c.id=s.subject_id AND c.project_id=s.project_id
+             WHERE s.subject_type=?2 AND s.lifecycle_state='active' AND c.id IS NULL"
+        );
+        read(db, &sql, [ctx.project_id.as_str(), kind], problems)?;
     }
     Ok(())
 }

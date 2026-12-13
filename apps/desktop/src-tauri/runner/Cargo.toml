@@ -8,9 +8,12 @@ rust-version = "1.100"
 publish = false
 
 [features]
-default = ["desktop-development-006"]
+default = ["desktop-development-story"]
 desktop-development-d09 = []
+# For the desktop test target only. No bindings or native host on Unix.
+desktop-service-tests = []
 desktop-development-006 = ["desktop-development-d09"]
+desktop-development-story = ["desktop-development-006"]
 
 [lib]
 name = "vss_migration_runner"

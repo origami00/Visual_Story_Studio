@@ -50,7 +50,10 @@ pub(crate) fn create(
     .code(ErrorCode::MigrationBackupFailed)
 }
 
-#[cfg(all(any(windows, test), feature = "desktop-development-006"))]
+#[cfg(all(
+    any(windows, test, feature = "desktop-service-tests"),
+    feature = "desktop-development-006"
+))]
 pub(crate) fn create_desktop(
     root: &Path,
     source: &Connection,
@@ -68,7 +71,9 @@ pub(crate) fn create_desktop(
     let label = match version {
         4 => ctx.app_version.to_string(),
         5 => lineage::D09_LABEL.into(),
-        6 => lineage::WORK_METADATA_LABEL.into(),
+        lineage::WORK_METADATA_SCHEMA..=crate::DESKTOP_MAXIMUM_SCHEMA => {
+            lineage::WORK_METADATA_LABEL.into()
+        }
         _ => {
             return Err(MigrationError::new(
                 ErrorCode::MigrationContextInvalid,
@@ -81,7 +86,7 @@ pub(crate) fn create_desktop(
         source,
         ctx,
         version,
-        lineage::WORK_METADATA_SCHEMA,
+        crate::DESKTOP_MAXIMUM_SCHEMA,
         &label,
     )
     .code(ErrorCode::MigrationBackupFailed)
@@ -423,7 +428,10 @@ impl RestoreService {
         Ok(target)
     }
 
-    #[cfg(all(any(windows, test), feature = "desktop-development-006"))]
+    #[cfg(all(
+        any(windows, test, feature = "desktop-service-tests"),
+        feature = "desktop-development-006"
+    ))]
     pub(crate) fn restore_desktop(
         &self,
         ctx: &MigrationContext,
@@ -440,7 +448,7 @@ impl RestoreService {
                 "desktop restore requires Development identity",
             ));
         }
-        self.restore_inner(ctx, backup, destination, lineage::WORK_METADATA_SCHEMA)
+        self.restore_inner(ctx, backup, destination, crate::DESKTOP_MAXIMUM_SCHEMA)
             .code(ErrorCode::RestoreFailed)
     }
 }

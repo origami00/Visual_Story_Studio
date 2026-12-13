@@ -13,11 +13,10 @@ struct Object {
 }
 
 type Schema = Vec<Object>;
-const REFERENCE_COUNT: usize = if cfg!(feature = "desktop-development-006") {
-    6
-} else {
-    5
-};
+#[cfg(feature = "desktop-development-d09")]
+const REFERENCE_COUNT: usize = crate::DESKTOP_MAXIMUM_SCHEMA as usize;
+#[cfg(not(feature = "desktop-development-d09"))]
+const REFERENCE_COUNT: usize = lineage::D09_SCHEMA as usize;
 static REFERENCES: [OnceLock<std::result::Result<Schema, String>>; REFERENCE_COUNT] =
     [const { OnceLock::new() }; REFERENCE_COUNT];
 
@@ -38,7 +37,13 @@ pub(crate) fn verify_fixed_intake(db: &Connection) -> Result<()> {
 }
 
 pub(crate) fn verify(db: &Connection, version: i64) -> Result<()> {
-    let reference = REFERENCES[version as usize - 1]
+    let reference = usize::try_from(version)
+        .ok()
+        .and_then(|v| v.checked_sub(1))
+        .and_then(|index| REFERENCES.get(index))
+        .ok_or_else(|| {
+            MigrationError::new(ErrorCode::MigrationGap, "no reference for this schema")
+        })?
         .get_or_init(|| reference_schema(version).map_err(|error| error.to_string()))
         .as_ref()
         .code(ErrorCode::MigrationSchemaMismatch)?;

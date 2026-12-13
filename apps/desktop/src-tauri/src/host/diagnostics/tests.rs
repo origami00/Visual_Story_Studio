@@ -112,7 +112,10 @@ fn reports_logical_size_without_copying_contents_or_following_hard_links() {
     let original = f.report();
     assert_eq!(original.status, Status::Ok);
     assert_eq!(original.database_bytes, Some(before.len() as u64));
-    assert!(matches!(original.schema_version, Some(4..=6)));
+    assert_eq!(
+        original.schema_version,
+        Some(vss_migration_runner::DESKTOP_MAXIMUM_SCHEMA)
+    );
     let sub = f.root.join("额外目录");
     fs::create_dir(&sub).unwrap();
     fs::write(sub.join("sample.txt"), b"synthetic").unwrap();

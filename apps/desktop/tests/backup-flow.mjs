@@ -1,3 +1,4 @@
+import { desktopSchema } from './development-lineage.mjs'
 // P0-06-BACKUP / G01. writing-smoke creates this one UUID exercise, launches
 // the native process and owns its lifecycle. All UI operations use this page.
 import assert from 'node:assert/strict'
@@ -196,7 +197,7 @@ async function makeBackup(ctx, modal) {
   const index = await bytes(join(bundle, 'backup.json'))
   const manifest = JSON.parse(index)
   assert.equal(manifest.format, 'vss.development.preservation.v1')
-  assert.equal(manifest.schema, 6)
+  assert.equal(manifest.schema, desktopSchema)
   assert.equal(manifest.projectId, ctx.evidence.backup.registration.projectId)
   assert.equal(basename(bundle), 'vss-backup-' + manifest.id)
   const row = await entry(modal, bundle)

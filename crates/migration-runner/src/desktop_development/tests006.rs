@@ -20,7 +20,10 @@ fn failure_after_005_commit_retries_from_verified_005_with_a_distinct_backup() {
     let old_manifest = fs::read(&old.manifest_path).unwrap();
     assert_eq!(verify(&fixture.ctx, || Ok(())).unwrap().version, 5);
     let retried = migrate(&fixture.ctx, || Ok(())).unwrap();
-    assert_eq!((retried.from_version, retried.to_version), (5, 6));
+    assert_eq!(
+        (retried.from_version, retried.to_version),
+        (5, MAXIMUM_SCHEMA)
+    );
     let fresh = retried.backup.unwrap();
     assert_ne!(fresh.backup_path, old.backup_path);
     assert_eq!(fs::read(&old.backup_path).unwrap(), old_bytes);
@@ -33,34 +36,37 @@ fn failure_after_005_commit_retries_from_verified_005_with_a_distinct_backup() {
             .unwrap(),
         5
     );
-    assert_eq!(verify(&fixture.ctx, || Ok(())).unwrap().version, 6);
+    assert_eq!(
+        verify(&fixture.ctx, || Ok(())).unwrap().version,
+        MAXIMUM_SCHEMA
+    );
 }
 
 #[test]
-fn candidate_backup_restore_matrix_preserves_004_005_006_and_stable_restore_ceiling() {
+fn candidate_backup_restore_matrix_preserves_each_source_and_stable_restore_ceiling() {
     let fixture = Fixture::new();
     let scratch = tempfile::tempdir().unwrap();
-    let before4 =
-        backup::create_desktop(&fixture.ctx.project_root, &fixture.db(), &fixture.ctx, 4).unwrap();
-    {
-        let locked = paths::LockedProject::open(&fixture.ctx, false).unwrap();
-        MigrationRunner::default()
-            .migrate_at(
-                &fixture.ctx,
-                &locked.root,
-                &locked.database,
-                5,
-                || Ok(()),
-                None,
-            )
-            .unwrap();
-    }
-    let before5 =
-        backup::create_desktop(&fixture.ctx.project_root, &fixture.db(), &fixture.ctx, 5).unwrap();
-    migrate(&fixture.ctx, || Ok(())).unwrap();
-    let before6 =
-        backup::create_desktop(&fixture.ctx.project_root, &fixture.db(), &fixture.ctx, 6).unwrap();
-    for (version, pair) in [(4, before4), (5, before5), (6, before6)] {
+    for version in 4..=MAXIMUM_SCHEMA {
+        if version > 4 {
+            let locked = paths::LockedProject::open(&fixture.ctx, false).unwrap();
+            MigrationRunner::default()
+                .migrate_at(
+                    &fixture.ctx,
+                    &locked.root,
+                    &locked.database,
+                    version,
+                    || Ok(()),
+                    None,
+                )
+                .unwrap();
+        }
+        let pair = backup::create_desktop(
+            &fixture.ctx.project_root,
+            &fixture.db(),
+            &fixture.ctx,
+            version,
+        )
+        .unwrap();
         let before = fs::read(&pair.backup_path).unwrap();
         let target = scratch.path().join(format!("schema-{version}.sqlite"));
         if version == 4 {
@@ -134,5 +140,50 @@ fn metadata_migration_preserves_work_and_validates_archived_lifecycle_and_foreig
     assert_eq!(
         verify(&fixture.ctx, || Ok(())).unwrap_err().code,
         ErrorCode::MigrationFkCheckFailed
+    );
+}
+
+#[cfg(feature = "desktop-development-story")]
+#[test]
+fn typed_story_subjects_must_match_the_fact_and_its_lifecycle() {
+    let f = Fixture::new();
+    migrate(&f.ctx, || Ok(())).unwrap();
+    let db = Connection::open(&f.ctx.database_path).unwrap();
+    db.execute(
+        "INSERT INTO story_events(id,project_id,title,event_category,created_at,updated_at)
+        VALUES('sample-event',?1,'合成事件','转折',1,1)",
+        [&f.ctx.project_id],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO characters(id,project_id,name,character_type,status,created_at,updated_at)
+        VALUES('sample-character',?1,'合成人物','人物','archived',1,1)",
+        [&f.ctx.project_id],
+    )
+    .unwrap();
+    verify_snapshot(&db, &f.ctx, MAXIMUM_SCHEMA).unwrap();
+    for (id, state) in [("sample-event", "archived"), ("sample-character", "active")] {
+        let tx = db.unchecked_transaction().unwrap();
+        tx.execute(
+            "UPDATE revision_subjects SET lifecycle_state=?1 WHERE subject_id=?2",
+            [state, id],
+        )
+        .unwrap();
+        let err = verify_snapshot(&tx, &f.ctx, MAXIMUM_SCHEMA).unwrap_err();
+        assert_eq!(err.code, ErrorCode::DocumentWorkScopeInvalid);
+        assert!(
+            err.scope_violations
+                .iter()
+                .any(|v| v.record_id.as_deref() == Some(id))
+        );
+        tx.rollback().unwrap();
+    }
+    db.execute("INSERT INTO revision_subjects(subject_type,subject_id,project_id,lifecycle_state,registered_at,updated_at)
+        VALUES('story_event','missing',?1,'active',2,2)", [&f.ctx.project_id]).unwrap();
+    assert_eq!(
+        verify_snapshot(&db, &f.ctx, MAXIMUM_SCHEMA)
+            .unwrap_err()
+            .code,
+        ErrorCode::DocumentWorkScopeInvalid
     );
 }

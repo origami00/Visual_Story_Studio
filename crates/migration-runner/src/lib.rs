@@ -8,8 +8,27 @@ mod policy;
 mod scope;
 mod shape;
 
+// The schema identifier is also used by portable service checks. It never
+// grants the ability to migrate or to activate a project.
+#[cfg(all(
+    feature = "desktop-development-d09",
+    not(feature = "desktop-development-006")
+))]
+pub const DESKTOP_MAXIMUM_SCHEMA: i64 = lineage::D09_SCHEMA;
+#[cfg(all(
+    feature = "desktop-development-006",
+    not(feature = "desktop-development-story")
+))]
+pub const DESKTOP_MAXIMUM_SCHEMA: i64 = lineage::WORK_METADATA_SCHEMA;
+#[cfg(feature = "desktop-development-story")]
+pub const DESKTOP_MAXIMUM_SCHEMA: i64 =
+    lineage::WORK_METADATA_SCHEMA + lineage::STORY_MIGRATIONS.len() as i64;
+
 // This opt-in route does not change stable product or managed-host admission.
-#[cfg(all(any(windows, test), feature = "desktop-development-d09"))]
+#[cfg(all(
+    any(windows, test, feature = "desktop-service-tests"),
+    feature = "desktop-development-d09"
+))]
 pub mod desktop_development;
 
 #[cfg(windows)]
@@ -365,16 +384,28 @@ impl MigrationRunner {
             return Ok(report);
         }
 
-        #[cfg(all(any(windows, test), feature = "desktop-development-006"))]
-        let candidate = limit == lineage::WORK_METADATA_SCHEMA;
-        #[cfg(not(all(any(windows, test), feature = "desktop-development-006")))]
+        #[cfg(all(
+            any(windows, test, feature = "desktop-service-tests"),
+            feature = "desktop-development-006"
+        ))]
+        let candidate = (lineage::WORK_METADATA_SCHEMA..=DESKTOP_MAXIMUM_SCHEMA).contains(&limit);
+        #[cfg(not(all(
+            any(windows, test, feature = "desktop-service-tests"),
+            feature = "desktop-development-006"
+        )))]
         let candidate = false;
         report.backup = Some(if candidate {
-            #[cfg(all(any(windows, test), feature = "desktop-development-006"))]
+            #[cfg(all(
+                any(windows, test, feature = "desktop-service-tests"),
+                feature = "desktop-development-006"
+            ))]
             {
                 backup::create_desktop(root, &db, ctx, state.version)?
             }
-            #[cfg(not(all(any(windows, test), feature = "desktop-development-006")))]
+            #[cfg(not(all(
+                any(windows, test, feature = "desktop-service-tests"),
+                feature = "desktop-development-006"
+            )))]
             {
                 unreachable!("desktop candidate is not enabled")
             }
@@ -541,7 +572,7 @@ impl MigrationRunner {
             ctx.app_version.clone()
         };
         #[cfg(feature = "desktop-development-006")]
-        let app = if migration.version == lineage::WORK_METADATA_SCHEMA {
+        let app = if migration.version >= lineage::WORK_METADATA_SCHEMA {
             Version::parse(lineage::WORK_METADATA_LABEL)
                 .expect("embedded desktop candidate marker is valid")
         } else {

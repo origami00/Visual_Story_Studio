@@ -1,4 +1,12 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+#![cfg_attr(all(test, not(windows)), allow(dead_code, unused_imports))]
+
+// Keep the shipped binary Windows-only. Other hosts run service tests without
+// linking a webview, opening project folders or granting a file capability.
+#[cfg(all(not(windows), not(test)))]
+compile_error!(
+    "The VSS desktop executable requires Windows. Use cargo test for portable service checks."
+);
 
 mod binding;
 mod bootstrap;
@@ -7,12 +15,16 @@ mod chapter_store;
 mod chapters;
 mod checkpoints;
 mod copy_text;
+mod events;
+#[cfg(windows)]
 mod exit_guard;
 mod folder;
 mod history;
+#[cfg(windows)]
 mod host;
 mod ids;
 mod manuscripts;
+#[cfg(windows)]
 mod picker;
 mod project;
 #[cfg(test)]
@@ -20,9 +32,12 @@ mod project_tests;
 mod save;
 mod snapshots;
 mod structure_undo;
+#[cfg(test)]
+mod studio_tests;
 
 use folder::FolderGuard;
 use std::{fs, io, path::Path};
+#[cfg(windows)]
 use tauri::{Manager, Theme, WebviewUrl, WebviewWindowBuilder};
 
 const APP_ID: &str = "com.visualstorystudio.desktop.development";
@@ -55,6 +70,7 @@ fn profile_dirs(base: &Path, exercise: Option<&str>) -> io::Result<(FolderGuard,
     ))
 }
 
+#[cfg(windows)]
 fn run() -> tauri::Result<()> {
     let guard = exit_guard::ExitGuard::default();
     let ready = std::sync::Arc::clone(&guard.ready);
@@ -91,6 +107,8 @@ fn run() -> tauri::Result<()> {
             host::backup::backup_verify,
             host::backup::backup_restore,
             host::backup::backup_cancel,
+            host::events::read_event_graph,
+            host::events::mutate_event_graph,
             host::edit_chapters,
             host::history::history_list,
             host::history::history_preview,
@@ -168,6 +186,7 @@ mod profile_tests {
     }
 }
 
+#[cfg(windows)]
 fn main() {
     if let Err(err) = run() {
         use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};

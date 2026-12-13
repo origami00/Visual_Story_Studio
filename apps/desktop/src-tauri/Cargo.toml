@@ -9,7 +9,6 @@ publish = false
 tauri-build = { version = "=2.7.4", features = [] }
 
 [dependencies]
-tauri = { version = "=2.12.5", features = ["custom-protocol"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 serde_jcs = "=0.3.0"
@@ -20,8 +19,10 @@ rusqlite = { version = "=0.42.0", features = ["backup", "bundled"] }
 vss-migration-runner = { package = "vss-desktop-runner", path = "runner" }
 
 [target.'cfg(windows)'.dependencies]
+tauri = { version = "=2.12.5", features = ["custom-protocol"] }
 windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Security_Authorization", "Win32_System_Threading"] }
 
 [dev-dependencies]
+vss-migration-runner = { package = "vss-desktop-runner", path = "runner", features = ["desktop-service-tests"] }
 tempfile = "=3.27.0"

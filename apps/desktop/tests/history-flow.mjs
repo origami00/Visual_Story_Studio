@@ -1,3 +1,4 @@
+import { desktopSchema } from './development-lineage.mjs'
 // P0-06-VERSION-HISTORY / G04: native #77 -> current upgrade, three processes.
 // writing-smoke owns the isolated fixture, process lifecycle and failure cleanup.
 import assert from 'node:assert/strict'
@@ -9,7 +10,7 @@ const sha = async path => createHash('sha256').update(await readFile(path)).dige
 
 // This reader is deliberately independent of the Tauri history API. Read only
 // the new exercise DB, including the exact blocks referenced by each chapter.
-export async function readDisk(ctx, schema = 6) {
+export async function readDisk(ctx, schema = desktopSchema) {
   return JSON.parse(await ctx.inspectDatabase([
     'import json,pathlib,sqlite3,sys',
     "db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=ro',uri=True,timeout=5)",

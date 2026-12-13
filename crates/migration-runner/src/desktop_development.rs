@@ -8,10 +8,7 @@ use std::{
     io::{ErrorKind, Read},
 };
 
-#[cfg(not(feature = "desktop-development-006"))]
-pub const MAXIMUM_SCHEMA: i64 = lineage::D09_SCHEMA;
-#[cfg(feature = "desktop-development-006")]
-pub const MAXIMUM_SCHEMA: i64 = lineage::WORK_METADATA_SCHEMA;
+pub use crate::DESKTOP_MAXIMUM_SCHEMA as MAXIMUM_SCHEMA;
 
 fn invalid(message: &str) -> MigrationError {
     MigrationError::new(ErrorCode::MigrationContextInvalid, message)

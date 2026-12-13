@@ -1,0 +1,120 @@
+// Spawn a one-use Rust test harness. A Chromium page can only access the synthetic
+// project's fixed command list while this script owns the child process.
+import { spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import { createServer } from 'vite'
+import { chromium } from 'playwright'
+import { fileURLToPath } from 'node:url'
+import { existsSync } from 'node:fs'
+import assert from 'node:assert/strict'
+
+const root=fileURLToPath(new URL('../',import.meta.url))
+const edge='C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
+function startService() {
+  const child=spawn('cargo',['test','--locked','--manifest-path','src-tauri/Cargo.toml',
+    'studio_tests::chromium_transport','--','--ignored','--nocapture','--exact'],{cwd:root,stdio:['pipe','pipe','inherit']})
+  const requests=new Map()
+  let next=1
+  let ready
+  const started=new Promise((resolve,reject)=>{
+    ready=resolve
+    const timer=setTimeout(()=>{reject(new Error('Rust fixture did not start within five minutes'));child.kill()},300000)
+    timer.unref()
+    child.once('error',error=>{clearTimeout(timer);reject(error)})
+    child.once('close',()=>{clearTimeout(timer);reject(new Error('Rust fixture closed before starting'))})
+    ready=msg=>{clearTimeout(timer);resolve(msg)}
+  })
+  const ended=new Promise(resolve=>child.once('close',code=>{
+    for(const {reject} of requests.values()) reject(new Error('Test service terminated'))
+    requests.clear()
+    resolve(code)
+  }))
+  const lines=createInterface({input:child.stdout})
+  lines.on('line',line=>{
+    const start=line.indexOf('VSS_TEST ')
+    if(start<0) return
+    const data=JSON.parse(line.slice(start+9))
+    if(data.ready) {ready(data);return}
+    const pending=requests.get(data.id)
+    if(!pending)return
+    requests.delete(data.id)
+    pending.resolve(data)
+  })
+  function request(command,args) {
+    return new Promise((resolve,reject)=>{
+      const id=next++
+      requests.set(id,{resolve,reject})
+      child.stdin.write(JSON.stringify({id,command,args})+'\n')
+    })
+  }
+  return {started,request,async close(){child.stdin.end();assert.equal(await ended,0,'Rust fixture integrity check')}}
+}
+
+// Tauri's window events use only a local callback table. Application commands go
+// over the pipe to the same modules used by the Windows host.
+function install() {
+  const handlers=new Map()
+  let next=1, close
+  window.synthetic={calls:[],close:()=>handlers.get(close)?.({}),closed:false}
+  window.__TAURI_INTERNALS__={
+    transformCallback(callback){const key=next++;handlers.set(key,callback);return key},
+    unregisterCallback(key){handlers.delete(key)},
+    async invoke(command,args={}){
+      window.synthetic.calls.push(command)
+      if(command==='plugin:event|listen') {
+        if(args.event==='vss:close-requested') close=args.handler
+        return args.handler
+      }
+      if(command==='mark_editor_ready')return
+      if(command==='confirm_close'){window.synthetic.closed=true;return}
+      const result=await window.testCommand(command,args)
+      if(result.error)throw result.error
+      return result.value
+    }
+  }
+}
+
+export async function runStudio(test) {
+  const service=startService()
+  let browser,server
+  try {
+    const {schema}=await service.started
+    const errors=[]
+    const commands=[]
+    server=await createServer({root,configFile:false,logLevel:'error',
+      server:{host:'127.0.0.1',port:0,hmr:false,watch:null}})
+    await server.listen()
+    const url='http://127.0.0.1:'+server.httpServer.address().port+'/'
+    browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||
+      process.env.VSS_EDGE_PATH||(existsSync(edge)?edge:undefined)})
+    const page=await browser.newPage({viewport:{width:1216,height:764}})
+    page.setDefaultTimeout(8000)
+    page.on('pageerror',err=>errors.push(err.message))
+    await page.route('**/*',route=>route.request().url().startsWith(url)?route.continue():route.abort())
+    await page.exposeFunction('testCommand',async(command,args)=>{
+      commands.push(command)
+      const data=await service.request(command,args)
+      if(data.error) errors.push(command+' '+data.error)
+      return data
+    })
+    await page.addInitScript(install)
+    const open=async()=>{
+      await page.goto(url)
+      await page.locator('button.recent').filter({hasText:'合成事件项目'}).click()
+      await page.locator('textarea.prose').waitFor()
+    }
+    try {
+      await open()
+      await test({page,open,commands,schema})
+      assert.deepEqual(errors,[])
+    } catch(error) {
+      console.error({errors,commands,screen:await page.locator('body').innerText().catch(()=>'(closed)')})
+      throw error
+    }
+    console.log('Passed synthetic Chromium + Rust/SQLite, schema', schema, commands.length,'requests')
+  } finally {
+    await browser?.close()
+    await server?.close()
+    await service.close()
+  }
+}

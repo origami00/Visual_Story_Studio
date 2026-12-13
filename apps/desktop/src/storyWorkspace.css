@@ -1,0 +1,23 @@
+.story-panel {
+  box-sizing: border-box;
+  width: min(1600px, 100vw - 32px);
+  height: min(1150px, 100dvh - 32px);
+  max-width: none;
+  max-height: none;
+  border: 1px solid var(--rule);
+  padding: 0;
+  margin: auto;
+  overflow: hidden;
+  border-radius: 7px;
+  box-shadow: 0 15px 45px var(--shadow);
+  color: var(--ink);
+  background: var(--canvas);
+}
+.story-panel[open] { display: flex; flex-direction: column }
+.story-panel::backdrop { background: #0007 }
+.story-panel-message { display: flex; align-items: center; justify-content: center; flex: 1; gap: 1rem; padding: 24px }
+.story-panel-message button { padding: 6px 12px; border-radius: 4px; background: var(--blue); color: var(--on-blue) }
+.story-panel-notice { padding: 7px 16px; color: var(--orange); background: var(--panel); border-top: 1px solid var(--rule); flex: none }
+@media (max-width: 760px), (max-height: 500px) {
+  .story-panel { width: 100vw; height: 100dvh; border: none; border-radius: 0 }
+}

@@ -1,4 +1,5 @@
-// Real Development 004 -> 006. Never accepts paths to an owner project.
+import { desktopSchema, verifyApplied } from './development-lineage.mjs'
+// Real Development 004 -> current desktop candidate. Never accepts paths to an owner project.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { lstat, readFile, readdir } from 'node:fs/promises'
@@ -19,18 +20,20 @@ async function readProject(ctx, version) {
     'assert db.execute("PRAGMA user_version").fetchone()==('+version+',)',
     'assert db.execute("PRAGMA integrity_check").fetchall()==[("ok",)]',
     'assert not db.execute("PRAGMA foreign_key_check").fetchall()',
-    'versions=db.execute("select version,checksum from schema_migrations where execution_state=\'applied\' order by version").fetchall()',
-    'assert [v for v,_ in versions]==list(range(1,'+(version+1)+'))',
+    'versions=db.execute("select version,migration_name,checksum from schema_migrations where execution_state=\'applied\' order by version").fetchall()',
+    'assert [v for v,_,_ in versions]==list(range(1,'+(version+1)+'))',
     'data={k:hashlib.sha256(repr(db.execute("select * from "+k+" order by rowid").fetchall()).encode()).hexdigest() for k in ["documents","content_blocks","document_items","document_sections","revisions"]}',
     'data["versions"]=versions',
     'data["receipts"]=dict(db.execute("select command_type,count(*) from command_receipts group by command_type"))',
     'data["work"]=db.execute("select id,name from works where deleted_at is null").fetchall()',
-    ...(version===6?['data["info"]=db.execute("select name,description,archived_at,revision from works").fetchall()',
+    ...(version>=6?['data["info"]=db.execute("select name,description,archived_at,revision from works").fetchall()',
       'data["lifecycle"]=db.execute("select lifecycle_state from revision_subjects where subject_type=\'work\'").fetchall()']:[]),
     'print(json.dumps(data))',
     'db.close()',
   ])
-  return JSON.parse(raw)
+  const data=JSON.parse(raw)
+  verifyApplied(data.versions,version)
+  return data
 }
 
 function preserved(a,b) {
@@ -101,7 +104,7 @@ export async function run(ctx,legacy) {
   await btn(upgrade,'备份并升级').click()
   await ctx.draft().waitFor(longWait)
   assert.equal(await ctx.draft().inputValue(),original)
-  const upgraded=report.upgraded=await readProject(ctx,6)
+  const upgraded=report.upgraded=await readProject(ctx,desktopSchema)
   preserved(before,upgraded)
   assert.deepEqual(before.receipts,upgraded.receipts)
   assert.equal(await digest(registration),signed)
@@ -138,7 +141,7 @@ export async function run(ctx,legacy) {
   await archive.waitFor({state:'hidden',...longWait})
   await btn(center,'已归档').click()
   await item.waitFor()
-  const hidden=report.archived=await readProject(ctx,6)
+  const hidden=report.archived=await readProject(ctx,desktopSchema)
   preserved(before,hidden)
   assert.equal(hidden.info[0][1],description)
   assert.ok(hidden.info[0][2]>0)
@@ -163,7 +166,7 @@ export async function run(ctx,legacy) {
   await ctx.page.getByTestId('history-pane').getByText('升级前的原稿',{exact:true}).first().waitFor()
   await ctx.snap('works-03-recovered')
   await ctx.closeWindow()
-  const final=report.final=await readProject(ctx,6)
+  const final=report.final=await readProject(ctx,desktopSchema)
   preserved(before,final)
   assert.deepEqual(final.lifecycle,[['active']])
   assert.equal(final.info[0][0],title)

@@ -10,8 +10,11 @@ pub(crate) fn verify(
     version: i64,
 ) -> Result<IntegrityReport> {
     crate::scope::verify(db, ctx, version)?;
-    #[cfg(all(any(windows, test), feature = "desktop-development-006"))]
-    if version == crate::lineage::WORK_METADATA_SCHEMA {
+    #[cfg(all(
+        any(windows, test, feature = "desktop-service-tests"),
+        feature = "desktop-development-006"
+    ))]
+    if version >= crate::lineage::WORK_METADATA_SCHEMA {
         crate::desktop_development::verify_work_metadata(db)?;
     }
     let failure = db
