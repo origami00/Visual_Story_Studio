@@ -103,7 +103,7 @@ pub(super) enum Change {
     Edit {
         node_id: String,
         revision: i64,
-        fields: Fields,
+        fields: Box<Fields>,
     },
     AddClue {
         node_id: String,

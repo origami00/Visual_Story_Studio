@@ -378,14 +378,13 @@ pub(super) fn apply(
                 return Err(CONFLICT.into());
             }
         }
-        Action::Unlink { link_id } => {
+        Action::Unlink { link_id }
             if result
                 .links
                 .iter()
-                .ne(view.links.iter().filter(|l| &l.id != link_id))
-            {
-                return Err(CONFLICT.into());
-            }
+                .ne(view.links.iter().filter(|l| &l.id != link_id)) =>
+        {
+            return Err(CONFLICT.into());
         }
         _ => {}
     }

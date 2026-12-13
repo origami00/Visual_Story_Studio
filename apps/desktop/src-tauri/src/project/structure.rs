@@ -379,3 +379,33 @@ fn edit(
     tx.commit().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
     Ok(live)
 }
+
+#[cfg(test)]
+pub(crate) fn test_dispatch(
+    db: &Connection,
+    project: &str,
+    actor: &str,
+    cmd: &str,
+    args: &Value,
+) -> Result<Value, String> {
+    if cmd == "structure_edit" {
+        let request = serde_json::from_value(args["request"].clone()).map_err(|_| INVALID)?;
+        return edit(db, project, actor, &request, || Ok(())).map(|out| json!(out));
+    }
+    let tx = db.unchecked_transaction().map_err(sql)?;
+    let (_, view) = current(&tx, project, args["workId"].as_str().ok_or(INVALID)?)?;
+    let result = match cmd {
+        "structure_read" => view,
+        "structure_history" => {
+            let entry = view
+                .history
+                .iter()
+                .find(|e| args["id"] == e.id)
+                .ok_or(TARGET)?;
+            history::preview(&tx, project, &view, entry)?
+        }
+        _ => return Err(INVALID.into()),
+    };
+    tx.commit().map_err(sql)?;
+    Ok(json!(result))
+}

@@ -234,9 +234,12 @@ pub(super) fn populate(
             || summary.parent_id != row.get::<_, Option<String>>(3).map_err(sql)?
             || summary.transaction_id != row.get::<_, String>(4).map_err(sql)?
             || summary.entry.created_at != row.get::<_, i64>(6).map_err(sql)?
-            || result.to_string() != row.get::<_, String>(7).map_err(sql)?
-            || forward.to_string() != row.get::<_, String>(8).map_err(sql)?
-            || inverse.to_string() != row.get::<_, String>(9).map_err(sql)?
+            || serde_json::to_string(&result).map_err(|_| HISTORY)?
+                != row.get::<_, String>(7).map_err(sql)?
+            || serde_json::to_string(&forward).map_err(|_| HISTORY)?
+                != row.get::<_, String>(8).map_err(sql)?
+            || serde_json::to_string(&inverse).map_err(|_| HISTORY)?
+                != row.get::<_, String>(9).map_err(sql)?
             || !(2..=expected_revision).contains(&summary.entry.revision)
         {
             return Err(HISTORY.into());

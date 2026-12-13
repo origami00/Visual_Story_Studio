@@ -86,6 +86,9 @@ fn invoke(
                 Ok(Value::Null)
             }
         }
+        "structure_read" | "structure_history" | "structure_edit" => {
+            crate::project::structure::test_dispatch(db, project, actor, cmd, args)
+        }
         "read_event_graph" => Ok(json!(events::read(db, project)?)),
         "mutate_event_graph" => {
             let action = serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
