@@ -1,10 +1,12 @@
 import { DraftQueue } from '../draftQueue'
+import { applyEditorChange, editorText } from '../lineEndings'
 import type { Edit, Variant, VariantHost } from './native'
 
 // A lost response stays bound to one immutable request. When the desired text
 // changes, resolve that request read-only before allocating a new command.
 export class VariantSession {
   private base:Variant
+  private savedView:string
   private unresolved?:Edit
   private writing=false
   private readonly drafts=new DraftQueue()
@@ -12,12 +14,18 @@ export class VariantSession {
     if (!initial || !Number.isSafeInteger(initial.revision) || initial.revision<1 ||
         !Number.isSafeInteger(initial.blockRevision) || initial.blockRevision<1 || typeof initial.text!=='string') throw new Error('VARIANT_UNSUPPORTED')
     this.base=structuredClone(initial)
+    this.savedView=editorText(initial.text)
   }
   get current() {return this.base}
   get pending() {return !!this.unresolved}
   get busy() {return this.writing}
   get released(){return this.drafts.closed}
   dirty(text:string) {return this.pending || text!==this.base.text}
+  edit(previous:string, value:string) {
+    // A textarea exposes LF only. Undoing a full replacement must restore
+    // the exact saved bytes, even if the intermediate draft was one line.
+    return value===this.savedView ? this.base.text : applyEditorChange(previous,value)
+  }
   private accept(value:Variant,request:Edit) {
     if (!value || value.id!==request.variantId || value.projectId!==request.projectId ||
         value.workId!==request.workId || value.nodeId!==request.nodeId || value.revision!==request.expectedRevision+1 ||
@@ -25,6 +33,7 @@ export class VariantSession {
         (request.copyOnWrite ? (value.reference || value.ownerVariantId!==request.variantId || value.blockId===this.base.blockId || value.blockRevision!==1) :
           (value.reference || value.blockId!==this.base.blockId || value.blockRevision!==request.expectedBlockRevision+1))) throw new Error('INVALID_RECEIPT')
     this.base=structuredClone(value)
+    this.savedView=editorText(value.text)
   }
   private queueDraft(text:string,copyOnWrite:boolean){
     if(!this.host.stage)return Promise.resolve(false)

@@ -217,6 +217,12 @@ fn tampered_receipts_snapshots_relationships_and_document_binding_never_expose_a
         .unwrap();
         let db = Connection::open(path).unwrap();
         db.execute_batch("DROP TRIGGER trg_command_receipt_immutable_update;DROP TRIGGER trg_revision_immutable_update;").unwrap();
+        // Inject damage into this disposable backup only. The original fixture
+        // retains its append-only lineage and the reader still has to reject it.
+        if matches!(*case, "block-relation" | "group") {
+            db.execute_batch("DROP TRIGGER trg_cbr_append_only_update;")
+                .unwrap();
+        }
         let set_both = |field: &str, value: Value| {
             db.execute("UPDATE command_receipts SET result_json=json_set(result_json,?1,json(?2)) WHERE command_id=?3",params![field,value.to_string(),created.command_id]).unwrap();
             db.execute("UPDATE edit_operations SET operation_data_json=json_set(operation_data_json,?1,json(?2)) WHERE command_id=?3",params![field,value.to_string(),created.command_id]).unwrap();

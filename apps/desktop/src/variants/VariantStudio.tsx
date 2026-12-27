@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { explain, native } from '../native'
 import { Dialog } from '../UI'
-import { applyEditorChange, editorText } from '../lineEndings'
+import { editorText } from '../lineEndings'
 import { VariantSession } from './session'
 import { variantNative, type Catalog, type Create, type Primary, type Variant, type Version } from './native'
 import type { MergeTarget } from '../advancedHistory/native'
@@ -208,7 +208,7 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
             <button disabled={busy||!!form||!!pendingOperation.current} onClick={()=>setCopy(true)}>复制后编辑</button></p>}
           <textarea aria-label="变体正文" value={editorText(text)} readOnly={busy || !!form || !!pendingOperation.current || (current.reference&&!copy)} spellCheck={false}
             onCompositionStart={()=>{composing.current=true}} onCompositionEnd={()=>{composing.current=false}}
-            onChange={e=>{const value=e.currentTarget.value;setText(before=>applyEditorChange(before,value))}}/>
+            onChange={e=>{const value=e.currentTarget.value;setText(before=>session!.edit(before,value))}}/>
           {versions && <div className="variant-history"><h3>正文历史</h3>{versions.map(v=><button key={v.id} disabled={busy} onClick={()=>setPreview(v)}>第 {v.number} 次记录 · {historyLabels[v.kind] ?? '历史记录'}</button>)}
             {preview && <div><pre>{preview.snapshot.text || '（空白正文）'}</pre><p>恢复将保留当前稿件和后续历史，并追加一条正文恢复记录。</p>
               <button disabled={busy || dirty || !!form || !!pendingOperation.current || (current.reference&&!copy)} onClick={()=>{

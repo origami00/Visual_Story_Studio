@@ -3,6 +3,21 @@ import { VariantSession } from './session'
 import type { Edit, Variant, VariantHost } from './native'
 const initial:Variant={id:'variant',nodeId:'node',workId:'work',projectId:'project',name:'合成',revision:1,nodeRevision:2,isPrimary:false,text:'原稿',reference:false,blockId:'block',blockRevision:1,ownerVariantId:'variant'}
 function saved(request:Edit):Variant {return {...initial,revision:request.expectedRevision+1,blockRevision:request.expectedBlockRevision+1,text:request.text}}
+it('restores exact line endings on undo after a full replacement and follows the latest save',async()=>{
+ const original={...initial,text:'甲\r\n🌊\r乙\n尾'}
+ const host:VariantHost={async save(request){return saved(request)},async check(){return null}}
+ const session=new VariantSession(original,host,()=> 'command')
+ const scratch=session.edit(original.text,'单行')
+ const restored=session.edit(scratch,'甲\n🌊\n乙\n尾')
+ expect(restored).toBe(original.text)
+ expect(session.dirty(restored)).toBe(false)
+ const changed=session.edit(restored,'甲\n🌊\n乙\n终')
+ expect(changed).toBe('甲\r\n🌊\r乙\n终')
+ expect(session.dirty(changed)).toBe(true)
+ await session.save(changed)
+ expect(session.edit('', '甲\n🌊\n乙\n终')).toBe(changed)
+ expect(session.dirty(session.edit('', '甲\n🌊\n乙\n尾'))).toBe(true)
+})
 it('retries the exact request after a lost acknowledgement',async()=>{
  const requests:Edit[]=[];let fail=true
  const host:VariantHost={async save(request){requests.push(structuredClone(request));if(fail){fail=false;throw Error('lost')}return saved(request)},async check(){throw Error('unexpected')}}
