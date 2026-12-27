@@ -7,7 +7,7 @@ export interface Brief {shotSize:string;cameraAngle:string;movement:string;lens:
 export interface Pin {assetId:string;versionId:string;usageRole:string}
 export interface Shot {id:string;title:string;sourceType:'original'|'node'|'board';nodeId:string|null;sourceBoardId:string|null;sourceItemId:string|null
   durationMs:number|null;productionStatus:ProductionStatus;brief:Brief;pins:Pin[]}
-export interface Source {active:boolean;boardId:string;boardTitle:string;itemId:string;title:string;description:string;nodeId:string|null;assetId:string|null;versionId:string|null;fingerprint:string}
+export interface Source {active:boolean;boardId:string;boardTitle:string;boardType:'storyboard'|'moodboard';boardRevision:number;itemId:string;title:string;description:string;nodeId:string|null;assetId:string|null;versionId:string|null;fingerprint:string}
 export interface Version {assetId:string;versionId:string;title:string;version:number;mimeType:string;availability:string}
 export interface ReviewEvidence {shotId:string;pin:Pin;applies:boolean}
 export interface ShotGraph {revision:number;workTitle:string;shots:Shot[];nodes:{id:string;title:string}[];sources:Source[];assets:Version[];reviewEvidence?:ReviewEvidence[]}
@@ -15,6 +15,8 @@ export interface ShotWorkspaceProps extends Pick<BoardWorkspaceProps,'projectId'
 export type Action={kind:'putShot';shot:Shot}|{kind:'removeShot';id:string}|{kind:'moveShot';id:string;beforeId:string|null}
   |{kind:'reviewShot';id:string;productionStatus:'approved'|'filmed';pin:Pin|null}
   |{kind:'adoptShotSource';id:string;sourceFingerprint:string;selection:SourceSelection}
+  |{kind:'assembleBoardShots';boardId:string;boardRevision:number;cards:BoardShotPick[]}
+export interface BoardShotPick {cardId:string;sourceFingerprint:string;shotId:string;allowDuplicate:boolean}
 export interface SourceSelection {title:boolean;visual:boolean;image:boolean}
 export interface ShotRequest {projectId:string;documentId:string;workId:string;commandId:string;expectedRevision:number;action:Action}
 export const readShots=(projectId:string,workId:string)=>invoke<ShotGraph>('read_shot_list',{projectId,workId})
@@ -23,11 +25,15 @@ export function newShot():Shot {
   return {id:crypto.randomUUID(),title:'',sourceType:'original',nodeId:null,sourceBoardId:null,sourceItemId:null,durationMs:null,
     productionStatus:'draft',brief:{shotSize:'',cameraAngle:'',movement:'',lens:'',visual:'',dialogue:'',sound:'',notes:''},pins:[]}
 }
+export function sourceVersion(source:Source,assets:Version[]):Version|undefined {
+  return assets.find(asset=>asset.assetId===source.assetId && asset.versionId===source.versionId)
+}
 export function fromSource(source:Source,assets:Version[]):Shot {
   const shot=newShot()
-  const image=assets.find(a=>a.assetId===source.assetId && a.versionId===source.versionId && a.availability==='available')
+  const image=sourceVersion(source,assets)
   return {...shot,title:source.title,sourceType:'board',sourceBoardId:source.boardId,sourceItemId:source.itemId,nodeId:source.nodeId,
-    brief:{...shot.brief,visual:source.description},pins:image?[{assetId:image.assetId,versionId:image.versionId,usageRole:'画面参考'}]:[]}
+    brief:{...shot.brief,visual:source.description},pins:image?.availability==='available'
+      ?[{assetId:image.assetId,versionId:image.versionId,usageRole:'画面参考'}]:[]}
 }
 export function durationText(ms:number|null):string {
   if(ms===null)return ''

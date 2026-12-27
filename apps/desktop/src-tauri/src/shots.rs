@@ -1,5 +1,6 @@
 //! Film production is work-scoped; a shot references its source and can then
 //! evolve independently of the source board, story node and physical asset.
+mod assembly;
 pub(crate) mod exchange;
 mod review_evidence;
 mod source_review;
@@ -65,6 +66,8 @@ struct Source {
     active: bool,
     board_id: String,
     board_title: String,
+    board_type: String,
+    board_revision: i64,
     item_id: String,
     title: String,
     description: String,
@@ -117,6 +120,12 @@ enum Action {
         id: String,
         source_fingerprint: String,
         selection: source_review::Selection,
+    },
+    #[serde(rename = "assembleBoardShots")]
+    Assemble {
+        board_id: String,
+        board_revision: i64,
+        cards: Vec<assembly::Card>,
     },
     #[serde(rename = "moveShot")]
     Move {
@@ -301,12 +310,13 @@ pub(crate) fn mutate<VersionPin>(
     r: &Request,
     mut pin_version: impl FnMut(&Connection, &str, &str) -> Result<VersionPin, String>,
 ) -> Result<Graph, String> {
-    let target = match &r.action {
-        Action::Put { shot } => &shot.id,
+    let (target_type, target) = match &r.action {
+        Action::Assemble { .. } => ("work", &r.work_id),
+        Action::Put { shot } => ("production_shot", &shot.id),
         Action::Remove { id }
         | Action::Move { id, .. }
         | Action::Review { id, .. }
-        | Action::AdoptSource { id, .. } => id,
+        | Action::AdoptSource { id, .. } => ("production_shot", id),
     };
     if r.project_id != p
         || !ids::valid_id(&r.document_id)
@@ -332,12 +342,14 @@ pub(crate) fn mutate<VersionPin>(
     if !context {
         return Err(SCOPE.into());
     }
-    if let Some(receipt) =
-        cmd.replay_scoped(&tx, &r.document_id, "production_shot", Some(target))?
-    {
-        if receipt != json!({"revision":r.expected_revision+1})
-            || graph.revision <= r.expected_revision
-        {
+    let result = match &r.action {
+        Action::Assemble { cards, .. } => {
+            json!({"revision":r.expected_revision+1,"createdShotIds":assembly::created_ids(cards)})
+        }
+        _ => json!({"revision":r.expected_revision+1}),
+    };
+    if let Some(receipt) = cmd.replay_scoped(&tx, &r.document_id, target_type, Some(target))? {
+        if receipt != result || graph.revision <= r.expected_revision {
             return Err("HISTORY_INVALID".into());
         }
         store::fill_reviews(&tx, p, &r.work_id, &mut graph)?;
@@ -347,12 +359,24 @@ pub(crate) fn mutate<VersionPin>(
     if graph.revision != r.expected_revision {
         return Err("REVISION_CONFLICT".into());
     }
-    let index = graph.shots.iter().position(|s| &s.id == target);
+    let index = (target_type == "production_shot")
+        .then(|| graph.shots.iter().position(|s| &s.id == target))
+        .flatten();
     let old = index.map(|i| &graph.shots[i]);
     let now = ids::now_ms();
     let mut held = Vec::new();
     let mut source_effect = None;
+    let mut created = None;
     match &r.action {
+        Action::Assemble {
+            board_id,
+            board_revision,
+            cards,
+        } => {
+            let batch = assembly::prepare(&graph, board_id, *board_revision, cards)?;
+            assembly::append(&tx, r, &batch, now, &mut pin_version, &mut held)?;
+            created = Some(batch);
+        }
         Action::Put { shot } => {
             if !shot.valid() {
                 return Err(INVALID.into());
@@ -470,10 +494,25 @@ pub(crate) fn mutate<VersionPin>(
     if let Some(source) = source_effect {
         forward["source"] = source;
     }
-    cmd.commit_scoped(tx,&r.document_id,"production_shot",target,now,Effect{
-        result:json!({"revision":after.revision}),forward,
-        inverse:json!({"shot":old,"beforeId":index.and_then(|i|graph.shots.get(i+1)).map(|s|&s.id)}),group:ids::new_id()?
-    })?;
+    let inverse = if let Some(shots) = created {
+        forward["createdShots"] = json!(shots);
+        json!({"createdShotIds":shots.iter().map(|shot|&shot.id).collect::<Vec<_>>()})
+    } else {
+        json!({"shot":old,"beforeId":index.and_then(|i|graph.shots.get(i+1)).map(|s|&s.id)})
+    };
+    cmd.commit_scoped(
+        tx,
+        &r.document_id,
+        target_type,
+        target,
+        now,
+        Effect {
+            result,
+            forward,
+            inverse,
+            group: ids::new_id()?,
+        },
+    )?;
     // The scoped commit creates the D10 record. Its proof is visible only
     // after the commit, including when a manual status supersedes an old review.
     let response = if refresh_evidence {
