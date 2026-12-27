@@ -386,13 +386,7 @@ impl Package {
             .ok_or(INVALID)?;
         let u = v.units.iter().find(|u| u.id == unit).ok_or(INVALID)?;
         let text = self.blobs.get(&u.text_hash).ok_or(INVALID)?;
-        recovery_read::page(
-            &recovery_read::Text {
-                title: u.title.clone(),
-                text: text.clone(),
-            },
-            start,
-        )
+        recovery_read::page_body(&u.title, text, start)
     }
     fn validate_audit(&self) -> Result<(), String> {
         let (kind, target, work) = subject(&self.request.target);

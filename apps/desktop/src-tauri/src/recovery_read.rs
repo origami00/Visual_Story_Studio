@@ -461,11 +461,17 @@ impl<'a> Reader<'a> {
     }
 }
 pub(crate) fn page(text: &Text, start: usize) -> Result<TextPage, String> {
+    page_body(&text.title, &text.text, start)
+}
+
+// History packages have verified blobs rather than live document revisions.
+// Paginate their borrowed text without fabricating a revision or cloning the blob.
+pub(crate) fn page_body(title: &str, body: &str, start: usize) -> Result<TextPage, String> {
     let mut offset = 0;
     let mut begin = None;
-    let mut end = text.text.len();
+    let mut end = body.len();
     let mut count = start;
-    for (index, c) in text.text.char_indices() {
+    for (index, c) in body.char_indices() {
         if offset == start {
             begin = Some(index)
         }
@@ -477,36 +483,36 @@ pub(crate) fn page(text: &Text, start: usize) -> Result<TextPage, String> {
         offset += c.len_utf16();
         count = offset;
     }
-    if start == offset && start == text.text.encode_utf16().count() {
-        begin = Some(text.text.len())
+    if start == offset && start == body.encode_utf16().count() {
+        begin = Some(body.len())
     }
     let begin = begin.ok_or(INVALID)?;
     // Never paginate in the middle of a CRLF pair; moving the end forward keeps
     // all source bytes and exposes the next valid UTF-16 offset explicitly.
-    if end < text.text.len()
+    if end < body.len()
         && end > 0
-        && text.text.as_bytes()[end - 1] == b'\r'
-        && text.text.as_bytes()[end] == b'\n'
+        && body.as_bytes()[end - 1] == b'\r'
+        && body.as_bytes()[end] == b'\n'
     {
         end += 1;
         count += 1
     }
     if begin > 0
-        && begin < text.text.len()
-        && text.text.as_bytes()[begin - 1] == b'\r'
-        && text.text.as_bytes()[begin] == b'\n'
+        && begin < body.len()
+        && body.as_bytes()[begin - 1] == b'\r'
+        && body.as_bytes()[begin] == b'\n'
     {
         return Err(INVALID.into());
     }
     Ok(TextPage {
-        title: text.title.clone(),
-        text: text.text[begin..end].into(),
-        sha256: format!("{:x}", Sha256::digest(text.text.as_bytes())),
-        bytes: text.text.len(),
-        utf16_units: text.text.encode_utf16().count(),
+        title: title.to_owned(),
+        text: body[begin..end].into(),
+        sha256: format!("{:x}", Sha256::digest(body.as_bytes())),
+        bytes: body.len(),
+        utf16_units: body.encode_utf16().count(),
         start,
         end: count,
-        next_start: (end < text.text.len()).then_some(count),
+        next_start: (end < body.len()).then_some(count),
     })
 }
 #[cfg(test)]
