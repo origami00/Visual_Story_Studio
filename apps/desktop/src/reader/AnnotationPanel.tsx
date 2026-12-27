@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../Icons'
 import { editorText } from '../lineEndings'
 import type { Work } from '../native'
-import { annotationApi, categories, type Action, type Annotation, type Kind } from './annotationApi'
+import { annotationApi, categories, type Action, type Annotation, type AnnotationSnapshot, type Kind } from './annotationApi'
 import { destination, type Destination } from './destinations'
 import { captureSelection, paragraphAt, paragraphs, type Span } from './paragraphs'
 import './annotations.css'
@@ -11,7 +11,8 @@ interface Props {
   projectId: string
   work: Work
   chapterId: string
-  selection: Span
+  selection: Span | null
+  initial?: AnnotationSnapshot
   onLocate: (target: Destination) => void
   onClose: () => void
   onGuard: (pending: boolean) => void
@@ -50,7 +51,7 @@ export function AnnotationPanel(props: Props) {
   return <Panel key={JSON.stringify([projectId, work.id, work.documentId, chapterId])} {...props}/>
 }
 
-function Panel({ projectId, work, chapterId, selection, onLocate, onClose, onGuard }: Props) {
+function Panel({ projectId, work, chapterId, selection, initial, onLocate, onClose, onGuard }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
   const scope = useMemo(() => ({projectId, workId: work.id, documentId: work.documentId,
@@ -64,17 +65,18 @@ function Panel({ projectId, work, chapterId, selection, onLocate, onClose, onGua
   const chapter = chapters.get(chapterId)?.chapter
   const text = useMemo(() => editorText(chapter?.text ?? ''), [chapter?.text])
   const spans = useMemo(() => paragraphs(text), [text])
-  const [number, setNumber] = useState(() => String(paragraphAt(spans, selection.start) || ''))
+  const [number, setNumber] = useState(() => selection ? String(paragraphAt(spans, selection.start) || '') : '')
   const paragraph = /^\d+$/.test(number) ? spans[Number(number)-1] : undefined
   const source = useMemo(() => {
     try {
       if (!chapter || chapter.archived) throw new Error('请先切换到可用章节。')
+      if (!selection) throw new Error('原文已变化。请先回到正文选择新位置。')
       return { target: { chapterId, ...captureSelection(text,selection.start,selection.end) } }
     } catch (e) { return { error: problem(e) } }
-  },[chapter,chapterId,text,selection.start,selection.end])
+  },[chapter,chapterId,text,selection?.start,selection?.end])
 
-  const [rows,setRows] = useState<Annotation[]>()
-  const [selected,select] = useState('')
+  const [rows,setRows] = useState<Annotation[] | undefined>(initial?.rows)
+  const [selected,select] = useState(initial?.selectedId ?? '')
   const [message,say] = useState('')
   const [error,fail] = useState('')
   const [refresh,reload] = useState(0)
@@ -105,6 +107,8 @@ function Panel({ projectId, work, chapterId, selection, onLocate, onClose, onGua
     })
   }, [rows,query,filter,chapters])
   const row = (current && visible.includes(current)) ? current : visible[0]
+  const shown = visible.slice(0,limit)
+  if (row && !shown.includes(row)) shown.unshift(row)
   const jump = row && destination(chapters.get(row.chapterId)?.chapter,row)
   const blocked = busy || !rows
   const locked = blocked || !!draft
@@ -120,13 +124,16 @@ function Panel({ projectId, work, chapterId, selection, onLocate, onClose, onGua
     if (draft && !discard) writingNote.current?.focus()
   }, [draft?.op,discard])
   useEffect(() => {
+    // A search hand-off already resolved these rows between two native
+    // revision checks. Re-reading here could select an unrelated first row.
+    if (!refresh && initial?.expectedRevision === scope.expectedRevision) return
     const request = ++latest.current
     setRows(undefined)
     annotationApi.list(scope).then(items => {
       if (latest.current === request) setRows(items)
     }, reason => { if (latest.current === request) fail(problem(reason)) })
     return () => { latest.current++ }
-  }, [scope,refresh])
+  }, [scope,refresh,initial])
 
   async function save(action: Action, feedback: string) {
     if (writing.current || blocked || composing.current || discard) return
@@ -215,7 +222,7 @@ function Panel({ projectId, work, chapterId, selection, onLocate, onClose, onGua
           </select>
         </div>
         <div className="an-list scroll" role="group" aria-label="标记列表">
-          {visible.slice(0,limit).map(r=><button key={r.id}
+          {shown.map(r=><button key={r.id}
             aria-pressed={row?.id===r.id} disabled={busy} onClick={()=>select(r.id)}>
             <span className="an-clip"><b>{categories[r.kind]}</b>　{chapters.get(r.chapterId)?.label}</span>
             <span className="an-clip">{excerpt(r.body || r.quote)}</span>
@@ -226,7 +233,8 @@ function Panel({ projectId, work, chapterId, selection, onLocate, onClose, onGua
           {rows && !visible.length && <p className="an-empty">{rows.length?'没有匹配的标记':'暂无书签或批注'}</p>}
         </div>
       </div>
-      <section className="an-detail scroll" aria-label="标记详情">
+      <section className="an-detail scroll" aria-label="标记详情"
+        data-entity-kind={row && !draft ? 'comment' : undefined} data-entity-id={row?.id}>
         {draft ? <form className="an-compose" onSubmit={e=>{e.preventDefault();submit()}}>
           {draft.op==='reattach' ? <>
             <strong>重新定位</strong>
@@ -267,8 +275,8 @@ function Panel({ projectId, work, chapterId, selection, onLocate, onClose, onGua
           <div className="an-line"><b>{categories[row.kind]}</b>
             <span className="an-clip">{chapters.get(row.chapterId)?.label}</span></div>
           <small>{statusLabel[row.status]}{row.readOnly?' · 只读':''}</small>
-          <blockquote>{row.quote}</blockquote>
-          {row.body && <p className="an-body">{row.body}</p>}
+          <blockquote key={'quote-' + row.id} data-search-field="quote">{row.quote}</blockquote>
+          {row.body && <p key={'body-' + row.id} className="an-body" data-search-field="body">{row.body}</p>}
           {!jump && <p className="an-warning">{row.archived?'章节已归档，请先恢复章节。':'原文已变化，请重新定位。'}</p>}
           <div className="an-line">
             <button className="an-primary" disabled={!jump || busy} onClick={()=>jump && onLocate(jump)}>定位原文</button>

@@ -28,7 +28,20 @@ export interface VariantDestination {
   catalog: import('../variants/native').Catalog
   Editor: typeof import('../variants/VariantStudio').VariantStudio
 }
-export interface PreparedLocation {script?:ScriptDestination;variant?:VariantDestination;documentId:string;chapterId?:string;kind:'screenplay'|'variant'|'prose'|'work'|'story'|'structure';tool?:StoryTool;location?:StoryLocation;data?:StoryInitialData;rows?:WorkSummary[];structure?:StructureView;target:Target}
+export interface PreparedLocation {
+  script?:ScriptDestination
+  variant?:VariantDestination
+  annotation?:ReturnType<typeof import('./annotationLocation').annotationLocation>
+  documentId:string
+  chapterId?:string
+  kind:'screenplay'|'variant'|'annotation'|'prose'|'work'|'story'|'structure'
+  tool?:StoryTool
+  location?:StoryLocation
+  data?:StoryInitialData
+  rows?:WorkSummary[]
+  structure?:StructureView
+  target:Target
+}
 function record<T extends {id:string;revision?:number;archived?:boolean}>(target:Target,row:T|undefined):T {
   if (!row || row.id !== target.id || row.archived || row.revision !== undefined && row.revision !== target.revision)
     throw new Error('目标已变化、隐藏或归档，请重新搜索。')
@@ -47,6 +60,20 @@ function text(target:Target,fields:Record<string,string>) {
 export function pointer(key:string){return key.replace(/~/g,'~0').replace(/\//g,'~1')}
 export async function prepareLocation(project:Project,target:Target,sourceDocument:string):Promise<PreparedLocation>{
  if(project.id!==target.projectId)throw new Error('当前项目已变化。')
+ if (target.kind === 'comment') {
+   const work = project.works.find(w => w.id === target.context.workId && w.documentId === target.context.documentId)
+   if (!work || work.revision !== target.context.documentRevision)
+     throw new Error('标记所属文稿已变化或无法读取，请重新搜索。')
+   const [{ annotationApi }, { annotationLocation }] = await Promise.all([
+     import('../reader/annotationApi'), import('./annotationLocation'),
+   ])
+   const rows = await annotationApi.list({ projectId: project.id, workId: work.id,
+     documentId: work.documentId, expectedRevision: work.revision })
+   const annotation = annotationLocation(project.id, work, target, rows)
+   const row = rows.find(r => r.id === annotation.initial.selectedId)!
+   text(target, { body: row.body, quote: row.quote })
+   return { kind: 'annotation', documentId: work.documentId, chapterId: annotation.chapterId, annotation, target }
+ }
  if (target.kind === 'contentVariant') {
    const workId = target.context.workId
    if (!workId || target.id !== target.context.variantId || !target.context.nodeId)

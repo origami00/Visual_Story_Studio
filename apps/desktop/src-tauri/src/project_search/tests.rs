@@ -556,6 +556,10 @@ fn searches_structure_empty_variants_screenplay_and_optional_annotations() {
     }
     assert_eq!(before, f.db.total_changes());
     let comment_hit = data.hits.iter().find(|h| h.target.id == comment).unwrap();
+    assert_eq!(
+        comment_hit.target.context.chapter_id.as_ref(),
+        Some(&f.work.chapters[0].id)
+    );
     let comment_refs = resolve(&f.db, &data, &comment_hit.id).unwrap().references;
     let body_ref = comment_refs
         .iter()

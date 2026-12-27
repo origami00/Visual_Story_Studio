@@ -3,6 +3,7 @@ import { useLayoutEffect, useState } from 'react'
 import type { Writer } from '../useWriter'
 import { revealSelection, type Destination } from './destinations'
 import type { Span } from './paragraphs'
+import type { AnnotationSnapshot } from './annotationApi'
 
 const AnnotationPanel = deferredDialog('书签与批注', () => import('./AnnotationPanel').then(m => m.AnnotationPanel))
 
@@ -13,7 +14,8 @@ interface Binding {
 }
 interface OpenPanel extends Binding {
   chapterId: string
-  selection: Span
+  selection: Span | null
+  initial?: AnnotationSnapshot
 }
 
 function sameWork(writer: Writer, snapshot: Binding) {
@@ -73,7 +75,7 @@ export function useAnnotations(writer: Writer, enterChapter: () => void, onGuard
   }, [panel,visible,jump,busy,project?.id,work?.id,work?.documentId,chapter?.id,field,composing,fail])
 
   const dialog = visible && panel && work ? <AnnotationPanel projectId={panel.projectId} work={work}
-    chapterId={panel.chapterId} selection={panel.selection} onLocate={locate}
+    chapterId={panel.chapterId} selection={panel.selection} initial={panel.initial} onLocate={locate}
     onClose={()=>show(undefined)} onGuard={onGuard}/> : null
-  return { open, visible, dialog }
+  return { open, openSearch: (result: OpenPanel) => show(result), visible, dialog }
 }

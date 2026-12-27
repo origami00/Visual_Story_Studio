@@ -24,6 +24,11 @@ export interface Annotation extends Version {
   archived: boolean
   readOnly: boolean
 }
+export interface AnnotationSnapshot {
+  rows: Annotation[]
+  selectedId: string
+  expectedRevision: number
+}
 export type Action =
   | { op: 'create'; kind: Kind; body: string; target: Selection }
   | (Version & { op: 'edit'; body: string })

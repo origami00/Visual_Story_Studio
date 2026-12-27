@@ -31,7 +31,7 @@ export function ProjectSearch({projectId,documentId,workId,onClose,onNavigate,ap
  const chapterNumbers = useMemo(() => {
    const numbers = new Map<string, number>()
    if (!page || !manuscripts) return numbers
-   const wanted = new Map(page.hits.filter(h => h.target.kind === 'chapter' || h.target.kind === 'text')
+   const wanted = new Map(page.hits.filter(h => ['chapter', 'text', 'comment'].includes(h.target.kind))
      .map(h => [h.target.context.documentId, h.target.context.documentRevision]))
    for (const doc of manuscripts) {
      if (!doc.sectioned || wanted.get(doc.documentId) !== doc.revision) continue
@@ -65,7 +65,10 @@ export function ProjectSearch({projectId,documentId,workId,onClose,onNavigate,ap
      const {workId,worldId,screenplayParagraph,chapterId}=hit.target.context
      const chapterNumber=chapterId && chapterNumbers.get(chapterId)
      return <li key={hit.id}>
-      <button type="button" disabled={opening} onClick={()=>void act(()=>api.resolve(projectId,page.snapshotId,hit.id),value=>setDetail(value))}>
+      <button type="button" disabled={opening} aria-pressed={detail?.hit.id === hit.id} onClick={()=>{
+        setDetail(null)
+        void act(()=>api.resolve(projectId,page.snapshotId,hit.id),value=>setDetail(value))
+      }}>
        <span>{labels[hit.target.kind]} · {mediaTitle(hit.target,hit.title)}</span>
        <span className="search-hit-context">
         {workId&&<small>作品：{catalog?.works.find(w=>w.id===workId)?.title??'当前作品'}</small>}

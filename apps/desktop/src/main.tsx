@@ -208,10 +208,11 @@ function Studio() {
     },()=>{
       if (!prepared || !checked) return
       browse(prepared.kind === 'work')
-      if (prepared.kind === 'prose') activateEditor()
+      if (prepared.kind === 'prose' || prepared.annotation) activateEditor()
       search(false)
       solo(false)
-      setSearchDestination(prepared.kind === 'prose' || prepared.script || prepared.variant ? undefined : prepared)
+      setSearchDestination(prepared.kind === 'prose' || prepared.script || prepared.variant || prepared.annotation ? undefined : prepared)
+      if (prepared.annotation) annotations.openSearch(prepared.annotation)
       if (prepared.kind === 'structure') {
         setNodeLocation({kind:'node',id:checked.id,nodeId:checked.id,documentId:prepared.documentId})
         targetNode(checked.id)

@@ -219,7 +219,7 @@ fn build_specs(comments: bool) -> Vec<Spec> {
     ];
     if comments {
         result.push(wrap(Kind::Comment,format!("SELECT json_object('id',c.id,'title',CASE WHEN c.comment_type='bookmark' THEN '书签' ELSE '批注' END,'revision',c.revision,
-        'context',json_object('workId',w.id,'documentId',d.id,'documentRevision',d.revision),
+        'context',json_object('workId',w.id,'documentId',d.id,'documentRevision',d.revision,'chapterId',a.document_item_id),
         'fields',json_object('body',c.body,'quote',json_extract(a.anchor_data_json,'$.quote')),'evidence',json_object('id',a.id,'revision',a.revision,'status',a.status,'item',a.document_item_id,'block',a.content_block_id,'anchor',json(a.anchor_data_json),'fingerprint',a.fingerprint_sha256)),NULL
         FROM comments c JOIN documents d ON d.id=c.target_entity_id AND c.target_entity_type='document' JOIN works w ON w.id=d.work_id
         JOIN content_anchors a ON a.comment_id=c.id AND a.document_id=d.id

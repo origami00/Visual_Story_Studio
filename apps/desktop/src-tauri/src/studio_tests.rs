@@ -629,6 +629,12 @@ fn invoke_with_search(
             tx.commit().map_err(save::sql_error)?;
             Ok(json!(report))
         }
+        "change_annotation" => Ok(json!(crate::annotations::change(
+            db,
+            project,
+            actor,
+            serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?,
+        )?)),
         "list_annotations" => Ok(json!(crate::annotations::list(
             db,
             project,
