@@ -1,0 +1,7 @@
+{
+  "linear": "线性",
+  "branching": "分支",
+  "self_consistent_loop": "自洽循环",
+  "paradoxical": "悖论",
+  "custom": "自定义"
+}

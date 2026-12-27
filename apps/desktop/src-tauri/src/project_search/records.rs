@@ -1,7 +1,14 @@
 use super::*;
 use providers::Payload;
 use rusqlite::{Connection, Row, params, types::ValueRef};
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::BTreeMap, sync::LazyLock};
+
+// Share the labels with the editor. Keep the stored identifier searchable
+// separately so its offsets are never applied to translated text.
+static TIME_MODELS: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../src/timelines/models.json"))
+        .expect("the bundled timeline model labels must be a string map")
+});
 
 pub(super) fn view(text: &str) -> Cow<'_, str> {
     if text.contains('\r') {
@@ -125,13 +132,24 @@ pub(super) fn decode(row: &Row<'_>, payload: Payload) -> Result<Record, String> 
             *text = view(text).into_owned();
         }
     }
-    if record.fields.contains_key("functions") {
-        json_budget(record.fields["functions"].as_bytes())?;
-        let values: Vec<String> =
-            serde_json::from_str(&record.fields["functions"]).map_err(|_| INVALID)?;
-        record
-            .fields
-            .insert("functions".into(), view(&values.join("\n")).into_owned());
+    if let Some(raw) = record.fields.remove("functions") {
+        json_budget(raw.as_bytes())?;
+        let values: Vec<String> = serde_json::from_str(&raw).map_err(|_| INVALID)?;
+        if values.len() > 32 {
+            return Err("SEARCH_RECORD_LIMIT".into());
+        }
+        // One searchable field per visible tag. A match must not span two tags
+        // or use a byte offset into a concatenated list.
+        for (index, value) in values.into_iter().enumerate() {
+            record
+                .fields
+                .insert(format!("functions/{index}"), view(&value).into_owned());
+        }
+    }
+    if let Some(model) = record.fields.get("timeModel")
+        && let Some(label) = TIME_MODELS.get(model)
+    {
+        record.fields.insert("timeModelLabel".into(), label.clone());
     }
     if !matches!(payload, Payload::None) {
         let raw = row.get_ref(1).map_err(sql_error)?;

@@ -112,11 +112,18 @@ await runStudio(async ({ page, open, request, commands }) => {
   await save(updated.revision, changed)
   expectStale = true
   await button('打开准确命中').click()
-  await page.getByRole('alert').filter({ hasText: '内容已变化' }).waitFor()
+  // A screenplay save replaces DocumentItems even when the logical line key
+  // survives. Neither a missing occurrence nor a stale record may open an editor.
+  await page.getByRole('alert').filter({ hasText: '请重新搜索' }).waitFor()
+  assert.equal(await page.getByRole('region', { name: '剧本工作区' }).count(), 0)
   expectStale = false
   assert.equal(commands.filter(x => x === 'open_screenplay').length, reads)
   await button('关闭搜索').click()
   assert.equal(await prose.inputValue(), source)
+  await find('合成新值')
+  await jump()
+  await selection('合成新值', 'speech/delivery')
+  await close()
   console.log('PASS precise screenplay elements, pagination, metadata, CRLF edit, verified reopen, title and stale targets')
 }, { timeoutMs: 45000, startupTimeoutMs: 900000,
-  expectedError: (cmd, error) => expectStale && cmd === 'project_search_resolve' && error === 'SEARCH_STALE' })
+  expectedError: (cmd, error) => expectStale && cmd === 'project_search_resolve' && ['SEARCH_STALE', 'SEARCH_TARGET_UNAVAILABLE'].includes(error) })

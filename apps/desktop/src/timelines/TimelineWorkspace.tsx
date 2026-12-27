@@ -127,7 +127,11 @@ function Workspace({projectId,documentId,onDirtyChange,onClose,onOpenEvent,onOpe
       <div className="tl-title" data-entity-kind="timeline" data-entity-id={line?.id}><div><small>{world ? worldName(graph,world.id) : '项目'}</small><h2 data-search-field="title">{line?.name ?? '时间网络'}</h2></div>
         {line && <button type="button" className="ev-text-action" disabled={!ready} onClick={() => edit({kind:'putTimeline',timeline:line})}>
           <Icon name="pen" size={14}/>编辑时间线</button>}</div>
-      {line && <div className="tl-metadata"><span>{models[line.timeModel]}</span>
+      {line && <div className="tl-metadata">
+        <details className="tl-model-info" key={line.id} data-entity-kind="timeline" data-entity-id={line.id}>
+          <summary title="查看时间模型标识"><span data-search-field="timeModelLabel">{models[line.timeModel]}</span></summary>
+          模型标识 <code data-search-field="timeModel">{line.timeModel}</code>
+        </details>
         {line.parentTimelineId && <button type="button" onClick={()=>locate(line.parentTimelineId!)}>母线 · {timelineName(graph,line.parentTimelineId)}</button>}
         {line.branchEventId && <span>分支事件 · {eventTitle(graph,line.branchEventId)}</span>}</div>}
       {line?.description && <p className="tl-desc" data-entity-kind="timeline" data-entity-id={line?.id} data-search-field="description">{line.description}</p>}

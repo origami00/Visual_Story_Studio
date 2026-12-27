@@ -5,7 +5,7 @@ import { castNative } from '../characters/native'
 import type { CharacterData } from '../characters/types'
 import type { WorldbookData } from '../worldbook/types'
 import { readEventGraph,type EventGraph } from '../events/types'
-import { readTimelineGraph,type TimelineGraph } from '../timelines/types'
+import { models, readTimelineGraph,type TimelineGraph } from '../timelines/types'
 import type { StructureView } from '../structure/structureApi'
 import type { StoryTool } from '../StoryWorkspace'
 import { editorText } from '../lineEndings'
@@ -22,8 +22,21 @@ export interface ScriptDestination {
   Editor: typeof import('../screenplay/NativeScreenplay').NativeScreenplay
 }
 export interface PreparedLocation {script?:ScriptDestination;documentId:string;chapterId?:string;kind:'screenplay'|'prose'|'work'|'story'|'structure';tool?:StoryTool;location?:StoryLocation;data?:StoryInitialData;rows?:WorkSummary[];structure?:StructureView;target:Target}
-function record(target:Target,row:{id:string;revision?:number;archived?:boolean}|undefined){if(!row||row.archived||row.revision!==undefined&&row.revision!==target.revision)throw new Error('目标已变化、隐藏或归档，请重新搜索。');return row}
-function text(target:Target,fields:Record<string,string>){const span=target.selection;if(span){const value=fields[span.field];if(value===undefined)throw new Error('此字段尚未支持精确定位。请查看上下文或选择已支持的引用。');if(editorText(value).slice(span.start,span.end)!==span.text)throw new Error('命中文字已变化，请重新搜索。')}}
+function record<T extends {id:string;revision?:number;archived?:boolean}>(target:Target,row:T|undefined):T {
+  if (!row || row.id !== target.id || row.archived || row.revision !== undefined && row.revision !== target.revision)
+    throw new Error('目标已变化、隐藏或归档，请重新搜索。')
+  return row
+}
+function text(target:Target,fields:Record<string,string>) {
+  const span = target.selection
+  if (!span) return
+  const {field,start,end} = span
+  if (!Object.hasOwn(fields, field) || typeof fields[field] !== 'string')
+    throw new Error('此字段尚未支持精确定位。请查看上下文或选择已支持的引用。')
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 ||
+      end <= start || end - start !== span.text.length || editorText(fields[field]).slice(start,end) !== span.text)
+    throw new Error('命中文字已变化，请重新搜索。')
+}
 export function pointer(key:string){return key.replace(/~/g,'~0').replace(/\//g,'~1')}
 export async function prepareLocation(project:Project,target:Target,sourceDocument:string):Promise<PreparedLocation>{
  if(project.id!==target.projectId)throw new Error('当前项目已变化。')
@@ -61,10 +74,20 @@ export async function prepareLocation(project:Project,target:Target,sourceDocume
   text(target,fields);return {...base,kind:'story',tool:'lore',location:{kind:target.kind,id:target.id,documentId:sourceDocument},data:{lore:data}}
  }
  if(target.kind==='storyEvent'){
-  const data=await readEventGraph(project.id);const row=data.events.find(r=>r.id===target.id);record(target,row);text(target,{title:row!.title,description:row!.description,category:row!.eventCategory});return {...base,kind:'story',tool:'events',location:{kind:target.kind,id:target.id,documentId:sourceDocument},data:{events:data}}
+  const data = await readEventGraph(project.id)
+  const row = record(target, data.events.find(r => r.id === target.id))
+  const fields:Record<string,string> = {title:row.title, description:row.description, category:row.eventCategory}
+  row.narrativeFunctions.forEach((value, index) => { fields[`functions/${index}`] = value })
+  text(target,fields)
+  return {...base,kind:'story',tool:'events',location:{kind:target.kind,id:target.id,documentId:sourceDocument},data:{events:data}}
  }
  if(target.kind==='timeline'){
-  const data=await readTimelineGraph(project.id);const row=data.timelines.find(r=>r.id===target.id);record(target,row);text(target,{title:row!.name,description:row!.description});return {...base,kind:'story',tool:'timelines',location:{kind:target.kind,id:target.id,documentId:sourceDocument},data:{timelines:data}}
+  const data = await readTimelineGraph(project.id)
+  const row = record(target, data.timelines.find(r => r.id === target.id))
+  if (row.worldId !== target.context.worldId || !data.worlds.some(world => world.id === row.worldId))
+    throw new Error('时间线所属世界已变化，请重新搜索。')
+  text(target,{title:row.name, description:row.description, timeModel:row.timeModel, timeModelLabel:models[row.timeModel]})
+  return {...base,kind:'story',tool:'timelines',location:{kind:target.kind,id:target.id,documentId:sourceDocument},data:{timelines:data}}
  }
  if(target.kind==='storyNode'){
   const {prepareNodeSearch}=await import('../structure/prepareNodeSearch')

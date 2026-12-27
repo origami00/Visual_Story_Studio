@@ -1,8 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
+import models from './models.json'
 
-export const models = {
-  linear: '线性', branching: '分支', self_consistent_loop: '自洽循环', paradoxical: '悖论', custom: '自定义',
-} as const
+export { models }
 export const precisions = {exact: '确定', approximate: '模糊', relative: '相对', unknown: '未知'} as const
 export const relationTypes = {
   before: '早于', after: '晚于', simultaneous: '同时', overlaps: '重叠',

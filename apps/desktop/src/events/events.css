@@ -57,6 +57,7 @@
 }
 .ev-fact .ev-description { margin-top: 9px; max-height: 11em; overflow-y: auto; line-height: 1.7 }
 .ev-functions-read { margin-top: 10px; gap: 6px; flex-wrap: wrap }
+.ev-functions-read span { user-select: text; white-space: pre-wrap }
 .ev-functions-read span, .ev-chips button {
   border-radius: 3px; background: var(--raised); color: var(--ink); padding: 2px 7px;
   font-size: 12px; overflow-wrap: anywhere;

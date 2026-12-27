@@ -19,6 +19,9 @@
 .tl-metadata { margin-top: 4px; flex-wrap: wrap; color: var(--soft); font-size: 12px }
 .tl-metadata span { padding: 2px 6px; background: var(--panel); border-radius: 3px }
 .tl-metadata button { color: var(--ring) }
+.tl-model-info summary { cursor: pointer }
+.tl-model-info[open] summary { margin-bottom: 5px }
+.tl-model-info code, .tl-model-info span { color: var(--ink); user-select: text; overflow-wrap: anywhere }
 .tl-detail .tl-desc { margin-top: 8px; max-height: 8em; overflow-y: auto; white-space: pre-wrap; user-select: text; overflow-wrap: anywhere }
 .tl-tabs { border-bottom: 1px solid var(--rule); margin-top: 18px; gap: 2px; overflow-x: auto }
 .tl-tabs button { font-size: 13px; color: var(--soft); padding: 7px 10px; border-radius: 3px 3px 0 0 }

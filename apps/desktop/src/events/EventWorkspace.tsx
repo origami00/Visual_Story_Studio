@@ -138,7 +138,8 @@ function Workspace({projectId, documentId, works, onDirtyChange, onClose, initia
         <h2 data-search-field="title">{selected.title}</h2>
         {selected.description && <p className="ev-description" data-search-field="description">{selected.description}</p>}
         {selected.narrativeFunctions.length > 0 && <div className="ev-functions-read"><small>叙事功能</small>
-          {selected.narrativeFunctions.map(f => <span key={f}>{f}</span>)}</div>}
+          {selected.narrativeFunctions.map((f, index) =>
+            <span key={f} data-search-field={`functions/${index}`}>{f}</span>)}</div>}
       </div>
       <div inert={!writable}><EventNetwork event={selected} events={events} relations={graph.relations} onSelect={select}
         onOpenTraceRecord={openTraceRecord} onEdit={relation => edit({kind: 'putRelation', relation})}

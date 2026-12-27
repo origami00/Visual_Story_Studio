@@ -87,6 +87,80 @@ impl Fixture {
     }
 }
 #[test]
+fn event_functions_have_independent_utf16_spans_and_reject_reordered_evidence() {
+    let f = Fixture::new();
+    let (_, _, _, _, event, _) = f.seed();
+    let change = |values: Value| {
+        f.db.execute(
+            "UPDATE story_events SET narrative_functions_json=?1 WHERE id=?2",
+            params![values.to_string(), event],
+        )
+        .unwrap();
+    };
+    change(json!(["转折引子", "🌊𠮷转折回收"]));
+    let before = f.db.total_changes();
+    let data = f.search("转折", vec![Kind::StoryEvent]);
+    assert_eq!(data.hits.len(), 2);
+    for (index, hit) in data.hits.iter().enumerate() {
+        let target = resolve(&f.db, &data, &hit.id).unwrap().hit.target;
+        let span = target.selection.unwrap();
+        assert_eq!(target.id, event);
+        assert_eq!(span.field, format!("functions/{index}"));
+        assert_eq!((span.start, span.end), (index * 4, index * 4 + 2));
+    }
+    assert!(f.search("引子\n🌊", vec![Kind::StoryEvent]).hits.is_empty());
+    assert_eq!(f.db.total_changes(), before);
+    change(json!(["🌊𠮷转折回收", "转折引子"]));
+    assert_eq!(resolve(&f.db, &data, &data.hits[1].id).unwrap_err(), STALE);
+    // Exercise the largest list allowed by the project schema.
+    let tags: Vec<_> = (1..=32).map(|i| format!("第{i}次转折")).collect();
+    change(json!(tags));
+    let full = f.search("转折", vec![Kind::StoryEvent]);
+    assert_eq!(full.hits.len(), 32);
+    assert!(
+        full.hits
+            .iter()
+            .any(|hit| hit.field == "functions/31" && hit.before == "第32次")
+    );
+}
+
+#[test]
+fn timeline_model_labels_and_codes_resolve_only_in_their_original_world_and_revision() {
+    let f = Fixture::new();
+    let (world, _, timeline, _, _, _) = f.seed();
+    for (code, label) in [
+        ("linear", "线性"),
+        ("branching", "分支"),
+        ("self_consistent_loop", "自洽循环"),
+        ("paradoxical", "悖论"),
+        ("custom", "自定义"),
+    ] {
+        f.db.execute(
+            "UPDATE timelines SET time_model=?1 WHERE id=?2",
+            params![code, timeline],
+        )
+        .unwrap();
+        for (term, field) in [(code, "timeModel"), (label, "timeModelLabel")] {
+            let data = f.search(term, vec![Kind::Timeline]);
+            assert_eq!(data.hits.len(), 1);
+            let target = resolve(&f.db, &data, &data.hits[0].id).unwrap().hit.target;
+            assert_eq!(target.id, timeline);
+            assert_eq!(target.context.world_id.as_ref(), Some(&world));
+            assert_eq!(target.selection.unwrap().field, field);
+        }
+    }
+    let data = f.search("定义", vec![Kind::Timeline]);
+    let hit = &data.hits[0];
+    assert_eq!(hit.target.selection.as_ref().unwrap().start, 1);
+    f.db.execute(
+        "UPDATE timelines SET time_model='linear' WHERE id=?1",
+        [&timeline],
+    )
+    .unwrap();
+    assert_eq!(resolve(&f.db, &data, &hit.id).unwrap_err(), STALE);
+}
+
+#[test]
 fn screenplay_search_binds_the_exact_item_even_with_repeated_lines() {
     let mut f = Fixture::new();
     let script = crate::screenplay::create(
