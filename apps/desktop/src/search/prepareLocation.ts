@@ -16,13 +16,31 @@ import type { StoryInitialLocation as StoryLocation } from '../storyLocation'
 export interface StoryInitialData {
   maps?:import('../maps/api').MapData;assets?:import('../assets/api').AssetLibrary;boards?:import('../boards/model').BoardGraph
   cast?:CharacterData;lore?:WorldbookData;events?:EventGraph;timelines?:TimelineGraph}
-export interface PreparedLocation {documentId:string;chapterId?:string;kind:'prose'|'work'|'story'|'structure';tool?:StoryTool;location?:StoryLocation;data?:StoryInitialData;rows?:WorkSummary[];structure?:StructureView;target:Target}
+export interface ScriptDestination {
+  snapshot: import('../screenplay/session').ScriptSnapshot
+  location: import('./screenplayLocation').ScriptLocation
+  Editor: typeof import('../screenplay/NativeScreenplay').NativeScreenplay
+}
+export interface PreparedLocation {script?:ScriptDestination;documentId:string;chapterId?:string;kind:'screenplay'|'prose'|'work'|'story'|'structure';tool?:StoryTool;location?:StoryLocation;data?:StoryInitialData;rows?:WorkSummary[];structure?:StructureView;target:Target}
 function record(target:Target,row:{id:string;revision?:number;archived?:boolean}|undefined){if(!row||row.archived||row.revision!==undefined&&row.revision!==target.revision)throw new Error('目标已变化、隐藏或归档，请重新搜索。');return row}
 function text(target:Target,fields:Record<string,string>){const span=target.selection;if(span){const value=fields[span.field];if(value===undefined)throw new Error('此字段尚未支持精确定位。请查看上下文或选择已支持的引用。');if(editorText(value).slice(span.start,span.end)!==span.text)throw new Error('命中文字已变化，请重新搜索。')}}
 export function pointer(key:string){return key.replace(/~/g,'~0').replace(/\//g,'~1')}
 export async function prepareLocation(project:Project,target:Target,sourceDocument:string):Promise<PreparedLocation>{
  if(project.id!==target.projectId)throw new Error('当前项目已变化。')
- if(target.kind==='text'||target.kind==='document'){const location=proseLocation(project,target);return {kind:'prose',documentId:location.work.documentId,chapterId:location.chapter.id,target}}
+ if (target.kind === 'text' || target.kind === 'document') {
+   const documentId = target.kind === 'document' ? target.id : target.context.documentId
+   if (documentId && project.scripts?.some(row => row.documentId === documentId)) {
+     const [{ NativeScreenplay }, { openScreenplay }, { screenplayLocation }] = await Promise.all([
+       import('../screenplay/NativeScreenplay'), import('../screenplay/native'), import('./screenplayLocation'),
+     ])
+     const snapshot = await openScreenplay(project.id, documentId)
+     const location = screenplayLocation(project, target, snapshot)
+     // The script owns its own save session. Keep the originating manuscript behind it.
+     return { kind: 'screenplay', documentId: sourceDocument, target, script: { snapshot, Editor: NativeScreenplay, location } }
+   }
+   const location = proseLocation(project, target)
+   return { kind: 'prose', documentId: location.work.documentId, chapterId: location.chapter.id, target }
+ }
  const base={documentId:sourceDocument,target}
  if(target.kind==='mapMarker'||target.kind==='assetVersion'||target.kind==='boardCard'){
    const {prepareMedia}=await import('./prepareMedia')

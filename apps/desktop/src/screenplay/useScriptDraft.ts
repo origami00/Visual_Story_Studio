@@ -14,13 +14,13 @@ export interface ScriptGuard {
 
 export function newKey() { return crypto.randomUUID() }
 
-export function useScriptDraft(session: ScriptSession, original: Elements) {
+export function useScriptDraft(session: ScriptSession, original: Elements, initial?: Selection, focusInitial = false) {
   const [history] = useState(() => new DraftHistory(original.length))
   const [frame, setFrame] = useState<Frame>(() => ({
-    lines: structuredClone(original), selection: caret(original[0].key),
+    lines: structuredClone(original), selection: initial ?? caret(original[0].key),
   }))
   const current = useRef(frame)
-  const [focus, setFocus] = useState<Selection | null>(null)
+  const [focus, setFocus] = useState<Selection | null>(focusInitial && initial ? initial : null)
   const [message, notify] = useState('')
   const [failure, setFailure] = useState('')
   const [saving, setSaving] = useState(false)

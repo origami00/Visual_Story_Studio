@@ -4,7 +4,7 @@ import type { SearchNavigationTarget as Target } from './navigation'
 export function proseLocation(project:Project,target:Target):{work:Work;chapter:Chapter}{
  if(target.projectId!==project.id||!['text','document'].includes(target.kind)||target.context.variantId)throw new Error('此目标当前不能在正文编辑器中精确定位。可查看上下文或选择已支持的引用。')
  const documentId=target.kind==='document'?target.id:target.context.documentId
- if(project.scripts?.some(row=>row.documentId===documentId))throw new Error('此目标是剧本文档，当前搜索入口尚未支持精确定位剧本元素。可查看命中上下文或从文稿菜单打开剧本。')
+ if(target.context.screenplayKey||project.scripts?.some(row=>row.documentId===documentId))throw new Error('剧本段落不能在小说正文中打开，请重新搜索。')
  const work=project.works.find(row=>row.documentId===documentId)
  if(!work&&project.manuscriptDocuments?.some(row=>row.documentId===documentId))throw new Error('此文稿当前无法在普通正文编辑器中准确定位。可查看命中上下文，或从文稿菜单打开对应文稿。')
  if(!work||target.context.workId&&work.id!==target.context.workId||work.revision!==(target.context.documentRevision??target.revision))throw new Error('目标版本或文档身份已变化，请重新搜索。')

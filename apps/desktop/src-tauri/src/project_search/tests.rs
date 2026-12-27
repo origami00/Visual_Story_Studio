@@ -87,6 +87,57 @@ impl Fixture {
     }
 }
 #[test]
+fn screenplay_search_binds_the_exact_item_even_with_repeated_lines() {
+    let mut f = Fixture::new();
+    let script = crate::screenplay::create(
+        &mut f.db,
+        &f.project,
+        &f.actor,
+        &f.work.id,
+        "合成台本",
+        &id(),
+    )
+    .unwrap();
+    let mut first = script.lines[0].clone();
+    first.text = "🌊\r\n同一句台词".into();
+    let mut second = first.clone();
+    second.key = id();
+    let request = crate::screenplay::Request {
+        kind: script.kind,
+        project_id: f.project.clone(),
+        work_id: f.work.id.clone(),
+        document_id: script.document_id.clone(),
+        expected_revision: script.revision,
+        command_id: id(),
+        lines: vec![first, second.clone()],
+    };
+    crate::screenplay::save(&mut f.db, &f.project, &f.actor, &request).unwrap();
+    let before = f.db.total_changes();
+    let data = f.search("同一句台词", vec![Kind::Text]);
+    assert_eq!(data.hits.len(), 2);
+    let hit = data
+        .hits
+        .iter()
+        .find(|h| h.target.context.screenplay_key.as_deref() == Some(second.key.as_str()))
+        .unwrap();
+    let checked = resolve(&f.db, &data, &hit.id).unwrap().hit.target;
+    let context = &checked.context;
+    assert_eq!(context.chapter_id.as_ref(), Some(&checked.id));
+    assert_eq!(context.document_id.as_ref(), Some(&script.document_id));
+    assert_eq!(checked.selection.unwrap().start, 3);
+    assert_eq!(f.db.total_changes(), before);
+    // Unchanged words and revisions must not hide an occurrence substitution.
+    assert_eq!(
+        f.db.execute(
+            "UPDATE content_blocks SET content_json=json_set(content_json,'$.key',?1) WHERE id=?2",
+            params![id(), context.block_id],
+        )
+        .unwrap(),
+        1
+    );
+    assert_eq!(resolve(&f.db, &data, &hit.id).unwrap_err(), STALE);
+}
+#[test]
 fn resolves_exact_unicode_lf_identity_and_rejects_stale_projection() {
     let mut f = Fixture::new();
     f.body("🌊e\u{301}\r\n甲\r乙共同灯塔🌙尾");

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import type { ScriptLocation } from '../search/screenplayLocation'
 import { explain } from '../native'
 import { Icon, type IconName } from '../Icons'
 import { ElementInspector } from './ElementInspector'
@@ -15,6 +16,7 @@ import { newKey, useScriptDraft, type ScriptGuard } from './useScriptDraft'
 import './screenplay.css'
 
 export interface ScreenplayProps {
+  initialLocation?: ScriptLocation
   initial: ScriptSnapshot
   host: ScriptHost
   references?: ScriptReferences
@@ -69,9 +71,14 @@ function Tool({ title, icon, disabled, action }: {
   </button>
 }
 
-function Workspace({ initial, characters, session, switched, files, references, onClose, onGuardChange, autoSaveMs, closeRequest }:
+function Workspace({ initial, initialLocation, characters, session, switched, files, references, onClose, onGuardChange, autoSaveMs, closeRequest }:
   ScreenplayProps & OpenDocument & { switched: boolean; characters: readonly CharacterOption[] }) {
-  const draft = useScriptDraft(session, initial.lines)
+  // Apply a navigation target only on this editor's initial mount. Subsequent
+  // saves, cast refreshes, and history restoration must not steal the caret.
+  const [opening] = useState(() => initialLocation?.kind === 'line' ? initialLocation : null)
+  const property = opening && opening.field !== 'text' ? opening : null
+  const start = opening ? { key: opening.key, ...(property ? {start: 0, end: 0} : opening.range) } : undefined
+  const draft = useScriptDraft(session, initial.lines, start, opening?.field === 'text')
   const { frame, guard, history, composing, save } = draft
   useLayoutEffect(() => {
     try { session.setCharacters(characters) }
@@ -81,7 +88,7 @@ function Workspace({ initial, characters, session, switched, files, references, 
   const index = frame.lines.findIndex(line => line.key === frame.selection.key)
   const active = frame.lines[index]
   const [mode, setMode] = useState<Mode>('edit')
-  const [side, setSide] = useState<Side | null>(null)
+  const [side, setSide] = useState<Side | null>(property ? 'details' : null)
   const [dialog, setDialog] = useState<'import' | 'export' | null>(null)
   const [fileBusy, setFileBusy] = useState(false)
   const [releasing,setReleasing]=useState(false)
@@ -94,6 +101,18 @@ function Workspace({ initial, characters, session, switched, files, references, 
   const confirm = typeof confirmation === 'string' ? confirmation : confirmation === active ? 'remove' : null
   const toolbar = useRef<HTMLSelectElement>(null)
   const root = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (!property) return
+    const fields = root.current!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('[data-sp-property]')
+    const control = Array.from(fields).find(field => field.dataset.spProperty === property.field)
+    if (!control || control.disabled) {
+      draft.notify('未找到对应的剧本属性，请重新搜索。')
+      return
+    }
+    control.focus({preventScroll: true})
+    if (!(control instanceof HTMLSelectElement)) control.setSelectionRange(property.range.start, property.range.end)
+    control.scrollIntoView({block: 'nearest'})
+  }, [property])
   const busy = guard.busy || fileBusy
   const savingBlocked = busy || guard.composing || switched
   const editMode = mode === 'edit'
