@@ -126,3 +126,8 @@ mod tests {
         assert!(bad.validate(&project).is_err());
     }
 }
+
+pub(crate) mod payloads;
+#[cfg(test)]
+#[path = "writing_activity/scale_tests.rs"]
+mod scale_tests;
