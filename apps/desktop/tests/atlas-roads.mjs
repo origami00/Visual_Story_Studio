@@ -127,16 +127,34 @@ await runStudio(async({page,open,request,commands})=>{
 
   // The worker receives only geometry. Measure the bounded worst case on the same
   // Chromium page without writing artificial bulk measurements into the author's project.
-  const large=await page.evaluate(async()=>{
-    const {packRoads,routePoints}=await import('/src/atlas/roadAnalysis.ts')
+  const built=process.env.VSS_STUDIO_DIST==='1'
+  let bundle=null
+  if(built){
+    // Use the exact worker launched by the visible atlas in this deployment.
+    const origin=new URL(page.url()).origin
+    const workers=page.workers().map(w=>new URL(w.url()))
+      .filter(url=>url.origin===origin&&url.pathname.startsWith('/assets/roadNetwork.worker-'))
+    assert.equal(workers.length,1,'the saved route must use a packaged road worker')
+    bundle=workers[0].href
+  }
+  const large=await page.evaluate(async bundle=>{
+    const helpers=bundle?null:await import('/src/atlas/roadAnalysis.ts')
     const count=128,perRoad=512
     const roads=Array.from({length:count},(_,r)=>({
       id:'segment-'+r,revision:1,archived:false,featureType:'road',atlasId:'large-synthetic',vertices:Array.from({length:perRoad},(_,v)=>[(r*(perRoad-1)+v)/(count*(perRoad-1)),0.5]),
     }))
     const raster={width:4096,height:1024},atlas='large-synthetic'
     let packingYields=0
-    const begin=performance.now(),input=await packRoads(roads,atlas,raster,()=>{packingYields++;return true}),packed=performance.now()
-    const {default:workerUrl}=await import('/src/atlas/roadNetwork.worker.ts?worker&url')
+    const begin=performance.now()
+    // The source run also measures the UI packer and projection routines.
+    // The built run supplies an independent fixture in worker wire format.
+    const input=helpers?await helpers.packRoads(roads,atlas,raster,()=>{packingYields++;return true}):{
+      ...raster,atlasId:atlas,
+      coordinates:Float64Array.from(roads.flatMap(r=>r.vertices.flat())),
+      roads:roads.map(({id,revision},i)=>({id,revision,end:(i+1)*perRoad*2})),
+    }
+    const packed=performance.now()
+    const workerUrl=bundle??(await import('/src/atlas/roadNetwork.worker.ts?worker&url')).default
     const worker=new Worker(workerUrl,{type:'module'})
     let ticks=0
     const timer=setInterval(()=>ticks++,10)
@@ -150,13 +168,26 @@ await runStudio(async({page,open,request,commands})=>{
       const stops=[{id:roads[0].id,index:0},{id:roads.at(-1).id,index:perRoad-1}]
       const first=await request({input,stops},[input.coordinates.buffer]),computed=performance.now()
       const reverse=await request({stops:stops.slice().reverse()}),end=performance.now()
-      const drawn=routePoints(roads,stops[0],first.path)
-      return {drawPoints:drawn.length,projectionMs:Math.round(performance.now()-end),packingYields,packedMs:Math.round(packed-begin),firstMs:Math.round(computed-packed),repeatMs:Math.round(end-computed),
+      const drawn=helpers?.routePoints(roads,stops[0],first.path)
+      const projection=drawn?{drawPoints:drawn.length,projectionMs:Math.round(performance.now()-end),
+        packingYields,packedMs:Math.round(packed-begin)}:{}
+      // Each adjacent pair is connected only in its own road, in known order.
+      const length=count*(perRoad-1)
+      for(const [path,back] of [[first.path,false],[reverse.path,true]]){
+        if(path.segments.length!==4*length)throw Error('Missing road segment')
+        for(let i=0;i<length;i++){
+          const n=back?length-i-1:i,road=Math.floor(n/(perRoad-1)),start=n%(perRoad-1)
+          if(path.segments[4*i]!==road||path.segments[4*i+1]!==start+Number(back)||
+            path.segments[4*i+2]!==start+Number(!back))throw Error('Incorrect road segment '+i)
+        }
+      }
+      return {...projection,firstMs:Math.round(computed-packed),repeatMs:Math.round(end-computed),
         ticks,segments:first.path.segments.length/4,distance:first.path.pixels,reverse:reverse.path.pixels,
         firstReverse:[...reverse.path.segments.slice(0,3)],groups:first.groups.length,vertices:first.groups[0].vertices}
     }finally{clearInterval(timer);worker.terminate()}
-  })
-  assert.ok(large.packingYields>0);assert.equal(large.drawPoints,65409);assert.equal(large.segments,65408);assert.equal(large.vertices,65409);assert.equal(large.groups,1)
+  },bundle)
+  if(!built){assert.ok(large.packingYields>0);assert.equal(large.drawPoints,65409)}
+  assert.equal(large.segments,65408);assert.equal(large.vertices,65409);assert.equal(large.groups,1)
   assert.ok(Math.abs(large.distance-4096)<1e-8&&Math.abs(large.reverse-4096)<1e-8)
   assert.deepEqual(large.firstReverse,[127,511,510]);assert.ok(large.ticks>0)
   console.log('Road worker, synthetic 65,536 saved coordinates',JSON.stringify(large))
