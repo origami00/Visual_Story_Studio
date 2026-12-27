@@ -42,8 +42,21 @@ await runStudio(async({page,open,commands,request,schema})=>{
  // Hidden sections are not opened, even when a previously captured hit names their item.
  await show();await find('合成检索灯塔','text');await preview('正文 ·');await control('test_search_hide',{documentId:ids.targetDocumentId,chapterId:ids.targetChapterId,enabled:true});await button('打开准确命中').click();await page.getByRole('alert').filter({hasText:/目标已删除、归档|内容已变化/}).waitFor();assert.equal(await prose.inputValue(),source.replace(/\r\n?/g,'\n'));await close();await show();await page.getByLabel('查找文字',{exact:true}).fill('合成检索灯塔');await page.getByLabel('类型',{exact:true}).selectOption('text');await button('搜索').click();await page.getByRole('status').filter({hasText:'没有找到匹配文字'}).waitFor();assert.equal(await page.getByRole('list',{name:'搜索结果'}).getByRole('button').count(),0);await close();await control('test_search_hide',{documentId:ids.targetDocumentId,chapterId:ids.targetChapterId,enabled:false})
  console.log('PASS hidden chapter rejects the cached hit and produces zero fresh text hits')
- // Unsupported title fields are explicit; the host never substitutes the first document or directory.
- await show();await find('正文','document');await preview('文档 ·');await button('打开准确命中').click();await page.getByRole('alert').filter({hasText:'文档标题字段的精确定位'}).waitFor();assert.equal(await prose.inputValue(),source.replace(/\r\n?/g,'\n'));await close()
+ // The two documents share the same title. Select by work, then verify the
+ // actual catalog document and its text, without falling back to the source.
+ await show()
+ await find('正文','document')
+ const named=page.getByRole('list',{name:'搜索结果'}).getByRole('button').filter({hasText:'文档 · 正文'})
+ assert.equal(await named.count(),2)
+ await named.filter({hasText:'检索目标作品'}).click()
+ await button('打开准确命中').click()
+ const title=page.locator('[data-entity-kind="document"][data-search-field="title"]:focus')
+ await title.waitFor()
+ assert.equal(await title.getAttribute('data-entity-id'),ids.targetDocumentId)
+ assert.equal(await page.evaluate(()=>window.getSelection()?.toString()),'正文')
+ assert.equal(await prose.getAttribute('data-document'),ids.targetChapterId)
+ await menu('返回搜索前文档')
+ await page.waitForFunction(text=>document.querySelector('textarea.prose')?.value===text,source.replace(/\r\n?/g,'\n'))
  // A cached hit cannot navigate after its work is archived.
  await show();await find('合成检索灯塔','text');await preview('正文 ·');await control('test_search_archive',{workId:ids.targetWorkId});await button('打开准确命中').click();await page.getByRole('alert').filter({hasText:/目标已删除、归档|内容已变化/}).waitFor();assert.equal(await prose.inputValue(),source.replace(/\r\n?/g,'\n'));await close()
  await open();assert.equal(await prose.inputValue(),source.replace(/\r\n?/g,'\n'))

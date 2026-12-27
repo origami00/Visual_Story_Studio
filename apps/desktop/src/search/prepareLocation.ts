@@ -9,6 +9,8 @@ import { models, readTimelineGraph,type TimelineGraph } from '../timelines/types
 import type { StructureView } from '../structure/structureApi'
 import type { StoryTool } from '../StoryWorkspace'
 import { editorText } from '../lineEndings'
+import { openScreenplay } from '../screenplay/native'
+import { variantNative } from '../variants/native'
 import { proseLocation } from './locate'
 import type { SearchNavigationTarget as Target } from './navigation'
 export type { StoryInitialLocation as StoryLocation } from '../storyLocation'
@@ -83,8 +85,8 @@ export async function prepareLocation(project:Project,target:Target,sourceDocume
      (await worksApi.list(project.id)).find(w => w.id === workId && !w.archived)?.documentId
    const destination = project.works.find(w => w.id === workId && w.documentId === documentId)
    if (!destination) throw new Error('此作品没有唯一可用的小说文稿，请先打开所需文稿再定位变体。')
-   const [{ VariantStudio }, { variantNative }, { variantLocation }] = await Promise.all([
-     import('../variants/VariantStudio'), import('../variants/native'), import('./variantLocation'),
+   const [{ VariantStudio }, { variantLocation }] = await Promise.all([
+     import('../variants/VariantStudio'), import('./variantLocation'),
    ])
    const catalog = await variantNative.list(project.id, workId)
    const preferredVariantId = variantLocation(project.id, target, catalog)
@@ -94,8 +96,8 @@ export async function prepareLocation(project:Project,target:Target,sourceDocume
  if (target.kind === 'text' || target.kind === 'document' || target.kind === 'chapter') {
    const documentId = target.kind === 'document' ? target.id : target.context.documentId
    if (target.kind !== 'chapter' && documentId && project.scripts?.some(row => row.documentId === documentId)) {
-     const [{ NativeScreenplay }, { openScreenplay }, { screenplayLocation }] = await Promise.all([
-       import('../screenplay/NativeScreenplay'), import('../screenplay/native'), import('./screenplayLocation'),
+     const [{ NativeScreenplay }, { screenplayLocation }] = await Promise.all([
+       import('../screenplay/NativeScreenplay'), import('./screenplayLocation'),
      ])
      const snapshot = await openScreenplay(project.id, documentId)
      const location = screenplayLocation(project, target, snapshot)
@@ -103,7 +105,10 @@ export async function prepareLocation(project:Project,target:Target,sourceDocume
      return { kind: 'screenplay', documentId: sourceDocument, target, script: { snapshot, Editor: NativeScreenplay, location } }
    }
    const location = proseLocation(project, target)
-   return { kind: 'prose', documentId: location.work.documentId, chapterId: location.chapter.id, target }
+   // A document title and a whole-document reference do not name a chapter.
+   // Let the editor restore the last active one rather than forcing chapter 1.
+   return { kind: 'prose', documentId: location.work.documentId,
+     chapterId: target.kind === 'document' ? undefined : location.chapter.id, target }
  }
  const base={documentId:sourceDocument,target}
  if(target.kind==='mapMarker'||target.kind==='assetVersion'||target.kind==='boardCard'){

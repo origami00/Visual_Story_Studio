@@ -9,6 +9,10 @@
 .chapter-heading .tool { color: var(--muted); opacity: .62; flex: none }
 .chapter-heading:hover .tool, .chapter-heading .tool:focus-visible { opacity: 1; color: var(--ink) }
 .work-path .chapter-index { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap }
+.work-path .manuscript-title { min-width: 2em; max-width: 40% }
+.work-path .manuscript-title:focus, .chapter-heading h1[data-search-located]:focus {
+  white-space: normal; overflow-wrap: anywhere; text-overflow: clip; max-height: 4.5em; overflow-y: auto;
+}
 .page-switch { margin-left: auto; display: flex; align-items: center }
 .page-switch .tool { height: 22px; width: 23px }
 .page-switch .tool:disabled { opacity: .28 }

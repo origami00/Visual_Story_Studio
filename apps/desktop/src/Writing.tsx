@@ -100,6 +100,7 @@ export function Writing(props:Props) {
   const { writer, prefs, set, create, focus, blocked, reset, find, search, onFocus, choose } = props
   const work = writer.work!
   const project = writer.project!
+  const manuscript = project.manuscriptDocuments?.find(doc => doc.workId === work.id && doc.documentId === work.documentId)
   const [prose, setProse] = useProseStyle()
   const linkedViews=useLinkedViews(writer)
   const [reading, read] = useState(false)
@@ -183,6 +184,13 @@ export function Writing(props:Props) {
       {find && linkedViews.activePane==='script' && <FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>}
       <div className="manuscript-head">
         <div className="work-path"><Icon name="book" size={14}/><span>{work.title}</span><Icon name="right" size={12}/>
+          {manuscript && <>
+            <span className="manuscript-title" title={manuscript.title} key={manuscript.documentId}
+              data-entity-kind="document" data-entity-id={manuscript.documentId} data-search-field="title">
+              {manuscript.title}
+            </span>
+            <Icon name="right" size={12}/>
+          </>}
           <span className="chapter-index">{index+1} / {active.length} 章</span>
           <div className="page-switch">
             <button className="tool" aria-label="上一章" title="上一章　Alt+PageUp" disabled={index<=0} onClick={()=>props.visitChapter(active[index-1].id)}><Icon name="chevronLeft" size={14}/></button>

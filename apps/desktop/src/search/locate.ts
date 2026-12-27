@@ -10,7 +10,18 @@ export function proseLocation(project:Project,target:Target):{work:Work;chapter:
  const work=project.works.find(row=>row.documentId===documentId)
  if(!work&&project.manuscriptDocuments?.some(row=>row.documentId===documentId))throw new Error('此文稿当前无法在普通正文编辑器中准确定位。可查看命中上下文，或从文稿菜单打开对应文稿。')
  if(!work||target.context.workId&&work.id!==target.context.workId||work.revision!==(target.context.documentRevision??target.revision))throw new Error('目标版本或文档身份已变化，请重新搜索。')
- if(target.kind==='document'&&target.selection)throw new Error('当前尚未支持文档标题字段的精确定位，请选择正文命中或文档引用。')
+ const documentTitle = target.kind === 'document' && target.selection
+ let name: string | undefined
+ if (documentTitle) {
+   // A work can own multiple manuscripts with different titles. Only the
+   // native catalog names the document, never the work or its first chapter.
+   const rows = project.manuscriptDocuments?.filter(row => row.documentId === target.id)
+   if (target.context.documentId !== target.id || target.context.workId !== work.id ||
+       target.context.documentRevision !== work.revision || target.revision !== work.revision ||
+       target.occurrence != null || rows?.length !== 1 || rows[0].kind !== 'novel' || rows[0].workId !== work.id)
+     throw new Error('无法核对文档标题与所属作品，请重新搜索。')
+   name = rows[0].title
+ }
  // A chapter search addresses a section. Its only standalone DocumentItem
  // is the stable ID that the manuscript editor uses, even after a reorder.
  const title = target.kind === 'chapter'
@@ -22,9 +33,9 @@ export function proseLocation(project:Project,target:Target):{work:Work;chapter:
  if(!chapter)throw new Error('目标章节已隐藏或归档。')
  if (target.selection) {
    const {field,start,end,text} = target.selection
-   if (field !== (title ? 'title' : 'text') || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+   if (field !== (title || documentTitle ? 'title' : 'text') || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
        start < 0 || end <= start || end - start !== text.length ||
-       editorText(title ? chapter.title : chapter.text).slice(start,end) !== text)
+       editorText(name ?? (title ? chapter.title : chapter.text)).slice(start,end) !== text)
      throw new Error('无法核对命中文字位置，请重新搜索。')
  }
  return {work,chapter}

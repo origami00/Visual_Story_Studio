@@ -237,7 +237,7 @@ function Studio() {
     if(!located||located.projectId!==project?.id)return
     let frame=0;let finished=false
     const focus=()=>{if(finished)return;try{
-      if(located.kind==='text'||located.kind==='document'){
+      if(located.kind==='text'||(located.kind==='document'&&!located.selection)){
         const area=writer.field.current;if(!area||!chapter||!area.getClientRects().length||work?.documentId!==(located.context.documentId??located.id))return
         selectProse(area,located,chapter)
       }else if(!selectEntity(located))return
