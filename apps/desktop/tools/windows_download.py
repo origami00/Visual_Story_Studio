@@ -29,8 +29,10 @@ SDK_HASH = "56c9f26bdd07916a2d1949fb58a5c7e434dfa1173577dca879206050c4e718db"
 LOADER_HASH = "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5"
 # OS imports only. In particular, don't silently drop a Visual C++ or MinGW
 # redistributable, or accept a local DLL named like an operating system DLL.
+# The project path guard uses CfGetSyncRootInfoByHandle from CldApi.dll
+# (Windows 10 1709+). Never ship a local replacement for that system API.
 WINDOWS_LIBS = frozenset(name + ".dll" for name in """
-advapi32 bcrypt bcryptprimitives cabinet cfgmgr32 combase comctl32 comdlg32 crypt32
+advapi32 bcrypt bcryptprimitives cabinet cfgmgr32 cldapi combase comctl32 comdlg32 crypt32
 cryptbase cryptsp d2d1 d3d11 dcomp dbghelp dnsapi dwmapi dwrite dxgi gdi32
 gdiplus hid imm32 iphlpapi kernel32 kernelbase mpr msvcrt ncrypt netapi32
 normaliz ntdll ole32 oleacc oleaut32 powrprof propsys psapi rpcrt4 runtimeobject
@@ -58,7 +60,26 @@ def audit_program(program, loader):
     return sorted(deps)
 
 
-def readme(version):
+def readme(version, development_source=None):
+    if development_source is not None:
+        require(portable.is_hex(development_source, 40), "Invalid Development source.")
+        message = f"""Visual Story Studio {version}  ·  Windows x64 开发试用版
+源码提交 {development_source}
+
+本包仅供验证，尚未完成 Windows 10/11 实机验收。
+请将文件完整解压到新目录，保留原有程序和项目备份。
+应用沿用 Development 身份，建议在独立 Windows 测试账户下试用。
+
+1. 确认系统已安装 Microsoft Edge WebView2 Runtime。
+2. 双击 Visual Story Studio.exe，点「新建项目」。
+3. 在本机固定 NTFS 磁盘上选择可写空文件夹，使用合成稿件。
+4. 新建作品，写入几段文字，确认保存后退出，再打开项目核对。
+
+请勿用真实作品测试或升级已有项目。工作目录应位于云同步目录之外。
+同步目录检查依赖 Windows 10 版本 1709 起提供的 CldApi.dll 系统接口。
+https://developer.microsoft.com/microsoft-edge/webview2/
+"""
+        return message.replace("\n", "\r\n").encode("utf-8-sig")
     message = f"""Visual Story Studio {version}  ·  Windows x64
 
 1. 将压缩包完整解压到本机文件夹，双击 Visual Story Studio.exe。
@@ -104,18 +125,22 @@ def checked_gnu(executable, source, version, rows):
     return exe
 
 
-def publish_archive(output, files, timestamp):
+def publish_archive(output, files, timestamp, development_source=None):
     """Create exclusively. Check the central directory and every body before publication."""
     required = {PROGRAM, "README.txt", "LICENSE.txt", "ThirdPartyNotices.txt"}
     require(set(files) in (required, required | {LOADER}) and all(files.values()),
             "Unexpected or empty Windows download member.")
+    folder = PRODUCT
+    if development_source is not None:
+        require(portable.is_hex(development_source, 40), "Invalid Development source.")
+        folder = f"{PRODUCT} Development {development_source[:10]}"
     portable.directory_path(output.parent)
     require(not output.exists() and not output.is_symlink(), "The output already exists.")
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         path = Path(tmp) / "verified.zip"
         with ZipFile(path, "x") as archive:
             for name, raw in files.items():
-                entry = ZipInfo(f"{PRODUCT}/{name}", time.gmtime(timestamp)[:6])
+                entry = ZipInfo(f"{folder}/{name}", time.gmtime(timestamp)[:6])
                 entry.create_system = 3
                 entry.external_attr = (stat.S_IFREG | (0o755 if name == PROGRAM else 0o644)) << 16
                 archive.writestr(entry, raw, compress_type=ZIP_DEFLATED, compresslevel=9)
@@ -123,9 +148,9 @@ def publish_archive(output, files, timestamp):
             os.fsync(stream.fileno())
         raw = read(path, portable.MAX_ARCHIVE + 10 * 1024 * 1024)
         with ZipFile(BytesIO(raw)) as archive:
-            require(archive.namelist() == [f"{PRODUCT}/{n}" for n in files], "Unexpected archive members.")
+            require(archive.namelist() == [f"{folder}/{n}" for n in files], "Unexpected archive members.")
             for name, contents in files.items():
-                require(archive.read(f"{PRODUCT}/{name}") == contents, f"Read-back mismatch for {name}.")
+                require(archive.read(f"{folder}/{name}") == contents, f"Read-back mismatch for {name}.")
         os.link(path, output)
         portable.flush_directory(output.parent)
         return digest(raw)
@@ -139,7 +164,9 @@ def build(args):
     version, rows = portable.source_metadata(root, source)
     require(not subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=all"], cwd=root),
             "Use a clean source checkout.")
-    output = args.out_dir / f"Visual-Story-Studio-{version}-Windows-x64.zip"
+    development_source = source if args.development else None
+    edition = f"-Development-{source[:10]}" if args.development else ""
+    output = args.out_dir / f"Visual-Story-Studio-{version}{edition}-Windows-x64.zip"
     portable.directory_path(output.parent)
     if args.candidate:
         require(args.proof and not args.loader, "An MSVC archive needs its verification record and no local DLL.")
@@ -166,10 +193,10 @@ def build(args):
         files = {PROGRAM: exe}
         if loader is not None:
             files[LOADER] = loader
-        files.update({"README.txt": readme(version), "LICENSE.txt": read(root / "LICENSE", 128 * 1024),
+        files.update({"README.txt": readme(version, development_source), "LICENSE.txt": read(root / "LICENSE", 128 * 1024),
                       "ThirdPartyNotices.txt": text})
         timestamp = int(subprocess.check_output(["git", "show", "-s", "--format=%ct", source], cwd=root))
-        sha = publish_archive(output, files, timestamp)
+        sha = publish_archive(output, files, timestamp, development_source)
     return {"archive": output.name, "sha256": sha, "source": source, "version": version,
             "target": target, "schema": len(rows), "windowsImports": dependencies,
             "members": {name: {"bytes": len(body), "sha256": digest(body)} for name, body in files.items()}}
@@ -180,6 +207,8 @@ def main():
     p.add_argument("--source-root", type=Path, default=ROOT,
                    help="Clean application checkout at --source-commit. Defaults to this repository.")
     p.add_argument("--source-commit", required=True)
+    p.add_argument("--development", action="store_true",
+                   help="Label a trial ZIP, extraction directory and instructions with the source revision.")
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--candidate", type=Path, help="MSVC ZIP from windows-package.mjs.")
     source.add_argument("--gnu-exe", type=Path, help="Cross-built Windows GNU program with its dedicated stamp.")

@@ -58,6 +58,7 @@ class DownloadTests(unittest.TestCase):
         kernel = "kernel32.dll"
         self.assertEqual(download.audit_program(pe([kernel]), None), [kernel])
         self.assertEqual(download.audit_program(pe([kernel, "ComBase.DLL"]), None), ["combase.dll", kernel])
+        self.assertEqual(download.audit_program(pe([kernel, "CldApi.dll"]), None), ["cldapi.dll", kernel])
         with self.assertRaises(PackageError):
             download.audit_program(pe([kernel, "combase-extra.dll"]), None)
         loader = pe(["user32.dll"], dll=True)
@@ -68,9 +69,26 @@ class DownloadTests(unittest.TestCase):
             download.audit_program(program, loader)
         with patch.object(download, "LOADER_HASH", download.digest(loader)):
             self.assertEqual(download.audit_program(program, loader), [kernel, "user32.dll"])
-        for name in ("unexpected.dll", "libgcc_s_seh-1.dll", "vcruntime140.dll"):
+        for name in ("unexpected.dll", "libgcc_s_seh-1.dll", "vcruntime140.dll", "cldapi-local.dll"):
             with self.subTest(name=name), self.assertRaises(PackageError):
                 download.audit_program(pe([kernel], [name]), None)
+
+    def test_development_extracts_separately_and_names_its_source(self):
+        files = {download.PROGRAM: b"unchanged", "README.txt": download.readme("0.1.0", COMMIT),
+                 "LICENSE.txt": b"license", "ThirdPartyNotices.txt": b"notices"}
+        path = self.root / "trial.zip"
+        download.publish_archive(path, files, 1704067200, COMMIT)
+        folder = f"{download.PRODUCT} Development {COMMIT[:10]}/"
+        with ZipFile(path) as archive:
+            self.assertEqual(archive.namelist(), [folder + key for key in files])
+            instructions = archive.read(folder + "README.txt").decode("utf-8-sig")
+            self.assertIn(COMMIT, instructions)
+            self.assertIn("开发试用版", instructions)
+            self.assertEqual(archive.read(folder + download.PROGRAM), b"unchanged")
+        with self.assertRaises(PackageError):
+            download.publish_archive(self.root / "bad.zip", files, 1704067200, "../" + COMMIT)
+        with self.assertRaises(PackageError):
+            download.publish_archive(self.root / "extra.zip", files | {"CldApi.dll": b"bad"}, 1704067200, COMMIT)
 
     def test_single_level_extraction_and_no_overwrite(self):
         files = {download.PROGRAM: b"sample", "README.txt": download.readme("0.1.0"),
