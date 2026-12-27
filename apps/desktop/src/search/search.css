@@ -7,3 +7,4 @@
 .search-work-relation summary { cursor: pointer }
 .search-work-relation dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .3em .8em; margin-block: .5em }
 .search-work-relation dd { margin: 0 }
+.search-columns li>button>.search-hit-context{display:flex;flex-wrap:wrap;gap:.15rem .75rem;margin:.15rem 0;overflow-wrap:anywhere}

@@ -45,6 +45,7 @@ await runStudio(async ({ page, request, commands, open }) => {
     await results.first().waitFor()
     const index = captured.hits.findIndex(hit => hit.target.id === id && hit.field === field)
     assert.ok(index >= 0, JSON.stringify(captured.hits.map(hit => [hit.field, hit.target.id])))
+    await results.nth(index).getByText(label, { exact: true }).waitFor()
     await results.nth(index).click()
     await page.getByText('依据：' + label, { exact: true }).waitFor()
     return captured.hits[index].target

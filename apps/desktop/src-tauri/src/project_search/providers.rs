@@ -140,7 +140,9 @@ fn build_specs(comments: bool) -> Vec<Spec> {
       wrap(Kind::Document,format!("SELECT json_object('id',d.id,'title',d.title,'revision',d.revision,'context',json_object('workId',w.id,'documentId',d.id,'documentRevision',d.revision),'fields',json_object('title',d.title)),NULL
         FROM documents d JOIN works w ON w.id=d.work_id WHERE w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL AND d.status<>'archived' AND (?2 IS NULL OR w.id=?2) AND (?3 IS NULL OR {}) AND (?4 IS NULL OR d.id=?4) AND ?5 IS NULL ORDER BY d.id",document_world("d.id","w.id")),Payload::None),
       wrap(Kind::Text,format!("SELECT json_object('id',i.id,'title',coalesce(s.title,d.title),'revision',d.revision,
-          'context',json_object('workId',w.id,'documentId',d.id,'chapterId',i.id,'nodeId',n.id,'variantId',v.id,'blockId',b.id,'documentRevision',d.revision,'blockRevision',b.revision),'fields',json_object(),'format',b.block_type),CASE WHEN octet_length(b.content_json)<=8388608 THEN b.content_json ELSE json_quote('vss.search.oversized') END
+          'context',json_object('workId',w.id,'documentId',d.id,'chapterId',i.id,'nodeId',n.id,'variantId',v.id,'blockId',b.id,'documentRevision',d.revision,'blockRevision',b.revision,
+             'screenplayParagraph',CASE WHEN d.document_type='screenplay' AND i.item_type='standalone_content' AND b.block_type GLOB 'vss.screenplay.*' AND i.sort_order BETWEEN 0 AND 9007199254740990 THEN i.sort_order+1 END),
+          'fields',json_object(),'format',b.block_type),CASE WHEN octet_length(b.content_json)<=8388608 THEN b.content_json ELSE json_quote('vss.search.oversized') END
         FROM document_items i JOIN documents d ON d.id=i.document_id JOIN works w ON w.id=d.work_id
         LEFT JOIN document_sections s ON s.id=i.section_id AND s.document_id=d.id
         LEFT JOIN content_variant_items vi ON vi.id=i.content_variant_item_id AND vi.variant_id=i.variant_id

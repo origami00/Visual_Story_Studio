@@ -35,6 +35,13 @@ describe('search links into saved screenplays', () => {
     expect(script.lines[1].speech?.delivery).toBe('轻声\r\n细语')
     expect(() => screenplayLocation(project, { ...target, selection: { ...selection, end: 10 } }, script)).toThrow()
   })
+  it('checks a displayed paragraph against the key even when the text is identical', () => {
+    const locate = (screenplayParagraph: number) => screenplayLocation(project, {
+      ...target, context: { ...target.context, screenplayParagraph },
+    }, script)
+    expect(locate(2)).toMatchObject({ key: 'last' })
+    for (const wrong of [0, 1, 2.5, 3]) expect(() => locate(wrong)).toThrow()
+  })
   it('separates document references from exact title matches', () => {
     const doc = { ...target, id: 'doc', kind: 'document' as const, selection: null,
       context: { workId: 'work', documentId: 'doc', documentRevision: 4 } }

@@ -196,6 +196,7 @@ fn screenplay_search_binds_the_exact_item_even_with_repeated_lines() {
         .unwrap();
     let checked = resolve(&f.db, &data, &hit.id).unwrap().hit.target;
     let context = &checked.context;
+    assert_eq!(context.screenplay_paragraph, Some(2));
     assert_eq!(context.chapter_id.as_ref(), Some(&checked.id));
     assert_eq!(context.document_id.as_ref(), Some(&script.document_id));
     assert_eq!(checked.selection.unwrap().start, 3);

@@ -6,6 +6,8 @@ export interface NavigationContext {
   workId?:string|null; documentId?:string|null; chapterId?:string|null; nodeId?:string|null
   /** Key scoped to the freshly verified screenplay revision. */
   screenplayKey?:string|null
+  /** Display only. The item and key still identify the paragraph. */
+  screenplayParagraph?:number|null
   variantId?:string|null; blockId?:string|null; worldId?:string|null
   documentRevision?:number|null; blockRevision?:number|null;usageId?:string|null;usageRevision?:number|null
 }

@@ -64,14 +64,20 @@ await runStudio(async ({ page, open, request, commands }) => {
   await prose.fill(source)
   await find('潮声第三次')
   assert.equal(await results.count(), 2)
+  assert.equal(await results.filter({ hasText: '剧本第 1 段' }).count(), 1)
+  assert.equal(await results.filter({ hasText: '剧本第 100 段' }).count(), 1)
   // SQLite order is by item UUID, not script position. Inspect both identical
   // results and require two distinct targets on opposite sides of the pager.
   const visited = new Set()
   for (const index of [0, 1]) {
     if (index) await find('潮声第三次')
+    const paragraph = (await results.nth(index).innerText()).match(/剧本第 (\d+) 段/)
+    assert.ok(paragraph)
     await jump(index)
     await selection('潮声第三次', 'text')
-    visited.add(await page.locator('textarea[data-sp-key]:focus').getAttribute('data-sp-key'))
+    const key = await page.locator('textarea[data-sp-key]:focus').getAttribute('data-sp-key')
+    assert.equal(key, lines[Number(paragraph[1]) - 1].key)
+    visited.add(key)
     await close()
   }
   assert.deepEqual(visited, new Set([lines[0].key, lines[99].key]))

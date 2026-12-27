@@ -67,6 +67,8 @@ export function screenplayLocation(project: Project, target: Target, script: Scr
       !key || !!context.variantId !== !!context.nodeId) stale()
   const matches = script.lines.filter(line => line.key === key)
   if (matches.length !== 1) stale()
+  const paragraph = context.screenplayParagraph
+  if (paragraph != null && (!Number.isSafeInteger(paragraph) || script.lines[paragraph - 1] !== matches[0])) stale()
   const field = selection?.field ?? 'text'
   if (field !== 'text' && matches[0].readOnly) throw new Error('只读段落的属性无法定位，请核对命中上下文。')
   const range = selection ? verifySpan(inspectorValue(matches[0], field), selection) : { start: 0, end: 0 }
