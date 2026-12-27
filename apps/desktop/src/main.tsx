@@ -202,7 +202,8 @@ function Studio() {
         if (searchEpoch.current !== epoch || !sameSearchHit(target, current) || !sameSearchHit(current, final))
           throw new Error('搜索已取消或目标已变化。')
         checked=final;prepared=location
-        return {project:next,documentId:location.documentId,chapterId:location.script ? chapter?.id : location.chapterId}
+        const keepChapter = (location.script || location.variant) && location.documentId === work.documentId
+        return {project:next,documentId:location.documentId,chapterId:keepChapter ? chapter?.id : location.chapterId}
       }catch(error){failure=error;throw error}
     },()=>{
       if (!prepared || !checked) return
@@ -210,7 +211,7 @@ function Studio() {
       if (prepared.kind === 'prose') activateEditor()
       search(false)
       solo(false)
-      setSearchDestination(prepared.kind === 'prose' || prepared.script ? undefined : prepared)
+      setSearchDestination(prepared.kind === 'prose' || prepared.script || prepared.variant ? undefined : prepared)
       if (prepared.kind === 'structure') {
         setNodeLocation({kind:'node',id:checked.id,nodeId:checked.id,documentId:prepared.documentId})
         targetNode(checked.id)
@@ -219,7 +220,11 @@ function Studio() {
       }
       if (prepared.kind === 'story') writer.markPlanningDialog(true)
       closeProjectSearch()
-      if (prepared.script) {
+      if (prepared.variant) {
+        quitFromScript.current = false
+        setVariantPanel(prepared.variant)
+        setLocated(checked)
+      } else if (prepared.script) {
         quitFromScript.current = false
         setLocated(undefined)
         setScript(prepared.script)

@@ -163,7 +163,7 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
       <button disabled={busy} onClick={()=>guard(onClose)}>返回作品</button></header>
     <div className="variant-content">
       <aside>
-        <label>故事节点<select value={nodeId} disabled={busy} onChange={e=>{
+        <label>故事节点<select aria-label="故事节点" value={nodeId} disabled={busy} onChange={e=>{
           const id=e.target.value;guard(async()=>{const next=await variantNative.list(projectId,workId);setCatalog(next);setNode(id);const node=next.nodes.find(n=>n.id===id);install(node?.variants.find(v=>v.isPrimary) ?? node?.variants[0]);setForm(undefined)})
         }}>{catalog.nodes.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select></label>
         {!catalog.nodes.length && <p>当前作品没有可写正文的故事节点。请先在故事结构中建立节点。</p>}
@@ -197,7 +197,8 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
       </aside>
       <main>
         {current ? <>
-          <div className="variant-toolbar"><strong>{current.name}</strong><span>修订 {current.revision}</span>
+          <div className="variant-toolbar"><strong key={current.id} data-entity-kind="contentVariant"
+            data-entity-id={current.id} data-search-field="title">{current.name}</strong><span>修订 {current.revision}</span>
             <button disabled={busy || !dirty} onClick={()=>void run(save)}>保存正文</button>
             <button disabled={busy || dirty || current.isPrimary || !!form} onClick={()=>void run(primary)}>设为主正文</button>
             <button disabled={busy||!!form||!!session?.pending||!!pendingOperation.current} onClick={()=>{if(composing.current||operationActive.current){setError('请先完成输入或当前保存。');return}setError('');setLineage(closeRequest)}}>派生谱系与对照</button>
@@ -206,7 +207,9 @@ export function VariantStudio({projectId,workId,title,initial,closeRequest,onClo
           </div>
           {current.reference && !copy && <p className="variant-reference">此稿引用另一份正文，当前只读。
             <button disabled={busy||!!form||!!pendingOperation.current} onClick={()=>setCopy(true)}>复制后编辑</button></p>}
-          <textarea aria-label="变体正文" value={editorText(text)} readOnly={busy || !!form || !!pendingOperation.current || (current.reference&&!copy)} spellCheck={false}
+          <textarea key={current.id} data-entity-kind="contentVariant" data-entity-id={current.id}
+            data-block-id={current.blockId} data-block-revision={current.blockRevision} data-search-field="text"
+            aria-label="变体正文" value={editorText(text)} readOnly={busy || !!form || !!pendingOperation.current || (current.reference&&!copy)} spellCheck={false}
             onCompositionStart={()=>{composing.current=true}} onCompositionEnd={()=>{composing.current=false}}
             onChange={e=>{const value=e.currentTarget.value;setText(before=>session!.edit(before,value))}}/>
           {versions && <div className="variant-history"><h3>正文历史</h3>{versions.map(v=><button key={v.id} disabled={busy} onClick={()=>setPreview(v)}>第 {v.number} 次记录 · {historyLabels[v.kind] ?? '历史记录'}</button>)}

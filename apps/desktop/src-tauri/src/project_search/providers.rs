@@ -132,7 +132,9 @@ fn build_specs(comments: bool) -> Vec<Spec> {
       wrap(Kind::Character,format!("SELECT json_object('id',c.id,'occurrence',u.id,'title',c.name,'revision',c.revision,'context',json_object('workId',w.id,'usageId',u.id,'usageRevision',u.revision),'fields',json_object('workDisplayName',coalesce(u.display_name,''),'workRole',u.role_description),'evidence',json_object('usageId',u.id,'usageRevision',u.revision,'usageRole',u.usage_role)),json_object('profile',json(u.local_profile_override_json))
         FROM characters c JOIN character_work_links u ON u.character_id=c.id AND u.project_id=c.project_id JOIN works w ON w.id=u.work_id AND w.project_id=u.project_id WHERE c.project_id=?1 AND c.deleted_at IS NULL AND c.status<>'archived' AND u.status='active' AND w.deleted_at IS NULL AND w.archived_at IS NULL
           AND (?2 IS NULL OR w.id=?2) AND (?3 IS NULL OR {}) AND (?4 IS NULL OR c.id=?4) AND (?5 IS NULL OR u.id=?5) ORDER BY c.id,u.id",project_world_work("w.id")),Payload::Character),
-      wrap(Kind::ContentVariant,format!("SELECT json_object('id',v.id,'title',v.name,'revision',v.revision,'context',json_object('workId',w.id,'nodeId',n.id,'variantId',v.id),'fields',json_object('title',v.name,'description',coalesce(v.description,''))),NULL
+      wrap(Kind::ContentVariant,format!("SELECT json_object('id',v.id,
+        'title',CASE WHEN octet_length(n.title)+octet_length(v.name)<=4096 THEN n.title||' · '||v.name END,
+        'revision',v.revision,'context',json_object('workId',w.id,'nodeId',n.id,'variantId',v.id),'fields',json_object('title',v.name,'description',coalesce(v.description,''))),NULL
         FROM content_variants v JOIN story_nodes n ON n.id=v.node_id JOIN works w ON w.id=n.work_id WHERE w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND n.deleted_at IS NULL AND n.status<>'archived' AND v.deleted_at IS NULL AND v.status<>'archived'
           AND (?2 IS NULL OR w.id=?2) AND (?3 IS NULL OR {}) AND (?4 IS NULL OR v.id=?4) AND ?5 IS NULL ORDER BY v.id",node_world("n.id","w.id")),Payload::None),
       wrap(Kind::Work,format!("SELECT json_object('id',w.id,'title',w.name,'revision',w.revision,'context',json_object('workId',w.id),'fields',json_object('title',w.name,'description',w.description)),NULL
@@ -202,7 +204,9 @@ fn build_specs(comments: bool) -> Vec<Spec> {
           AND (?2 IS NULL OR r.rule_scope='project' OR EXISTS(SELECT 1 FROM lore_entities l JOIN lore_work_usages u ON u.lore_entity_id=l.id AND u.project_id=l.project_id WHERE l.project_id=?1 AND l.world_id=rw.id AND l.deleted_at IS NULL AND l.status<>'archived' AND u.work_id=?2))
           AND (?3 IS NULL OR r.rule_scope='project' OR r.world_id=?3 OR (t.world_id=?3 AND t.deleted_at IS NULL AND t.status<>'archived'))
           AND (?4 IS NULL OR r.id=?4) AND ?5 IS NULL ORDER BY r.id".into(),Payload::Rule),
-      wrap(Kind::ContentVariant,format!("SELECT json_object('id',v.id,'occurrence',i.id,'title',v.name,'revision',v.revision,
+      wrap(Kind::ContentVariant,format!("SELECT json_object('id',v.id,'occurrence',i.id,
+        'title',CASE WHEN octet_length(n.title)+octet_length(v.name)<=4096 THEN n.title||' · '||v.name||
+           CASE WHEN i.inclusion_mode='reference' THEN ' · 引用' ELSE '' END END,'revision',v.revision,
         'context',json_object('workId',w.id,'nodeId',n.id,'variantId',v.id,'blockId',b.id,'blockRevision',b.revision),
         'fields',json_object(),'format',b.block_type),CASE WHEN octet_length(b.content_json)<=8388608 THEN b.content_json ELSE json_quote('vss.search.oversized') END
         FROM content_variants v JOIN story_nodes n ON n.id=v.node_id JOIN works w ON w.id=n.work_id

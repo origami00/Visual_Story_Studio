@@ -35,7 +35,16 @@ export function selectProse(area:HTMLTextAreaElement,target:Target){
 }
 export function selectEntity(target:Target):boolean{
  const id = target.kind === 'chapter' ? target.context.chapterId : target.id
- const owners=Array.from(document.querySelectorAll<HTMLElement>('[data-entity-kind][data-entity-id]')).filter(element=>element.dataset.entityKind===target.kind&&element.dataset.entityId===id&&(element.dataset.entityOccurrence??'')===(target.occurrence??''))
+ const owners=Array.from(document.querySelectorAll<HTMLElement>('[data-entity-kind][data-entity-id]')).filter(element=>{
+   const data = element.dataset
+   if (data.entityKind !== target.kind || data.entityId !== id) return false
+   if (target.kind === 'contentVariant') {
+     return target.occurrence == null ? data.searchField === 'title' :
+       data.searchField === 'text' && data.blockId === target.context.blockId &&
+       data.blockRevision === String(target.context.blockRevision)
+   }
+   return (data.entityOccurrence ?? '') === (target.occurrence ?? '')
+ })
  const span=target.selection
  const owner=owners.find(element=>!span||element.dataset.searchField===span.field||Array.from(element.querySelectorAll<HTMLElement>('[data-search-field]')).some(field=>field.dataset.searchField===span.field))
  if(!owner || owner.closest('[hidden]'))return false

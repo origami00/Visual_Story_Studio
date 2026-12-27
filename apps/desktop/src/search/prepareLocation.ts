@@ -21,7 +21,14 @@ export interface ScriptDestination {
   location: import('./screenplayLocation').ScriptLocation
   Editor: typeof import('../screenplay/NativeScreenplay').NativeScreenplay
 }
-export interface PreparedLocation {script?:ScriptDestination;documentId:string;chapterId?:string;kind:'screenplay'|'prose'|'work'|'story'|'structure';tool?:StoryTool;location?:StoryLocation;data?:StoryInitialData;rows?:WorkSummary[];structure?:StructureView;target:Target}
+export interface VariantDestination {
+  workId: string
+  title: string
+  preferredVariantId: string
+  catalog: import('../variants/native').Catalog
+  Editor: typeof import('../variants/VariantStudio').VariantStudio
+}
+export interface PreparedLocation {script?:ScriptDestination;variant?:VariantDestination;documentId:string;chapterId?:string;kind:'screenplay'|'variant'|'prose'|'work'|'story'|'structure';tool?:StoryTool;location?:StoryLocation;data?:StoryInitialData;rows?:WorkSummary[];structure?:StructureView;target:Target}
 function record<T extends {id:string;revision?:number;archived?:boolean}>(target:Target,row:T|undefined):T {
   if (!row || row.id !== target.id || row.archived || row.revision !== undefined && row.revision !== target.revision)
     throw new Error('目标已变化、隐藏或归档，请重新搜索。')
@@ -40,6 +47,23 @@ function text(target:Target,fields:Record<string,string>) {
 export function pointer(key:string){return key.replace(/~/g,'~0').replace(/\//g,'~1')}
 export async function prepareLocation(project:Project,target:Target,sourceDocument:string):Promise<PreparedLocation>{
  if(project.id!==target.projectId)throw new Error('当前项目已变化。')
+ if (target.kind === 'contentVariant') {
+   const workId = target.context.workId
+   if (!workId || target.id !== target.context.variantId || !target.context.nodeId)
+     throw new Error('变体的作品或节点信息不完整，请重新搜索。')
+   const work = project.works.find(w => w.id === workId && w.documentId === sourceDocument)
+   const documentId = work?.documentId ??
+     (await worksApi.list(project.id)).find(w => w.id === workId && !w.archived)?.documentId
+   const destination = project.works.find(w => w.id === workId && w.documentId === documentId)
+   if (!destination) throw new Error('此作品没有唯一可用的小说文稿，请先打开所需文稿再定位变体。')
+   const [{ VariantStudio }, { variantNative }, { variantLocation }] = await Promise.all([
+     import('../variants/VariantStudio'), import('../variants/native'), import('./variantLocation'),
+   ])
+   const catalog = await variantNative.list(project.id, workId)
+   const preferredVariantId = variantLocation(project.id, target, catalog)
+   return { kind: 'variant', documentId: destination.documentId, target,
+     variant: { workId, title: destination.title, preferredVariantId, catalog, Editor: VariantStudio } }
+ }
  if (target.kind === 'text' || target.kind === 'document' || target.kind === 'chapter') {
    const documentId = target.kind === 'document' ? target.id : target.context.documentId
    if (target.kind !== 'chapter' && documentId && project.scripts?.some(row => row.documentId === documentId)) {
