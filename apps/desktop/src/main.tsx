@@ -238,8 +238,8 @@ function Studio() {
     let frame=0;let finished=false
     const focus=()=>{if(finished)return;try{
       if(located.kind==='text'||located.kind==='document'){
-        const area=writer.field.current;if(!area||!area.getClientRects().length||work?.documentId!==(located.context.documentId??located.id))return
-        selectProse(area,located)
+        const area=writer.field.current;if(!area||!chapter||!area.getClientRects().length||work?.documentId!==(located.context.documentId??located.id))return
+        selectProse(area,located,chapter)
       }else if(!selectEntity(located))return
       finished=true;setLocated(undefined)
     }catch(error){finished=true;writer.fail(explain(error));setLocated(undefined)}}

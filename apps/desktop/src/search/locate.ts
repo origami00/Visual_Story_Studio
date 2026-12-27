@@ -1,6 +1,8 @@
 import type { Chapter, Project, Work } from '../native'
 import { editorText } from '../lineEndings'
+import { revealSelection } from '../reader/destinations'
 import type { SearchNavigationTarget as Target } from './navigation'
+import { revealRange, revealTextarea } from './reveal'
 export function proseLocation(project:Project,target:Target):{work:Work;chapter:Chapter}{
  if(target.projectId!==project.id||!['text','document','chapter'].includes(target.kind)||target.context.variantId)throw new Error('此目标当前不能在正文编辑器中精确定位。可查看上下文或选择已支持的引用。')
  const documentId=target.kind==='document'?target.id:target.context.documentId
@@ -27,11 +29,15 @@ export function proseLocation(project:Project,target:Target):{work:Work;chapter:
  }
  return {work,chapter}
 }
-export function selectProse(area:HTMLTextAreaElement,target:Target){
- const span=target.selection
- if(span&&area.value.slice(span.start,span.end)!==span.text)throw new Error('编辑器中的命中位置已经变化。')
- area.focus({preventScroll:true});if(span)area.setSelectionRange(span.start,span.end)
- area.dispatchEvent(new Event('select',{bubbles:true}))
+export function selectProse(area: HTMLTextAreaElement, target: Target, chapter: Chapter) {
+  const span = target.selection
+  if (span) {
+    if (target.kind !== 'text' || target.id !== chapter.id || span.field !== 'text' ||
+        span.end !== span.start + span.text.length || !revealSelection(area, {
+          chapterId: chapter.id, editorText: editorText(chapter.text), start: span.start, quote: span.text,
+        })) throw new Error('编辑器中的命中位置已经变化，请重新搜索。')
+  } else area.focus({ preventScroll: true })
+  area.dispatchEvent(new Event('select', { bubbles: true }))
 }
 export function selectEntity(target:Target):boolean{
  const id = target.kind === 'chapter' ? target.context.chapterId : target.id
@@ -55,9 +61,14 @@ export function selectEntity(target:Target):boolean{
  element.focus({preventScroll:true});element.scrollIntoView({block:'center'});element.dataset.searchLocated='true'
  if(span){const raw=control?.value??element.textContent??'';if(editorText(raw).slice(span.start,span.end)!==span.text)throw new Error('当前显示的字段与命中已不一致，请重新搜索。')
   const rawAt=(units:number)=>{let i=0;for(let n=0;n<units&&i<raw.length;n++)i+=raw[i]==='\r'&&raw[i+1]==='\n'?2:1;return i}
-  if(control){control.setSelectionRange(rawAt(span.start),rawAt(span.end));return true}
+  if (control) {
+    control.setSelectionRange(rawAt(span.start), rawAt(span.end))
+    if (control instanceof HTMLTextAreaElement) revealTextarea(control)
+    return true
+  }
   const walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);const nodes:Text[]=[];for(let node=walker.nextNode();node;node=walker.nextNode())nodes.push(node as Text)
   const point=(offset:number):[Text,number]=>{for(const node of nodes){if(offset<=node.length)return[node,offset];offset-=node.length}throw new Error('当前字段尚未显示准确文字。')}
   const [start,from]=point(rawAt(span.start)),[end,to]=point(rawAt(span.end));const range=document.createRange();range.setStart(start,from);range.setEnd(end,to);const selection=window.getSelection();selection?.removeAllRanges();selection?.addRange(range)
+  revealRange(element, range)
  }return true
 }

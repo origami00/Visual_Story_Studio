@@ -25,7 +25,7 @@ await runStudio(async ({ page, request, open, commands }) => {
   const raw = '🌊前景' + quote + '。\r\n两行文字之间。\r\n远处' + quote + '，再次出海。'
   const original = raw.replaceAll('\r\n', '\n')
   const start = original.lastIndexOf(quote)
-  const body = '🌊再看这一处回声'
+  const body = '海边的来信。\n'.repeat(100) + '🌊再看这一处回声\n' + '另一页。\n'.repeat(25)
   await save(raw)
   let note = await change({ op: 'create', kind: 'author_note', body, target: { chapterId, start, quote } })
   const mark = await change({ op: 'create', kind: 'bookmark', body,
@@ -69,6 +69,11 @@ await runStudio(async ({ page, request, open, commands }) => {
     const owner = page.locator('[data-entity-kind="comment"][data-entity-id="' + id + '"]')
     await owner.locator('[data-search-field="' + field + '"][data-search-located="true"]:focus').waitFor()
     assert.equal(await page.evaluate(() => window.getSelection()?.toString()), term)
+    assert.ok(await owner.evaluate(section => {
+      const r = getSelection().getRangeAt(0).getBoundingClientRect()
+      const bounds = section.getBoundingClientRect()
+      return r.top >= bounds.top && r.bottom <= bounds.bottom
+    }), 'the matched excerpt must be inside the visible detail pane')
     assert.equal(await prose.getAttribute('data-document'), chapterId)
   }
   await search('回声')

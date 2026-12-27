@@ -44,7 +44,7 @@ await runStudio(async ({ page, open, request, commands }) => {
     expectedRevision: variant.revision, expectedBlockRevision: variant.blockRevision,
     text, copyOnWrite: false, restoreRevisionId: null,
   } })
-  const body = '🌊𠮷\r\n潮汐之钟\r\n客轮靠岸。'
+  const body = '🌊𠮷\r\n'.repeat(160) + '潮汐之钟\r\n' + '客轮靠岸。\r\n'.repeat(64)
   const owner = await save(await create(originalNode), body)
   const reference = await create(referenceNode, owner)
   assert.notEqual(reference.id, owner.id)
@@ -84,6 +84,12 @@ await runStudio(async ({ page, open, request, commands }) => {
         const el = document.activeElement
         return el instanceof HTMLTextAreaElement && el.value.slice(el.selectionStart, el.selectionEnd) === match
       }, text)
+      assert.ok(await area.evaluate(el => {
+        const first = parseFloat(getComputedStyle(el).paddingTop)
+        const lines = el.value.slice(0, el.selectionStart).split('\n').length - 1
+        const top = first + lines * parseFloat(getComputedStyle(el).lineHeight) - el.scrollTop
+        return top >= 0 && top < el.clientHeight
+      }), 'show the selected line in the scrolling variant field')
     } else {
       await page.locator('.variant-toolbar strong:focus').waitFor()
       assert.equal(await page.evaluate(() => window.getSelection()?.toString()), text)

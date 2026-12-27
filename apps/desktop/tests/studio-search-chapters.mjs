@@ -22,7 +22,7 @@ await runStudio(async ({ page, request, open, commands }) => {
   }
   await edit(first, { kind: 'rename', title })
   await edit(second, { kind: 'rename', title })
-  const body = '同名章节的第二份正文。'
+  const body = '岸上，𠮷正在等一班船。\n'.repeat(180) + '同名章节的第二份正文。\n' + '潮声依旧。\n'.repeat(80)
   work.revision = await call('save_document', {
     request: { projectId, documentId, chapterId: second, expectedRevision: work.revision, text: body, commandId: randomUUID() },
   })
@@ -67,6 +67,24 @@ await runStudio(async ({ page, request, open, commands }) => {
   await menu('返回搜索前文档')
   await page.waitForFunction(id => document.querySelector('textarea.prose')?.dataset.document === id, sourceId)
   assert.equal(await prose.inputValue(), source)
+  await menu('项目搜索与引用')
+  await page.getByLabel('查找文字', { exact: true }).fill('第二份正文')
+  await page.getByLabel('类型', { exact: true }).selectOption('text')
+  await button('搜索').click()
+  await page.getByRole('list', { name: '搜索结果' }).getByRole('button').click()
+  await button('打开准确命中').click()
+  await page.waitForFunction(() => {
+    const el = document.querySelector('textarea.prose')
+    return document.activeElement === el && el.value.slice(el.selectionStart, el.selectionEnd) === '第二份正文'
+  })
+  const visible = await prose.evaluate(el => {
+    const first = parseFloat(getComputedStyle(el).paddingTop)
+    const top = first + 180 * parseFloat(getComputedStyle(el).lineHeight) - el.scrollTop
+    return top >= 0 && top < el.clientHeight
+  })
+  assert.ok(visible, 'the selected line must be visible in a long chapter')
+  await menu('返回搜索前文档')
+  await page.waitForFunction(id => document.querySelector('textarea.prose')?.dataset.document === id, sourceId)
   await button('阅读作品').click()
   await find(first, 1, 2)
   await land(first, work.chapters[0].text.replace(/\r\n?/g, '\n'))
