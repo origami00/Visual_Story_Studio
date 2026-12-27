@@ -577,6 +577,16 @@ impl Project {
         tx.commit().map_err(save::sql_error)?;
         Ok(result)
     }
+    pub(crate) fn variant_origin(
+        &self,
+        request: &crate::variants::origins::Request,
+    ) -> Result<crate::variants::origins::Inspection, String> {
+        self.verify()?;
+        let tx = self.db.unchecked_transaction().map_err(save::sql_error)?;
+        let result = crate::variants::origins::inspect(&tx, self.id(), request)?;
+        tx.commit().map_err(save::sql_error)?;
+        Ok(result)
+    }
     pub(crate) fn variant_history(
         &self,
         work: &str,
