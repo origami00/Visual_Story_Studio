@@ -2,11 +2,12 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
+import { chromiumExecutable } from './studio-native.mjs'
 
 const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } })
 await server.listen()
 const browser = await chromium.launch({
-  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '/usr/bin/chromium',
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || chromiumExecutable(),
   headless: true,
 })
 const page = await browser.newPage({ viewport: { width: 1160, height: 830 } })
