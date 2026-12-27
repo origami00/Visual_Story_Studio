@@ -2,7 +2,7 @@
 // project's fixed command list while this script owns the child process.
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { createServer } from 'vite'
+import { createServer, preview } from 'vite'
 import { chromium } from 'playwright'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
@@ -93,6 +93,8 @@ function install() {
 }
 
 export async function runStudio(test,{testName,timeoutMs=8000,startupTimeoutMs=300000,...options}={}) {
+  const built = process.env.VSS_STUDIO_DIST === '1'
+  if (built) assert.ok(existsSync(root + 'dist/index.html'), 'VSS_STUDIO_DIST=1 requires pnpm build in this checkout')
   const service=startService(testName,startupTimeoutMs)
   let browser,server,report,failed=false
   try {
@@ -104,9 +106,16 @@ export async function runStudio(test,{testName,timeoutMs=8000,startupTimeoutMs=3
     const errors=[]
     const commands=[]
     const samples=[]
-    server=await createServer({root,configFile:false,logLevel:'error',
-      server:{host:'127.0.0.1',port:0,hmr:false,watch:null}})
-    await server.listen()
+    // Exercise the packaged chunks without exposing a project or starting a
+    // Windows process. Never silently fall back to source in built mode.
+    const base = { root, configFile: false, envDir: false, logLevel: 'error' }
+    const local = { host: '127.0.0.1', port: 0, cors: false, open: false }
+    if (built) {
+      server = await preview({ ...base, build: { outDir: 'dist' }, preview: local })
+    } else {
+      server = await createServer({ ...base, server: { ...local, hmr: false, watch: null } })
+      await server.listen()
+    }
     const url='http://127.0.0.1:'+server.httpServer.address().port+'/'
     browser=await chromium.launch({headless:true,executablePath:chromiumExecutable()})
     const page=await browser.newPage({viewport:{width:1216,height:764}})
@@ -148,5 +157,5 @@ export async function runStudio(test,{testName,timeoutMs=8000,startupTimeoutMs=3
   }
   // The child verifies the closed SQLite file at EOF. Report success only
   // after those assertions complete and its exit code has been checked.
-  console.log('Passed synthetic Chromium + Rust/SQLite, schema',report.schema,report.requests,'requests')
+  console.log('Passed synthetic Chromium + Rust/SQLite, schema',report.schema,report.requests,'requests',built ? '(dist)' : '(source)')
 }

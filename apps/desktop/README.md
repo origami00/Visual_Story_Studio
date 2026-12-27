@@ -95,6 +95,16 @@ node tests/writing-smoke.mjs $exe $env:TEMP --chapter-layout
 
 已缓存依赖时可以给安装和 Cargo 构建、检查、测试命令加 `--offline`。前端变更后先重新构建 `dist`，再编译桌面程序。每条命令应成功后再执行下一条。
 
+使用 `runStudio` 的浏览器场景默认从源码加载前端。要检查打包后的分块和按需加载，请先执行 `pnpm build`，再在单独的 PowerShell 会话中运行下列命令。缺少 `dist/index.html` 时测试会停止。该模式仍使用 Chromium、测试专用通信和隔离的 Rust/SQLite 合成项目，Windows 交互桌面检查单独执行。
+
+```powershell
+$env:VSS_STUDIO_DIST = '1'
+node tests/studio-search-panel.mjs
+node tests/studio-search-chapters.mjs
+node tests/studio-search-annotations.mjs
+node tests/studio-search-variants.mjs
+```
+
 三条章节窗口命令分别检查章节结构与重开、写锁及重试、拖动与键盘排序及跨作品切换。另可用 `node tests/writing-smoke.mjs $exe $env:TEMP --chapter-legacy $oldExe` 检查跨版行为。`$oldExe` 是已留存的首批写作版原文件，测试前校验其 SHA-256。测试使用独立 UUID 的合成项目，旧版和新版均须保持可用。
 
 ### 第五批 Windows 验证
