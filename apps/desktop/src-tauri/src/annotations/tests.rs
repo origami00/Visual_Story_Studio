@@ -289,7 +289,7 @@ fn actual_cross_chapter_replacement_keeps_receipts_history_statistics_and_anchor
         day_end: ids::now_ms() + 86400000,
     };
     let operations =
-        history::events::activity(&f.db, &f.project, &f.actor, &f.work, &activity).unwrap();
+        history::events::activity(&f.db, &f.project, &f.actor, f.work.clone(), &activity).unwrap();
     assert_eq!(
         operations.iter().filter(|op| op.revision > start).count(),
         2
@@ -359,7 +359,8 @@ fn actual_cross_chapter_replacement_keeps_receipts_history_statistics_and_anchor
     let mut after_restore = activity;
     after_restore.expected_revision = f.work.revision;
     let operations =
-        history::events::activity(&f.db, &f.project, &f.actor, &f.work, &after_restore).unwrap();
+        history::events::activity(&f.db, &f.project, &f.actor, f.work.clone(), &after_restore)
+            .unwrap();
     assert_eq!(
         operations.iter().filter(|op| op.revision > start).count(),
         2

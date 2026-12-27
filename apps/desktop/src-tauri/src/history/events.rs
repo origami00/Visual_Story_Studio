@@ -2,6 +2,7 @@
 //! the work per edit. The document revision, not a title or clock, orders edits.
 //! A preview reverses only deltas of this placement. At a split/merge boundary
 //! it follows the retained block, never the text of a different chapter.
+mod totals;
 use super::{HistoryEntry, INVALID, NOT_FOUND};
 use crate::business_api::batch::{AppliedBatch, EditSpan, present_span};
 use crate::{
@@ -17,6 +18,7 @@ use rusqlite::{Connection, params};
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use totals::Totals;
 
 const EVENTS: &str = "SELECT o.id,o.operation_type,o.created_at,
             json_extract(r.result_json,'$.revision') AS rev,
@@ -245,6 +247,7 @@ fn decode<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, String> {
     serde_json::from_str(raw).map_err(|_| INVALID.into())
 }
 
+#[derive(Clone, Copy)]
 struct Preview<'a> {
     operation: &'a str,
     actor: &'a str,
@@ -331,14 +334,17 @@ fn valid_reversal(trace: &Value) -> bool {
     }
 }
 
-fn walk(
+enum Inspection<'a, 'scope> {
+    Chapter(&'a mut Cursor, Option<Preview<'scope>>),
+    Activity(&'a mut Totals<'scope>),
+}
+
+fn inspect_chapter(
     db: &Connection,
     project: &str,
     work: &Work,
     chapter: &str,
     target: Option<Preview<'_>>,
-    verify: Option<&str>,
-    shared: Option<&crate::writing_activity::payloads::Payloads<'_>>,
 ) -> Result<Cursor, String> {
     let item = work
         .chapters
@@ -349,20 +355,42 @@ fn walk(
         chapter: chapter.into(),
         expected_hash: None,
         chars: item.text.chars().count(),
-        text: (target.is_some() || verify.is_some()).then(|| item.text.clone()),
+        text: target.is_some().then(|| item.text.clone()),
         entries: Vec::new(),
     };
-    let mut state = State::from_work(work)?;
+    walk(
+        db,
+        project,
+        State::from_work(work)?,
+        Inspection::Chapter(&mut cursor, target),
+    )?;
+    Ok(cursor)
+}
+
+// One revision stream for a single chapter preview/list or a whole report.
+// All three modes share receipt checks and the exact same splice reversal.
+fn walk(
+    db: &Connection,
+    project: &str,
+    mut state: State,
+    mut inspection: Inspection<'_, '_>,
+) -> Result<(), String> {
+    let (target, verify) = match &inspection {
+        Inspection::Chapter(_, target) => (*target, None),
+        Inspection::Activity(stats) => (None, Some(stats.actor)),
+    };
     // Sort the compact receipt metadata first. Payloads can be hundreds of
     // KiB; do not materialize every structural JSON blob for a recent preview.
     let mut payload = db
         .prepare_cached(
-            "SELECT operation_data_json, inverse_data_json FROM edit_operations WHERE id=?1",
+            "SELECT operation_data_json, inverse_data_json FROM edit_operations
+             WHERE id=?1 AND project_id=?2 AND environment_id='development'
+               AND target_type='document' AND target_id=?3",
         )
         .map_err(sql_error)?;
     let mut statement = db.prepare_cached(EVENTS).map_err(sql_error)?;
     let mut rows = statement
-        .query(params![project, work.document_id])
+        .query(params![project, state.document_id])
         .map_err(sql_error)?;
     while let Some(row) = rows.next().map_err(sql_error)? {
         let id: String = row.get(0).map_err(sql_error)?;
@@ -375,22 +403,14 @@ fn walk(
             return Err(INVALID.into());
         }
         let requested = target.as_ref().is_some_and(|q| q.operation == id);
-        let local;
-        let cached;
-        let (forward, inverse) = if let Some(shared) = shared {
-            cached = shared.read(db, project, &work.document_id, &id)?;
-            cached.as_ref()
-        } else {
-            local = payload
-                .query_row([&id], |item| {
-                    Ok((item.get::<_, String>(0)?, item.get::<_, String>(1)?))
-                })
-                .map_err(sql_error)?;
-            &local
-        };
+        let (forward, inverse): (String, String) = payload
+            .query_row(params![id, project, state.document_id], |item| {
+                Ok((item.get(0)?, item.get(1)?))
+            })
+            .map_err(sql_error)?;
         if kind == "document.rename" {
-            let a: Value = decode(forward)?;
-            let b: Value = decode(inverse)?;
+            let a: Value = decode(&forward)?;
+            let b: Value = decode(&inverse)?;
             if addressed.is_some()
                 || selected.is_some()
                 || a["origin"].as_str() != Some("desktop_cli")
@@ -431,8 +451,8 @@ fn walk(
                 | "draft.recover"
                 | "history.merge"
         ) {
-            let a: Delta = decode(forward)?;
-            let b: Delta = decode(inverse)?;
+            let a: Delta = decode(&forward)?;
+            let b: Delta = decode(&inverse)?;
             let batch_record = match (&a.batch, &b.batch) {
                 (None, None) if a.span.is_none() && b.span.is_none() => None,
                 (Some(positive), Some(negative)) => {
@@ -490,7 +510,12 @@ fn walk(
                 Some(id) if kind != "document.save" => state.position(id)?,
                 _ => return Err(INVALID.into()),
             };
-            let relevant = state.chapters[at].item_id == chapter;
+            let chapter = &state.chapters[at].item_id;
+            let cursor = match &mut inspection {
+                Inspection::Chapter(cursor, _) => &mut **cursor,
+                Inspection::Activity(stats) => stats.cursors.get_mut(chapter).ok_or(INVALID)?,
+            };
+            let relevant = &cursor.chapter == chapter;
             // Restores are already represented by immutable pre/post checkpoints.
             let visible = relevant && kind.ends_with(".save");
             if visible && target.is_none() && verify.is_none() {
@@ -575,9 +600,12 @@ fn walk(
                 }
             }
             cursor.undo_text(&mut state.chapters[at], &a, &b, requested)?;
+            if visible && let Inspection::Activity(stats) = &mut inspection {
+                stats.record(row, &a, &b)?;
+            }
             if requested {
                 return if visible {
-                    Ok(cursor)
+                    Ok(())
                 } else {
                     Err(NOT_FOUND.into())
                 };
@@ -585,8 +613,8 @@ fn walk(
             state.revision -= 1;
         } else {
             let title = structural_name(&kind)?;
-            let a: Value = decode(forward)?;
-            let b: Value = decode(inverse)?;
+            let a: Value = decode(&forward)?;
+            let b: Value = decode(&inverse)?;
             let affected = a["chapter_id"].as_str().ok_or(INVALID)?;
             if State::parse(&a)? != state
                 || !ids::valid_id(affected)
@@ -597,7 +625,7 @@ fn walk(
             }
             let prior = State::parse(&b)?;
             let group: String = row.get(6).map_err(sql_error)?;
-            if prior.document_id != work.document_id || prior.revision + 1 != revision {
+            if prior.document_id != state.document_id || prior.revision + 1 != revision {
                 return Err(INVALID.into());
             }
             let mut display_source = "user";
@@ -611,7 +639,22 @@ fn walk(
                 }
                 display_source = "system";
             }
-            let current = state.chapter(chapter)?;
+            let cursor = match &mut inspection {
+                Inspection::Chapter(cursor, _) => &mut **cursor,
+                Inspection::Activity(stats) => {
+                    let raw: String = row.get(7).map_err(sql_error)?;
+                    let seal = Seal::read(&decode(&raw)?, &a, &b, &group)?;
+                    let added = match kind.as_str() {
+                        "chapter.create" | "chapter.split" => selected.as_deref(),
+                        _ => None,
+                    };
+                    stats.rewind_structure(db, &state, &prior, &group, seal.as_ref(), added)?;
+                    state = prior;
+                    continue;
+                }
+            };
+            let current = state.chapter(&cursor.chapter)?;
+            let chapter = current.item_id.as_str();
             let old = prior.chapters.iter().find(|c| c.item_id == chapter);
             let involved = affected == chapter
                 || old.is_none_or(|c| {
@@ -619,7 +662,7 @@ fn walk(
                         || c.title != current.title
                         || c.archived != current.archived
                 });
-            if involved && target.is_none() && verify.is_none() {
+            if involved && target.is_none() {
                 cursor.record(&id, "structure", title, &state, now, display_source)?;
             }
             let seal = if requested || old.is_some_and(|p| p.block_id != current.block_id) {
@@ -644,7 +687,7 @@ fn walk(
                     )?;
                 }
                 return if involved {
-                    Ok(cursor)
+                    Ok(())
                 } else {
                     Err(NOT_FOUND.into())
                 };
@@ -657,23 +700,30 @@ fn walk(
                     return Err(INVALID.into());
                 }
                 return if target.is_none() {
-                    Ok(cursor)
+                    Ok(())
                 } else {
                     Err(NOT_FOUND.into())
                 };
             };
-            cursor.prior_block(db, &work.document_id, current, old, &group, seal.as_ref())?;
+            cursor.prior_block(db, &state.document_id, current, old, &group, seal.as_ref())?;
             state = prior;
         }
     }
-    cursor.verify_boundary()?;
+    match inspection {
+        Inspection::Chapter(cursor, _) => cursor.verify_boundary()?,
+        Inspection::Activity(stats) => {
+            for cursor in stats.cursors.values() {
+                cursor.verify_boundary()?;
+            }
+        }
+    }
     if state.revision != 1 {
         return Err(INVALID.into());
     }
     if target.is_some() {
         return Err(NOT_FOUND.into());
     }
-    Ok(cursor)
+    Ok(())
 }
 
 pub(super) fn list(
@@ -682,7 +732,7 @@ pub(super) fn list(
     work: &Work,
     chapter: &str,
 ) -> Result<Vec<HistoryEntry>, String> {
-    Ok(walk(db, project, work, chapter, None, None, None)?.entries)
+    Ok(inspect_chapter(db, project, work, chapter, None)?.entries)
 }
 
 pub(super) fn preview(
@@ -696,7 +746,7 @@ pub(super) fn preview(
     if !ids::valid_id(id) {
         return Err(NOT_FOUND.into());
     }
-    walk(
+    inspect_chapter(
         db,
         project,
         work,
@@ -705,8 +755,6 @@ pub(super) fn preview(
             operation: id,
             actor,
         }),
-        None,
-        None,
     )?
     .text
     .ok_or_else(|| NOT_FOUND.into())
@@ -719,7 +767,7 @@ pub(crate) fn activity(
     db: &Connection,
     project: &str,
     actor: &str,
-    work: &Work,
+    work: Work,
     query: &crate::writing_activity::ActivityQuery,
 ) -> Result<Vec<crate::writing_activity::VerifiedOperation>, String> {
     // Native report() already owns its read transaction. Keep direct internal
@@ -730,87 +778,13 @@ pub(crate) fn activity(
         .transpose()
         .map_err(sql_error)?;
     let db = snapshot.as_deref().unwrap_or(db);
-    let shared = crate::writing_activity::payloads::Payloads::new(db, project, &work.document_id)?;
-    for chapter in &work.chapters {
-        walk(
-            db,
-            project,
-            work,
-            &chapter.id,
-            None,
-            Some(actor),
-            Some(&shared),
-        )?;
-    }
-    let mut statement = db.prepare_cached(EVENTS).map_err(sql_error)?;
-    let mut rows = statement
-        .query(params![project, work.document_id])
-        .map_err(sql_error)?;
-    let mut expected = work.revision;
-    let mut operations = Vec::new();
-    while let Some(row) = rows.next().map_err(sql_error)? {
-        let revision: i64 = row.get(3).map_err(sql_error)?;
-        if revision != expected || revision <= 1 {
-            return Err(INVALID.into());
-        }
-        expected -= 1;
-        let kind: String = row.get(1).map_err(sql_error)?;
-        if !matches!(kind.as_str(), "chapter.save" | "document.save") {
-            continue;
-        }
-        let completed_at: i64 = row.get(2).map_err(sql_error)?;
-        if !(completed_at >= query.day_start && completed_at < query.day_end)
-            && !query
-                .session_start_revision
-                .is_some_and(|start| revision > start)
-        {
-            continue;
-        }
-        let id: String = row.get(0).map_err(sql_error)?;
-        let command_id: String = row.get(9).map_err(sql_error)?;
-        let source: String = row.get(8).map_err(sql_error)?;
-        let raw = shared.read(db, project, &work.document_id, &id)?;
-        let (forward, inverse) = raw.as_ref();
-        if !ids::valid_id(&command_id) || completed_at < 0 {
-            return Err(INVALID.into());
-        }
-        let result: Value = decode(&row.get::<_, String>(7).map_err(sql_error)?)?;
-        // The walk above verified the transaction, payloads and canonical
-        // deltas. Neither a CLI operation nor its inverse is human typing.
-        if source == "system"
-            && kind == "chapter.save"
-            && result["batch"]["origin"] == "desktop_cli"
-            && result["batch"]["actor_id"] == actor
-            && result["command_id"] == command_id
-            && decode::<Delta>(forward)?.batch.as_ref() == result.get("batch")
-        {
-            continue;
-        }
-        if source != "user" || result.get("batch").is_some() {
-            return Err(INVALID.into());
-        }
-        let batch_id = match result.get("batch_id") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(id)) if ids::valid_id(id) => Some(id.clone()),
-            _ => return Err(INVALID.into()),
-        };
-        let a: Delta = decode(forward)?;
-        let b: Delta = decode(inverse)?;
-        operations.push(crate::writing_activity::VerifiedOperation {
-            command_id,
-            command_type: kind,
-            source,
-            batch_id,
-            revision,
-            completed_at,
-            inserted: crate::writing_activity::characters(&a.insert),
-            removed: crate::writing_activity::characters(&b.insert),
-        });
-    }
-    if expected != 1 {
+    if !ids::valid_id(project) || !ids::valid_id(actor) {
         return Err(INVALID.into());
     }
-    Ok(operations)
+    let state = State::from_work(&work)?;
+    let mut stats = Totals::new(work, actor, query);
+    walk(db, project, state, Inspection::Activity(&mut stats))?;
+    Ok(stats.operations)
 }
 
 #[cfg(test)]
@@ -897,14 +871,14 @@ mod activity_tests {
     fn verified_empty_history_is_zero_and_saved_unicode_deltas_have_exact_sizes() {
         let (db, project, actor, mut work, mut query) = fixture();
         assert!(
-            activity(&db, &project, &actor, &work, &query)
+            activity(&db, &project, &actor, work.clone(), &query)
                 .unwrap()
                 .is_empty()
         );
         append(&db, &project, &actor, &mut work, "甲 \n𠮷", false);
         append(&db, &project, &actor, &mut work, "甲 \n新😀", true);
         query.expected_revision = work.revision;
-        let result = activity(&db, &project, &actor, &work, &query).unwrap();
+        let result = activity(&db, &project, &actor, work.clone(), &query).unwrap();
         assert_eq!(result.len(), 2);
         assert_eq!((result[0].inserted, result[0].removed), (2, 1));
         assert!(result[0].batch_id.is_some());
@@ -912,7 +886,7 @@ mod activity_tests {
         query.day_start = 1000;
         query.session_start_revision = Some(3);
         assert!(
-            activity(&db, &project, &actor, &work, &query)
+            activity(&db, &project, &actor, work.clone(), &query)
                 .unwrap()
                 .is_empty()
         );
@@ -938,7 +912,7 @@ mod activity_tests {
             [forged.to_string()],
         )
         .unwrap();
-        assert!(activity(&db, &project, &actor, &work, &query).is_err());
+        assert!(activity(&db, &project, &actor, work.clone(), &query).is_err());
         db.execute(
             "UPDATE edit_operations SET inverse_data_json=?1 WHERE rowid=2",
             [raw],
@@ -946,7 +920,7 @@ mod activity_tests {
         .unwrap();
         db.execute("DELETE FROM command_receipts WHERE rowid=1", [])
             .unwrap();
-        assert!(activity(&db, &project, &actor, &work, &query).is_err());
+        assert!(activity(&db, &project, &actor, work.clone(), &query).is_err());
     }
     #[test]
     fn widening_a_valid_splice_cannot_inflate_saved_writing_totals() {
@@ -976,6 +950,6 @@ mod activity_tests {
             params![a.to_string(), b.to_string()],
         )
         .unwrap();
-        assert!(activity(&db, &project, &actor, &work, &query).is_err());
+        assert!(activity(&db, &project, &actor, work.clone(), &query).is_err());
     }
 }

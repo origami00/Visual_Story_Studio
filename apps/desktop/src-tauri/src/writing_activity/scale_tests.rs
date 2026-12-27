@@ -1,5 +1,5 @@
 use super::*;
-use crate::{chapters, ids, manuscripts, save, studio_tests};
+use crate::{chapters, ids, manuscripts, save, structure_undo, studio_tests};
 use rusqlite::{
     Connection, OptionalExtension,
     trace::{TraceEvent, TraceEventCodes},
@@ -95,6 +95,152 @@ fn read(f: &mut Fixture, q: ActivityQuery) -> Result<ActivityReport, String> {
     let answer = report(&tx, &f.project, &f.actor, q);
     tx.commit().unwrap();
     answer
+}
+
+impl Fixture {
+    fn edit(&mut self, chapter: &str, action: chapters::ChapterAction) -> String {
+        let expected = query(self).expected_revision;
+        chapters::edit(
+            &mut self.db,
+            &self.project,
+            &self.actor,
+            chapters::Request {
+                document: &self.document,
+                expected,
+                id: chapter,
+                action: &action,
+                command: &id(),
+            },
+        )
+        .unwrap()
+        .selected_id
+    }
+
+    fn reverse(&mut self, redo: bool) {
+        let current = manuscripts::get(&self.db, &self.project, &self.document).unwrap();
+        let candidate = structure_undo::candidate(&self.db, &self.project, &current)
+            .unwrap()
+            .unwrap();
+        assert_eq!(candidate.redo, redo);
+        structure_undo::apply(
+            &mut self.db,
+            &self.project,
+            &self.actor,
+            &self.document,
+            current.revision,
+            &candidate.operation_id,
+            &id(),
+        )
+        .unwrap();
+    }
+
+    fn activity(&mut self) -> Vec<VerifiedOperation> {
+        let before = self.db.total_changes();
+        let q = query(self);
+        let operations = read(self, q).unwrap().operations;
+        assert_eq!(self.db.total_changes(), before);
+        operations
+    }
+}
+
+#[test]
+fn split_edit_merge_undo_redo_and_reordering_preserve_only_author_saves() {
+    use chapters::ChapterAction::*;
+    let mut f = fixture(2, 2, 64);
+    let work = manuscripts::get(&f.db, &f.project, &f.document).unwrap();
+    let first = &work.chapters[0].id;
+    let second = &work.chapters[1].id;
+    let before = serde_json::to_value(f.activity()).unwrap();
+    let right = f.edit(
+        first,
+        Split {
+            title: "同名".into(),
+            offset: 4,
+        },
+    );
+    f.reverse(false);
+    assert_eq!(serde_json::to_value(f.activity()).unwrap(), before);
+    f.reverse(true);
+    assert_eq!(serde_json::to_value(f.activity()).unwrap(), before);
+    let work = manuscripts::get(&f.db, &f.project, &f.document).unwrap();
+    let body = &work.chapters.iter().find(|c| c.id == right).unwrap().text;
+    let command = id();
+    save::save(
+        &mut f.db,
+        &f.project,
+        &f.actor,
+        save::Edit {
+            document: &f.document,
+            chapter: Some(&right),
+            expected: work.revision,
+            text: &format!("{body}\r\n新 𠮷"),
+            command: &command,
+        },
+    )
+    .unwrap();
+    let edited = f.activity();
+    assert_eq!(edited[0].command_id, command);
+    assert_eq!((edited[0].inserted, edited[0].removed), (2, 0));
+    assert_eq!(serde_json::to_value(&edited[1..]).unwrap(), before);
+    let expected = serde_json::to_value(edited).unwrap();
+    f.edit(&right, Merge);
+    assert_eq!(serde_json::to_value(f.activity()).unwrap(), expected);
+    f.reverse(false);
+    assert_eq!(serde_json::to_value(f.activity()).unwrap(), expected);
+    f.reverse(true);
+    f.edit(
+        second,
+        Rename {
+            title: "同名".into(),
+        },
+    );
+    f.edit(second, Move { index: 0 });
+    f.edit(second, Archive);
+    assert_eq!(serde_json::to_value(f.activity()).unwrap(), expected);
+    f.edit(second, Restore);
+    assert_eq!(serde_json::to_value(f.activity()).unwrap(), expected);
+    let mut q = query(&f);
+    q.day_start = 0;
+    q.day_end = 1;
+    q.session_start_revision = Some(work.revision);
+    let recent = read(&mut f, q).unwrap();
+    assert_eq!(recent.operations.len(), 1);
+    assert_eq!(recent.operations[0].command_id, command);
+}
+
+#[test]
+fn archived_chapters_and_structural_seals_still_protect_empty_ranges() {
+    let mut f = fixture(3, 2, 32);
+    let work = manuscripts::get(&f.db, &f.project, &f.document).unwrap();
+    let archived = &work.chapters[1].id;
+    f.edit(archived, chapters::ChapterAction::Archive);
+    let mut q = query(&f);
+    q.day_start = 0;
+    q.day_end = 1;
+    q.session_start_revision = None;
+    assert!(read(&mut f, q.clone()).unwrap().operations.is_empty());
+    let (operation, original): (String, String) = f.db.query_row(
+        "SELECT id,inverse_data_json FROM edit_operations WHERE operation_type='chapter.archive'",
+        [], |row| Ok((row.get(0)?, row.get(1)?)),
+    ).unwrap();
+    f.db.execute("UPDATE edit_operations SET inverse_data_json=json_set(inverse_data_json,'$.extra',1) WHERE id=?1", [&operation]).unwrap();
+    assert!(read(&mut f, q.clone()).is_err());
+    f.db.execute(
+        "UPDATE edit_operations SET inverse_data_json=?1 WHERE id=?2",
+        rusqlite::params![original, operation],
+    )
+    .unwrap();
+    assert!(read(&mut f, q.clone()).unwrap().operations.is_empty());
+    simulate_receipt_storage_damage(&f);
+    let changed =
+        f.db.execute(
+            "UPDATE command_receipts SET request_hash=?1 WHERE command_type='chapter.save'
+         AND json_extract(result_json,'$.chapter_id')=?2",
+            rusqlite::params!["0".repeat(64), archived],
+        )
+        .unwrap();
+    assert_eq!(changed, 2);
+    assert!(read(&mut f, q).is_err());
 }
 fn simulate_receipt_storage_damage(f: &Fixture) {
     // Production guards reject UPDATE/DELETE. Remove only those guards in
@@ -423,7 +569,7 @@ fn primary_return_and_secondary_history_do_not_pollute_document_activity() {
 }
 
 #[test]
-fn history_past_the_shared_entry_limit_still_rejects_old_tampering() {
+fn over_a_thousand_saves_still_reject_old_tampering() {
     let mut f = fixture(12, 90, 32);
     let mut q = query(&f);
     assert_eq!(read(&mut f, q.clone()).unwrap().operations.len(), 1080);
@@ -433,7 +579,7 @@ fn history_past_the_shared_entry_limit_still_rejects_old_tampering() {
     assert!(read(&mut f, q.clone()).unwrap().operations.is_empty());
     let (operation,inverse):(String,String)=f.db.query_row("SELECT o.id,o.inverse_data_json FROM edit_operations o JOIN command_receipts r ON r.operation_id=o.id WHERE o.operation_type='chapter.save' ORDER BY json_extract(r.result_json,'$.revision') LIMIT 1",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
     let mut changed: serde_json::Value = serde_json::from_str(&inverse).unwrap();
-    changed["insert"] = serde_json::json!("缓存限额以外的旧记录也必须校验");
+    changed["insert"] = serde_json::json!("最早的旧记录也必须校验");
     f.db.execute(
         "UPDATE edit_operations SET inverse_data_json=?1 WHERE id=?2",
         rusqlite::params![changed.to_string(), operation],

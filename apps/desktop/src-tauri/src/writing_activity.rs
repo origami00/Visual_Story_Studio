@@ -67,7 +67,7 @@ pub(crate) fn report(
     if work.id != query.work_id || work.revision != query.expected_revision {
         return Err("REVISION_CONFLICT".into());
     }
-    let operations = crate::history::events::activity(tx, project, actor, &work, &query)?;
+    let operations = crate::history::events::activity(tx, project, actor, work, &query)?;
     Ok(ActivityReport {
         schema: 1,
         session_complete: query.session_start_revision.is_some(),
@@ -127,7 +127,6 @@ mod tests {
     }
 }
 
-pub(crate) mod payloads;
 #[cfg(test)]
 #[path = "writing_activity/scale_tests.rs"]
 mod scale_tests;

@@ -860,7 +860,7 @@ fn author_activity_skips_verified_system_edits_but_rejects_bad_batch_digests() {
         day_start: 0,
         day_end: 1,
     };
-    let check = || history::events::activity(&db, PROJECT, ACTOR, &work, &query);
+    let check = || history::events::activity(&db, PROJECT, ACTOR, work.clone(), &query);
     let authors = check().unwrap();
     assert_eq!(authors.len(), 3);
     assert!(
