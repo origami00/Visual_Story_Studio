@@ -207,6 +207,7 @@ function Studio() {
     },()=>{
       if (!prepared || !checked) return
       browse(prepared.kind === 'work')
+      if (prepared.kind === 'prose') activateEditor()
       search(false)
       solo(false)
       setSearchDestination(prepared.kind === 'prose' || prepared.script ? undefined : prepared)
@@ -236,7 +237,7 @@ function Studio() {
       }else if(!selectEntity(located))return
       finished=true;setLocated(undefined)
     }catch(error){finished=true;writer.fail(explain(error));setLocated(undefined)}}
-    const observer=new MutationObserver(focus);observer.observe(document.body,{childList:true,subtree:true});frame=requestAnimationFrame(focus)
+    const observer=new MutationObserver(focus);observer.observe(document.body,{childList:true,subtree:true,attributeFilter:['hidden']});frame=requestAnimationFrame(focus)
     const timeout=setTimeout(()=>{if(!finished){writer.fail('目标视图未能显示准确位置，请重新搜索。');setLocated(undefined)}},20000)
     return()=>{observer.disconnect();cancelAnimationFrame(frame);clearTimeout(timeout)}
   },[located,project?.id,work?.documentId,chapter?.id,writer.view])
@@ -331,7 +332,8 @@ function Studio() {
     activate(last => ({ sequence: last.sequence + 1, find }))
   }
   useLayoutEffect(() => {
-    if (!work || overview) return
+    // An exact search destination owns its own focus and selection.
+    if (!work || overview || located) return
     const frame = requestAnimationFrame(() => {
       const box = activation.find && document.querySelector<HTMLInputElement>('.find-bar input')
       if (box) { box.focus(); box.select() }
@@ -697,7 +699,7 @@ function Studio() {
         </EditorActivation.Provider>
       </div>}
     </div>
-    {projectSearch&&project&&work&&<StudioSearchDialog mode={projectSearch} projectId={project.id} documentId={work.documentId} workId={work.id} onClose={closeProjectSearch} onNavigate={navigateSearch}/>}
+    {projectSearch&&project&&work&&<StudioSearchDialog mode={projectSearch} projectId={project.id} documentId={work.documentId} workId={work.id} manuscripts={project.works} onClose={closeProjectSearch} onNavigate={navigateSearch}/>}
     {planning && project && work && chapter && <StructureWorkspace project={project} work={work} currentId={chapter.id} initialNodeId={nodeTarget} initialLocation={nodeLocation} initialData={searchDestination?.structure}
       onOpenWriting={nodeWriting.open} onClose={closeStory} onOpenChapter={(documentId,id) => {
         void writer.selectLinkedChapter(project.id,work.id,documentId,id,closeStory)

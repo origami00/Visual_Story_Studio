@@ -161,6 +161,69 @@ fn timeline_model_labels_and_codes_resolve_only_in_their_original_world_and_revi
 }
 
 #[test]
+fn repeated_chapter_titles_use_native_placements_and_expire_after_reorder() {
+    use crate::chapters::{self, ChapterAction, Request};
+    let mut f = Fixture::new();
+    let edit = |f: &mut Fixture, work: &Work, chapter: &str, action: ChapterAction| {
+        chapters::edit(
+            &mut f.db,
+            &f.project,
+            &f.actor,
+            Request {
+                document: &work.document_id,
+                expected: work.revision,
+                id: chapter,
+                action: &action,
+                command: &id(),
+            },
+        )
+        .unwrap()
+        .work
+    };
+    let original = f.work.clone();
+    let first = &original.chapters[0].id;
+    let title = "🌊𠮷返潮";
+    let named = edit(
+        &mut f,
+        &original,
+        first,
+        ChapterAction::Rename {
+            title: title.into(),
+        },
+    );
+    let both = edit(
+        &mut f,
+        &named,
+        first,
+        ChapterAction::Create {
+            title: title.into(),
+        },
+    );
+    let second = &both.chapters[1].id;
+    let captured = f.search("返潮", vec![Kind::Chapter]);
+    assert_eq!(captured.hits.len(), 2);
+    for chapter in &both.chapters {
+        let hit = captured
+            .hits
+            .iter()
+            .find(|h| Some(&h.target.id) == chapter.section_id.as_ref())
+            .unwrap();
+        let target = resolve(&f.db, &captured, &hit.id).unwrap().hit.target;
+        assert_eq!(target.context.chapter_id.as_ref(), Some(&chapter.id));
+        assert_ne!(target.id, chapter.id);
+        assert_eq!(target.selection.unwrap().start, 4);
+    }
+    let moved = edit(&mut f, &both, second, ChapterAction::Move { index: 0 });
+    for hit in &captured.hits {
+        assert_eq!(resolve(&f.db, &captured, &hit.id).unwrap_err(), STALE);
+    }
+    edit(&mut f, &moved, second, ChapterAction::Archive);
+    let live = f.search("返潮", vec![Kind::Chapter]);
+    assert_eq!(live.hits.len(), 1);
+    assert_eq!(live.hits[0].target.context.chapter_id.as_ref(), Some(first));
+}
+
+#[test]
 fn screenplay_search_binds_the_exact_item_even_with_repeated_lines() {
     let mut f = Fixture::new();
     let script = crate::screenplay::create(

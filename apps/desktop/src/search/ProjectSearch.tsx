@@ -1,12 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import type { Work } from '../native'
 import type { SearchKind, SearchMode, SearchNavigator } from './navigation'
 import { MediaIdentity,mediaTitle } from './MediaIdentity'
 import { WorkRelationRecord } from './WorkRelationRecord'
 import { searchApi } from './native'
 import type { SearchApi, SearchCatalog, SearchPage, SearchResolution, SearchScope } from './native'
 import './search.css'
-export interface ProjectSearchProps extends SearchScope {onClose:()=>void;onNavigate:SearchNavigator;api?:SearchApi;mode?:SearchMode}
+export interface ProjectSearchProps extends SearchScope {onClose:()=>void;onNavigate:SearchNavigator;api?:SearchApi;mode?:SearchMode;manuscripts?:readonly Work[]}
 const labels:Record<SearchKind,string>={mapMarker:'地图标记',assetVersion:'固定素材版本',boardCard:'故事板卡片',work:'作品',document:'文档',text:'正文',chapter:'章节',storyNode:'故事骨架',storyEvent:'事件',character:'人物',loreEntity:'设定',world:'世界',timeline:'时间线',settingRule:'设定规则',contentVariant:'正文变体',comment:'书签与批注'}
 const errors:Record<string,string>={SEARCH_STALE:'内容已变化，请重新搜索后打开。',SEARCH_TARGET_UNAVAILABLE:'原命中已失效。目标已删除、归档、更新或超出当前范围，请重新搜索。',SEARCH_CANCELLED:'搜索已取消。',SEARCH_INVALID:'无法读取此搜索请求或项目记录，请刷新后重试。',SEARCH_RECORD_LIMIT:'目标超出读取上限，请缩小范围后重试。',SEARCH_REFERENCE_LIMIT:'引用语境超出读取上限，当前无法完整核对。'}
 function fieldLabel(field:string){
@@ -21,10 +22,24 @@ function fieldLabel(field:string){
  if(known[field])return known[field];if(field.startsWith('aliases/'))return '人物别名';if(field.startsWith('profile/'))return '人物档案';if(field.startsWith('scene/clues/'))return '场景线索';if(field.startsWith('attributes/'))return '自定义属性';return field
 }
 function message(error:unknown){const raw=typeof error==='string'?error:error instanceof Error?error.message:'搜索暂时不可用。';return errors[raw]??raw}
-export function ProjectSearch({projectId,documentId,workId,onClose,onNavigate,api=searchApi,mode='literal'}:ProjectSearchProps){
+export function ProjectSearch({projectId,documentId,workId,onClose,onNavigate,api=searchApi,mode='literal',manuscripts}:ProjectSearchProps){
  const semantic=mode==='semantic'
  const [text,setText]=useState('');const [work,setWork]=useState('');const [world,setWorld]=useState('');const [kind,setKind]=useState<SearchKind|''>('')
  const [catalog,setCatalog]=useState<SearchCatalog|null>(null);const [page,setPage]=useState<SearchPage|null>(null);const [detail,setDetail]=useState<SearchResolution|null>(null)
+ // Number only chapters in a matching revision. The native item ID, never
+ // the display number or the title, determines where a result opens.
+ const chapterNumbers = useMemo(() => {
+   const numbers = new Map<string, number>()
+   if (!page || !manuscripts) return numbers
+   const wanted = new Map(page.hits.filter(h => h.target.kind === 'chapter' || h.target.kind === 'text')
+     .map(h => [h.target.context.documentId, h.target.context.documentRevision]))
+   for (const doc of manuscripts) {
+     if (!doc.sectioned || wanted.get(doc.documentId) !== doc.revision) continue
+     let index = 0
+     for (const item of doc.chapters) if (!item.archived) numbers.set(item.id, ++index)
+   }
+   return numbers
+ }, [manuscripts, page])
  const [busy,setBusy]=useState(false);const [opening,setOpening]=useState(false);const [error,setError]=useState('');const [status,setStatus]=useState('输入要查找的文字。')
  const epoch=useRef(0);const request=useRef<string|null>(null);const snapshot=useRef<string|null>(null);const mounted=useRef(true);const input=useRef<HTMLInputElement>(null);const heading=useId()
  const drop=()=>{const requestId=request.current;const snapshotId=snapshot.current;request.current=null;snapshot.current=null;if(requestId)void api.cancel(projectId,requestId).catch(()=>{});if(snapshotId)void api.release(projectId,snapshotId).catch(()=>{})}
@@ -47,13 +62,15 @@ export function ProjectSearch({projectId,documentId,workId,onClose,onNavigate,ap
   {page&&<><p>已捕获 {page.capturedCount} 条结果{page.limited?'，已达扫描或结果上限':''}{page.skipped?`，${page.skipped} 条记录超限或类型暂不支持`:''}。{(page.limited||page.skipped>0)&&'结果不完整，可缩小范围再查找。'}</p>
    <div className="search-columns"><div>
     <ol start={page.offset+1} aria-label="搜索结果">{page.hits.map(hit=>{
-     const {workId,worldId,screenplayParagraph}=hit.target.context
+     const {workId,worldId,screenplayParagraph,chapterId}=hit.target.context
+     const chapterNumber=chapterId && chapterNumbers.get(chapterId)
      return <li key={hit.id}>
       <button type="button" disabled={opening} onClick={()=>void act(()=>api.resolve(projectId,page.snapshotId,hit.id),value=>setDetail(value))}>
        <span>{labels[hit.target.kind]} · {mediaTitle(hit.target,hit.title)}</span>
        <span className="search-hit-context">
         {workId&&<small>作品：{catalog?.works.find(w=>w.id===workId)?.title??'当前作品'}</small>}
         {worldId&&<small>世界：{catalog?.worlds.find(w=>w.id===worldId)?.title??'关联世界'}</small>}
+        {chapterNumber&&<small>第 {chapterNumber} 章</small>}
         {screenplayParagraph!=null&&<small>剧本第 {screenplayParagraph} 段</small>}
         {!hit.evidence&&<small>{fieldLabel(hit.field)}</small>}
        </span>

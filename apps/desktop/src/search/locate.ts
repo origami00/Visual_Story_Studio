@@ -2,16 +2,29 @@ import type { Chapter, Project, Work } from '../native'
 import { editorText } from '../lineEndings'
 import type { SearchNavigationTarget as Target } from './navigation'
 export function proseLocation(project:Project,target:Target):{work:Work;chapter:Chapter}{
- if(target.projectId!==project.id||!['text','document'].includes(target.kind)||target.context.variantId)throw new Error('此目标当前不能在正文编辑器中精确定位。可查看上下文或选择已支持的引用。')
+ if(target.projectId!==project.id||!['text','document','chapter'].includes(target.kind)||target.context.variantId)throw new Error('此目标当前不能在正文编辑器中精确定位。可查看上下文或选择已支持的引用。')
  const documentId=target.kind==='document'?target.id:target.context.documentId
  if(target.context.screenplayKey||project.scripts?.some(row=>row.documentId===documentId))throw new Error('剧本段落不能在小说正文中打开，请重新搜索。')
  const work=project.works.find(row=>row.documentId===documentId)
  if(!work&&project.manuscriptDocuments?.some(row=>row.documentId===documentId))throw new Error('此文稿当前无法在普通正文编辑器中准确定位。可查看命中上下文，或从文稿菜单打开对应文稿。')
  if(!work||target.context.workId&&work.id!==target.context.workId||work.revision!==(target.context.documentRevision??target.revision))throw new Error('目标版本或文档身份已变化，请重新搜索。')
  if(target.kind==='document'&&target.selection)throw new Error('当前尚未支持文档标题字段的精确定位，请选择正文命中或文档引用。')
- const chapter=target.kind==='text'?work.chapters.find(row=>row.id===target.id&&!row.archived):work.chapters.find(row=>!row.archived)
+ // A chapter search addresses a section. Its only standalone DocumentItem
+ // is the stable ID that the manuscript editor uses, even after a reorder.
+ const title = target.kind === 'chapter'
+ if (title && (!work.sectioned || !target.context.chapterId || target.context.workId !== work.id ||
+     target.revision !== work.revision || target.occurrence != null))
+   throw new Error('无法核对章节与正文的对应关系，请重新搜索。')
+ const id = title ? target.context.chapterId : target.id
+ const chapter = work.chapters.find(row => !row.archived && (target.kind === 'document' || row.id === id))
  if(!chapter)throw new Error('目标章节已隐藏或归档。')
- if(target.selection){const span=target.selection;if(span.field!=='text'||editorText(chapter.text).slice(span.start,span.end)!==span.text)throw new Error('无法核对命中文字位置，请重新搜索。')}
+ if (target.selection) {
+   const {field,start,end,text} = target.selection
+   if (field !== (title ? 'title' : 'text') || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+       start < 0 || end <= start || end - start !== text.length ||
+       editorText(title ? chapter.title : chapter.text).slice(start,end) !== text)
+     throw new Error('无法核对命中文字位置，请重新搜索。')
+ }
  return {work,chapter}
 }
 export function selectProse(area:HTMLTextAreaElement,target:Target){
@@ -21,10 +34,11 @@ export function selectProse(area:HTMLTextAreaElement,target:Target){
  area.dispatchEvent(new Event('select',{bubbles:true}))
 }
 export function selectEntity(target:Target):boolean{
- const owners=Array.from(document.querySelectorAll<HTMLElement>('[data-entity-kind][data-entity-id]')).filter(element=>element.dataset.entityKind===target.kind&&element.dataset.entityId===target.id&&(element.dataset.entityOccurrence??'')===(target.occurrence??''))
+ const id = target.kind === 'chapter' ? target.context.chapterId : target.id
+ const owners=Array.from(document.querySelectorAll<HTMLElement>('[data-entity-kind][data-entity-id]')).filter(element=>element.dataset.entityKind===target.kind&&element.dataset.entityId===id&&(element.dataset.entityOccurrence??'')===(target.occurrence??''))
  const span=target.selection
  const owner=owners.find(element=>!span||element.dataset.searchField===span.field||Array.from(element.querySelectorAll<HTMLElement>('[data-search-field]')).some(field=>field.dataset.searchField===span.field))
- if(!owner)return false
+ if(!owner || owner.closest('[hidden]'))return false
  const element=span?(owner.dataset.searchField===span.field?owner:Array.from(owner.querySelectorAll<HTMLElement>('[data-search-field]')).find(field=>field.dataset.searchField===span.field)!):owner
  for(let parent:HTMLElement|null=element;parent;parent=parent.parentElement)if(parent instanceof HTMLDetailsElement)parent.open=true
  const control=element instanceof HTMLInputElement||element instanceof HTMLTextAreaElement?element:undefined

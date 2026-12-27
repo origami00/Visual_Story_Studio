@@ -190,7 +190,8 @@ export function Writing(props:Props) {
           </div>
         </div>
         <div className="chapter-heading">
-          <h1 title={chapter.title}>{chapter.title}</h1>
+          <h1 key={chapter.id} title={chapter.title} data-entity-kind="chapter" data-entity-id={chapter.id}
+            data-search-field="title">{chapter.title}</h1>
           <button className="tool" aria-label="重命名本章" title="重命名本章　F2" onClick={()=>props.chapterAction('rename',chapter.id)}><Icon name="pencil" size={14}/></button>
         </div>
       </div>

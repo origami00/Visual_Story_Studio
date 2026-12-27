@@ -159,7 +159,10 @@ fn build_specs(comments: bool) -> Vec<Spec> {
                (i.item_type='variant_content' AND n.id IS NOT NULL AND dl.id IS NOT NULL AND owner_node.id IS NOT NULL))
           AND (?2 IS NULL OR w.id=?2) AND (?3 IS NULL OR {}) AND (?4 IS NULL OR i.id=?4) AND ?5 IS NULL ORDER BY i.id",document_world("d.id","w.id")),Payload::Block),
       wrap(Kind::Chapter,format!("SELECT json_object('id',s.id,'title',s.title,'revision',d.revision,
-        'context',json_object('workId',w.id,'documentId',d.id,'documentRevision',d.revision),'fields',json_object('title',s.title)),NULL
+        'context',json_object('workId',w.id,'documentId',d.id,'documentRevision',d.revision,
+          'chapterId',(SELECT CASE WHEN count(*)=1 AND min(i.item_type)='standalone_content' THEN min(i.id) END
+            FROM document_items i WHERE i.document_id=d.id AND i.section_id=s.id)),
+        'fields',json_object('title',s.title)),NULL
         FROM document_sections s JOIN documents d ON d.id=s.document_id JOIN works w ON w.id=d.work_id
         WHERE w.project_id=?1 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.deleted_at IS NULL AND d.status<>'archived' AND coalesce(json_extract(s.metadata_json,'$.archived'),0)=0
           AND (?2 IS NULL OR w.id=?2) AND (?3 IS NULL OR {}) AND (?4 IS NULL OR s.id=?4) AND ?5 IS NULL ORDER BY s.id",document_world("d.id","w.id")),Payload::None),

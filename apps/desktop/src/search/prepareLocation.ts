@@ -40,9 +40,9 @@ function text(target:Target,fields:Record<string,string>) {
 export function pointer(key:string){return key.replace(/~/g,'~0').replace(/\//g,'~1')}
 export async function prepareLocation(project:Project,target:Target,sourceDocument:string):Promise<PreparedLocation>{
  if(project.id!==target.projectId)throw new Error('当前项目已变化。')
- if (target.kind === 'text' || target.kind === 'document') {
+ if (target.kind === 'text' || target.kind === 'document' || target.kind === 'chapter') {
    const documentId = target.kind === 'document' ? target.id : target.context.documentId
-   if (documentId && project.scripts?.some(row => row.documentId === documentId)) {
+   if (target.kind !== 'chapter' && documentId && project.scripts?.some(row => row.documentId === documentId)) {
      const [{ NativeScreenplay }, { openScreenplay }, { screenplayLocation }] = await Promise.all([
        import('../screenplay/NativeScreenplay'), import('../screenplay/native'), import('./screenplayLocation'),
      ])
