@@ -705,7 +705,7 @@ function Studio() {
         </EditorActivation.Provider>
       </div>}
     </div>
-    {projectSearch&&project&&work&&<StudioSearchDialog mode={projectSearch} projectId={project.id} documentId={work.documentId} workId={work.id} manuscripts={project.works} onClose={closeProjectSearch} onNavigate={navigateSearch}/>}
+    {projectSearch&&project&&work&&<StudioSearchDialog mode={projectSearch} projectId={project.id} documentId={work.documentId} workId={work.id} manuscripts={project.works} documents={project.manuscriptDocuments} onClose={closeProjectSearch} onNavigate={navigateSearch}/>}
     {planning && project && work && chapter && <StructureWorkspace project={project} work={work} currentId={chapter.id} initialNodeId={nodeTarget} initialLocation={nodeLocation} initialData={searchDestination?.structure}
       onOpenWriting={nodeWriting.open} onClose={closeStory} onOpenChapter={(documentId,id) => {
         void writer.selectLinkedChapter(project.id,work.id,documentId,id,closeStory)
