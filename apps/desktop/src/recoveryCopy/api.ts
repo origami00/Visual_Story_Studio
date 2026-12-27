@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { ComparePair } from './compare'
 export interface Report{id:string;projectId:string;createdAt:number;schema:number;files:number;bytes:number;path:string;manifestSha256:string|null}
 export interface Source{projectId:string;backupId:string;copyToken:string|null;contextHash:string}
 export interface SourceEntry{report:Report;contextHash:string;eligible:boolean;diagnostic:string|null}
@@ -38,7 +39,7 @@ export interface MediaImage {
   bytesBase64: string
 }
 export type Read={kind:'catalog';after:string|null}|{kind:'units';state:State;after:string|null}|{kind:'versions';target:Target;before:number|null}|{kind:'text';selection:Selection;start:number}
-  | { kind: 'media'; after: string | null } | { kind: 'image'; selection: MediaSelection }
+  | { kind: 'media'; after: string | null } | { kind: 'image'; selection: MediaSelection } | { kind: 'compare'; pair: ComparePair }
 export const recoveryCopyApi={
  sources:(projectId:string)=>invoke<Sources>('recovery_copy_sources',{projectId}),
  choose:(source:Source)=>invoke<{token:string;path:string}|null>('recovery_copy_choose',{source}),

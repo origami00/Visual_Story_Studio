@@ -70,6 +70,9 @@ pub(crate) enum Read {
         selection: recovery_read::Selection,
         start: usize,
     },
+    Compare {
+        pair: recovery_read::compare::Pair,
+    },
     Media {
         after: Option<String>,
     },
@@ -306,6 +309,10 @@ pub(crate) async fn recovery_copy_read(
                     &reader.text(&selection)?,
                     start
                 )?)),
+                Read::Compare { pair } => Ok(json!({
+                    "contextHash": source.context_hash,
+                    "comparison": reader.compare(pair)?,
+                })),
                 Read::Media { after } => Ok(json!(reader.media(after.as_deref())?)),
                 Read::Image { selection } => Ok(json!(
                     checked.media_image(reader.media_file(&selection)?, &flag)?
