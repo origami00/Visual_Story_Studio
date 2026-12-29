@@ -119,6 +119,7 @@ node tests/writing-smoke.mjs $exe $env:TEMP --chapter-layout
 ```powershell
 $env:VSS_STUDIO_DIST = '1'
 node tests/studio-save-retry.mjs
+node tests/studio-save-contention.mjs
 node tests/studio-search-panel.mjs
 node tests/studio-search-resume.mjs
 node tests/studio-search-resume-ime.mjs
@@ -128,6 +129,8 @@ node tests/studio-search-chapters.mjs
 node tests/studio-search-annotations.mjs
 node tests/studio-search-variants.mjs
 ```
+
+`studio-save-contention.mjs` 另需 Python 3（Windows 上的 `python` 或 Linux 上的 `python3`）。它只对本次临时合成项目持有 SQLite 写锁，独立读回关窗受阻时的旧稿、解除占用后的恢复草稿，以及重试和两次重开后的正文。这里模拟的是窗口关闭事件。
 
 三条章节窗口命令分别检查章节结构与重开、写锁及重试、拖动与键盘排序及跨作品切换。另可用 `node tests/writing-smoke.mjs $exe $env:TEMP --chapter-legacy $oldExe` 检查跨版行为。`$oldExe` 是已留存的首批写作版原文件，测试前校验其 SHA-256。测试使用独立 UUID 的合成项目，旧版和新版均须保持可用。
 

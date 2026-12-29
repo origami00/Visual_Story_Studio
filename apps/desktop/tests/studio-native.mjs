@@ -14,7 +14,7 @@ const edge='C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 export function chromiumExecutable() {
   return process.env.CHROMIUM_PATH || process.env.VSS_EDGE_PATH || (existsSync(edge) ? edge : undefined)
 }
-export function startService(testName='studio_tests::chromium_transport',startupTimeoutMs=300000) {
+export function startService(testName='studio_tests::chromium_transport',startupTimeoutMs=300000,serviceTemp) {
   // Local portable validation may reuse a freshly built test executable. The
   // Windows candidate keeps the normal locked Cargo path by default.
   const runner=process.env.VSS_SERVICE_RUNNER
@@ -22,7 +22,10 @@ export function startService(testName='studio_tests::chromium_transport',startup
   // --ignored into a filter and silently skips the transport test.
   const harness=['--ignored','--nocapture','--exact',testName]
   const args=runner?harness:['test','--locked','--manifest-path','src-tauri/Cargo.toml','--',...harness]
-  const child=spawn(runner||'cargo',args,{cwd:root,stdio:['pipe','pipe','inherit']})
+  // Restrict a disk observer to a fresh test directory. Never expose this
+  // path through the browser protocol or change the browser's own temp root.
+  const env=serviceTemp ? {...process.env,TMPDIR:serviceTemp,TMP:serviceTemp,TEMP:serviceTemp} : process.env
+  const child=spawn(runner||'cargo',args,{cwd:root,env,stdio:['pipe','pipe','inherit']})
   const requests=new Map()
   let next=1
   let ready
@@ -97,7 +100,7 @@ function install() {
 export async function runStudio(test,{testName,timeoutMs=8000,startupTimeoutMs=300000,...options}={}) {
   const built = process.env.VSS_STUDIO_DIST === '1'
   if (built) assert.ok(existsSync(root + 'dist/index.html'), 'VSS_STUDIO_DIST=1 requires pnpm build in this checkout')
-  const service=startService(testName,startupTimeoutMs)
+  const service=startService(testName,startupTimeoutMs,options.serviceTemp)
   let browser,server,report,failed=false
   try {
     const ready=await service.started
