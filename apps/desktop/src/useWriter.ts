@@ -300,6 +300,21 @@ export function useWriter() {
     showBackups(false)
     setMessage('')
   }
+  // Search can land in the same editor. Remounting its textarea would discard
+  // the author's native undo stack even though only the selection changed.
+  function retainEditor(current: Session, next: Project, work: Work, chapterId: string) {
+    const previous = current.work
+    if (!previous || current.project.id !== next.id || previous.id !== work.id ||
+        previous.documentId !== work.documentId || previous.revision !== work.revision ||
+        current.chapterId !== chapterId) return false
+    const visible = work.chapters.find(c => c.id === chapterId && !c.archived)
+    if (!visible || active(current)?.text !== visible.text) return false
+    current.project = next
+    current.work = work
+    setProject(next)
+    setWork(work)
+    return true
+  }
   async function reloadProject() {
     const current = session.current
     if (!current || current.saver && current.saver.state.status !== 'clean')
@@ -309,13 +324,7 @@ export function useWriter() {
       throw new Error('当前项目已变化，请重新打开核对。')
     const selected = updated.works.find(w => w.documentId === current.work?.documentId)
     const next = selected ?? lastWork(updated)
-    if (selected && current.work && selected.revision===current.work.revision &&
-        selected.documentId===current.work.documentId) {
-      current.project=updated
-      current.work=selected
-      setProject(updated)
-      setWork(selected)
-    } else choose(updated,next)
+    if (!selected || !retainEditor(current, updated, selected, current.chapterId)) choose(updated, next)
   }
   function createWork(name:string, command:string, after:()=>void) {
     return run('正在创建作品', async () => {
@@ -369,7 +378,8 @@ export function useWriter() {
       if(composing.current||current.saver&&current.saver.state.status!=='clean')throw new Error('当前输入尚未确认保存，请完成输入后重试。')
       const next=plan.project.works.find(item=>item.documentId===plan.documentId)
       if(!next||plan.chapterId&&!next.chapters.some(c=>c.id===plan.chapterId&&!c.archived))throw new Error('搜索目标已隐藏或归档。')
-      choose(plan.project,next,plan.chapterId)
+      const chapterId = plan.chapterId ?? lastChapter(plan.project.id, next).id
+      if (!retainEditor(current, plan.project, next, chapterId)) choose(plan.project, next, chapterId)
       return true
     },after)
   }
