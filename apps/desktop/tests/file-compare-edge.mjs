@@ -181,4 +181,31 @@ await runStudio(async ({ page, request, commands, open }) => {
   assert.deepEqual(saved.chapters.map(ch => ch.text), [first, second, input])
   assert.deepEqual(commands.filter(cmd => /export|^import_manuscript$|^edit_chapters$/u.test(cmd)), [])
   console.log('PASS failed save prevents selection, explicit retry commits once and Close clears the shortcut')
+
+  // The grouped range may include matching lines. Even with code points
+  // visible at minimum size, the action must be reachable and caret-only.
+  const draft = Array.from({ length: 104 }, (_, i) => '渡口 ' + (i + 1) + '，潮水退了。请确认旧稿。\n').join('')
+  await area.fill(draft)
+  await openCompare()
+  await button('当前章节').click()
+  await pick(draft.replaceAll('退', '涨'))
+  await dialog.getByText(/第 100 处合并/u).waitFor()
+  for (let i = 1; i < 100; i++) await page.keyboard.press('F7')
+  await dialog.getByText(/合并段内/u).waitFor()
+  await button('字符编码').click()
+  await page.setViewportSize({ width: 750, height: 510 })
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+  const action = await button('回正文修改').boundingBox()
+  const notice = await dialog.getByRole('status').boundingBox()
+  assert.ok(action && notice && action.y + action.height <= notice.y)
+  for (const mark of [here, there]) {
+    assert.ok(await mark.evaluate(el => {
+      const line = el.getClientRects()[0], view = el.parentElement.getBoundingClientRect()
+      return line.top >= view.top - 2 && line.bottom <= view.bottom + 2
+    }))
+  }
+  await jump(c.selectedId, draft.indexOf('退', draft.indexOf('渡口 100，')), '')
+  assert.equal(await area.inputValue(), draft)
+  assert.equal((await read()).revision, saved.revision + 1)
+  console.log('PASS compact 104-change view, visible highlights and action, grouped differences return to a caret')
 }, { timeoutMs: 15000, expectedError: (cmd, error) => fault && cmd === 'save_document' && error === 'MIGRATION_SQL_FAILED' })

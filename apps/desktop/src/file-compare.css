@@ -150,6 +150,9 @@
   .compare-selection .export-selection, .compare-detail, .compare-result { gap: 7px }
   .compare-file { padding-bottom: 6px }
   .compare-passage { flex-basis: 86px }
+  .compare-passage:has(.compare-codes) { min-height: 96px }
+  .compare-codes { scrollbar-width: thin; margin: 0 10px; font-size: 11px }
+  .compare-passage:has(.compare-codes) .compare-excerpt { padding-block: 3px }
   .compare-caption { padding: 6px 10px 0; gap: 6px }
   .compare-excerpt { padding: 5px 10px 8px; font-size: 14px; line-height: 1.7 }
 }

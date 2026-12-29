@@ -29,7 +29,13 @@ function Passage({ side, label, position, excerpt, codes }: {
   useLayoutEffect(() => {
     const box = body.current!, focus = mark.current!
     // Scroll the snippet only. Long runs of line breaks must not move the dialog.
-    box.scrollTop = Math.max(0, focus.offsetTop - box.clientHeight / 3)
+    function reveal() {
+      box.scrollTop = Math.max(0, focus.offsetTop - box.clientHeight / 3)
+    }
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(box)
+    return () => observer.disconnect()
   }, [excerpt])
   return <section className={'compare-passage ' + side}>
     <div className="compare-caption">
