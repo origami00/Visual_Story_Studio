@@ -425,6 +425,17 @@ fn invoke_with_search(
     }
     match cmd {
         "open_recent" | "refresh_project" => view(db),
+        // Acknowledge only this synthetic project. The next open_recent
+        // drops the connection, checks the on-disk file and reconnects.
+        "close_project" => Ok(Value::Null),
+        // Run the real transaction. Only the Windows folder guard is absent.
+        "replace_chapters" => Ok(json!(crate::project::replace::transaction(
+            db,
+            project,
+            actor,
+            &decode!(),
+            || Ok(())
+        )?)),
         "project_workspace_directory" => Ok(json!(crate::project_workspaces::load(
             db, project, document
         )?)),
