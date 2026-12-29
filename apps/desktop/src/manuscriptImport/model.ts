@@ -88,7 +88,8 @@ export function inspectChapters(chapters: Part[]) {
 function preserved(before: Work[], after: Work[]) {
   if (after.length !== before.length + 1) return false
   const byDocument = new Map(after.map(w => [w.documentId,w]))
-  if (byDocument.size !== after.length || new Set(after.map(w=>w.id)).size !== after.length) return false
+  // Each manuscript is a separate row. Sibling documents may share a work ID.
+  if (byDocument.size !== after.length) return false
   return before.every(work => {
     const saved = byDocument.get(work.documentId)
     return saved && saved.id === work.id && saved.revision === work.revision &&

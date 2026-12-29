@@ -94,6 +94,7 @@ describe('从独立读回的作品接管编辑器', () => {
   it('整份项目交回编辑器之前核对旧稿，允许前端时间不同和作品列表重排', () => {
     const {before,request,work,after}=fixture()
     const prior=[fixture().work,fixture().work]
+    prior[1].id=prior[0].id
     before.works=prior
     after.works.push(...structuredClone(prior).reverse())
     after.works[1].updatedAt++
