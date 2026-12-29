@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { loadExportOptions, saveExportOptions } from './exportSettings'
+import { loadExportOptions, saveExportOptions, verbatimText } from './exportSettings'
 
 const key = 'vss.writer.export.preferences.v1'
 function storage(value?: string) {
@@ -53,4 +53,48 @@ it('allows a session to export when preference storage is unavailable', () => {
   vi.stubGlobal('localStorage', { getItem: denied, setItem: denied })
   expect(loadExportOptions().lineEnding).toBe('original')
   expect(() => saveExportOptions(loadExportOptions())).not.toThrow()
+})
+
+it('creates a one-file verbatim TXT without changing the caller or retaining extra fields', () => {
+  storage()
+  const source = Object.freeze({
+    ...loadExportOptions(), format: 'docx' as const, split: true, includeWork: true, includeChapter: true,
+    separation: 'page' as const, indent: true, lineEnding: 'crlf' as const, bom: true,
+    fileStem: '船票𠮷', sample: '私人正文',
+  })
+  expect(verbatimText(source)).toStrictEqual({
+    format: 'txt', split: false, includeWork: false, includeChapter: false, separation: 'verbatim',
+    indent: false, lineEnding: 'original', bom: false, fileStem: source.fileStem,
+  })
+})
+
+it('skips all preference writes for verbatim exports, preserving even the legacy newline choice', () => {
+  const data = storage()
+  const regular = {
+    ...loadExportOptions(), split: true, includeChapter: false, separation: 'none' as const,
+    lineEnding: 'crlf' as const, indent: true, bom: true,
+  }
+  saveExportOptions(regular)
+  const before = data.get(key)
+  const setItem = vi.spyOn(localStorage, 'setItem')
+  const once = verbatimText({ ...regular, fileStem: '本次文件' })
+  saveExportOptions(once)
+  saveExportOptions({ ...once, format: 'pdf', split: true, bom: true })
+  expect(setItem).not.toHaveBeenCalled()
+  expect(data.get(key)).toBe(before)
+  expect(loadExportOptions()).toStrictEqual(regular)
+  saveExportOptions({ ...regular, separation: 'rule' })
+  expect(loadExportOptions().separation).toBe('rule')
+})
+
+it('never creates a verbatim preference and discards a whole injected verbatim record', () => {
+  const data = storage()
+  const defaults = loadExportOptions()
+  const once = verbatimText({ ...defaults, fileStem: '私人文件' })
+  saveExportOptions(once)
+  expect(data.size).toBe(0)
+  for (const record of [once, { ...once, format: 'markdown', split: true, indent: true, lineEnding: 'lf' }]) {
+    data.set(key, JSON.stringify(record))
+    expect(loadExportOptions()).toStrictEqual(defaults)
+  }
 })
