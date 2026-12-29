@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { planFileAdoption, type FileCompareInputs } from './fileAdoption'
 import { fileCompareSource } from './fileCompareSource'
 import { findFileDifferences } from './fileDifferences'
@@ -99,6 +99,18 @@ describe('one confirmed external change', () => {
 })
 
 describe('rejected adoption plans', () => {
+  it('only offers plain, verified cuts without grapheme segmentation', () => {
+    vi.stubGlobal('Intl', {})
+    try {
+      refuse(compare(['前👨‍🚀后'], '前👩‍🚀后'))
+      refuse(compare(['前e\u0301后'], '前e\u0300后'))
+      refuse(compare(['旗🇦'], '旗🇧'))
+      expect(edit(compare(['前旧后'], '前新后')).next).toBe('前新后')
+      expect(edit(compare(['甲\r乙'], '甲\r\n乙')).next).toBe('甲\r\n乙')
+      expect(edit(compare(['ab'], 'a\tb')).next).toBe('a\tb')
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('rejects malformed or unverified local ranges, split characters and whole padded passages', () => {
     const input = compare(['稿件密文前旧后'], '稿件密文前新后')
     for (const index of [-1, 1, 0.5, NaN, Infinity]) refuse(input, index)
@@ -116,7 +128,7 @@ describe('rejected adoption plans', () => {
   })
 
   it('rejects unsafe control characters, stale parts and a mismatched selection without echoing text', () => {
-    for (const text of ['\x00', '\x1b', '\x7f', '\u0085', '\uffff', '\ud800']) {
+    for (const text of ['\x00', '\x1b', '\x7f', '\u0085', '\uffff', '\ud800', '\u202e', '\u2066']) {
       refuse(compare(['旧'], text))
       if (text !== '\ud800') refuse(compare([text], '新'))
     }
@@ -124,6 +136,8 @@ describe('rejected adoption plans', () => {
       (s: FileCompareInputs['source']) => { s.parts[0].chapter.text = '稿件密文' },
       (s: FileCompareInputs['source']) => { s.parts[0].chapter.archived = true },
       (s: FileCompareInputs['source']) => { s.parts[0].offset = 1 },
+      (s: FileCompareInputs['source']) => { s.parts[1].offset-- },
+      (s: FileCompareInputs['source']) => { s.parts[1].chapter.id = s.chapterIds[1] = 'c0' },
       (s: FileCompareInputs['source']) => { s.chapterIds.reverse() },
       (s: FileCompareInputs['source']) => { s.bytes = NaN },
     ]) {
@@ -131,5 +145,31 @@ describe('rejected adoption plans', () => {
       change(input.source)
       refuse(input)
     }
+  })
+
+  it('refuses a different reference cut, overlap or missing adjacent change even at valid boundaries', () => {
+    const input = compare(['甲中乙'], '丙中丁')
+    const [a, b] = input.ranges
+    refuse({ ...input, ranges: [{ ...a, otherStart: 2, otherEnd: 3 }, b] })
+    refuse({ ...input, ranges: [a, { ...b, start: 0, end: 1 }] }, 1)
+    refuse({ ...input, ranges: [a] })
+    refuse({ ...input, ranges: [b] })
+    refuse({ ...input, ranges: [a, b, b] }, 1)
+  })
+
+  it('does not split attachments just outside the visible marks when checking a short replacement', () => {
+    for (const [p, s] of [['\u0600', ''], ['\u{110bd}', ''], ['', '\u0301'], ['', '🏽']]) {
+      const cut = { start: p.length, end: p.length + 1, otherStart: p.length, otherEnd: p.length + 1 }
+      refuse({ ...compare([p + '甲' + s], p + '乙' + s), ranges: [cut] })
+    }
+  })
+
+  it('targets the full character after a long flag run in a later chapter', () => {
+    const flags = '🇨🇦'.repeat(10_000)
+    const input = compare(['序', flags + '甲', '终'], '序' + flags + '乙终')
+    expect(edit(input)).toMatchObject({
+      target: { chapter: { id: 'c1' }, start: flags.length, end: flags.length + 1 },
+      rawStart: flags.length, removed: '甲', inserted: '乙',
+    })
   })
 })
