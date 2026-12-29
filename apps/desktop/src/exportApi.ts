@@ -10,7 +10,7 @@ export interface ExportOptions {
   split: boolean
   includeWork: boolean
   includeChapter: boolean
-  separation: 'none' | 'blank' | 'rule' | 'page'
+  separation: 'none' | 'blank' | 'rule' | 'page' | 'verbatim'
   indent: boolean
   lineEnding: 'original' | 'lf' | 'crlf'
   bom: boolean
