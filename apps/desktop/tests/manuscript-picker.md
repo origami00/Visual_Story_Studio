@@ -15,7 +15,19 @@ node tests/writing-smoke.mjs $exe $env:TEMP --manuscript-picker
 3. 在最后一份点「导入为新作品」。确认前从 SQLite 独立核对原有作品、正文、版本和命令回执均未改变。确认后打开「河堤上的信箱」，关窗退出，重启后用项目选择器重新打开。在界面核对首章，在 SQLite 逐字核对两章的标题行、空白、CRLF、LF 和单独的 CR。原作品和八个源文件应保持不变。
 4. 重开后勾选「原样拼接正文」，通过实际目录选择器导出到本次隔离演练的空「副本」目录。核对 `退潮之前合稿.txt` 与合成稿按原章序拼成的 UTF-8 字节完全相同。原件是带签名的 UTF-16 LE 文件，比较对象是解码后的正文。
 5. 关闭导出窗口，再次用同样的文件名和「原样拼接正文」预览，选择同一目录。整部作品共 135 字节，应与同名文件一致。改选「当前章节」后，首章的 70 字节与文件开头相同，文件还有后续内容。点「定位首处差异」，在交稿核对中检查第 71 字节、第 4 行第 1 列。标记应在首章末尾，不增加正文字符。
-6. 点「返回设置」后改选「整部作品」，应再次显示内容一致，差异定位入口消失。始终不勾选替换，不发起第二次导出。关闭窗口后核对文件内容、文件身份及修改时间未变，目录内没有额外文件。
-7. 终端应报告两次正常退出。检查证据目录中的 `results.json`，`complete` 和 `manuscriptPicker.reopened` 均为 `true`，`importReceipts` 为 1，`chapters` 为 2，`files` 包含八组文件名、字节数和 SHA-256。`manuscriptPicker.verbatim` 下的 `comparedWithoutReplacement` 应为 `true`，`bytes` 为 135，`sha256` 为 `ebb8220179caef96802b59274ae66245123418de847c843001e427ef35d6e675`。`firstDifference.kind` 应为 `existingLonger`，`byte`、`line`、`column` 分别为 71、4、1，均从 1 开始计数。目录只用于本次演练，勿提交到仓库。
+6. 点「返回设置」后改选「整部作品」，应再次显示内容一致，差异定位入口消失。再选「当前章节」，点「定位首处差异」和「回正文修改」。导出窗口关闭，焦点应回到首章正文，光标位于最后一个换行之后。编辑器把 CRLF 显示为一个换行，光标从 0 算起位于 26。正文保持原样。
+7. 点「继续核对 TXT」，核对文件名仍为 `退潮之前合稿.txt`，已勾选「原样拼接正文」，预览仍为首章的 70 字节。目录须重新选择，替换框和差异定位入口均消失，「开始导出」不可用。直接关闭窗口，检查原文件的内容、身份及修改时间未变，目录内没有额外文件。整个核对过程不勾选替换，不发起第二次导出。
+8. 终端应报告两次正常退出。检查证据目录中的 `results.json`，`complete` 和 `manuscriptPicker.reopened` 均为 `true`，`importReceipts` 为 1，`chapters` 为 2，`files` 包含八组文件名、字节数和 SHA-256。目录只用于本次演练，勿提交到仓库。
+
+核对 `manuscriptPicker.verbatim` 下的记录。
+
+| 字段 | 预期 |
+| --- | --- |
+| `bytes` | 135 |
+| `sha256` | `ebb8220179caef96802b59274ae66245123418de847c843001e427ef35d6e675` |
+| `comparedWithoutReplacement`、`resumedWithoutFolder` | 均为 `true` |
+| `firstDifference.kind` | `existingLonger` |
+| `firstDifference.byte`、`firstDifference.line`、`firstDifference.column` | 71、4、1，均从 1 开始计数 |
+| `editorCaret` | 26 |
 
 Linux 上的解码测试和 Chromium 合成选稿可单独验证数据与界面。实际的 Windows 所属窗口、系统对话框、文件共享限制和进程退出需要在上述环境中验证。
