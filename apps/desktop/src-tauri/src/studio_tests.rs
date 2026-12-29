@@ -1104,6 +1104,78 @@ fn invoke_with_search(
 }
 
 #[test]
+fn verbatim_compare_uses_only_the_saved_selected_order_and_has_no_file_capability() {
+    let (mut db, project) = migrated_memory();
+    let actor = ids::new_id().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let mut picker = crate::asset_library::fixture::Picker::default();
+    let work = save::import_manuscript(
+        &mut db,
+        &project,
+        &actor,
+        &save::ImportManuscript {
+            name: "合成稿".into(),
+            command_id: ids::new_id().unwrap(),
+            chapters: ["尾", "跳过", "", "开头"]
+                .map(|text| save::ImportChapter {
+                    title: "同名".into(),
+                    text: text.into(),
+                })
+                .into(),
+        },
+    )
+    .unwrap();
+    let before = db.total_changes();
+    let ids = [3, 2, 0].map(|i| &work.chapters[i].id);
+    let request = json!({
+        "projectId": project, "workId": work.id, "documentId": work.document_id,
+        "revision": work.revision, "chapterIds": ids,
+        "options":{"format":"txt","split":false,"includeWork":false,"includeChapter":false,
+            "separation":"verbatim","indent":false,"lineEnding":"original","bom":false,"fileStem":""}
+    });
+    let mut run = |args: Value| {
+        invoke(
+            root.path(),
+            &mut picker,
+            &mut db,
+            &project,
+            &actor,
+            "test_verbatim_compare",
+            &args,
+        )
+    };
+    let args = json!({"request":request,"token":null,"existing":"开头"});
+    let result = run(args.clone()).unwrap();
+    assert_eq!(result["sample"], "开头尾");
+    assert_eq!(
+        result["difference"],
+        json!({"kind":"existingShorter","byteOffset":6,
+        "chapterId":ids[2],"page":1,"pageStartByte":6,"line":1,"column":1})
+    );
+    for (key, value) in [
+        ("token", json!("not-authorized")),
+        ("existing", json!(123)),
+        ("path", json!("ignored")),
+        ("review", json!(null)),
+    ] {
+        let mut bad = args.clone();
+        bad[key] = value;
+        assert!(run(bad).is_err());
+    }
+    for (key, value) in [
+        ("revision", json!(2)),
+        ("projectId", json!("wrong")),
+        ("chapterIds", json!([ids[0], ids[0]])),
+    ] {
+        let mut bad = args.clone();
+        bad["request"][key] = value;
+        assert!(run(bad).is_err());
+    }
+    assert_eq!(db.total_changes(), before);
+    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+}
+
+#[test]
 #[ignore = "interactive synthetic transport driven by node tests/studio-sqlite.mjs"]
 fn chromium_transport() {
     serve_seeded(|_, _, _, _| {});

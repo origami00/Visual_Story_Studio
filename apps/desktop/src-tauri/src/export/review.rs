@@ -283,6 +283,7 @@ mod tests {
         std::fs::write(&path, &saved).unwrap();
         let same = preview(&work, &options, Some(&folder)).unwrap();
         assert!(same.conflict && same.truncated);
+        assert!(same.difference.is_none());
         let digest = same.existing_digest.unwrap();
         assert_eq!(same.verbatim.unwrap().sha256, digest);
 
@@ -291,6 +292,13 @@ mod tests {
         assert!(changed.conflict && changed.sample == same.sample);
         assert_eq!(changed.existing_digest.as_ref(), Some(&digest));
         assert_ne!(changed.verbatim.unwrap().sha256, digest);
+        assert_eq!(
+            json!(changed.difference),
+            json!({
+                "kind":"changed", "chapterId":"b", "byteOffset":16386,
+                "page":1, "pageStartByte":16384, "line":2, "column":1
+            })
+        );
         let mut checked = false;
         let result = disk::publish_rendered(
             &folder,
@@ -307,6 +315,31 @@ mod tests {
         assert!(checked && result.is_err());
         assert!(std::fs::read(path).unwrap() == saved);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn verbatim_file_comparison_respects_sharing_and_link_checks_for_binary_contents() {
+        use crate::folder::FolderGuard;
+        use std::{fs, os::windows::fs::OpenOptionsExt};
+        let dir = tempfile::tempdir().unwrap();
+        let folder = FolderGuard::open(dir.path()).unwrap();
+        let path = dir.path().join("合成稿.txt");
+        let work = work();
+        let options = verbatim_options();
+        fs::write(&path, [0xff, 0xfe]).unwrap();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        assert!(preview(&work, &options, Some(&folder)).is_err());
+        drop(lock);
+        let result = preview(&work, &options, Some(&folder)).unwrap();
+        assert_eq!(json!(result.difference)["byteOffset"], 0);
+        fs::hard_link(&path, dir.path().join("副本.txt")).unwrap();
+        assert!(preview(&work, &options, Some(&folder)).is_err());
+        assert_eq!(fs::read(path).unwrap(), [0xff, 0xfe]);
     }
 
     #[test]
