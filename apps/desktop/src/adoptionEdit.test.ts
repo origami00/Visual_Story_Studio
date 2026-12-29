@@ -96,6 +96,16 @@ it('uses the post-edit UTF-8 byte count at the comparison limit', () => {
   expect(prepareAdoption(work, { ...edit, inserted: '𠮷' })).toBeUndefined()
 })
 
+it('folds only complete CRLF pairs in long mixed prefixes, including the final pair', () => {
+  const prefix = '甲\r\n乙\r丙\n'.repeat(32_000) + '\r\n'
+  const { work, edit } = sample(prefix + '印\r\n', '印', '字\r\n句')
+  const adopted = prepareAdoption(work, edit)!
+  expect(adopted.target.start).toBe(192_001)
+  expect(adopted.target.end).toBe(192_004)
+  expect(reverseAdoption(adopted.work, adopted.step)!.target).toEqual(edit.target)
+  expect(prepareAdoption(work, { ...edit, target: { ...edit.target, start: 192_002, end: 192_003 } })).toBeUndefined()
+})
+
 it('can undo before an idle save and retry the same exact draft after a rejected save', async () => {
   const { work, edit } = sample('序\r\n甲\r\n尾', '\r\n', '\n', 4)
   const adopted = prepareAdoption(work, edit)!
