@@ -1,0 +1,73 @@
+.chapter-preview {
+  flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column;
+  gap: 7px; color: var(--ink); container-type: inline-size;
+}
+.chapter-preview :is(.cp-settings,.cp-edit,.cp-jump,.cp-pages,.cp-paging,.cp-meta,.cp-foot,label) {
+  display: flex; align-items: center; min-width: 0; gap: 7px;
+}
+.chapter-preview label { color: var(--soft); white-space: nowrap }
+.chapter-preview :is(select,input:not([type=checkbox])) {
+  min-width: 0; height: 28px; padding: 3px 7px; color: var(--ink); border-radius: 3px;
+  background: var(--input); border: 1px solid var(--rule);
+}
+.chapter-preview input[aria-invalid=true] { border-color: var(--negative) }
+.chapter-preview input[type=checkbox] { accent-color: var(--blue); width: 14px; height: 14px; margin: 0 }
+.chapter-preview input:not([type=checkbox]), .chapter-preview .cp-edit label { flex: 1 }
+.chapter-preview button { padding: 4px 8px; background: var(--raised); font-size: 12px }
+.chapter-preview button:enabled:hover { background: var(--hover); color: var(--strong) }
+.cp-settings label + label, .cp-settings select + label { margin-left: 5px }
+.cp-settings [role=status] { color: var(--ring); margin-left: auto; white-space: nowrap }
+.cp-main {
+  flex: 1; min-width: 0; min-height: 0; display: grid;
+  grid-template-columns: clamp(174px, 27%, 248px) minmax(0, 1fr);
+  background: var(--canvas); border: 1px solid var(--rule); border-radius: 4px; overflow: hidden;
+}
+.cp-nav, .cp-detail {
+  display: flex; min-height: 0; min-width: 0; flex-direction: column;
+}
+.cp-nav { background: var(--panel); border-right: 1px solid var(--rule) }
+.cp-jump { padding: 7px; border-bottom: 1px solid var(--rule) }
+.cp-list { flex: 1 }
+.chapter-preview .cp-list button {
+  width: 100%; padding: 7px 9px; min-height: 33px; border-radius: 0; font-size: 13px; text-align: left;
+  justify-content: flex-start; border-left: 3px solid transparent; color: var(--copy); background: transparent;
+}
+.cp-list button > span { min-width: 2ch; text-align: right; color: var(--soft); font-size: 12px }
+.cp-list bdi { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.cp-list small { color: var(--orange); margin-left: auto }
+.chapter-preview .cp-list button[aria-pressed=true] {
+  border-color: var(--ring); color: var(--on-blue); background: var(--select);
+}
+.cp-list button[aria-pressed=true] :is(span,small) { color: inherit }
+.cp-edit { padding: 8px 12px 0 }
+.cp-meta, .cp-foot { color: var(--soft); font-size: 12px }
+.cp-meta { padding: 4px 12px }
+.cp-meta span + span, .cp-extract { color: var(--orange) }
+.chapter-preview [role=alert] { color: var(--negative) }
+.cp-body {
+  flex: 1; margin: 0; font: inherit; font-size: 15px; line-height: 1.9; color: var(--copy);
+  padding: 8px 15px 15px; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4;
+  border-top: 1px solid var(--rule); user-select: text; scrollbar-gutter: stable;
+}
+.cp-pages, .cp-paging { justify-content: center; border-top: 1px solid var(--rule); padding: 5px }
+.chapter-preview :is(.cp-pages,.cp-paging) button { padding: 3px 7px }
+.chapter-preview .cp-paging { justify-content: space-between; gap: 2px }
+.cp-pages small { min-width: 5ch; text-align: center }
+.cp-foot { min-height: 22px }
+.cp-counts { color: var(--soft); margin-left: auto; white-space: nowrap }
+.chapter-preview .cp-foot button { color: var(--ring); padding-block: 2px }
+.cp-state {
+  flex: 1; display: flex; gap: 12px; justify-content: center; align-items: center;
+  color: var(--soft); border: 1px solid var(--rule); background: var(--canvas);
+}
+@container (max-width: 730px) {
+  .chapter-preview .cp-settings, .chapter-preview .cp-edit { gap: 5px }
+  .cp-settings select, .cp-settings label { font-size: 12px }
+  .cp-settings label + label, .cp-settings select + label { margin-left: 0 }
+  .cp-jump { padding: 5px }
+  .cp-edit { padding: 5px 8px 0 }
+  .cp-meta { padding: 3px 8px }
+  .cp-body { padding: 5px 10px; font-size: 14px; line-height: 1.75 }
+  .cp-pages, .cp-paging { padding: 3px }
+  .chapter-preview .cp-list button { min-height: 29px; padding: 5px 6px }
+}
