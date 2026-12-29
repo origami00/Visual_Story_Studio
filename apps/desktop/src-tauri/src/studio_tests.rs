@@ -131,6 +131,7 @@ fn invoke_with_search(
         | "check_screenplay_save"
         | "preview_export"
         | "test_verbatim_digest"
+        | "test_verbatim_compare"
         | "save_assembly"
         | "save_variant"
         | "create_variant"
@@ -571,7 +572,9 @@ fn invoke_with_search(
             crate::creative_recovery::resolve(db, project, actor, decode!())?;
             view(db)
         }
-        "preview_export" | "test_verbatim_digest" if args["token"].is_null() => {
+        "preview_export" | "test_verbatim_digest" | "test_verbatim_compare"
+            if args["token"].is_null() =>
+        {
             let req: crate::export::Request =
                 serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
             let work = if req.assembly_source_hash.is_some() {
@@ -584,6 +587,19 @@ fn invoke_with_search(
             if cmd == "test_verbatim_digest" {
                 let (bytes, sha256) = crate::export::fixture_verbatim_digest(&work, &req.options)?;
                 return Ok(json!({ "bytes": bytes, "sha256": sha256 }));
+            }
+            if cmd == "test_verbatim_compare" {
+                if args.get("token") != Some(&Value::Null)
+                    || args.as_object().is_none_or(|a| a.len() != 3)
+                {
+                    return Err("COMMAND_INVALID".into());
+                }
+                let existing = args["existing"].as_str().ok_or("COMMAND_INVALID")?;
+                return Ok(json!(crate::export::fixture_verbatim_compare(
+                    &work,
+                    &req.options,
+                    existing
+                )?));
             }
             if !args["review"].is_null() {
                 let cursor = serde_json::from_value(args["review"].clone())
