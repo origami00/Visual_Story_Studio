@@ -1,5 +1,5 @@
-import {describe, expect, it, vi} from 'vitest'
-import {chapterRisk, splitLongChapter} from './longChapter'
+import {beforeEach, describe, expect, it, vi} from 'vitest'
+import {chapterRisk, safeChapterCuts, splitLongChapter} from './longChapter'
 
 const limit = 8 * 1024 * 1024
 const jsonBytes = (text: string) => new TextEncoder().encode(JSON.stringify({text})).length
@@ -68,19 +68,33 @@ describe('导入长章的搜索记录预算', () => {
 })
 
 describe.each([true,false])('字素边界，Intl.Segmenter 可用性 %s', native => {
-  function run(text: string) {
-    if (native) return splitLongChapter(text)
+  beforeEach(() => {
+    if (native) return
     vi.stubGlobal('Intl',Object.create(Intl,{Segmenter:{value:undefined}}))
-    try { return splitLongChapter(text) }
-    finally { vi.unstubAllGlobals() }
-  }
+    return () => { vi.unstubAllGlobals() }
+  })
+
+  it('拒绝异常切点列表、逆序、重复、半个换行及字素内部的所有 UTF-16 位置', () => {
+    const units = ['甲','𠮷','\r\n','e\u0301','👩🏽‍💻','🇨🇳','🇳🇿','☀️','乙']
+    const source = units.join('')
+    const valid = units.slice(0,-1).map((_,i) => units.slice(0,i+1).join('').length)
+    const accepts = (sites: number[]) => safeChapterCuts(source,sites)
+    expect(accepts(valid)).toBe(true)
+    for (let i = 0; i <= source.length; i++) expect(accepts([i])).toBe(valid.includes(i))
+    for (const sites of [[],[-1],[2.5],[NaN],[Infinity],[source.length+1],[3,1],[1,1],[1,2]])
+      expect(accepts(sites)).toBe(false)
+    expect(safeChapterCuts('0123456789',[1,2,3,4,5,6,7,8,9])).toBe(false)
+    expect(safeChapterCuts('a\r\nb',[2])).toBe(false)
+  })
 
   it('不拆开连续国旗中的任意一对区域指示符', () => {
     const source = '🇨🇳'.repeat(limit/8-1)+'a'
-    const parts = run(source)!
+    const parts = splitLongChapter(source)!
     expect(parts.length).toBe(2)
     expect(parts[0].endsWith('🇨🇳')).toBe(true)
     expect(parts[1].startsWith('🇨🇳')).toBe(true)
+    expect(safeChapterCuts(source,[parts[0].length])).toBe(true)
+    expect(safeChapterCuts(source,[parts[0].length-2])).toBe(false)
     expect(parts.join('') === source).toBe(true)
   })
 
@@ -88,7 +102,7 @@ describe.each([true,false])('字素边界，Intl.Segmenter 可用性 %s', native
     for (const glyph of ['e\u0301','👩🏽‍💻','☀️']) {
       const side = '甲'.repeat(Math.floor((limit-jsonBytes(glyph))/6))
       const source = side+glyph+side
-      const result = run(source)!
+      const result = splitLongChapter(source)!
       expect(result.length).toBe(2)
       expect(result.join('') === source).toBe(true)
       expect([side.length,side.length+glyph.length]).toContain(result[0].length)
@@ -99,14 +113,14 @@ describe.each([true,false])('字素边界，Intl.Segmenter 可用性 %s', native
   it('长字素自己能装进一章，但加上任一边都会超限时分为三章', () => {
     const glyph = 'e'+'\u0301'.repeat((limit-1102)/2)
     const side = '甲'.repeat(180)
-    const parts = run(side+glyph+side)!
+    const parts = splitLongChapter(side+glyph+side)!
     expect(parts.map(p => p.length)).toEqual([side.length,glyph.length,side.length])
     expect(parts[1] === glyph).toBe(true)
     expect(parts.every(part => chapterRisk(part) === null)).toBe(true)
   })
 
   it('一个字素就超出安全预算时退出，不拆开或截掉文字', () => {
-    expect(run('e'+'\u0301'.repeat((limit-2)/2)) === null).toBe(true)
-    expect(run('👩'+'\u200d👩'.repeat(Math.floor((limit-4)/7))) === null).toBe(true)
+    expect(splitLongChapter('e'+'\u0301'.repeat((limit-2)/2)) === null).toBe(true)
+    expect(splitLongChapter('👩'+'\u200d👩'.repeat(Math.floor((limit-4)/7))) === null).toBe(true)
   })
 })
