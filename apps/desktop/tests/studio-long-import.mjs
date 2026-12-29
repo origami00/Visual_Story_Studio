@@ -246,14 +246,17 @@ try {
     await page.getByTestId('open-export').click()
     const delivery=role('dialog','导出作品')
     const ready=delivery.locator('[data-testid=export-summary][data-source-hash]')
+    const byteCount=delivery.getByTestId('verbatim-bytes')
     await ready.waitFor()
+    assert.equal(await byteCount.count(),0)
     await page.evaluate(()=>{
       const call=window.testCommand
       window.testCommand=async(cmd,args)=>{
         const reply=await call(cmd,args)
         if(cmd==='preview_export' && args.review==null) {
           window.verbatimPreview={req:args.request,token:args.token,error:reply.error,
-            hash:reply.value?.sourceHash,files:reply.value?.files,sample:reply.value?.sample}
+            hash:reply.value?.sourceHash,files:reply.value?.files,sample:reply.value?.sample,
+            truncated:reply.value?.truncated,preview:reply.value?.verbatim}
         } else if(cmd==='preview_export' && args.review) {
           const page={req:args.request,token:args.token,value:reply.value}
           if(args.review.page===null) window.verbatimEnd=page
@@ -266,7 +269,7 @@ try {
     assert.ok(!await verbatim.isChecked())
     await verbatim.check()
     await page.waitForFunction(()=>window.verbatimPreview)
-    const {req,token,error,hash,files,sample}=await page.evaluate(()=>window.verbatimPreview)
+    const {req,token,error,hash,files,sample,truncated,preview}=await page.evaluate(()=>window.verbatimPreview)
     assert.equal(error,undefined)
     assert.equal(token,null)
     assert.deepEqual(req,{projectId,workId:first.work,documentId:first.document,revision:first.disk.revision,
@@ -279,8 +282,20 @@ try {
     assert.ok(await button('自选章节',delivery).isEnabled())
     assert.ok(await button('开始导出',delivery).isDisabled())
     const display=value=>value.replace(/\r\n?/g,'\n')
-    assert.ok(sample && text.startsWith(sample),'TXT preview must start with the original manuscript')
+    assert.equal(truncated,true)
+    assert.ok(sample && sample.length<=8192 && [...sample].length===4096 && text.startsWith(sample),
+      'TXT preview must show the first 4096 Unicode scalars of the original manuscript')
     assert.ok(display(await delivery.getByTestId('export-sample').textContent())===display(sample))
+    // The preview and the separate in-memory render must each match the
+    // complete UTF-8 input, including all text beyond the visible excerpt.
+    assert.deepEqual(preview,{bytes,sha256:digest})
+    assert.ok(preview.bytes>Buffer.byteLength(sample))
+    assert.notEqual(preview.sha256,sha(sample))
+    assert.ok(await byteCount.isVisible())
+    assert.ok(await byteCount.evaluate((el,n)=>{
+      const start=el.textContent.indexOf(n.toLocaleString()+' 字节')
+      return start>=0 && !/[0-9,.]/u.test(el.textContent.charAt(start-1))
+    },bytes),'The displayed byte count must cover the complete manuscript')
     const rendered=await request('test_verbatim_digest',{request:req})
     assert.equal(rendered.error,undefined)
     assert.deepEqual(rendered.value,{bytes,sha256:digest})
@@ -334,12 +349,12 @@ try {
       chapters:['第一章',second].map((title,i)=>({title,bytes:first.sizes[i],sha256:first.disk.bodySha256[i]})),
       warning:true,undo:true,reopens:1,importReceipts:1,originalWorkUnchanged:true,
       search:{text:ending,skipped:searchPage.skipped,hits:searchPage.hits.length,selectedChapter:2},
-      verbatim:{...rendered.value,file:files[0],sections:req.chapterIds.length,reviewedChapter:2,
+      verbatim:{...rendered.value,preview,truncated,file:files[0],sections:req.chapterIds.length,reviewedChapter:2,
         options:req.options,exportWrites:writes.length},
     },null,2)+'\n',{flag:'wx'})
     console.log('PASS long import, split, reopen, search and byte-identical in-memory TXT rendering',{
       bytes,sha256:digest,chapterBytes:first.sizes,skipped:searchPage.skipped,hits:searchPage.hits.length,
-      rendered:rendered.value,exportWrites:writes.length,
+      preview,truncated,rendered:rendered.value,exportWrites:writes.length,
     })
   },options)
 } finally {
