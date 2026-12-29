@@ -57,7 +57,9 @@ function Reject([string]$Path, [string]$Code, [bool]$Static = $true, [string]$Ha
     if (!$Hash) { $Hash = Digest $Path }
     $destination = Join-Path $testRoot ([guid]::NewGuid().ToString('D'))
     $package = $null; $rejected = $false
-    try { $package = Read-SmokePackage $Path $Hash $destination $Static $Trial }
+    $trialArgs = @{}
+    if ($PSBoundParameters.ContainsKey('Trial')) { $trialArgs.TrialSource = $Trial }
+    try { $package = Read-SmokePackage $Path $Hash $destination $Static @trialArgs }
     catch { Check ($_.Exception.Message -ceq $Code); $rejected = $true }
     finally { if ($package) { $package.ExeHandle.Dispose(); if ($package.DllHandle) { $package.DllHandle.Dispose() } } }
     Check $rejected
@@ -76,6 +78,7 @@ try {
     Test { [void](Reject (Zip $trialNames -Trial $trialSource) 'PACKAGE_MEMBER_REJECTED') }
     Test { [void](Reject (Zip $names) 'PACKAGE_MEMBER_REJECTED' -Trial $trialSource) }
     Test { [void](Reject (Zip $trialNames) 'DEVELOPMENT_SOURCE_REQUIRED' -Trial '1234567890') }
+    Test { [void](Reject (Zip $names) 'DEVELOPMENT_SOURCE_REQUIRED' -Trial '') }
     Test { [void](Reject (Zip $trialNames) 'DEVELOPMENT_SOURCE_REQUIRED' -Trial ($trialSource + "`n")) }
     Test { [void](Reject (Zip $trialNames) 'DEVELOPMENT_SOURCE_MISMATCH' -Trial $trialSource) }
     Test {
@@ -100,6 +103,13 @@ try {
         Check ($status.failureCode -ceq 'ZIP_AND_SHA256_REQUIRED')
         $official = @(Invoke-ReleaseSmoke '' '' $true)
         Check (($official[0] | ConvertFrom-Json).format -ceq 'release-smoke.v1')
+    }
+    Test {
+        # An explicitly empty CI variable must never select the public flow.
+        $result = @(Invoke-ReleaseSmoke '' '' $false '' '')
+        $status = $result[0] | ConvertFrom-Json
+        Check ($result[-1] -eq 1 -and !$status.complete -and $status.stage -ceq 'ARGUMENTS')
+        Check ($status.format -ceq 'development-smoke.v1' -and $status.failureCode -ceq 'DEVELOPMENT_SOURCE_REQUIRED')
     }
     Test {
         $path = Zip $names
