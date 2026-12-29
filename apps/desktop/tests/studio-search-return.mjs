@@ -144,7 +144,45 @@ await runStudio(async ({ page, request, commands, open }) => {
     assert.ok(await page.getByRole('menuitem', { name, exact: true }).isDisabled())
   }
   await page.keyboard.press('Escape')
-  console.log('PASS exact search return, guarded retry, replaced text and session release')
+
+  // A revision change elsewhere in the work must not cost the author
+  // their place. Also make the window narrow enough to rewrap long lines.
+  const lines = ('沿着码头往北走，越过雾中的栈桥。'.repeat(8) + '\n').repeat(24)
+  const long = lines + repeat + '\n' + '潮声。\n'.repeat(34)
+  await field.fill(long)
+  const anchorTop = async () => field.evaluate(area => {
+    const style = getComputedStyle(area)
+    return area.scrollHeight - parseFloat(style.paddingBottom) - 36 * parseFloat(style.lineHeight)
+  })
+  const initial = await anchorTop()
+  await select(lines.length, lines.length + repeat.length, initial - 42)
+  await search('命中处的新稿')
+  const edit = async action => call('edit_chapters', { chapterId, documentId: source.documentId,
+    expectedRevision: (await read(source.documentId)).revision, action, commandId: randomUUID() })
+  const revised = await edit({ kind: 'create', title: source.chapters[0].title })
+  await page.setViewportSize({ width: 750, height: 510 })
+  await back()
+  const resized = await position()
+  const now = await anchorTop()
+  assert.ok(now > initial, 'the manuscript must have rewrapped')
+  assert.equal(resized.start, lines.length)
+  assert.equal(resized.end, lines.length + repeat.length)
+  assert.equal(resized.direction, 'backward')
+  assert.ok(now >= resized.top && now < resized.top + await field.evaluate(area => area.clientHeight),
+    'keep the original line visible after reflow')
+  assert.equal((await read(source.documentId)).revision, revised.work.revision)
+
+  // A chapter with the same title and body is still a different chapter.
+  await search('命中处的新稿')
+  const sibling = revised.work.chapters.find(item => item.id !== chapterId)
+  await call('save_document', { request: { projectId, documentId: source.documentId, chapterId: sibling.id,
+    expectedRevision: revised.work.revision, commandId: randomUUID(), text: long } })
+  await edit({ kind: 'archive' })
+  await menu('返回搜索前文档')
+  await page.getByText(/搜索前的文稿或章节已不可用/).first().waitFor()
+  assert.equal((await position()).chapter, target.targetChapterId)
+  assert.equal(await field.inputValue(), changed)
+  console.log('PASS search return, undo, guarded retry, session release, reflow and archived origin')
 }, {
   timeoutMs: 18000,
   expectedError: command => faulty && ['stage_checkpoint', 'save_document', 'check_document_save'].includes(command),
