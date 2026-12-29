@@ -1,5 +1,5 @@
 import type { DraftAction, RecoveryDraft } from './historyApi'
-import type { Chapter, Project, Work } from './native'
+import { explain, type Chapter, type Project, type Work } from './native'
 
 export type RecoveryAction = DraftAction | 'backup'
 export interface DraftEntry {
@@ -150,6 +150,13 @@ export class DraftRecovery {
       // A refusal on replay cannot establish the outcome of the original call.
       const code = error instanceof Error ? error.message : error
       if (code !== 'PROJECT_BUSY' && code !== 'MIGRATION_SQL_FAILED') attempt.uncertain = true
+      // After a definite refusal the author can move or remove the earlier
+      // copy. A new choice to retire the draft must first write a fresh TXT.
+      if (!attempt.uncertain && attempt.path) {
+        const path = attempt.path
+        attempt.path = undefined
+        throw new Error(explain(error) + ' 上次已另存到 ' + path + '。草稿仍待处理，下次另存时会重新选择目录。')
+      }
       throw error
     }
     attempt.uncertain = true

@@ -103,6 +103,28 @@ it.each([null, '', ' ', false, {}, 'MIGRATION_COMMIT_UNKNOWN', 'incomplete.parti
   expect(resolver.unconfirmed).toBe(false)
 })
 
+it.each(['PROJECT_BUSY', 'MIGRATION_SQL_FAILED'])(
+  'requires another TXT export after %s, preserving the draft when the picker is cancelled', async code => {
+    const {resolver, service, project, selected} = setup()
+    service.export.mockResolvedValueOnce('Synthetic/原位置.txt').mockResolvedValueOnce(null)
+      .mockResolvedValueOnce('Synthetic/新位置.txt')
+    service.resolve.mockRejectedValueOnce(code === 'PROJECT_BUSY' ? new Error(code) : code)
+    const copy = () => resolver.perform(project, selected.key, 'copy')
+    await expect(copy()).rejects.toThrow(/原位置\.txt.*草稿仍待处理.*重新选择/)
+    expect(resolver.unconfirmed).toBe(false)
+    await expect(copy()).rejects.toThrow('已取消另存')
+    expect(service.resolve).toHaveBeenCalledTimes(1)
+    expect(service.refresh).not.toHaveBeenCalled()
+    const result = await copy()
+    expect(result.message).toContain('Synthetic/新位置.txt')
+    expect(result.message).not.toContain('原位置')
+    expect(service.export).toHaveBeenCalledTimes(3)
+    expect(service.resolve).toHaveBeenCalledTimes(2)
+    expect(service.resolve.mock.calls[1]).toEqual(service.resolve.mock.calls[0])
+    expect(service.refresh).toHaveBeenCalledTimes(1)
+  },
+)
+
 it('replays only the same copy command after a lost reply, including across a busy retry', async () => {
   const {resolver, service, project, selected, rows} = setup()
   service.resolve.mockRejectedValueOnce('MIGRATION_COMMIT_UNKNOWN').mockRejectedValueOnce('PROJECT_BUSY')
@@ -118,14 +140,28 @@ it('replays only the same copy command after a lost reply, including across a bu
   expect(resolver.unconfirmed).toBe(false)
 })
 
+it('retains the TXT path after a failed refresh and a refusal during replay', async () => {
+  const {resolver, service, project, selected} = setup()
+  const copy = () => resolver.perform(project, selected.key, 'copy')
+  service.refresh.mockRejectedValueOnce('PROJECT_BUSY')
+  await expect(copy()).rejects.toBe('PROJECT_BUSY')
+  service.resolve.mockRejectedValueOnce('MIGRATION_SQL_FAILED')
+  await expect(copy()).rejects.toBe('MIGRATION_SQL_FAILED')
+  expect(resolver.unconfirmed).toBe(true)
+  expect((await copy()).message).toContain('Synthetic/副本.txt')
+  expect(service.export).toHaveBeenCalledTimes(1)
+  expect(service.resolve.mock.calls).toEqual(Array(3).fill(service.resolve.mock.calls[0]))
+  expect(resolver.unconfirmed).toBe(false)
+})
+
 it('lets an author choose another draft after a definitive refusal and never reuses a TXT proof by hash alone', async () => {
   const {resolver, service, project, rows, selected, drafts} = setup()
   service.resolve.mockRejectedValue('PROJECT_BUSY')
-  await expect(resolver.perform(project, selected.key, 'copy')).rejects.toBe('PROJECT_BUSY')
+  await expect(resolver.perform(project, selected.key, 'copy')).rejects.toThrow('项目正被占用')
   expect(resolver.unconfirmed).toBe(false)
   drafts[0].hash = drafts[2].hash
   const updated = draftDirectory(project)!
-  await expect(resolver.perform(project, updated[0].key, 'copy')).rejects.toBe('PROJECT_BUSY')
+  await expect(resolver.perform(project, updated[0].key, 'copy')).rejects.toThrow('项目正被占用')
   expect(service.export).toHaveBeenCalledTimes(2)
   expect(service.export.mock.calls[1][1]).toEqual(rows[0].draft.text)
   expect(service.resolve.mock.calls[0][4]).not.toEqual(service.resolve.mock.calls[1][4])
