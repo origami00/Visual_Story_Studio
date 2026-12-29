@@ -10,6 +10,7 @@ export interface Session {
   revision: number
   chapterId: string
   start: number
+  key: string
   rule?: Rule
   scope: string
   skipped: ReadonlySet<string>
@@ -19,8 +20,14 @@ export function hitKey(hit: Finding) {
   return [hit.chapterId, hit.rule, hit.start, hit.end].join('/')
 }
 
-export function nearest(hits: Finding[], order: Map<string, number>, cursor?: Session) {
+export function nearest(hits: Finding[], order: Map<string, number>, revision: number, cursor?: Session) {
   if (!cursor || !order.has(cursor.chapterId)) return 0
+  // Several rules may point to the same character. After editing, the
+  // former key is no longer evidence that it is the same finding.
+  if (cursor.revision === revision) {
+    const exact = hits.findIndex(hit => hitKey(hit) === cursor.key)
+    if (exact >= 0) return exact
+  }
   const index = order.get(cursor.chapterId)!
   const next = hits.findIndex(h => h.chapterId === cursor.chapterId
     ? h.start >= cursor.start : order.get(h.chapterId)! > index)

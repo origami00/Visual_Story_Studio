@@ -47,9 +47,11 @@ export function ProofDialog({projectId,work,chapterId,writer,resume,onLocate,onC
   const title = '《'+work.title+'》'+(documents.length > 1 && current >= 0
     ? ' · 文稿 '+(current+1)+' · '+documents[current].title : '')
   const moving = useRef(false)
+  const retryFocus = useRef<HTMLElement | null>(null)
   const {report,error:scanError,retry} = useScan(active,scope,rule)
   const hits = useMemo(() => report?.hits.filter(h => !skipped.has(hitKey(h))) ?? [],[report,skipped])
-  const initial = nearest(hits,order,resume?.scope === scope && resume.rule === rule ? resume : undefined)
+  const initial = useMemo(() => nearest(hits,order,work.revision,
+    resume?.scope === scope && resume.rule === rule ? resume : undefined),[hits,order,work.revision,resume,scope,rule])
   const index = Math.min(selected ?? initial,hits.length-1)
   const hit = hits[index]
   const page = Math.max(0, Math.floor(index / pageSize))
@@ -80,6 +82,18 @@ export function ProofDialog({projectId,work,chapterId,writer,resume,onLocate,onC
     }
   },[hit,index])
 
+  useLayoutEffect(() => {
+    if (locked || !error || !retryFocus.current) return
+    const element = retryFocus.current
+    retryFocus.current = null
+    // Disabled controls can lose focus while we check the saved manuscript.
+    // Do not steal focus from a different control or another dialog.
+    if (document.activeElement !== document.body || !list.current?.closest('dialog[open]')) return
+    const button = element.isConnected && element.closest('dialog') === list.current.closest('dialog')
+      ? element : list.current.querySelector<HTMLElement>('[aria-pressed=true]')
+    button?.focus({preventScroll:true})
+  },[error,locked])
+
   function move(to: number, focus = false) {
     if (locked || to < 0 || to >= hits.length) return
     select(to)
@@ -96,20 +110,24 @@ export function ProofDialog({projectId,work,chapterId,writer,resume,onLocate,onC
       fail('这处边界可能位于组合字符内部，未选中文字。请按上方行列信息手动核对。')
       return
     }
+    const origin = document.activeElement
     moving.current = true
     fail('')
     // A long duplicate may be an entire chapter. Never arm the next
     // keystroke to replace hundreds of characters in one action.
     const span = target.end-target.start > 160 ? {...target,end:target.start} : target
     const session = {projectId,workId:work.id,documentId:work.documentId,revision:work.revision,
-      scope,rule,chapterId:hit.chapterId,start:hit.start,skipped}
+      scope,rule,chapterId:hit.chapterId,start:hit.start,key:hitKey(hit),skipped}
     try {
       const ok = await writer.navigateDocument(async() => {
         const project = await native.refreshProject(projectId)
         if (writer.project?.path !== project.path || !verifySource(projectId,work,project)) throw new Error('文稿已变化。请关闭校对，重新打开项目后再检查。')
         return {project,documentId:work.documentId,chapterId:target.chapterId}
       },() => onLocate(session,span,value,note))
-      if (!ok) fail('未能核对原文位置，请保留现有输入。')
+      if (!ok) {
+        retryFocus.current = origin instanceof HTMLElement ? origin : null
+        fail('未能核对原文位置，请保留现有输入。')
+      }
     } finally { moving.current = false }
   }
 

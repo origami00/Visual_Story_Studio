@@ -30,16 +30,27 @@ describe('校对回到正文',()=>{
     expect(passageText(work,{...edge,start:-1})).toBeUndefined()
     expect(passageText({...work,chapters:[{...a,archived:true}]},edge)).toBeUndefined()
   })
+  it('同一处的待补和重复段按具体疑点续查，改稿后回到最近位置',()=>{
+    const order = new Map([['a',1]])
+    const list = scan([article('a','【待补】海风起了。\n【待补】海风起了。')]).hits
+    expect(list).toHaveLength(3)
+    expect(list[1].start).toBe(list[2].start)
+    const cursor: Session = {projectId:'p',workId:work.id,documentId:work.documentId,revision:12,
+      chapterId:'a',start:list[2].start,key:hitKey(list[2]),skipped:new Set(),scope:''}
+    expect(nearest(list,order,12,cursor)).toBe(2)
+    expect(nearest(list,order,13,cursor)).toBe(1)
+    expect(nearest(list.slice(0,-1),order,12,cursor)).toBe(1)
+  })
   it('重新检查时从上次定位处向后查找，按原章序回绕，略过键不碰撞',()=>{
     const order = new Map([['a',1],['b',2]])
     const cursor: Session = {projectId:'p',workId:work.id,documentId:work.documentId,revision:12,
-      chapterId:'b',start:0,skipped:new Set(),scope:''}
+      chapterId:'b',start:0,key:hitKey(hits[1]),skipped:new Set(),scope:''}
     expect(hits).toHaveLength(3)
     expect(new Set(hits.map(hitKey)).size).toBe(3)
-    expect(nearest(hits,order,cursor)).toBe(1)
-    expect(nearest(hits,order,{...cursor,start:8})).toBe(2)
-    expect(nearest(hits,order,{...cursor,start:30})).toBe(0)
-    expect(nearest(hits,order,{...cursor,chapterId:'gone'})).toBe(0)
+    expect(nearest(hits,order,13,cursor)).toBe(1)
+    expect(nearest(hits,order,13,{...cursor,start:8})).toBe(2)
+    expect(nearest(hits,order,13,{...cursor,start:30})).toBe(0)
+    expect(nearest(hits,order,13,{...cursor,chapterId:'gone'})).toBe(0)
   })
   it('预览不切代理对，不展开完整长行，不依赖章节标题',()=>{
     const line = '𠮷'.repeat(9000)+'\u200b'+'𠮷'.repeat(9000)
