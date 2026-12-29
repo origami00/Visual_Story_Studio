@@ -736,8 +736,8 @@ function Studio() {
       <span className="scope">Visual Story Studio</span>
     </footer>
 
-    {!project && projectCenter && !writer.upgrade && <ProjectCenter onInspect={inspectPreservation} onClose={closeProjectCenter}
-      onOpen={id=>void writer.open(()=>native.recent(id))} opening={!!busy} openError={error}/>}
+    {!project && projectCenter && <ProjectCenter onInspect={inspectPreservation} onClose={closeProjectCenter}
+      onOpen={id=>void writer.open(()=>native.recent(id))} opening={!!busy || !!writer.upgrade} openError={error}/>}
     {documentUtility && <DocumentUtilityDialog label={documentUtility.kind === 'extensions' ? '扩展' : '剧本格式交换'}
       dirty={utilityDirty} onClose={closeDocumentUtility}>
       <Suspense fallback={<p role="status" className="story-panel-message">正在打开文稿工具…</p>}>
