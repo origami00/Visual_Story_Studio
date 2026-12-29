@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { runStudio } from './studio-native.mjs'
 
-await runStudio(async ({ page, commands, open }) => {
+let rejected = false
+await runStudio(async ({ page, commands, open, request }) => {
   const area = page.getByRole('textbox', { name: '正文', exact: true })
   const jump = page.getByRole('dialog', { name: '转到行列' })
   const input = jump.getByRole('textbox', { name: '行号或行列' })
@@ -24,6 +25,11 @@ await runStudio(async ({ page, commands, open }) => {
   const saved = saves()
   await area.press('Control+g')
   assert.equal(await input.inputValue(), '3:1')
+  await input.dispatchEvent('compositionstart')
+  await input.press('Enter')
+  await input.press('Escape')
+  assert.equal(await jump.isVisible(), true, 'candidate keys must stay in the composing input')
+  await input.dispatchEvent('compositionend')
   await input.fill('90')
   await jump.getByText('本章只有 89 行。', { exact: true }).waitFor()
   assert.equal(await go.isDisabled(), true)
@@ -92,4 +98,34 @@ await runStudio(async ({ page, commands, open }) => {
   await go.click()
   assert.deepEqual((await position(area)).slice(0, 2), [at + 2, at + 2])
   console.log('Passed composition guard, command search, linked panes, SQLite reopen and minimum window')
-})
+
+  const [{ id: projectId }] = (await request('list_projects', {})).value
+  const fault = async enabled => {
+    const reply = await request('test_save_fault', { projectId, enabled })
+    assert.equal(reply.error, undefined)
+    rejected = enabled
+  }
+  await fault(true)
+  await page.keyboard.insertText('岸')
+  const draft = await area.inputValue()
+  await area.press('Control+g')
+  await input.fill('2:2')
+  await page.evaluate(() => window.synthetic.close())
+  await page.getByRole('dialog', { name: '正文还没有保存' }).waitFor()
+  assert.equal(await page.evaluate(() => window.synthetic.closed), false)
+  await fault(false)
+  await button('继续编辑').click()
+  await input.and(page.locator(':focus')).waitFor()
+  assert.equal(await input.inputValue(), '2:2')
+  await page.keyboard.press('Enter')
+  await jump.waitFor({ state: 'detached' })
+  assert.deepEqual((await position(area)).slice(0, 2), [5, 5])
+  assert.equal(await area.inputValue(), draft)
+  await page.evaluate(() => window.synthetic.close())
+  await page.waitForFunction(() => window.synthetic.closed)
+  await open()
+  await page.waitForFunction(() => document.activeElement?.classList.contains('prose'))
+  assert.equal(await area.inputValue(), draft)
+  assert.deepEqual((await position(area)).slice(0, 2), [5, 5])
+  console.log('Passed blocked close, retained jump query, resume focus and save retry')
+}, { expectedError: (command, error) => rejected && command === 'save_document' && error === 'MIGRATION_SQL_FAILED' })

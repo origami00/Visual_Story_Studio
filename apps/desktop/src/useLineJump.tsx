@@ -13,21 +13,37 @@ function JumpForm({ target, busy, close }: {
 }) {
   const [query, change] = useState(target.line + ':' + target.column)
   const composing = useRef(false)
+  const input = useRef<HTMLInputElement>(null)
   const lines = useMemo(() => lineCount(target.text), [target.text])
   const point = useMemo(() => locateLine(target.text, query), [target.text, query])
-  return <Dialog title="转到行列" close={() => close()} busy={busy}>
+  useLayoutEffect(() => {
+    if (busy) return
+    // Cancelling a native close after an unsuccessful save re-enables this
+    // field. The second dialog may have restored focus to the page body.
+    const frame = requestAnimationFrame(() => {
+      const field = input.current
+      if (document.activeElement === document.body && field?.closest('dialog[open]') &&
+          document.querySelectorAll('dialog[open]').length === 1) field.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [busy])
+  return <Dialog title="转到行列" close={() => { if (!composing.current) close() }} busy={busy}>
     <form onSubmit={event => {
       event.preventDefault()
       if (!busy && !composing.current && point.offset !== undefined) close(point.offset)
     }}>
       <label className="form-row"><span>行号或行列</span>
-        <input value={query} maxLength={32} spellCheck={false} autoComplete="off" disabled={busy}
+        <input ref={input} value={query} maxLength={32} spellCheck={false} autoComplete="off" disabled={busy}
           aria-describedby="line-help line-preview" aria-invalid={!!point.error}
           onFocus={event => event.currentTarget.select()} onChange={event => change(event.target.value)}
           onCompositionStart={() => { composing.current = true }}
           onCompositionEnd={() => { composing.current = false }}
           onKeyDown={event => {
-            if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault()
+            if ((event.key === 'Enter' || event.key === 'Escape') &&
+                (composing.current || event.nativeEvent.isComposing || event.keyCode === 229)) {
+              event.preventDefault()
+              event.stopPropagation()
+            }
           }}/>
       </label>
       <p className="form-hint" id="line-help">本章共 {lines} 行，自动换行不计。输入 12 转到第 12 行，输入 12:3 转到该行第 3 列。</p>
