@@ -84,8 +84,19 @@
 .compare-center h3 { margin: 12px 0 4px; color: var(--strong); font-size: 17px; font-weight: 600 }
 .compare-center button { margin: 20px 0 10px; padding: 7px 17px; font-size: 14px }
 .compare-result { flex: 1; gap: 12px }
-.compare-navigator { gap: 6px }
+.compare-navigator { gap: 6px; flex-wrap: wrap }
 .compare-navigator strong { font-size: 14px; color: var(--strong) }
+.compare-navigator button[aria-pressed=true] { color: var(--on-blue); background: var(--select) }
+.compare-codes {
+  color: var(--accent);
+  font: 12px/1.6 var(--mono);
+  white-space: nowrap;
+  overflow-x: auto;
+  user-select: text;
+  margin: 3px 12px 0;
+  flex: none;
+}
+.compare-passage:has(.compare-codes) { min-height: 116px }
 .compare-passage {
   --accent: var(--orange);
   border: 1px solid var(--rule);

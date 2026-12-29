@@ -190,7 +190,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
               <small>{result.reference.encoding} · {result.reference.bytes.toLocaleString('zh-CN')} 字节</small></div>
             <button type="button" ref={picker} disabled={disabled} onClick={choose}>重新选择</button>
           </div>
-          <FileComparePreview result={result} work={work} disabled={disabled} onEdit={edit}/>
+          <FileComparePreview result={result} work={work} disabled={disabled} blocked={blocked} onEdit={edit}/>
         </> : <div className="compare-center">
           <Icon name="splitY" size={34}/>
           <h3>{!ids.length ? '请先选择章节' : recheck ? '重新选择对照稿' : '与哪份稿件对照？'}</h3>

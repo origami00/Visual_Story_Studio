@@ -37,6 +37,8 @@ describe('worker reply verification', () => {
     }
     expect(checkedComparison(result(first, second), '首甲中乙尾', '首丙中丁尾')).toEqual(result(first, second))
     expect(() => checkedComparison(result(range(0, 1, 0, 0), range(2, 2, 1, 2)), '甲甲', '甲甲')).toThrow()
+    expect(() => checkedComparison(result(range(2, 5)), '正文abc', '正文xbc')).toThrow()
+    expect(() => checkedComparison(result(range(0, 1), range(2, 5)), '正文abc', '别文abx')).toThrow()
   })
   it('rejects a range splitting CRLF, a surrogate pair or a combining sequence on either side', () => {
     for (const [a, b] of [['\r\n', '\r'], ['😄', '😀'], ['e\u0301', 'e\u0300']]) {

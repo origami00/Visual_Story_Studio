@@ -16,11 +16,12 @@ const symbols: Record<string, string> = {
   '\u00a0': '不换行空格', '\u200b': '零宽空格', '\ufeff': 'BOM',
 }
 
-function Passage({ side, label, position, excerpt }: {
+function Passage({ side, label, position, excerpt, codes }: {
   side: 'current' | 'other'
   label: string
   position?: { line: number; column: number }
   excerpt: ReturnType<typeof fileExcerpt>
+  codes: boolean
 }) {
   const body = useRef<HTMLDivElement>(null)
   const mark = useRef<HTMLElement>(null)
@@ -36,6 +37,10 @@ function Passage({ side, label, position, excerpt }: {
       <bdi title={label}>{label}</bdi>
       {position && <small>第 {position.line} 行 · 第 {position.column} 列</small>}
     </div>
+    {codes && <code className="compare-codes" tabIndex={0} dir="ltr">
+      {excerpt.mark ? Array.from(excerpt.mark, ch => 'U+' + ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')).join(' ')
+        : shortened ? '超长字符' : '无字符'}{shortened && ' …'}
+    </code>}
     <div className="compare-excerpt" ref={body} tabIndex={0}>
       {leading && <span aria-hidden>…</span>}{before}
       <mark ref={mark} data-testid={'file-' + side + '-mark'}
@@ -69,29 +74,50 @@ function selectedChange({ source, reference, ranges, truncated }: ComparisonResu
   }
 }
 
-export function FileComparePreview({ result, work, disabled, onEdit }: {
+export function FileComparePreview({ result, work, disabled, blocked, onEdit }: {
   result: ComparisonResult
   work: Work
   disabled: boolean
+  blocked: () => boolean
   onEdit: (target: ReaderLocation, button: HTMLButtonElement) => void
 }) {
   const [index, setIndex] = useState(0)
+  const [codes, setCodes] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
   const count = result.ranges.length
+  useLayoutEffect(() => {
+    if (!count) return
+    const dialog = root.current?.closest('dialog')
+    function jump(event: KeyboardEvent) {
+      if (event.key !== 'F7' || event.ctrlKey || event.altKey || event.metaKey || !dialog?.open ||
+          !(event.target instanceof Node) || (event.target !== document.body && !dialog.contains(event.target))) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (blocked() || event.isComposing || event.keyCode === 229 || event.repeat) return
+      setIndex(at => Math.max(0, Math.min(count - 1, at + (event.shiftKey ? -1 : 1))))
+    }
+    document.addEventListener('keydown', jump, true)
+    return () => document.removeEventListener('keydown', jump, true)
+  }, [count, blocked])
   const item = useMemo(() => count ? selectedChange(result, index) : undefined, [result, index, count])
   const target = item?.location?.target
   const number = target && work.chapters.filter(c => !c.archived).findIndex(c => c.id === target.chapter.id) + 1
-  return <div className="compare-result" data-testid="file-comparison" data-state={item ? 'different' : 'match'}>
+  return <div className="compare-result" ref={root} data-testid="file-comparison" data-state={item ? 'different' : 'match'}>
     {item ? <>
       <div className="compare-navigator">
         <strong aria-live="polite" aria-atomic="true">差异　{index + 1} / {count}</strong>
-        <button type="button" disabled={disabled || index === 0} onClick={() => setIndex(index - 1)}>上一处</button>
-        <button type="button" disabled={disabled || index + 1 === count} onClick={() => setIndex(index + 1)}>下一处</button>
+        <button type="button" disabled={disabled} aria-pressed={codes} title="查看标记处的 Unicode 码点"
+          onClick={() => setCodes(!codes)}>字符编码</button>
+        <button type="button" disabled={disabled || index === 0} onClick={() => setIndex(index - 1)}
+          title="上一处（Shift+F7）" aria-keyshortcuts="Shift+F7">上一处</button>
+        <button type="button" disabled={disabled || index + 1 === count} onClick={() => setIndex(index + 1)}
+          title="下一处（F7）" aria-keyshortcuts="F7">下一处</button>
       </div>
       {result.truncated && <small>差异较多，第 100 处合并了余下的差异。</small>}
       <Passage side="current" label={target ? '第 ' + number + ' 章 · ' + target.chapter.title : '所选正文'}
-        position={item.location} excerpt={item.current}/>
+        position={item.location} excerpt={item.current} codes={codes}/>
       <Passage side="other" label={item.other.shortened ? '仅显示差异开头' : '原文'}
-        position={item.position} excerpt={item.other}/>
+        position={item.position} excerpt={item.other} codes={codes}/>
       <div className="compare-action">
         <span>{item.hint}</span>
         {target && <button type="button" className="primary" disabled={disabled}
