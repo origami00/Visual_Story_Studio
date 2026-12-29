@@ -28,9 +28,12 @@ scope. Editing the query or filters discards visible results and interrupts any
 pending replay. Returning to the source passes `'origin'` as the optional third
 navigator argument after requesting the same native verification as before.
 
-Run `pnpm test --maxWorkers=2 src/search` and `node tests/studio-search-resume.mjs`
-from `apps/desktop`. For the built frontend, run `pnpm build` first and set
-`VSS_STUDIO_DIST=1` when running the browser test.
+Run `pnpm test --maxWorkers=2 src/search`, `node tests/studio-search-resume.mjs`
+and `node tests/studio-search-resume-ime.mjs` from `apps/desktop`. For the
+built frontend, run `pnpm build` first and set `VSS_STUDIO_DIST=1` when
+running the browser tests. The IME test covers candidate keys, native form
+submission, dialog dismissal and focus after a stale result. It simulates
+composition in Chromium. Verify the Windows input method in WebView2 separately.
 
 ## Integration history
 
