@@ -1,0 +1,68 @@
+import { editorText } from './lineEndings'
+import { isCaretBoundary } from './lineLocation'
+import type { Work } from './native'
+import type { ReaderLocation } from './readerEdit'
+
+export interface AdoptionEdit {
+  target: ReaderLocation
+  rawStart: number
+  removed: string
+  inserted: string
+}
+
+// The only state retained in the current writing session is one inverse
+// patch. A save receipt can advance the revision without changing this text.
+export type AdoptionStep = Omit<AdoptionEdit, 'target'> & {
+  kind: 'undo' | 'redo'
+  chapterId: string
+  start: number
+}
+export type AdoptionResult = { work: Work; target: ReaderLocation; step: AdoptionStep }
+
+const limit = 8 * 1024 * 1024
+const supported = (part: string) => typeof part === 'string' && part.length <= 144 &&
+  !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufffe\uffff\p{Cs}\p{Bidi_Control}]/u.test(part)
+
+function boundary(text: string, offset: number) {
+  // isCaretBoundary normally receives LF-only textarea text.
+  return !(text[offset] === '\n' && text[offset - 1] === '\r') && isCaretBoundary(text, offset)
+}
+
+function apply(work: Work, edit: Omit<AdoptionStep, 'kind'>, next: AdoptionStep['kind']): AdoptionResult | undefined {
+  const { chapterId, rawStart, start, removed, inserted } = edit
+  const matches = work.chapters.filter(item => item.id === chapterId)
+  const chapter = matches[0]
+  if (!chapterId || matches.length !== 1 || chapter.archived ||
+      !Number.isSafeInteger(rawStart) || rawStart < 0 || rawStart > chapter.text.length ||
+      !supported(removed) || !supported(inserted) || removed === inserted ||
+      !chapter.text.startsWith(removed, rawStart)) return
+
+  const oldEnd = rawStart + removed.length
+  const prefix = chapter.text.slice(0, rawStart)
+  if (editorText(prefix).length !== start || !boundary(chapter.text, rawStart) || !boundary(chapter.text, oldEnd)) return
+  // Do not retain a sliced view into an entire picked file in the editor
+  // or its undo record. Copy only the small, fully previewed pieces.
+  const added = Array.from(inserted).join('')
+  const text = prefix + added + chapter.text.slice(oldEnd)
+  if (text.length > limit || (text.length * 3 > limit && new TextEncoder().encode(text).length > limit) ||
+      !boundary(text, rawStart) || !boundary(text, rawStart + added.length)) return
+
+  const updated = { ...chapter, text }
+  return {
+    work: { ...work, chapters: work.chapters.map(item => item === chapter ? updated : item) },
+    target: { chapter: updated, start, end: start + editorText(added).length },
+    step: { chapterId, rawStart, start, kind: next, removed: added, inserted: Array.from(removed).join('') },
+  }
+}
+
+export function prepareAdoption(work: Work, { target, rawStart, removed, inserted }: AdoptionEdit) {
+  const { chapter, start, end } = target
+  const current = work.chapters.find(item => item.id === chapter.id)
+  if (!current || chapter.archived || chapter.title !== current.title || chapter.text !== current.text ||
+      !supported(removed) || end !== start + editorText(removed).length) return
+  return apply(work, { chapterId: chapter.id, start, rawStart, removed, inserted }, 'undo')
+}
+
+export function reverseAdoption(work: Work, step: AdoptionStep) {
+  return apply(work, step, step.kind === 'undo' ? 'redo' : 'undo')
+}
