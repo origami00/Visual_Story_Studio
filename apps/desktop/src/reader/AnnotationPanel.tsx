@@ -146,11 +146,16 @@ function Panel({ projectId, work: currentWork, chapterId, selection, initial, su
     if (detail) detail.scrollTop = 0
   }, [row?.id, draft?.op])
   useLayoutEffect(() => {
-    if (locked) return
-    const active = dialog.current?.querySelector<HTMLButtonElement>('.an-list button[aria-pressed=true]')
-    if (focusSelection.current) {
+    const panel = dialog.current
+    if (locked || !panel?.open) return
+    const active = panel.querySelector<HTMLButtonElement>('.an-list button[aria-pressed=true]')
+    // Filter shortcuts can disappear and navigation buttons can become
+    // disabled at a boundary. Keep shortcuts inside the modal in both cases,
+    // without moving focus out of a live search field or filter.
+    const focused = document.activeElement
+    if (focusSelection.current || focused === document.body || focused?.matches(':disabled')) {
       focusSelection.current = false
-      const target = active ?? dialog.current?.querySelector<HTMLElement>('.an-detail')
+      const target = active ?? panel.querySelector<HTMLElement>('.an-detail')
       target?.focus({ preventScroll: true })
     }
     active?.scrollIntoView({ block: 'nearest' })
