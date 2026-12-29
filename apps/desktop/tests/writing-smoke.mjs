@@ -420,6 +420,14 @@ async function editingChecks() {
   await launch()
   await folderDialog(page.getByRole('button',{name:/^打开项目/}),'打开 vss 项目文件夹',location)
   await draft().waitFor()
+  // Reopening through the actual picker should resume the confirmed insertion
+  // point before any work-row click or test-driven focus can mask a failure.
+  await page.waitForFunction(text => {
+    const area = document.activeElement
+    return area instanceof HTMLTextAreaElement && area.value === text && !area.readOnly &&
+      area.selectionStart === text.length && area.selectionEnd === text.length
+  }, continued)
+  await pass('Picker reopen resumes the active work with a collapsed caret at the saved sentence')
   for (const [title,text] of [['第一部',continued],['第二部',two]]) {
     const tab=page.getByRole('tab',{name:'作品',exact:true})
     if (await tab.getAttribute('aria-selected')!=='true') await tab.click()
@@ -427,6 +435,17 @@ async function editingChecks() {
     await page.waitForFunction(value=>document.querySelector('.prose[data-document]')?.value===value,text)
     assert.equal(await draft().inputValue(),text)
   }
+  await draft().focus()
+  await page.keyboard.press('Control+g')
+  await input('行号或行列').fill('５９９９：９')
+  await input('行号或行列').press('Enter')
+  await page.waitForFunction(offset => {
+    const area = document.activeElement
+    return area instanceof HTMLTextAreaElement && area.selectionStart === offset &&
+      area.selectionEnd === offset && area.scrollTop > 0
+  }, two.lastIndexOf('𠮷') + '𠮷'.length)
+  assert.equal(await draft().inputValue(), two)
+  await pass('WebView2 reaches the final supplementary character by Unicode column without changing the long draft')
   evidence.longDraftBytes=Buffer.byteLength(two)
   await pass('Switching works, restoring the editor, and reopening keep two independent drafts intact')
   await nativeControl('close').completed
