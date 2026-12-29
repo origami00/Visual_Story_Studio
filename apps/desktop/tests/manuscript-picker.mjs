@@ -172,16 +172,49 @@ async function verifyDelivery(ctx,parts) {
   assert.deepEqual(bytes,original)
   // Compare the existing file in place. Do not consent to replacement.
   await setup()
+  const locate=button(modal,'定位首处差异')
+  const info=modal.getByTestId('export-difference-info')
+  const review=modal.getByTestId('export-review-text')
+  const mark=review.locator('mark[data-testid=export-difference-mark]')
   const verify=async (state,expected)=>{
     await compare(state).waitFor()
     assert.equal(await modal.getByTestId('verbatim-bytes').textContent(),expected.length+' 字节')
     assert.equal(await modal.locator('.export-checksum code').textContent(),hash(expected))
     assert.ok(!await role(modal,'checkbox','确认替换现有文件').isChecked())
     assert.ok(await button(modal,'开始导出').isDisabled())
+    if(state==='match') {
+      assert.equal(await locate.count(),0)
+      assert.equal(await info.count(),0)
+      assert.equal(await mark.count(),0)
+    }
   }
   await verify('match',original)
   await button(modal,'当前章节').click()
-  await verify('different',Buffer.from(parts[0],'utf8'))
+  const chapter=Buffer.from(parts[0],'utf8')
+  assert.equal(chapter.length,70)
+  assert.deepEqual(chapter,bytes.subarray(0,chapter.length))
+  await verify('different',chapter)
+  await locate.click()
+  await mark.waitFor({state:'attached'})
+  const label=await info.textContent()
+  const firstDifference={
+    kind:await info.getAttribute('data-kind'),
+    byte:Number(label.match(/第 (\d+) 字节/u)?.[1]),
+    line:Number(label.match(/第 (\d+) 行第/u)?.[1]),
+    column:Number(label.match(/行第 (\d+) 列/u)?.[1]),
+  }
+  assert.deepEqual(firstDifference,{kind:'existingLonger',byte:71,line:4,column:1})
+  assert.equal(await review.textContent(),parts[0])
+  assert.equal(await mark.textContent(),'')
+  assert.equal(await mark.evaluate(el=>{
+    const range=document.createRange()
+    range.selectNodeContents(el.closest('pre'))
+    range.setEndBefore(el)
+    return range.toString()
+  }),parts[0])
+  assert.ok(!await role(modal,'checkbox','确认替换现有文件').isChecked())
+  assert.ok(await button(modal,'开始导出').isDisabled())
+  await button(modal,'返回设置').click()
   await button(modal,'整部作品').click()
   await verify('match',original)
   await button(modal,'关闭').click()
@@ -192,7 +225,7 @@ async function verifyDelivery(ctx,parts) {
   assert.ok(after.isFile() && !after.isSymbolicLink() && after.nlink===1n)
   assert.deepEqual([after.dev,after.ino,after.mtimeNs],[stat.dev,stat.ino,stat.mtimeNs])
   assert.deepEqual(await readFile(path),bytes)
-  return {name,bytes:bytes.length,sha256:hash(bytes),comparedWithoutReplacement:true}
+  return {name,bytes:bytes.length,sha256:hash(bytes),comparedWithoutReplacement:true,firstDifference}
 }
 
 export async function run(ctx) {
@@ -264,7 +297,7 @@ export async function run(ctx) {
   assert.deepEqual(await verifyImport(ctx,before,final.parts),imported)
   const verbatim=await verifyDelivery(ctx,final.parts)
   await ctx.pass('Reopened chapters published as one UTF-8 file with no inserted separators, BOM or headings')
-  await ctx.pass('Full selection matched the exported TXT, one chapter differed, unchanged file matched again')
+  await ctx.pass('Located the end of the 70-byte chapter at byte 71, then matched the unchanged 135-byte TXT again')
   await ctx.closeWindow()
   assert.deepEqual(await readDisk(ctx),imported)
   for (const file of files) await verify(file)

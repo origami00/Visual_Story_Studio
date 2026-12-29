@@ -1,5 +1,5 @@
-// Real SQLite selection, preview and TXT rendering. Simulate only the native
-// folder, name conflicts and write acknowledgements. Never grant a file path.
+// Real SQLite selection, UTF-8 comparison, preview and TXT rendering. Model
+// the folder, existing bytes and write acknowledgements without a file path.
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
@@ -9,16 +9,37 @@ import { runStudio } from './studio-native.mjs'
 const evidence = process.env.VSS_COMPARE_EVIDENCE_DIR
 if (evidence) await mkdir(evidence)
 const digest = text => createHash('sha256').update(text, 'utf8').digest('hex')
+// The CR at scalar 2048 keeps its LF on the first review page. Only that
+// first page has a supplementary character. The remaining pages are BMP.
+const echo = '第二章 回音\r　“还要再等多久？”她问。\n　堤岸后面的灯亮了又灭。\n'
+const firstPage = echo.repeat(60) + '第二章 回音🛶\r\n'
+const rest = echo.slice('第二章 回音\r'.length) + echo.repeat(99) + '　最后一班船，明天再来。\n'
+const pages = [firstPage, rest.slice(0, 2048), rest.slice(2048)]
+assert.deepEqual(pages.map(part => [...part].length), [2049, 2048, 1358])
 const bodies = [
   '第一章 雾里的渡口\r\n　小船停在石阶旁，雾气漫过了船头。\r\n　岸边的钟声传了很远。小满看着信上的日期，数了又数。\n',
-  '第二章 回音\r　“还要再等多久？”她问。\n　堤岸后面的灯亮了又灭。\n'.repeat(160) + '　最后一班船，明天再来。\n',
+  pages.join(''),
 ]
 const text = bodies.join('')
 const expected = { bytes: Buffer.byteLength(text), sha256: digest(text) }
 const different = text.replace('明天再来', '今天再来')
 assert.equal(Buffer.byteLength(different), expected.bytes)
-assert.equal(text.slice(0, 4096), different.slice(0, 4096))
+assert.equal([...text].slice(0, 4096).join(''), [...different].slice(0, 4096).join(''))
 assert.notEqual(digest(different), expected.sha256)
+// Compare fixture bytes independently of the Rust locator, including the
+// fourth byte of the canoe emoji and the second byte of a CRLF pair.
+const examples = {
+  different: { existing: different, mark: '明', kind: 'changed', byteOffset: 15225, page: 3, line: 481, column: 8 },
+  emoji: { existing: text.replace('🛶', '🛷'), mark: '🛶', kind: 'changed', byteOffset: 5818, page: 1, line: 181, column: 7 },
+  newline: { existing: text.replace('🛶\r\n', '🛶\r?'), mark: '\r\n', kind: 'changed', byteOffset: 5820, page: 1, line: 181, column: 8 },
+  shorter: { existing: bodies[0] + firstPage, mark: '　', kind: 'existingShorter', byteOffset: 5821, page: 2, line: 182, column: 1 },
+  longer: { existing: text + '附记', mark: '', kind: 'existingLonger', byteOffset: 15241, page: 3, line: 482, column: 1 },
+}
+for (const { existing, byteOffset } of Object.values(examples)) {
+  const a = Buffer.from(text), b = Buffer.from(existing)
+  assert.ok(a.subarray(0, byteOffset).equals(b.subarray(0, byteOffset)))
+  assert.notEqual(a[byteOffset], b[byteOffset])
+}
 
 await runStudio(async ({ page, request, commands, open }) => {
   const [{ id: projectId }] = (await request('list_projects', {})).value
@@ -40,14 +61,27 @@ await runStudio(async ({ page, request, commands, open }) => {
     assert.equal((args.input ?? args).token, token)
     if (command === 'release_export_directory') { releases++; return }
     if (command === 'preview_export') {
-      const reply = await request(command, { ...args, token: null })
+      const fixture = examples[destination]
+      const existing = destination === 'match' ? text : fixture?.existing
+      const reply = existing === undefined
+        ? await request(command, { ...args, token: null })
+        : await request('test_verbatim_compare', { request: args.request, token: null, existing })
       assert.equal(reply.error, undefined)
-      const preview = reply.value
-      assert.ok(preview.truncated)
-      assert.deepEqual(preview.verbatim, expected)
-      assert.notEqual(preview.sourceHash, expected.sha256)
-      const existingDigest = destination === 'match' ? digest(text) : destination === 'different' ? digest(different) : null
-      const result = { ...preview, existingDigest, conflict: destination !== 'absent' }
+      const result = reply.value
+      assert.ok(result.truncated)
+      assert.equal(result.sample, [...text].slice(0, 4096).join(''))
+      assert.deepEqual(result.verbatim, expected)
+      assert.notEqual(result.sourceHash, expected.sha256)
+      assert.equal(result.conflict, existing !== undefined)
+      assert.equal(result.existingDigest, existing === undefined ? null : digest(existing))
+      if (fixture) {
+        const { kind, byteOffset, page, line, column } = fixture
+        const pageStartByte = Buffer.byteLength(bodies[0] + pages.slice(0, page - 1).join(''))
+        assert.deepEqual(result.difference, {
+          kind, byteOffset, chapterId: work.chapters[1].id, page, pageStartByte, line, column,
+        })
+      } else assert.equal(Object.hasOwn(result, 'difference'), false)
+      if (destination === 'occupied') result.conflict = true
       plan = { request: args.request, result }
       return result
     }
@@ -89,9 +123,52 @@ await runStudio(async ({ page, request, commands, open }) => {
   const button = name => role('button', name)
   const start = button('开始导出')
   const recheck = button('重新核对')
+  const locate = button('定位首处差异')
+  const info = modal.getByTestId('export-difference-info')
+  const review = modal.getByTestId('export-review-text')
+  const mark = review.locator('mark[data-testid=export-difference-mark]')
   const consent = role('checkbox', '确认替换现有文件')
   const file = role('textbox', '文件名')
   const compare = state => modal.locator('.export-comparison[data-state="' + state + '"]')
+  const clear = async () => {
+    assert.equal(await mark.count(), 0)
+    assert.equal(await info.count(), 0)
+    assert.equal(await locate.count(), 0)
+  }
+  const reachable = node => {
+    const box = node.getBoundingClientRect()
+    return node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+  }
+  const jump = async key => {
+    const { kind, byteOffset, page: number, line, column, mark: highlight } = examples[key]
+    const content = pages[number - 1].replace(/\r(?!\n)/gu, '\n')
+    await locate.press('Enter')
+    await mark.waitFor({ state: 'attached' })
+    assert.equal(await info.getAttribute('data-kind'), kind)
+    const label = await info.textContent()
+    assert.ok(label.includes('第 ' + (byteOffset + 1) + ' 字节'), label)
+    assert.ok(label.includes('第 ' + line + ' 行第 ' + column + ' 列'), label)
+    const row = role('listbox', '按交稿顺序核对').getByRole('option', { selected: true })
+    assert.equal(await row.getAttribute('aria-posinset'), '2')
+    assert.equal(await role('textbox', '交稿序号').inputValue(), '2')
+    assert.equal(await role('navigation', '本章片段').getByRole('status').textContent(), number + ' / 3')
+    assert.equal(await review.textContent(), content)
+    assert.equal(await mark.textContent(), highlight)
+    const offset = await mark.evaluate(el => {
+      const range = document.createRange()
+      range.selectNodeContents(el.closest('pre'))
+      range.setEndBefore(el)
+      return range.toString().length
+    })
+    assert.equal(offset, highlight ? content.indexOf(highlight) : content.length)
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    assert.ok(await review.evaluate(el => el === document.activeElement))
+    if (key === 'different') {
+      assert.ok(await mark.evaluate(reachable), 'The highlighted character must be on screen after the jump')
+    }
+    assert.ok(await start.isDisabled() && !await consent.isChecked())
+    assert.equal(writes, 0)
+  }
   const pause = async () => {
     await page.evaluate(() => { window.pauseComparison = true; window.comparisonDelivered = false })
     await recheck.press('Enter')
@@ -119,6 +196,7 @@ await runStudio(async ({ page, request, commands, open }) => {
   assert.equal(await recheck.count(), 0)
   await button('选择文件夹').click()
   await compare('match').getByText(/同名文件内容一致/).waitFor()
+  await clear()
   assert.ok(await start.isDisabled() && !await consent.isChecked())
   await snap('01-match')
   await consent.check()
@@ -130,18 +208,34 @@ await runStudio(async ({ page, request, commands, open }) => {
   assert.ok(await start.isDisabled() && !await consent.isChecked())
   assert.ok(await recheck.evaluate(node => node === document.activeElement))
   await snap('02-different')
-  await button('交稿核对').click()
-  await modal.getByTestId('export-review-text').waitFor()
+  await jump('different')
+  await snap('05-difference')
+  await role('listbox', '按交稿顺序核对').getByRole('option').first().click()
+  await review.filter({ hasText: '雾里的渡口' }).waitFor()
+  assert.equal(await role('textbox', '交稿序号').inputValue(), '1')
+  assert.equal(await mark.count(), 0)
+  await jump('different')
   await consent.check()
   destination = 'match'
   await pause()
+  await clear()
   await button('返回设置').focus()
   await resume()
   await compare('match').waitFor()
-  await modal.getByTestId('export-review-text').waitFor()
+  await review.waitFor()
+  await clear()
   assert.ok(await button('返回设置').evaluate(node => node === document.activeElement), 'refresh must respect focus moves')
   assert.ok(await start.isDisabled() && !await consent.isChecked())
   await button('返回设置').click()
+  for (const key of ['emoji', 'newline', 'shorter', 'longer']) {
+    destination = key
+    await recheck.click()
+    await compare('different').waitFor()
+    await jump(key)
+    await review.press('Escape')
+    await file.waitFor()
+    assert.ok(await locate.evaluate(el => el === document.activeElement))
+  }
   // A change in filename during a slow refresh must discard its old result.
   await pause()
   destination = 'absent'
@@ -149,6 +243,7 @@ await runStudio(async ({ page, request, commands, open }) => {
   await compare('absent').waitFor()
   await resume()
   assert.ok(await compare('absent').isVisible() && await start.isEnabled())
+  await clear()
   assert.equal(await consent.count(), 0)
   assert.equal(writes, 0)
   await file.dispatchEvent('compositionstart')
@@ -160,6 +255,7 @@ await runStudio(async ({ page, request, commands, open }) => {
   destination = 'occupied'
   await recheck.click()
   await compare('occupied').waitFor()
+  await clear()
   assert.equal(await consent.count(), 0)
   assert.ok(await start.isDisabled())
   assert.equal(writes, 0)
@@ -167,17 +263,19 @@ await runStudio(async ({ page, request, commands, open }) => {
   await page.setViewportSize({ width: 640, height: 480 })
   await file.fill('小满'.repeat(40))
   await compare('different').waitFor()
+  assert.ok(await locate.evaluate(reachable))
+  await jump('different')
+  await snap('06-narrow-difference')
+  await button('返回设置').click()
   await consent.check()
   assert.ok(await modal.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight))
-  for (const el of [recheck, consent, start]) assert.ok(await el.evaluate(node => {
-    const box = node.getBoundingClientRect()
-    return node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
-  }))
+  for (const el of [locate, recheck, consent, start]) assert.ok(await el.evaluate(reachable))
   await snap('03-narrow')
   for (const fault of ['hash', 'length']) {
     invalid = fault
     await start.click()
     await modal.getByRole('alert').filter({ hasText: '无法核对导出回执' }).waitFor()
+    await clear()
     assert.equal(await role('heading', '导出完成').count(), 0)
     assert.equal(await recheck.count(), 0)
     assert.ok(await start.isDisabled())
@@ -197,5 +295,5 @@ await runStudio(async ({ page, request, commands, open }) => {
   assert.equal(releases, 1)
   assert.ok(!commands.includes('write_export') && !commands.includes('choose_export_directory'))
   assert.ok(!await page.evaluate(hash => JSON.stringify([localStorage, sessionStorage]).includes(hash), expected.sha256))
-  console.log('PASS synthetic destination, matching and differing tails, stale comparison, reset consent, two bad receipts and verified digest')
+  console.log('PASS synthetic destination, real TXT first differences across pages, CRLF, emoji and EOF, stale comparison, reset consent, two bad receipts and verified digest')
 }, { timeoutMs: 20000 })
