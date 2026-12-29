@@ -104,6 +104,7 @@ function Panel({ projectId, work: currentWork, chapterId, selection, initial, su
   const guard = useRef(onGuard)
   guard.current = onGuard
   const focusSelection = useRef(false)
+  const retryButton = useRef<HTMLButtonElement>(null)
   const ordered = useMemo(() => orderedMarks(rows ?? [], chapters), [rows, chapters])
   const counts = useMemo(() => reviewMarks(ordered, chapters, chapterId, filter), [ordered, chapters, chapterId, filter])
   const { visible } = counts
@@ -128,6 +129,13 @@ function Panel({ projectId, work: currentWork, chapterId, selection, initial, su
   }, [])
   useLayoutEffect(() => { guard.current(busy || !!draft || unconfirmed) }, [busy,!!draft,unconfirmed])
   useLayoutEffect(() => { if (stale) latest.current++ }, [stale])
+  useLayoutEffect(() => {
+    if (busy || !error || document.activeElement !== document.body || !dialog.current?.open) return
+    // A failed save can leave focus on the page behind the modal after the
+    // submit button was disabled. Keep the original, guarded action reachable.
+    const next = retryButton.current ?? writingNote.current ?? safeAction.current
+    next?.focus()
+  }, [busy,error,unconfirmed])
   useLayoutEffect(() => {
     if (!draft) return
     if (discard || draft.op === 'reattach') safeAction.current?.focus()
@@ -180,7 +188,7 @@ function Panel({ projectId, work: currentWork, chapterId, selection, initial, su
   function keys(event: KeyboardEvent<HTMLDialogElement>) {
     event.stopPropagation()
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing.current) {
-      if (event.key === 'Escape') event.preventDefault()
+      if (event.key === 'Escape' || event.key === 'Enter') event.preventDefault()
       return
     }
     if (locked || event.shiftKey || event.metaKey) return
@@ -387,11 +395,11 @@ function Panel({ projectId, work: currentWork, chapterId, selection, initial, su
           <span role="alert">{error}</span>
           {unconfirmed ? <>
             <span>结果未确认，请重试原操作，或关闭后重开核对。</span>
-            <button disabled={busy} onClick={() => {
+            <button ref={retryButton} disabled={busy} onClick={() => {
               const attempt = retry.current
               if (attempt) void save(attempt.action, attempt.feedback)
             }}>重试原操作</button>
-          </> : (!draft || !rows) && <button disabled={busy} onClick={()=>{fail('');reload(n=>n+1)}}>刷新</button>}
+          </> : (!draft || !rows) && <button ref={retryButton} disabled={busy} onClick={()=>{fail('');reload(n=>n+1)}}>刷新</button>}
         </> : <>
           <span role="status">{busy?'保存中…':message || (rows ? visible.length+' 条标记' : '')}</span>
           {notice && <span>{notice}</span>}
