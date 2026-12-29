@@ -106,10 +106,15 @@ await runStudio(async ({ page, request, commands, open }) => {
   assert.equal((await position()).chapter, target.targetChapterId)
   const readTarget = async () => (await read(target.targetDocumentId)).chapters.find(c => c.id === target.targetChapterId).text
   const original = await readTarget()
+  assert.ok(original.includes('\r\n') && /[^\r]\n/.test(original), 'exercise both CRLF and LF in the saved chapter')
   faulty = true
   await call('test_search_fault', { enabled: true })
   const changed = (await field.inputValue()) + '\n命中处的新稿'
-  await field.fill(changed)
+  // Append at the actual caret. fill() selects the whole chapter, making
+  // its mixed line endings part of the replacement instead of untouched text.
+  await field.press('Control+End')
+  await field.press('Enter')
+  await page.keyboard.insertText('命中处的新稿')
   await menu('返回搜索前文档')
   await page.getByRole('alert').first().waitFor()
   assert.equal(await field.inputValue(), changed)
