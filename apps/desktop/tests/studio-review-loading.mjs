@@ -27,8 +27,15 @@ await runStudio(async ({page,open,commands}) => {
   await area.press('Control+s')
   await page.locator('.save-state.clean').waitFor()
   // Fail imports in a fresh renderer; an earlier success must not mask them.
-  await page.route(reader,route => route.abort('failed'),{times:1})
-  await page.route(proof,route => route.abort('failed'),{times:1})
+  // A built entry can fetch the same JS both as a module preload and as a
+  // dynamic import. Block both paths until we explicitly restore delivery.
+  const blocked = []
+  const refuse = route => {
+    blocked.push(route.request().url())
+    return route.abort('failed')
+  }
+  await page.route(reader,refuse)
+  await page.route(proof,refuse)
   await open()
   await area.evaluate(el => el.setSelectionRange(1,4))
   await button('阅读作品').click()
@@ -42,6 +49,9 @@ await runStudio(async ({page,open,commands}) => {
   await failure.getByRole('alert').filter({hasText:'文稿校对'}).waitFor()
   await failure.getByRole('button',{name:'返回写作区'}).click()
   await failure.waitFor({state:'detached'})
+  assert.ok(blocked.some(url => reader.test(url)) && blocked.some(url => proof.test(url)))
+  await page.unroute(reader,refuse)
+  await page.unroute(proof,refuse)
   assert.deepEqual(await selection(),[1,4])
   assert.equal(await area.inputValue(),sample)
   await area.press('Control+End')
