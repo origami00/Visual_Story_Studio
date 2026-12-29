@@ -144,7 +144,7 @@
 .compare-action button { flex: none; min-height: 34px; font-size: 13px }
 .compare-foot { font-size: 12px; border-top: 1px solid var(--line) }
 .compare-foot [role=alert] { color: var(--negative) }
-.file-adoption { width: min(580px, 94vw); height: auto; max-height: calc(100dvh - 24px) }
+.file-adoption { width: min(580px, 94vw); height: fit-content; max-height: calc(100dvh - 24px) }
 .file-adoption .compare-head button[aria-pressed=true] { color: var(--on-blue); background: var(--select) }
 .adoption-content {
   background: var(--canvas);

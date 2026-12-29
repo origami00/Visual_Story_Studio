@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icons'
-import { MarkedText, codePoints } from './MarkedText'
+import { MarkedExcerpt, codePoints } from './MarkedText'
 import { planFileAdoption, type FileAdoption } from './fileAdoption'
 import { fileExcerpt, type FileComparison } from './fileCompareModel'
 import { fileCompareLocation, filePosition, type FileCompareSource } from './fileCompareSource'
@@ -20,20 +20,6 @@ function Passage({ side, label, position, excerpt, codes }: {
   excerpt: ReturnType<typeof fileExcerpt>
   codes: boolean
 }) {
-  const body = useRef<HTMLDivElement>(null)
-  const mark = useRef<HTMLElement>(null)
-  const { before, after, leading, trailing, shortened } = excerpt
-  useLayoutEffect(() => {
-    const box = body.current!, focus = mark.current!
-    // Scroll the snippet only. Long runs of line breaks must not move the dialog.
-    function reveal() {
-      box.scrollTop = Math.max(0, focus.offsetTop - box.clientHeight / 3)
-    }
-    reveal()
-    const observer = new ResizeObserver(reveal)
-    observer.observe(box)
-    return () => observer.disconnect()
-  }, [excerpt])
   return <section className={'compare-passage ' + side}>
     <div className="compare-caption">
       <strong>{side === 'current' ? '已保存正文' : '外部稿'}</strong>
@@ -42,16 +28,9 @@ function Passage({ side, label, position, excerpt, codes }: {
     </div>
     {codes && <code className="compare-codes" tabIndex={0} dir="ltr">
       {excerpt.mark ? codePoints(excerpt.mark)
-        : shortened ? '超长字符' : '无字符'}{shortened && ' …'}
+        : excerpt.shortened ? '超长字符' : '无字符'}{excerpt.shortened && ' …'}
     </code>}
-    <div className="compare-excerpt" ref={body} tabIndex={0}>
-      {leading && <span aria-hidden>…</span>}{before}
-      <mark ref={mark} data-testid={'file-' + side + '-mark'}
-        data-empty={!excerpt.mark ? shortened ? '超长字符' : '此处为空' : undefined}>
-        <MarkedText text={excerpt.mark}/>
-      </mark>
-      {after}{(shortened || trailing) && <span aria-hidden>…</span>}
-    </div>
+    <MarkedExcerpt context={excerpt} testId={'file-' + side + '-mark'}/>
   </section>
 }
 

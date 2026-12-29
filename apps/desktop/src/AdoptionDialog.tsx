@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FileAdoption } from './fileAdoption'
 import { fileExcerpt } from './fileCompareModel'
 import { filePosition } from './fileCompareSource'
-import { MarkedText, codePoints } from './MarkedText'
+import { MarkedExcerpt, codePoints } from './MarkedText'
 import type { Work } from './native'
 
 interface Props {
@@ -19,23 +19,9 @@ interface Props {
 function Preview({ label, text, context, codes }: {
   label: string; text: string; context: ReturnType<typeof fileExcerpt>; codes: boolean
 }) {
-  const body = useRef<HTMLDivElement>(null)
-  const mark = useRef<HTMLElement>(null)
-  useLayoutEffect(() => {
-    const box = body.current!
-    const show = () => { box.scrollTop = Math.max(0, mark.current!.offsetTop - box.clientHeight / 3) }
-    const observer = new ResizeObserver(show)
-    observer.observe(box)
-    show()
-    return () => observer.disconnect()
-  }, [])
   return <section className="adoption-passage" aria-label={label}>
     <strong>{label}</strong>
-    <div className="compare-excerpt" ref={body} tabIndex={0}>
-      {context.leading && '…'}{context.before}
-      <mark ref={mark} data-empty={text ? undefined : '此处为空'}><MarkedText text={text}/></mark>
-      {context.after}{context.trailing && '…'}
-    </div>
+    <MarkedExcerpt context={context} text={text}/>
     {codes && <code className="compare-codes" dir="ltr" tabIndex={0}>{text ? codePoints(text) : '无字符'}</code>}
   </section>
 }
