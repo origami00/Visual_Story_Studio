@@ -48,7 +48,13 @@ export interface UpgradeInfo {
 export interface UpgradeResult {
   project: Project; from: number; to: number; backupPath: string
 }
-export interface ReplaceTarget { chapterId: string; sha256: string; count: number }
+export interface ReplaceTarget {
+  chapterId: string
+  sha256: string
+  /** Number of replacements, including when fewer than all matches were selected. */
+  count: number
+  selection?: { mode: 'include' | 'exclude'; total: number; ordinals: number[] }
+}
 export interface ReplaceRequest {
   workId: string; documentId: string; expectedRevision: number; commandId: string
   query: string; replacement: string; targets: ReplaceTarget[]
