@@ -23,12 +23,14 @@ export class Autosave {
   private timer?: ReturnType<typeof setTimeout>;
   private stageTimer?: ReturnType<typeof setTimeout>;
   private staging?: Promise<boolean>;
-  private mayHaveBuffer = false;
+  // An older or unacknowledged checkpoint still needs retirement on undo,
+  // but it does not prove the current draft can be recovered.
+  private buffer: "none" | "possible" | "current" = "none";
   private composing = false;
   private disposed = false;
-  // A rejected exit may owe one newer edit its normal checkpoint and idle save.
-  // Keep this decision on the editor, independent of the React dialog's render.
-  private exit?: "flushing" | "blocked" | "deferred";
+  // Resuming after a rejected exit may owe a checkpoint for the failed draft,
+  // or both a checkpoint and an idle save for a newer, unattempted edit.
+  private exit?: "flushing" | "blocked" | "stageOnly" | "deferred";
   private active: Promise<boolean> | undefined;
   private pending: { text: string; expectedRevision: number; commandId: string; discarded?: boolean } | undefined;
 
@@ -55,6 +57,7 @@ export class Autosave {
   change(text: string): void {
     if (this.disposed || text === this.draft) return;
     this.draft = text;
+    if (this.buffer === "current") this.buffer = "possible";
     this.checkpoint?.notify(null);
     this.schedule();
   }
@@ -68,10 +71,11 @@ export class Autosave {
   private schedule(): void {
     clearTimeout(this.timer);
     if (this.active || this.exit) return;
-    if (this.composing) this.stopStaging();
+    const unchanged = this.draft === this.saved && this.buffer === "none";
+    if (this.composing || unchanged) this.stopStaging();
     else this.queueStage();
     if (!this.pending) {
-      const status = this.draft === this.saved && !this.mayHaveBuffer ? "clean" : "dirty";
+      const status = unchanged ? "clean" : "dirty";
       if (status !== this.current.status) this.publish({ status, revision: this.current.revision });
     }
     if (!this.composing && this.current.status !== "clean") this.queueIdleSave();
@@ -90,7 +94,7 @@ export class Autosave {
   // Never capture the intermediate text owned by an IME.
   private queueStage() {
     if (!this.checkpoint || this.disposed || this.composing || this.active || this.pending || this.exit ||
-        this.stageTimer || this.staging || (this.draft === this.saved && !this.mayHaveBuffer)) return;
+        this.stageTimer || this.staging || (this.draft === this.saved && this.buffer === "none")) return;
     this.stageTimer = setTimeout(() => {
       this.stageTimer = undefined;
       if (!this.active && !this.pending && !this.composing && !this.disposed) void this.stage();
@@ -104,10 +108,10 @@ export class Autosave {
     const dirty = text !== this.saved;
     const revision = this.current.revision;
     // Even a lost response can mean there is now a real on-disk checkpoint.
-    this.mayHaveBuffer = true;
+    this.buffer = "possible";
     this.staging = checkpoint.write(text, revision, crypto.randomUUID()).then(
       () => {
-        this.mayHaveBuffer = dirty;
+        this.buffer = !dirty ? "none" : this.draft === text ? "current" : "possible";
         if (!this.disposed && this.draft === text) {
           checkpoint.notify(dirty ? { length: text.length } : null);
           if (!dirty) this.publish({ status: "clean", revision });
@@ -128,7 +132,7 @@ export class Autosave {
   }
 
   get awaitingExitDecision(): boolean {
-    return this.exit === "blocked" || this.exit === "deferred";
+    return this.exit !== undefined && this.exit !== "flushing";
   }
 
   /** A retry consumes any deferred work. A second rejection needs its own decision. */
@@ -143,12 +147,17 @@ export class Autosave {
 
   cancelExit(): void {
     if (!this.awaitingExitDecision) return;
-    const resume = this.exit === "deferred";
+    const resume = this.exit;
     this.exit = undefined;
-    if (resume && !this.disposed && !this.composing && !this.pending) {
-      this.queueStage();
-      this.queueIdleSave();
-    }
+    if (resume === "deferred" || resume === "stageOnly") this.resumeAfterRejection(resume);
+  }
+
+  // A manual save, navigation or close can cancel the normal checkpoint.
+  // Only an edit that has not yet been attempted can resume idle saving.
+  private resumeAfterRejection(mode: "stageOnly" | "deferred") {
+    if (this.disposed || this.composing || this.pending) return;
+    if (this.buffer !== "current") this.queueStage();
+    if (mode === "deferred") this.queueIdleSave();
   }
 
   /** False means keep the editor open, including while an IME owns uncommitted text. */
@@ -162,7 +171,7 @@ export class Autosave {
         continue;
       }
       if (!this.active && !this.pending && this.draft === this.saved) {
-        if (!this.mayHaveBuffer) return true;
+        if (this.buffer === "none") return true;
         // Undo back to disk text must retire an earlier dirty checkpoint.
         if (!await this.stage()) return false;
         continue;
@@ -180,11 +189,17 @@ export class Autosave {
     };
     if (command.text !== this.draft) {
       const committed = await this.checkReceipt(command.text, command.expectedRevision, command.commandId, this.saved);
+      if (typeof committed !== "boolean") throw new Error("MIGRATION_COMMIT_UNKNOWN");
       return committed
         ? { text: command.text, revision: command.expectedRevision + 1 }
         : { text: this.saved, revision: command.expectedRevision };
     }
     const revision = await this.write(command.text, command.expectedRevision, command.commandId);
+    // A chapter.save receipt seals exactly one revision. Do not retire the
+    // request or let the window close on a missing or malformed IPC reply.
+    if (!Number.isSafeInteger(revision) || revision !== command.expectedRevision + 1) {
+      throw new Error("MIGRATION_COMMIT_UNKNOWN");
+    }
     return { text: command.text, revision };
   }
 
@@ -196,10 +211,10 @@ export class Autosave {
         this.pending = undefined;
         this.saved = text;
         if (revision !== this.current.revision) {
-          this.mayHaveBuffer = false;
+          this.buffer = "none";
           if (!this.disposed) this.checkpoint?.notify(null);
         }
-        this.publish({ status: this.draft === text && !this.mayHaveBuffer ? "clean" : "dirty", revision });
+        this.publish({ status: this.draft === text && this.buffer === "none" ? "clean" : "dirty", revision });
         return true;
       },
       (error: unknown) => {
@@ -208,21 +223,22 @@ export class Autosave {
         // save.rs reports commit or post-commit failures as MIGRATION_COMMIT_UNKNOWN.
         // A failed retry cannot tell us whether an earlier attempt committed.
         if (!replay && (message === "PROJECT_BUSY" || message === "MIGRATION_SQL_FAILED")) {
-          const superseded = this.pending && !this.pending.discarded && this.pending.text !== this.draft;
+          const failed = this.pending;
           this.pending = undefined;
-          if (this.draft === this.saved && !this.mayHaveBuffer) {
+          if (this.draft === this.saved && this.buffer === "none") {
             this.publish({ status: "clean", revision: this.current.revision });
             return true;
           }
-          // schedule() deferred edits to the active flush, which must now report failure.
-          // Resume only the newer draft (including an undo that must retire a checkpoint).
-          if (superseded && !this.disposed) {
-            if (this.exit === "flushing") this.exit = "deferred";
-            else if (!this.composing) {
-              this.queueStage();
-              this.queueIdleSave();
-            }
+          if (failed && !failed.discarded && !this.disposed) {
+            const resume = failed.text === this.draft ? "stageOnly" : "deferred";
+            if (this.exit === "flushing") this.exit = resume;
+            else this.resumeAfterRejection(resume);
           }
+        } else if (this.buffer === "current") {
+          // A committed write retires the checkpoint atomically. Without a
+          // valid reply we cannot promise the previous recovery slot remains.
+          this.buffer = "possible";
+          if (!this.disposed) this.checkpoint?.notify(null);
         }
         this.publish({ status: "error", revision: this.current.revision, error: message });
         return false;
@@ -242,16 +258,16 @@ export class Autosave {
    * to the exact saved baseline can only retire an available buffer; it
    * never writes the manuscript. A locked disk may keep the previous copy. */
   async abandon(): Promise<boolean> {
-    if (this.exit === "deferred") this.exit = "blocked";
+    if (this.awaitingExitDecision) this.exit = "blocked";
     if (this.pending) this.pending.discarded = true;
     clearTimeout(this.timer);
     this.stopStaging();
     if (this.staging) await this.staging;
     this.stopStaging();
-    if (!this.mayHaveBuffer || !this.checkpoint) return true;
+    if (this.buffer === "none" || !this.checkpoint) return true;
     try {
       await this.checkpoint.write(this.saved, this.current.revision, crypto.randomUUID());
-      this.mayHaveBuffer = false;
+      this.buffer = "none";
       if (!this.disposed) this.checkpoint.notify(null);
       return true;
     } catch {

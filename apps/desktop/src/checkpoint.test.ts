@@ -149,3 +149,155 @@ it('reports an unresolved draft on discard under a persistent disk lock', async 
   expect(await saver.abandon()).toBe(false)
   expect(write).not.toHaveBeenCalled()
 })
+
+it.each(['PROJECT_BUSY', 'MIGRATION_SQL_FAILED'])(
+  'keeps the last confirmed edit recoverable after an immediate close fails with %s', async error => {
+    const {saver, write, buffer, notify} = session()
+    const latest = '原始🌊\n\n她没有上船。'
+    saver.change(latest)
+    write.mockRejectedValueOnce(error)
+    expect(await saver.flushForExit()).toBe(false)
+    await vi.runAllTimersAsync()
+    expect(buffer).not.toHaveBeenCalled()
+    saver.cancelExit()
+    await vi.runAllTimersAsync()
+    expect(buffer).toHaveBeenCalledExactlyOnceWith(latest, 7, expect.any(String))
+    expect(notify).toHaveBeenLastCalledWith({length: latest.length})
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(saver.state).toEqual({status: 'error', revision: 7, error})
+
+    expect(await saver.flushForExit()).toBe(true)
+    expect(write).toHaveBeenLastCalledWith(latest, 7, expect.any(String))
+    expect(saver.state).toEqual({status: 'clean', revision: 8})
+    expect(notify).toHaveBeenLastCalledWith(null)
+  },
+)
+
+it.each(['MIGRATION_COMMIT_UNKNOWN', 'REVISION_CONFLICT', 'transport', 'discard', 'dispose'])(
+  'does not stage an unacknowledged or discarded immediate-close draft after %s', async mode => {
+    const {saver, write, buffer, check} = session()
+    saver.change('不应擅自暂存')
+    write.mockRejectedValueOnce(['discard','dispose'].includes(mode) ? 'PROJECT_BUSY' : mode)
+    expect(await saver.flushForExit()).toBe(false)
+    if (mode === 'discard') expect(await saver.abandon()).toBe(true)
+    if (mode === 'dispose') saver.dispose()
+    saver.cancelExit()
+    await vi.runAllTimersAsync()
+    expect(buffer).not.toHaveBeenCalled()
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(check).not.toHaveBeenCalled()
+  },
+)
+
+it('restages the latest edit even when an older checkpoint exists or its write may have failed', async () => {
+  const {saver, write, buffer, notify} = session()
+  saver.change('较早的暂存')
+  await vi.advanceTimersByTimeAsync(200)
+  expect(notify).toHaveBeenLastCalledWith({length: '较早的暂存'.length})
+  saver.change('最新的完整正文')
+  write.mockRejectedValueOnce('PROJECT_BUSY')
+  expect(await saver.flushForExit()).toBe(false)
+  buffer.mockRejectedValueOnce('PROJECT_BUSY')
+  saver.cancelExit()
+  await vi.runAllTimersAsync()
+  expect(notify).toHaveBeenLastCalledWith({error: 'PROJECT_BUSY'})
+  expect(saver.state.status).toBe('error')
+  write.mockRejectedValueOnce('PROJECT_BUSY')
+  expect(await saver.flushForExit()).toBe(false)
+  saver.cancelExit()
+  await vi.runAllTimersAsync()
+  expect(buffer).toHaveBeenLastCalledWith('最新的完整正文', 7, expect.any(String))
+  expect(notify).toHaveBeenLastCalledWith({length: '最新的完整正文'.length})
+  expect(write).toHaveBeenCalledTimes(2)
+  expect(saver.state.status).toBe('error')
+})
+
+it('withdraws checkpoint confirmation after a lost save reply and verifies before retiring it', async () => {
+  const {saver, write, buffer, notify, check} = session()
+  saver.change('可能已提交')
+  await vi.advanceTimersByTimeAsync(200)
+  expect(notify).toHaveBeenLastCalledWith({length: '可能已提交'.length})
+  write.mockRejectedValueOnce('MIGRATION_COMMIT_UNKNOWN')
+  expect(await saver.flushForExit()).toBe(false)
+  expect(notify).toHaveBeenLastCalledWith(null)
+  saver.cancelExit()
+  await vi.runAllTimersAsync()
+  expect(buffer).toHaveBeenCalledTimes(1)
+  saver.change('原始🌊')
+  check.mockResolvedValueOnce(false)
+  expect(await saver.flushForExit()).toBe(true)
+  expect(check).toHaveBeenCalledTimes(1)
+  expect(buffer).toHaveBeenLastCalledWith('原始🌊', 7, expect.any(String))
+  expect(write).toHaveBeenCalledTimes(1)
+  expect(saver.state).toEqual({status: 'clean', revision: 7})
+})
+
+it.each(['PROJECT_BUSY', 'MIGRATION_SQL_FAILED'])(
+  'restores a cancelled checkpoint after an immediate non-exit save is refused with %s', async error => {
+    const {saver, write, buffer, notify} = session()
+    const latest = '按下保存前的最后一句。'
+    saver.change(latest)
+    write.mockRejectedValueOnce(error)
+    expect(await saver.flush()).toBe(false)
+    await vi.runAllTimersAsync()
+    expect(buffer).toHaveBeenCalledExactlyOnceWith(latest, 7, expect.any(String))
+    expect(notify).toHaveBeenLastCalledWith({length: latest.length})
+    expect(saver.state).toEqual({status: 'error', revision: 7, error})
+    expect(write).toHaveBeenCalledTimes(1)
+
+    write.mockRejectedValueOnce(error)
+    expect(await saver.flush()).toBe(false)
+    await vi.runAllTimersAsync()
+    expect(buffer).toHaveBeenCalledTimes(1)
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(await saver.flush()).toBe(true)
+    expect(write).toHaveBeenLastCalledWith(latest, 7, expect.any(String))
+    expect(saver.state).toEqual({status: 'clean', revision: 8})
+  },
+)
+
+it('holds the pending fallback while a second failed attempt is waiting for a close decision', async () => {
+  const {saver, write, buffer} = session()
+  saver.change('关窗前的最后一句。')
+  write.mockRejectedValue('PROJECT_BUSY')
+  expect(await saver.flush()).toBe(false)
+  expect(await saver.flushForExit()).toBe(false)
+  await vi.runAllTimersAsync()
+  expect(buffer).not.toHaveBeenCalled()
+  saver.cancelExit()
+  await vi.runAllTimersAsync()
+  expect(buffer).toHaveBeenCalledExactlyOnceWith('关窗前的最后一句。', 7, expect.any(String))
+  expect(write).toHaveBeenCalledTimes(2)
+})
+
+it('lets a successful manual retry cancel its pending fallback', async () => {
+  const {saver, write, buffer} = session()
+  saver.change('立刻重试')
+  write.mockRejectedValueOnce('PROJECT_BUSY')
+  expect(await saver.flush()).toBe(false)
+  expect(await saver.flush()).toBe(true)
+  await vi.runAllTimersAsync()
+  expect(buffer).not.toHaveBeenCalled()
+  expect(write).toHaveBeenCalledTimes(2)
+  expect(saver.state).toEqual({status: 'clean', revision: 8})
+})
+
+it.each(['ordinary', 'manual rejection', 'cancelled exit'])(
+  'cancels the unneeded %s checkpoint if undo restores disk text before it runs', async mode => {
+    const {saver, write, buffer} = session()
+    saver.change('撤回这句')
+    write.mockRejectedValueOnce('PROJECT_BUSY')
+    buffer.mockRejectedValue('PROJECT_BUSY')
+    if (mode === 'manual rejection') expect(await saver.flush()).toBe(false)
+    if (mode === 'cancelled exit') {
+      expect(await saver.flushForExit()).toBe(false)
+      saver.cancelExit()
+    }
+    saver.change('原始🌊')
+    await vi.runAllTimersAsync()
+    expect(buffer).not.toHaveBeenCalled()
+    expect(saver.state).toEqual({status: 'clean', revision: 7})
+    expect(await saver.flushForExit()).toBe(true)
+    expect(write).toHaveBeenCalledTimes(mode === 'ordinary' ? 0 : 1)
+  },
+)

@@ -51,13 +51,25 @@ it("retires the stale checkpoint when the in-flight edit was undone", async () =
   expect(write).toHaveBeenCalledTimes(1);
 });
 
-it.each(["unchanged", "ambiguous", "disposed", "abandoned", "composing"])(
+it("stages a rejected draft once if intermediate edits return to it, without retrying the save", async () => {
+  const { saver, write, stage, reject } = editor();
+  const saving = saver.flush();
+  saver.change("改稿");
+  saver.change("初稿");
+  reject();
+  expect(await saving).toBe(false);
+  await vi.runAllTimersAsync();
+  expect(stage).toHaveBeenCalledExactlyOnceWith("初稿", 7, expect.any(String));
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(saver.state).toEqual({ status: "error", revision: 7, error: "PROJECT_BUSY" });
+});
+
+it.each(["ambiguous", "disposed", "abandoned", "composing"])(
   "does not schedule an unsafe write or checkpoint when %s", async scenario => {
     const { saver, write, stage, check, reject } = editor();
     const saving = saver.flush();
     if (scenario === "composing") saver.setComposing(true);
     saver.change("改稿");
-    if (scenario === "unchanged") saver.change("初稿");
     if (scenario === "disposed") saver.dispose();
     if (scenario === "abandoned") expect(await saver.abandon()).toBe(true);
     reject(scenario === "ambiguous" ? "MIGRATION_COMMIT_UNKNOWN" : "PROJECT_BUSY");
@@ -120,14 +132,15 @@ it("explicit retry flushes exactly the newest text and retires the hold", async 
   expect(saver.state).toEqual({ status: "clean", revision: 8 });
 });
 
-it("does not carry the deferred retry over to a subsequent failed close", async () => {
+it("restages the latest text without carrying a deferred save over to a subsequent failed close", async () => {
   const { saver, write, stage } = await blockedExit();
   write.mockRejectedValueOnce("PROJECT_BUSY");
   expect(await saver.flushForExit()).toBe(false);
   saver.cancelExit();
   await vi.runAllTimersAsync();
-  expect(stage).toHaveBeenCalledTimes(1);
+  expect(stage.mock.calls.map(([text]) => text)).toEqual(["初稿", "最新稿"]);
   expect(write).toHaveBeenCalledTimes(2);
+  expect(saver.state).toEqual({ status: "error", revision: 7, error: "PROJECT_BUSY" });
 });
 
 it.each(["MIGRATION_COMMIT_UNKNOWN", "REVISION_CONFLICT", "transport"])(
