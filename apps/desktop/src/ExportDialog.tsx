@@ -25,6 +25,39 @@ function release(folder: ExportFolder | null) {
   if (folder) void exportApi.release(folder.token).catch(() => {})
 }
 
+function TextChecksum({ sha256 }: { sha256: string }) {
+  return <details className="export-checksum">
+    <summary>查看 TXT 的 SHA-256</summary>
+    <code dir="ltr" tabIndex={0}>{sha256}</code>
+  </details>
+}
+
+// Comparing the last preview does not authorize replacement. Even when the
+// bytes match, rely on the existing explicit consent and native plan checks.
+function TextComparison({ preview, disabled, refresh }: {
+  preview?: ExportPreview
+  disabled: boolean
+  refresh: () => void
+}) {
+  const state = !preview?.verbatim ? 'pending' : !preview.conflict ? 'absent' :
+    !preview.existingDigest ? 'occupied' :
+    preview.verbatim.sha256 === preview.existingDigest ? 'match' : 'different'
+  const message = {
+    pending: '正在核对同名文件…',
+    absent: '未发现同名文件。',
+    occupied: '无法比较文件内容。',
+    match: '同名文件内容一致，无需替换。',
+    different: '同名文件内容不同。改名可保留两份。',
+  }[state]
+  return <div className="export-comparison" data-state={state}>
+    <p role="status" aria-atomic="true">
+      {preview && <bdi title={preview.files[0]}>{preview.files[0]}</bdi>}
+      <span>{message}</span>
+    </p>
+    <button type="button" disabled={disabled || !preview} onClick={refresh}>重新核对</button>
+  </div>
+}
+
 function FileList({ files, group, open }: Pick<ExportPreview, 'files' | 'group'> & { open: (index: number) => void }) {
   const [start, setStart] = useState(0)
   return <details className="export-file-list" data-testid="export-files" open={files.length === 1 || undefined}>
@@ -254,6 +287,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
       <p>已写入 {result.count} 个文件，共 {result.bytes.toLocaleString()} 字节。</p>
       {verbatim && <p>原样拼接正文 · UTF-8 TXT，章间未添加字符。</p>}
       <p className="export-path">{result.path}</p>
+      {result.verbatim && <TextChecksum sha256={result.verbatim.sha256} />}
       {result.recoveryPath && <p className="export-backup">替换前的文件保存在<br/>{result.recoveryPath}</p>}
       <button type="button" onClick={() => { void exportApi.reveal(result.jobId).catch(cause => {
         if (mounted.current) setMessage(problem(cause))
@@ -271,7 +305,9 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
           <section className="export-proof"><h3>导出预览</h3>
             <p ref={summary} tabIndex={-1} data-testid="export-summary" data-source-hash={preview?.sourceHash} data-group={preview?.group}
               role={previewError ? 'alert' : 'status'}>{!ids.length ? '请选择章节。' : previewError ||
-              (preview ? `${preview.chapters} 章 · ${preview.characters.toLocaleString()} 字符 · ${preview.files.length} 个文件` : '正在生成预览…')}</p>
+              (preview ? `${preview.chapters} 章 · ${preview.characters.toLocaleString()} 字符 · ${preview.files.length} 个文件` : '正在生成预览…')}
+              {preview?.verbatim && <> · <span data-testid="verbatim-bytes">{preview.verbatim.bytes.toLocaleString()} 字节</span></>}
+            </p>
             {previewError && <button onClick={retry}>重新预览</button>}
             {preview && catalog && <>
               {verbatim && !preview.truncated && !preview.sample && <p className="export-review-hint">
@@ -282,6 +318,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
                   catalog.duplicates.length + ' 个同名章节' : ''].filter(Boolean).join(' · ')}，仍按所选顺序导出。
               </p>}
               <FileList files={preview.files} group={preview.group} open={openReview} />
+              {preview.verbatim && <TextChecksum sha256={preview.verbatim.sha256} />}
               <pre tabIndex={0} aria-label="正文预览" data-testid="export-sample"><ExportText text={preview.sample} /></pre>
               {options.bom && <small>导出的 TXT 文件含 UTF-8 BOM，预览中不显示该标记。</small>}
               {preview.truncated && <small>{preview.group ? '此处展示第一份文件的开头。' : '此处展示正文开头。'}可在「交稿核对」逐章查看。</small>}
@@ -303,6 +340,11 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
           <span className="export-path" title={folder?.path}>{folder?.path ?? '尚未选择文件夹'}</span>
           <button disabled={locked} onClick={choose}>选择文件夹</button>
         </div>
+        {verbatim && folder && ids.length > 0 && !job && !previewError &&
+          <TextComparison preview={preview} disabled={locked || inComposition} refresh={() => {
+            setMessage('')
+            retry()
+          }} />}
         {preview?.conflict && (preview.existingDigest ? <label className="export-conflict">
           <input type="checkbox" checked={confirmed} disabled={locked}
             onChange={e => setConfirmation(e.target.checked ? preview : undefined)} />确认替换现有文件

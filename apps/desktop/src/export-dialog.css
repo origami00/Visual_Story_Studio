@@ -45,11 +45,21 @@
 .export-file-list { margin-top: 9px; font-size: 12px }
 .export-file-list ul { max-height: 10em; overflow: auto; margin: 3px 0; padding-left: 22px }
 .export-file-list li, .export-file-list p { overflow-wrap: anywhere; user-select: text }
+.export-checksum { color: var(--soft); font-size: 12px; margin: 6px 0 }
+.export-checksum summary { cursor: pointer; width: fit-content }
+.export-checksum code {
+  display: block; margin-top: 5px; user-select: all; overflow-wrap: anywhere;
+  color: var(--strong); font: 12px/1.65 var(--mono);
+}
+.export-receipt .export-checksum { margin-bottom: 14px }
+.export-receipt .export-checksum summary { margin-inline: auto }
 .export-footer {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 9px 18px;
   min-width: 0; align-items: center; padding: 12px 20px; border-top: 1px solid var(--line);
 }
 .export-footer:has(.export-conflict) .export-destination,
+.export-footer:has(.export-comparison) .export-destination,
+.export-footer:has(.export-conflict) .export-comparison,
 .export-footer:has(.export-progress) .export-destination { grid-column: 1 / -1 }
 .export-footer:has(.export-progress) .export-actions { grid-column: 1 / -1 }
 .export-destination button, .export-actions button { flex: none }
@@ -65,6 +75,16 @@
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .export-path { user-select: text; overflow-wrap: anywhere }
+.export-comparison, .export-comparison p {
+  display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--soft);
+}
+.export-comparison p { flex: 1 }
+.export-comparison bdi {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink);
+}
+.export-comparison button, .export-comparison span { flex: none }
+.export-comparison[data-state=match] span { color: var(--green) }
+.export-comparison[data-state=different] span { color: var(--orange) }
 .export-conflict { display: block; color: var(--orange) }
 .export-conflict input { vertical-align: middle; margin-right: 7px }
 .export-actions { min-width: 0; display: flex; gap: 12px; align-items: center; justify-content: flex-end }
@@ -96,6 +116,8 @@
   .export-body { display: block; overflow-y: auto }
   .export-chapters { padding: 12px; height: clamp(240px, 48dvh, 420px); border: 0; border-bottom: 1px solid var(--line) }
   .export-config { padding: 12px; overflow: visible }
+  .export-comparison p { flex-direction: column; align-items: flex-start; gap: 2px }
+  .export-comparison bdi { max-width: 100% }
 }
 @media (max-width: 945px) {
   .version-actions .work-export span { display: none }
