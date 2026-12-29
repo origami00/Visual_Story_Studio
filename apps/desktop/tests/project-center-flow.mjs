@@ -48,6 +48,10 @@ try {
         if (command === 'plugin:event|listen') return 1
         if (command === 'mark_editor_ready' || command === 'close_project') return
         if (command === 'cancel_upgrade') {
+          if (window.holdCancellation) {
+            await new Promise(resolve => { window.releaseCancellation = resolve })
+            window.holdCancellation = false
+          }
           if (pendingUpgrade?.token === args.token) pendingUpgrade = undefined
           return
         }
@@ -168,8 +172,23 @@ try {
   for (const from of [4, 5, 6, 27]) {
     await offer({ from })
     await review(from)
+    if (from === 6) {
+      await upgrade.getByRole('checkbox').check()
+      await page.evaluate(() => { window.holdCancellation = true })
+    }
     if (from === 4) await page.keyboard.press('Escape')
     else await upgrade.getByRole('button', { name: '暂不升级' }).click()
+    if (from === 6) {
+      // Wait for the cancellation request, then attempt to dismiss again.
+      // No approved token or project selector can be used while it is pending.
+      await page.waitForFunction(() => !!window.releaseCancellation)
+      assert.ok(await upgrade.isVisible(), 'a pending native cancellation must keep the review guarded')
+      assert.ok(await approve.isDisabled())
+      assert.ok(await page.locator('dialog.pc button.primary').isDisabled())
+      await page.keyboard.press('Escape')
+      assert.ok(await upgrade.isVisible())
+      await page.evaluate(() => window.releaseCancellation())
+    }
     await upgrade.waitFor({ state: 'hidden' })
     await visible(26)
     assert.equal(await search.inputValue(), 'abc 分区26')

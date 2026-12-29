@@ -258,10 +258,18 @@ export function useWriter() {
     }, after)
   }
   function dismissUpgrade() {
-    if (!upgrade || transition.current) return
-    offerUpgrade(undefined)
-    setError('')
-    void native.cancelUpgrade(upgrade.token).catch(e => setError(explain(e)))
+    const request = upgrade
+    if (!request || transition.current) return
+    // Do not allow another project to open until the native owner has
+    // finished releasing this plan. A late error belongs to this selection.
+    void run('正在取消升级', async () => {
+      try {
+        await native.cancelUpgrade(request.token)
+        return true
+      } finally {
+        offerUpgrade(undefined)
+      }
+    })
   }
   function applyUpgrade() {
     const request = upgrade
