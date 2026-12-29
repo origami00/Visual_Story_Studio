@@ -8,7 +8,7 @@ use crate::{
     ids,
     project::{ProjectView, works::WorkSummary},
 };
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tauri::{State, Window};
 use vss_migration_runner::desktop_development::MAXIMUM_SCHEMA;
 
@@ -100,7 +100,7 @@ pub(crate) struct UpgradeInfo {
 
 pub(super) struct Upgrade {
     info: UpgradeInfo,
-    actor: String,
+    binding: Binding,
     hash: String,
     directory: FolderGuard,
 }
@@ -114,46 +114,26 @@ pub(crate) struct Upgraded {
     to: i64,
 }
 
-fn file_fingerprint(path: &Path) -> Result<(String, u64), String> {
-    use sha2::{Digest, Sha256};
-    use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};
-    use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ};
-    crate::folder::verify_regular(path)?;
-    let mut src = OpenOptions::new()
-        .read(true)
-        .share_mode(FILE_SHARE_READ)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(path)
-        .map_err(|_| "项目正在使用，关闭其他写作窗口后重试。")?;
-    let mut hash = Sha256::new();
-    let bytes = std::io::copy(&mut src, &mut hash).map_err(|_| RECHECK)?;
-    Ok((format!("{:x}", hash.finalize()), bytes))
-}
-
 impl Store {
     fn prepare_upgrade(&mut self, project_id: &str) -> Result<UpgradeInfo, String> {
         self.require_idle()?;
         self.upgrade = None;
         let binding = Binding::read(self.profile.path(), project_id)?;
         let directory = FolderGuard::open(&binding.path)?;
-        let from = development::verify(self.profile.path(), &directory, project_id)?;
-        if !(4..MAXIMUM_SCHEMA).contains(&from) {
-            return Err("此项目不需要当前升级。".into());
-        }
-        let (hash, bytes) = file_fingerprint(&directory.path().join("data/project.sqlite3"))?;
+        let source = development::prepare_upgrade(self.profile.path(), &directory, &binding)?;
         let info = UpgradeInfo {
             token: ids::new_id()?,
-            project_id: binding.id,
-            title: binding.title,
-            path: binding.path,
-            from,
+            project_id: binding.id.clone(),
+            title: binding.title.clone(),
+            path: binding.path.clone(),
+            from: source.version,
             to: MAXIMUM_SCHEMA,
-            bytes,
+            bytes: source.bytes,
         };
         self.upgrade = Some(Upgrade {
             info: info.clone(),
-            actor: binding.actor,
-            hash,
+            binding,
+            hash: source.sha256,
             directory,
         });
         Ok(info)
@@ -171,11 +151,10 @@ impl Store {
         let pending = self.upgrade.take().ok_or(RECHECK)?;
         let info = pending.info;
         let profile = self.profile.path();
-        let bound = Binding::read(profile, &info.project_id)?;
+        // The registration file itself and the registered database identity
+        // must still be the ones reviewed. Keep the pin through native reopen.
+        let _registration = pending.binding.pin_current(profile).map_err(|_| RECHECK)?;
         pending.directory.verify()?;
-        if bound.actor != pending.actor || bound.title != info.title || bound.path != info.path {
-            return Err(RECHECK.into());
-        }
         let report = development::migrate_confirmed(
             profile,
             &pending.directory,
