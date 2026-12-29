@@ -18,28 +18,42 @@ function MarkedText({ text }: { text: string }) {
       data-symbol={symbols[piece]} aria-label={piece === ' ' ? '空格' : symbols[piece]}>{piece}</span> : piece)
 }
 
-export function MarkedExcerpt({ context, text = context.mark, testId }: {
+export function MarkedExcerpt({ context, text = context.mark, testId, label, onClip }: {
   context: ReturnType<typeof fileExcerpt>
   text?: string
   testId?: string
+  label?: string
+  onClip?: (hint: string) => void
 }) {
   const body = useRef<HTMLDivElement>(null)
   const mark = useRef<HTMLElement>(null)
   const { before, after, leading, trailing, shortened } = context
   useLayoutEffect(() => {
     const box = body.current!, focus = mark.current!
+    function report() {
+      if (!onClip) return
+      const bounds = box.getBoundingClientRect(), selection = focus.getBoundingClientRect()
+      const above = selection.top < bounds.top - 1
+      const below = selection.bottom > bounds.bottom + 1
+      onClip(above && below ? '上下滚动查看其余改动' : above ? '上方还有改动 ↑' : below ? '下方还有改动 ↓' : '')
+    }
     // Scroll the snippet only. Long runs of line breaks must not move the dialog.
     function reveal() {
       box.scrollTop = Math.max(0, focus.offsetTop - box.clientHeight / 3)
+      report()
     }
     reveal()
     const observer = new ResizeObserver(reveal)
     observer.observe(box)
-    return () => observer.disconnect()
-  }, [context])
+    if (onClip) box.addEventListener('scroll', report)
+    return () => {
+      observer.disconnect()
+      box.removeEventListener('scroll', report)
+    }
+  }, [context, onClip])
   // A lone CR is a line break in the editor. Normalize only the surrounding
   // text for display, leaving the marked raw characters and their codes intact.
-  return <div className="compare-excerpt" ref={body} tabIndex={0}>
+  return <div className="compare-excerpt" ref={body} tabIndex={0} role={label ? 'region' : undefined} aria-label={label}>
     {leading && <span aria-hidden>…</span>}{editorText(before)}
     <mark ref={mark} data-testid={testId} data-empty={!text ? shortened ? '超长字符' : '此处为空' : undefined}>
       <MarkedText text={text}/>

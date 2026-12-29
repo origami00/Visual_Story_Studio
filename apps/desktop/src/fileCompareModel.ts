@@ -1,11 +1,10 @@
 import { fileBoundary, type FileDifference } from './fileDifferences'
+import { reviewSpanLimit as previewLimit } from './adoptionEdit'
 
 export interface FileComparison {
   ranges: FileDifference[]
   truncated: boolean
 }
-
-const previewLimit = 144
 
 // Verify the unchanged gaps as well as the ranges, including the tail when
 // the worker groups remaining edits. A partial answer can never mean equality.

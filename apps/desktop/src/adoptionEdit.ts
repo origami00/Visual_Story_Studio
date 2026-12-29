@@ -3,6 +3,9 @@ import { isCaretBoundary } from './lineLocation'
 import type { Work } from './native'
 import type { ReaderLocation } from './readerEdit'
 
+// The comparison preview and the writer must agree on what fits in full.
+export const reviewSpanLimit = 144
+
 export interface AdoptionEdit {
   target: ReaderLocation
   rawStart: number
@@ -20,7 +23,7 @@ export type AdoptionStep = Omit<AdoptionEdit, 'target'> & {
 export type AdoptionResult = { work: Work; target: ReaderLocation; step: AdoptionStep }
 
 const limit = 8 * 1024 * 1024
-const supported = (part: string) => typeof part === 'string' && part.length <= 144 &&
+const supported = (part: string) => typeof part === 'string' && part.length <= reviewSpanLimit &&
   !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufffe\uffff\p{Cs}\p{Bidi_Control}]/u.test(part)
 
 // Each CRLF contributes one extra raw unit. Avoid allocating a second

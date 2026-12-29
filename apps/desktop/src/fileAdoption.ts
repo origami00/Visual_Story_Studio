@@ -3,21 +3,14 @@ import { filePosition, type FileCompareSource } from './fileCompareSource'
 import { fileBoundary, findFileDifferences } from './fileDifferences'
 import { editorText } from './lineEndings'
 import { sourceError, sourceLimit } from './manuscriptImport/split'
-import type { ReaderLocation } from './readerEdit'
+import { reviewSpanLimit, type AdoptionEdit } from './adoptionEdit'
 
 export interface FileCompareInputs extends FileComparison {
   source: FileCompareSource
   reference: { text: string }
 }
 
-export interface FileAdoption {
-  target: ReaderLocation
-  rawStart: number
-  removed: string
-  inserted: string
-}
-
-type Decision = { plan: FileAdoption; reason?: never } | { reason: string; plan?: never }
+type Decision = { plan: AdoptionEdit; reason?: never } | { reason: string; plan?: never }
 const invalid = '未能核实这处差异，请重新选择对照稿。'
 const unsafe = '采纳会拆开或拼接组合字符或换行，请手动修改。'
 const encoder = new TextEncoder()
@@ -77,7 +70,7 @@ export function planFileAdoption(input: FileCompareInputs, index: number): Decis
     if (!whole(start, end, source.text.length) || !whole(otherStart, otherEnd, reference.text.length) ||
         !Number.isSafeInteger(source.bytes) || source.bytes < source.text.length || source.bytes > sourceLimit ||
         reference.text.length > sourceLimit) return { reason: invalid }
-    if (end - start > 144 || otherEnd - otherStart > 144)
+    if (end - start > reviewSpanLimit || otherEnd - otherStart > reviewSpanLimit)
       return { reason: '差异未完整显示，请手动修改。' }
 
     const removed = source.text.slice(start, end), inserted = reference.text.slice(otherStart, otherEnd)

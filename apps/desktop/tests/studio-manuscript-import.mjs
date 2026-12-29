@@ -253,6 +253,8 @@ try {
     await page.keyboard.press('F7')
     await compare('天','早')
     await review('天','早')
+    assert.equal(await role('region','采纳前正文',prompt).textContent(),display(original[1]))
+    assert.equal(await role('region','采纳后正文',prompt).textContent(),display(partial[1]))
     await snap('17-short-preview')
     await btn('确认采纳',prompt).click()
     await savedSelection(second,'早')

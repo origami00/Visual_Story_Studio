@@ -166,7 +166,8 @@
   border-radius: 5px;
 }
 .adoption-passage + .adoption-passage { --accent: var(--ring) }
-.adoption-passage > strong { padding: 0 14px; color: var(--accent) }
+.adoption-caption { display: flex; align-items: center; gap: 10px; padding: 0 14px; color: var(--accent) }
+.adoption-caption span { margin-left: auto; font-size: 12px }
 .adoption-passage .compare-excerpt { max-height: clamp(80px, 18dvh, 160px); min-height: 52px }
 .adoption-passage .compare-codes { display: block; margin: 0 14px 10px }
 .adoption-content > p { font-size: 12px; line-height: 1.7; color: var(--soft) }
@@ -199,7 +200,7 @@
   .compare-action button { padding-inline: 9px }
   .adoption-content { padding: 10px 12px; gap: 8px }
   .adoption-passage { padding-top: 6px }
-  .adoption-passage > strong { padding: 0 10px }
+  .adoption-caption { padding: 0 10px }
   .adoption-passage .compare-excerpt { min-height: 40px }
   .file-adoption footer { padding: 8px 12px }
 }

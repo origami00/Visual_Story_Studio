@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useId, useLayoutEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { ExportSelection } from './ChapterPicker'
 import { AdoptionDialog } from './AdoptionDialog'
-import type { FileAdoption } from './fileAdoption'
+import type { AdoptionEdit } from './adoptionEdit'
 import { exportChapters } from './exportSelection'
 import { FileComparePreview, type ComparisonResult } from './FileComparePreview'
 import { checkedComparison } from './fileCompareModel'
@@ -21,7 +21,7 @@ interface Props {
   recheck?: string[]
   onClose: () => void
   onEdit: (target: ReaderLocation, chapterIds: string[], current: () => boolean) => Promise<boolean>
-  onAdopt: (edit: FileAdoption, chapterIds: string[], current: () => boolean) => Promise<boolean>
+  onAdopt: (edit: AdoptionEdit, chapterIds: string[], current: () => boolean) => Promise<boolean>
 }
 
 const stages = { picking: '正在读取对照稿…', comparing: '正在逐字对照…', editing: '正在核对已保存正文…' }
@@ -43,7 +43,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
   const [message, setMessage] = useState('')
   const [ids, setIds] = useState(() => recheck ?? exportChapters(work.chapters).map(c => c.id))
   const [result, setResult] = useState<ComparisonResult>()
-  const [proposal, setProposal] = useState<FileAdoption>()
+  const [proposal, setProposal] = useState<AdoptionEdit>()
   const blocked = () => composing.current || !!active.current || !!proposal
   const current = (job: Job) => active.current === job && !!dialog.current?.open
   function start(stage: Stage): Job {
@@ -214,7 +214,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     </div>
   </dialog>
   {proposal && result && <AdoptionDialog edit={proposal} work={work} closeNotice={closeNotice}
-    fileName={result.reference.fileName!} cancel={() => setProposal(undefined)}
+    fileName={result.reference.fileName ?? '外部稿'} cancel={() => setProposal(undefined)}
     confirm={current => onAdopt(proposal, result.source.chapterIds, () =>
       current() && !!dialog.current?.open && !composing.current && !active.current)}/>}
   </>

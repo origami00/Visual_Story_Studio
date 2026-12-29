@@ -36,6 +36,32 @@ await runStudio(async context => {
   await pick(whole.replace('三', '四'.repeat(145)))
   assert.equal(await dialog.getByTestId('file-other-mark').textContent(), '四'.repeat(144))
   await manualOnly()
+  // At the preview limit the last glyph is still available by keyboard.
+  // The whole dialog stays on screen, even when the marked excerpt scrolls.
+  const viewport = page.viewportSize()
+  await page.setViewportSize({ width: 750, height: 510 })
+  await compare()
+  await pick(whole.replace('三', '四'.repeat(144)))
+  await adopt.click()
+  const afterText = prompt.getByRole('region', { name: '采纳后正文' })
+  await afterText.waitFor()
+  assert.equal(await afterText.locator('mark').textContent(), '四'.repeat(144))
+  await prompt.getByText('144 个字符', { exact: true }).waitFor()
+  if (await afterText.evaluate(el => el.querySelector('mark').getBoundingClientRect().bottom > el.getBoundingClientRect().bottom + 1)) {
+    await prompt.getByText(/下方还有改动/u).waitFor()
+    await afterText.press('End')
+    await page.waitForFunction(() => {
+      const el = document.activeElement
+      return el?.getAttribute('aria-label') === '采纳后正文' && el.scrollTop > 0 &&
+        el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+    })
+    await prompt.getByText(/上方还有改动/u).waitFor()
+  }
+  const action = await confirm.boundingBox()
+  assert.ok(action && action.y + action.height <= 510)
+  await button('取消', prompt).click()
+  await close()
+  await page.setViewportSize(viewport)
   await compare()
   await pick(whole.replaceAll('退', '涨'))
   await dialog.getByText(/第 100 处合并/u).waitFor()
@@ -101,7 +127,7 @@ await runStudio(async context => {
   assert.ok(!await dialog.isVisible())
   assert.equal(await area.inputValue(), lf(replacement))
   assert.deepEqual(await read(), initial)
-  await isolated(5)
+  await isolated(6)
   await call('test_save_fault', { enabled: false })
   failing = false
   await compare(true)
@@ -145,7 +171,7 @@ await runStudio(async context => {
   assert.deepEqual(await read(), updated)
   const staged = await call('refresh_project')
   assert.deepEqual(staged.drafts.map(c => [c.chapterId, c.text]), [[b, pending]])
-  await isolated(8)
+  await isolated(9)
   await reopen()
   await page.getByTestId('recovery-dialog').waitFor()
   assert.deepEqual((await call('refresh_project')).drafts, staged.drafts)

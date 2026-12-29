@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icons'
 import { MarkedExcerpt, codePoints } from './MarkedText'
-import { planFileAdoption, type FileAdoption } from './fileAdoption'
+import { planFileAdoption } from './fileAdoption'
+import type { AdoptionEdit } from './adoptionEdit'
 import { fileExcerpt, type FileComparison } from './fileCompareModel'
 import { fileCompareLocation, filePosition, type FileCompareSource } from './fileCompareSource'
 import type { Snapshot } from './manuscriptImport/model'
@@ -34,7 +35,8 @@ function Passage({ side, label, position, excerpt, codes }: {
   </section>
 }
 
-function selectedChange({ source, reference, ranges, truncated }: ComparisonResult, index: number) {
+function selectedChange(result: ComparisonResult, index: number) {
+  const { source, reference, ranges, truncated } = result
   const { start, end, otherStart, otherEnd } = ranges[index]
   const current = fileExcerpt(source.text, start, end)
   const other = fileExcerpt(reference.text, otherStart, otherEnd)
@@ -43,12 +45,13 @@ function selectedChange({ source, reference, ranges, truncated }: ComparisonResu
     // A single keystroke must not replace an entire unpreviewed passage.
     const grouped = truncated && index === ranges.length - 1
     const location = fileCompareLocation(source, start, current.shortened || grouped ? start : end)
-    const hint = grouped ? '合并段内可能有相同文字，回正文将定位到起点。'
+    const manual = grouped ? '合并段内可能有相同文字，回正文将定位到起点。'
       : current.shortened ? '长段只显示开头，回正文将定位到起点。'
       : location.crossChapter ? '差异跨章，回正文只选中开头的一个字符。'
-      : start === end ? '正文此处为空，回正文将定位到插入点。'
-      : '回正文将选中标记处，请手动修改。'
-    return { current, other, position, location, hint }
+      : undefined
+    const adoption = manual ? undefined : planFileAdoption(result, index)
+    const hint = manual ?? adoption?.reason ?? '采纳前可预览，确认后只改这一处。'
+    return { current, other, position, location, hint, plan: adoption?.plan }
   } catch {
     return { current, other, position, hint: '无法安全选中这个位置，请在正文中手动定位。' }
   }
@@ -60,7 +63,7 @@ export function FileComparePreview({ result, work, disabled, blocked, onEdit, on
   disabled: boolean
   blocked: () => boolean
   onEdit: (target: ReaderLocation, button: HTMLButtonElement) => void
-  onReview: (edit: FileAdoption) => void
+  onReview: (edit: AdoptionEdit) => void
 }) {
   const [index, setIndex] = useState(0)
   const [codes, setCodes] = useState(false)
@@ -81,7 +84,7 @@ export function FileComparePreview({ result, work, disabled, blocked, onEdit, on
     return () => document.removeEventListener('keydown', jump, true)
   }, [count, blocked])
   const item = useMemo(() => count ? selectedChange(result, index) : undefined, [result, index, count])
-  const adoption = useMemo(() => count ? planFileAdoption(result, index) : undefined, [result, index, count])
+  const plan = item?.plan
   const target = item?.location?.target
   const number = target && work.chapters.filter(c => !c.archived).findIndex(c => c.id === target.chapter.id) + 1
   return <div className="compare-result" ref={root} data-testid="file-comparison" data-state={item ? 'different' : 'match'}>
@@ -101,13 +104,11 @@ export function FileComparePreview({ result, work, disabled, blocked, onEdit, on
       <Passage side="other" label={item.other.shortened ? '仅显示差异开头' : '原文'}
         position={item.position} excerpt={item.other} codes={codes}/>
       <div className="compare-action">
-        <span>{adoption?.plan ? '采纳前可预览，确认后只改这一处。'
-          : !target || item.location?.crossChapter || item.current.shortened || result.truncated && index === count - 1
-            ? item.hint : adoption?.reason}</span>
-        {target && <button type="button" className={adoption?.plan ? undefined : 'primary'} disabled={disabled}
+        <span>{item.hint}</span>
+        {target && <button type="button" className={plan ? undefined : 'primary'} disabled={disabled}
           onClick={event => onEdit(target, event.currentTarget)}>回正文修改</button>}
-        {adoption?.plan && <button type="button" className="primary" disabled={disabled} aria-haspopup="dialog"
-          onClick={() => { if (!blocked()) onReview(adoption.plan) }}>采纳此处</button>}
+        {plan && <button type="button" className="primary" disabled={disabled} aria-haspopup="dialog"
+          onClick={() => { if (!blocked()) onReview(plan) }}>采纳此处</button>}
       </div>
     </> : <div className="compare-center" role="status">
       <Icon name="checkCircle" size={34}/>

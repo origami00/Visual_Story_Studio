@@ -1,12 +1,12 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { FileAdoption } from './fileAdoption'
+import type { AdoptionEdit } from './adoptionEdit'
 import { fileExcerpt } from './fileCompareModel'
 import { filePosition } from './fileCompareSource'
 import { MarkedExcerpt, codePoints } from './MarkedText'
 import type { Work } from './native'
 
 interface Props {
-  edit: FileAdoption
+  edit: AdoptionEdit
   work: Work
   fileName: string
   closeNotice: string
@@ -19,9 +19,14 @@ interface Props {
 function Preview({ label, text, context, codes }: {
   label: string; text: string; context: ReturnType<typeof fileExcerpt>; codes: boolean
 }) {
-  return <section className="adoption-passage" aria-label={label}>
-    <strong>{label}</strong>
-    <MarkedExcerpt context={context} text={text}/>
+  const [hint, setHint] = useState('')
+  return <section className="adoption-passage">
+    <div className="adoption-caption">
+      <strong>{label}</strong>
+      <small title="按标记处的 Unicode 码点计算，CRLF 计为两个字符。">{Array.from(text).length} 个字符</small>
+      {hint && <span>{hint}</span>}
+    </div>
+    <MarkedExcerpt context={context} text={text} label={label + '正文'} onClip={setHint}/>
     {codes && <code className="compare-codes" dir="ltr" tabIndex={0}>{text ? codePoints(text) : '无字符'}</code>}
   </section>
 }
