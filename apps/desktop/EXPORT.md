@@ -12,6 +12,14 @@ P0-06-EXPORT · P0-06-EXPORT-REVIEW · Windows x64 · Development
 4. 先看文件名和开头节选。按「交稿核对」逐章查看，也可以展开「输出文件」，点文件名核对对应的稿件。
 5. 选择项目目录和应用数据目录以外的本机固定 NTFS 文件夹。检查目标位置，按「开始导出」。写入完成后可打开所在文件夹。
 
+## 把拆开的正文接回一个 TXT
+
+在「导出格式」选择纯文本，然后勾选「原样拼接正文」。默认导出整部作品。若需调整，可改选章节、顺序和文件名。先看开头，再用「交稿核对」检查各章的开头和末尾。请另选空文件夹，保留原来的文件。
+
+本次会把选中的已保存正文依次写入一个 UTF-8 文件。不会追加作品名、章名、BOM、缩进、分页符或章间换行。原本在正文中的标题、空白和换行照常输出。真正空的章节贡献 0 字节，仅有空格和换行的章节仍会写出这些字符。切换回「仅换行」则会在相邻章节之间加一个换行。
+
+取消勾选会恢复此前的文件设置。原样拼接不覆盖常规导出偏好。要对照原始稿件，请保持导入时的标题行、原章顺序和全部正文。改稿、手动移除标题行、缺章、调整章序和剪贴板转换都可能改变结果。带编码签名或 UTF-16 的原件，请按解码后的正文核对。屏幕上的自动折行不会写进文件。
+
 ## 逐章核对
 
 左栏按本次交稿顺序列出原章序、章名和非空白字符数。分章时，第 N 份对应左栏序号 N，合并时各章都指向同一文件。输入交稿序号并按回车，或在目录用上下键、Home、End、Page Up、Page Down 移动。列表每页最多显示 30 章。
@@ -52,6 +60,10 @@ P0-06-EXPORT · P0-06-EXPORT-REVIEW · Windows x64 · Development
 ## 验证入口
 
 仅使用新建的隔离合成项目。在 `apps/desktop` 使用已审计工具链和锁文件。详见 [本地开发](README.md) 与 [依赖兼容性](COMPATIBILITY.md)。
+
+- `node tests/export-verbatim.mjs` 通过真实选章事务和 TXT 渲染器比较换序、空章、空白章与单独 CR。检查退出和重新打开后常规设置是否保留。
+- `node tests/studio-long-import.mjs` 将长稿解码、拆分、保存并重开，核对续章开头和结尾，再把合并渲染的所有字节与导入前的长度和 SHA-256 比对。`VSS_LONG_IMPORT_STRESS=1` 可换用密集标点样稿。两项联调均不选择目录或写入交付文件。
+- 在 Windows x64 运行[系统选稿及合稿演练](tests/manuscript-picker.md)，通过真实目录选择器输出合并后的 UTF-8 TXT，重新读回并逐字节核对。
 
 - `pnpm.cmd typecheck`、`pnpm.cmd test --maxWorkers=1 src/exportProof.test.ts src/exportSettings.test.ts src/exportSelection.test.ts src/autosave.test.ts src/autosaveInFlight.test.ts src/checkpoint.test.ts`、`pnpm.cmd build`。
 - `node tests/studio-manuscript-review.mjs` 通过相同的 SQLite 选章事务核对普通文稿、重名章、空章、跨段换行、归档和待恢复草稿。测试通道只接收无目标目录令牌的预览。

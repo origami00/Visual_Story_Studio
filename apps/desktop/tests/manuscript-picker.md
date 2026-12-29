@@ -13,6 +13,7 @@ node tests/writing-smoke.mjs $exe $env:TEMP --manuscript-picker
 1. 打开「文件 → 导入文稿」，填入待保留的粘贴文本。取消选择，再逐一选择截断的 UTF-16、含空字符的 Markdown、超出 8 MiB 一字节的 TXT 和 CSV。检查取消不报错，每次拒绝均给出对应说明，原输入和项目保持不变。
 2. 依次核对 UTF-8 的「初稿.txt」、UTF-8 BOM 的「雪夜.TXT」、UTF-16 BE 的「春分.markdown」和 UTF-16 LE 的「退潮之前.md」。核对默认作品名称、编码和文件字节数，检查 TXT 自动按中文章名、Markdown 自动按标题分成两章。分别核对每章和「查看原稿」中的全文，前三份均放弃导入。
 3. 在最后一份点「导入为新作品」。确认前从 SQLite 独立核对原有作品、正文、版本和命令回执均未改变。确认后打开「河堤上的信箱」，关窗退出，重启后用项目选择器重新打开。在界面核对首章，在 SQLite 逐字核对两章的标题行、空白、CRLF、LF 和单独的 CR。原作品和八个源文件应保持不变。
-4. 终端应报告两次正常退出。检查证据目录中的 `results.json`，`complete` 和 `manuscriptPicker.reopened` 均为 `true`，`importReceipts` 为 1，`chapters` 为 2，`files` 包含八组文件名、字节数和 SHA-256。目录只用于本次演练，勿提交到仓库。
+4. 重开后勾选「原样拼接正文」，通过实际目录选择器导出到本次隔离演练的空「副本」目录。核对 `退潮之前合稿.txt` 与合成稿按原章序拼成的 UTF-8 字节完全相同。原件是带签名的 UTF-16 LE 文件，比较对象是解码后的正文。
+5. 终端应报告两次正常退出。检查证据目录中的 `results.json`，`complete` 和 `manuscriptPicker.reopened` 均为 `true`，`importReceipts` 为 1，`chapters` 为 2，`files` 包含八组文件名、字节数和 SHA-256。`manuscriptPicker.verbatim.bytes` 应为 135，`sha256` 应为 `ebb8220179caef96802b59274ae66245123418de847c843001e427ef35d6e675`。目录只用于本次演练，勿提交到仓库。
 
 Linux 上的解码测试和 Chromium 合成选稿可单独验证数据与界面。实际的 Windows 所属窗口、系统对话框、文件共享限制和进程退出需要在上述环境中验证。

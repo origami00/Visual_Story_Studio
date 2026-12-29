@@ -1,6 +1,8 @@
 //! Imported bodies are limited in UTF-8 bytes. A legal body at the limit
 //! exceeds the project search record budget once SQLite's JSON wraps it.
-use super::{Format, LineEnding, Options, Request, Separation, manuscript, text};
+use super::{
+    Format, LineEnding, Options, Request, Separation, manuscript, tests::verbatim_options, text,
+};
 use crate::{
     bootstrap, ids, manuscripts,
     project::Project,
@@ -9,6 +11,52 @@ use crate::{
     studio_tests,
 };
 use std::sync::atomic::AtomicBool;
+
+#[test]
+fn verbatim_joins_only_saved_chapters_in_requested_order() {
+    let id = || ids::new_id().unwrap();
+    let (mut db, project) = studio_tests::migrated_memory();
+    let actor = id();
+    let input = ImportManuscript {
+        name: "晚潮".into(),
+        command_id: id(),
+        chapters: ["尾  \r", "", "不导出", "\t　 ", "  舟𠮷\r\ne\u{301}\n"]
+            .map(|text| ImportChapter {
+                title: "同名".into(),
+                text: text.into(),
+            })
+            .into(),
+    };
+    let work = save::import_manuscript(&mut db, &project, &actor, &input).unwrap();
+    let before = db.total_changes();
+    let request = Request {
+        project_id: project.clone(),
+        work_id: work.id,
+        document_id: work.document_id,
+        revision: work.revision,
+        chapter_ids: [4, 1, 3, 0].map(|i| work.chapters[i].id.clone()).into(),
+        assembly_source_hash: None,
+        options: verbatim_options(),
+    };
+    let selected = Project::fixture_export_work(&db, &project, &actor, &request).unwrap();
+    let preview = super::preview(&selected, &request.options, None).unwrap();
+    assert_eq!(preview.chapters, 4);
+    assert_eq!(preview.files, ["合成稿.txt"]);
+    assert!(!preview.truncated);
+    let expected = "  舟𠮷\r\ne\u{301}\n\t　 尾  \r";
+    assert_eq!(preview.sample, expected);
+    assert_eq!(
+        text::render(&manuscript(&selected), &request.options).unwrap(),
+        expected.as_bytes()
+    );
+    let (bytes, hash) = super::fixture_verbatim_digest(&selected, &request.options).unwrap();
+    assert_eq!(bytes, expected.len());
+    assert_eq!(
+        hash,
+        "726bd320a77966bbb4fcf97d23ab51a67c93a0b1fec80cd1d4ac467106c2241d"
+    );
+    assert_eq!(db.total_changes(), before);
+}
 
 #[test]
 #[ignore = "8 MiB manuscript import, two SQLite reopens, edit, search and TXT rendering"]
@@ -164,6 +212,9 @@ fn check_imported_search(title: &str, source: &str, single_record_bytes: Option<
     let work = manuscripts::get(&db, &project, &imported.document_id).unwrap();
     assert_eq!(work.revision, 1);
     assert_eq!(work.chapters.len(), parts.len());
+    // Both the original chapter and the split copy must reproduce the exact
+    // source bytes, including the CRLF at the split. Never print this body.
+    assert!(text::render(&manuscript(&work), &verbatim_options()).unwrap() == source.as_bytes());
     for (chapter, part) in work.chapters.iter().zip(&parts) {
         assert!(chapter.text == *part && chapter.title == title);
         let (name_bytes, body_bytes): (i64, i64) = db

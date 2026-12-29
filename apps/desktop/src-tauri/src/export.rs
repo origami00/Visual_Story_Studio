@@ -45,6 +45,7 @@ impl Format {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Separation {
+    Verbatim,
     None,
     Blank,
     Rule,
@@ -71,6 +72,26 @@ pub(crate) struct Options {
     line_ending: LineEnding,
     bom: bool,
     file_stem: String,
+}
+
+impl Options {
+    fn validate(&self) -> Result<(), String> {
+        if self.separation == Separation::Verbatim
+            && (self.format != Format::Txt
+                || self.split
+                || self.include_work
+                || self.include_chapter
+                || self.indent
+                || self.line_ending != LineEnding::Original
+                || self.bom)
+        {
+            return Err(
+                "原样拼接正文仅支持单个 UTF-8 TXT 文件，请保留原始换行并关闭标题、缩进和 BOM。"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -135,6 +156,18 @@ fn manuscript(work: &Work) -> Manuscript<'_> {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn fixture_verbatim_digest(
+    work: &Work,
+    options: &Options,
+) -> Result<(usize, String), String> {
+    if options.separation != Separation::Verbatim {
+        return Err("仅可核对选择了「原样拼接正文」的 TXT。".into());
+    }
+    let bytes = text::render(&manuscript(work), options)?;
+    Ok((bytes.len(), format!("{:x}", Sha256::digest(&bytes))))
+}
+
 // Length-prefixed original UTF-8 bytes. The order and identity are signed too,
 // so equal titles and differently chunked text cannot alias a preview.
 fn source_hash(work: &Work) -> String {
@@ -183,6 +216,13 @@ fn filenames(book: &Manuscript<'_>, options: &Options) -> (Option<String>, Vec<S
 // values. A split export previews the first file, never the combined artifact.
 fn sample(book: &Manuscript<'_>, options: &Options) -> Result<(String, bool), String> {
     let mut remaining = 4096;
+    // Verbatim has no headings, separators or generated page breaks. Count only
+    // emitted scalars, including literal form feeds, even after empty chapters.
+    if options.separation == Separation::Verbatim {
+        let mut body = book.chapters.iter().flat_map(|ch| ch.text.chars());
+        let value = body.by_ref().take(remaining).collect();
+        return Ok((value, body.next().is_some()));
+    }
     let mut truncated = false;
     let mut excerpts = Vec::new();
     for ch in &book.chapters {
@@ -221,6 +261,7 @@ pub(crate) fn preview(
     options: &Options,
     folder: Option<&FolderGuard>,
 ) -> Result<Preview, String> {
+    options.validate()?;
     let book = manuscript(work);
     let (group, files) = filenames(&book, options);
     let (sample, truncated) = sample(&book, options)?;
@@ -297,6 +338,7 @@ impl Publication<'_> {
         options: &Options,
         progress: impl Fn(usize, usize, &str),
     ) -> Result<Receipt, String> {
+        options.validate()?;
         self.check()?;
         let source_hash = source_hash(work);
         if source_hash != self.expected {
@@ -354,6 +396,15 @@ impl Publication<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    pub(super) fn verbatim_options() -> Options {
+        serde_json::from_value(serde_json::json!({
+            "format":"txt", "split":false, "includeWork":false, "includeChapter":false,
+            "separation":"verbatim", "indent":false, "lineEnding":"original", "bom":false,
+            "fileStem":"合成稿"
+        }))
+        .unwrap()
+    }
 
     fn options() -> Options {
         Options {

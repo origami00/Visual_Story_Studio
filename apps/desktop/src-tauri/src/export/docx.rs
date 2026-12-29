@@ -48,6 +48,7 @@ fn xml_part(content: &str) -> Vec<u8> {
 }
 
 fn document_xml(book: &Manuscript<'_>, options: &Options) -> Result<String, String> {
+    options.validate()?;
     let mut xml = format!(r#"{XML}<w:document xmlns:w="{WORD_NS}"><w:body>"#);
     if options.include_work {
         paragraph(&mut xml, book.title, Some("Heading1"), false)?;
@@ -58,7 +59,7 @@ fn document_xml(book: &Manuscript<'_>, options: &Options) -> Result<String, Stri
             match options.separation {
                 Separation::Blank => xml.push_str("<w:p/>"),
                 Separation::Rule => xml.push_str(RULE),
-                Separation::None | Separation::Page => {}
+                Separation::None | Separation::Page | Separation::Verbatim => {}
             }
         }
         let show_title = options.include_chapter && !chapter.title.is_empty();

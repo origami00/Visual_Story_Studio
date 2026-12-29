@@ -6,6 +6,13 @@ const defaults: ExportOptions = {
   separation: 'blank', indent: false, lineEnding: 'original', bom: false, fileStem: '',
 }
 
+export function verbatimText(options: ExportOptions): ExportOptions {
+  return {
+    format: 'txt', split: false, includeWork: false, includeChapter: false,
+    separation: 'verbatim', indent: false, lineEnding: 'original', bom: false, fileStem: options.fileStem,
+  }
+}
+
 function allowed<T extends string>(value: unknown, choices: readonly T[], fallback: T): T {
   return choices.find(choice => choice === value) ?? fallback
 }
@@ -27,11 +34,15 @@ function preferences(value: unknown): Omit<ExportOptions, 'fileStem'> {
 
 export function loadExportOptions(): ExportOptions {
   try {
-    return { ...preferences(JSON.parse(localStorage.getItem(key) ?? 'null')), fileStem: '' }
+    const stored = JSON.parse(localStorage.getItem(key) ?? 'null')
+    // A one-time TXT request must never suppress headings on a later export.
+    if (stored?.separation === 'verbatim') return { ...defaults }
+    return { ...preferences(stored), fileStem: '' }
   } catch { return { ...defaults } }
 }
 
 export function saveExportOptions(options: ExportOptions): void {
+  if (options.separation === 'verbatim') return
   try { localStorage.setItem(key, JSON.stringify(preferences(options))) }
   catch { /* The dialog still holds the current formatting choices. */ }
 }

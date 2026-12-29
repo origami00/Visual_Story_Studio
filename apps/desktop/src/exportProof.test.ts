@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ExportFolder, ExportPreview, ExportRequest, ExportResult, ReviewPage } from './exportApi'
 import { checkedFolder, checkedPage, checkedPreview, checkedReceipt, reviewCatalog } from './exportProof'
-import { loadExportOptions } from './exportSettings'
+import { loadExportOptions, verbatimText } from './exportSettings'
 
 const request: ExportRequest = {
   projectId: 'p', workId: 'w', documentId: 'd', revision: 5, chapterIds: ['c', 'a'],
@@ -17,6 +17,74 @@ const folder: ExportFolder = { path: '\\\\?\\D:\\交付', token: '00000000-0000-
 const result: ExportResult = {
   jobId: 'job', sourceHash: preview.sourceHash, count: 2, path: 'D:\\交付\\潮声', recoveryPath: null, bytes: 30,
 }
+
+describe('one-file verbatim TXT', () => {
+  const once = { ...request, options: verbatimText(request.options) }
+  const plan = (sample: string, characters: number, truncated = false): ExportPreview => ({
+    ...preview, files: ['潮声.txt'], group: null, sample, characters, truncated,
+    items: [{ ...preview.items[0], characters }, preview.items[1]],
+  })
+  const check = (source: ExportPreview, bytes: number, req: ExportRequest = once) =>
+    checkedReceipt({ ...result, count: 1, path: result.path + '.txt', bytes }, 'job', folder, source, req)
+
+  it('accepts an empty file for several empty chapters without weakening newline-only or replacement checks', () => {
+    const empty = checkedPreview(plan('', 0), once, false)
+    expect(check(empty, 0).bytes).toBe(0)
+    expect(() => check(empty, 1)).toThrow(/回执/)
+    expect(() => check({ ...empty, conflict: true, existingDigest: 'a'.repeat(64) }, 0)).toThrow(/回执/)
+    expect(() => check(empty, 0, { ...once, options: { ...once.options, separation: 'none' } })).toThrow(/回执/)
+    const whitespace = checkedPreview(plan('\t \r\n\u0085　', 0), once, false)
+    expect(() => check(whitespace, 0)).toThrow(/回执/)
+    expect(check(whitespace, 9).bytes).toBe(9)
+  })
+
+  it('excludes even 2000 long duplicate chapter headings from the verbatim sample budget', () => {
+    const chapterIds = Array.from({ length: 2000 }, (_, i) => String(i))
+    const req = { ...once, chapterIds }
+    const title = '𠮷'.repeat(100)
+    const items = chapterIds.map(chapterId => ({ chapterId, title, characters: 0 }))
+    const source = checkedPreview({ ...plan('', 0), chapters: items.length, items }, req, false)
+    expect(check(source, 0, req).bytes).toBe(0)
+    expect(() => checkedPreview({ ...source, items: [...items].reverse() }, req, false)).toThrow()
+  })
+
+  it('rejects any conflicting option in both previews and receipts, including nonempty files', () => {
+    const source = plan('甲', 1)
+    for (const patch of [
+      { format: 'markdown' }, { format: 'pdf' }, { split: true }, { includeWork: true }, { includeChapter: true },
+      { indent: true }, { lineEnding: 'lf' }, { lineEnding: 'crlf' }, { bom: true }, { bom: undefined },
+    ] as const) {
+      const invalid = { ...once, options: { ...once.options, ...patch } } as ExportRequest
+      expect(() => checkedPreview(source, invalid, false)).toThrow()
+      expect(() => check(source, 3, invalid)).toThrow(/回执/)
+    }
+  })
+
+  it('measures complete literal text including form feed, page labels and the original leading U+FEFF', () => {
+    const source = checkedPreview(plan('\ufeff甲𠮷\r\n\f—— 分页 ——', 9), once, false)
+    const bytes = new TextEncoder().encode(source.sample).length
+    expect(check(source, bytes).bytes).toBe(bytes)
+    for (const bad of [0, bytes - 1, bytes + 1, bytes + 3]) expect(() => check(source, bad)).toThrow(/回执/)
+  })
+
+  it('checks the 4096-scalar prefix and requires bytes for the unseen remainder', () => {
+    const sample = '𠮷'.repeat(4096)
+    const complete = checkedPreview(plan(sample, 4096), once, false)
+    const bytes = sample.length * 2
+    expect(check(complete, bytes).bytes).toBe(bytes)
+    for (const bad of [plan('', 0, true), plan('甲', 0), plan('\ud800', 1), plan(sample + ' ', 4096),
+      plan(sample, 4095, true), plan(sample, 4097), plan(sample.slice(2), 4096, true)]) {
+      expect(() => checkedPreview(bad, once, false)).toThrow()
+      expect(() => check(bad, bytes)).toThrow(/回执/)
+    }
+    const tail = checkedPreview(plan(sample, 4098, true), once, false)
+    expect(() => check(tail, bytes + 1)).toThrow(/回执/)
+    expect(check(tail, bytes + 2).bytes).toBe(bytes + 2)
+    const spaces = checkedPreview(plan(sample, 4096, true), once, false)
+    expect(() => check(spaces, bytes)).toThrow(/回执/)
+    expect(check(spaces, bytes + 1).bytes).toBe(bytes + 1)
+  })
+})
 
 describe('saved export plan and review', () => {
   it('maps duplicate headings and empty chapters to original and output order', () => {

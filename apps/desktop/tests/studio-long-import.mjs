@@ -204,7 +204,7 @@ try {
       const disk=verifyImportDisk(inspect,work,ids[0])
       await page.waitForFunction(id=>document.querySelector('textarea.prose')?.dataset.document===id,a.id)
       return {work:work.id,document:work.documentId,chapters:[a.id,b.id],
-        sizes:[Buffer.byteLength(a.text),Buffer.byteLength(b.text)],disk}
+        sizes:[Buffer.byteLength(a.text),Buffer.byteLength(b.text)],opening:b.text.slice(0,64),disk}
     }
     const first=await verify()
     await page.evaluate(()=>window.synthetic.close())
@@ -240,15 +240,106 @@ try {
       el.scrollTop>0 && Math.abs(el.scrollHeight-el.clientHeight-el.scrollTop)<=1
     ),'The selected final sentence must be on the last visible screen')
     await snap('06-located')
+
+    // Wait out the ordinary preview before observing the request generated
+    // by the checkbox. The source hash alone cannot distinguish TXT options.
+    await page.getByTestId('open-export').click()
+    const delivery=role('dialog','导出作品')
+    const ready=delivery.locator('[data-testid=export-summary][data-source-hash]')
+    await ready.waitFor()
+    await page.evaluate(()=>{
+      const call=window.testCommand
+      window.testCommand=async(cmd,args)=>{
+        const reply=await call(cmd,args)
+        if(cmd==='preview_export' && args.review==null) {
+          window.verbatimPreview={req:args.request,token:args.token,error:reply.error,
+            hash:reply.value?.sourceHash,files:reply.value?.files,sample:reply.value?.sample}
+        } else if(cmd==='preview_export' && args.review) {
+          const page={req:args.request,token:args.token,value:reply.value}
+          if(args.review.page===null) window.verbatimEnd=page
+          else if(args.review.page===1) (window.verbatimStart??={})[args.review.chapterId]=page
+        }
+        return reply
+      }
+    })
+    const verbatim=role('checkbox','原样拼接正文',delivery)
+    assert.ok(!await verbatim.isChecked())
+    await verbatim.check()
+    await page.waitForFunction(()=>window.verbatimPreview)
+    const {req,token,error,hash,files,sample}=await page.evaluate(()=>window.verbatimPreview)
+    assert.equal(error,undefined)
+    assert.equal(token,null)
+    assert.deepEqual(req,{projectId,workId:first.work,documentId:first.document,revision:first.disk.revision,
+      chapterIds:first.chapters,options:{format:'txt',split:false,includeWork:false,includeChapter:false,
+        separation:'verbatim',indent:false,lineEnding:'original',bom:false,fileStem:''}})
+    await ready.waitFor()
+    assert.equal(await ready.getAttribute('data-source-hash'),hash)
+    assert.deepEqual(files,[name+'.txt'])
+    assert.ok(await field('文件名',delivery).isEnabled())
+    assert.ok(await button('自选章节',delivery).isEnabled())
+    assert.ok(await button('开始导出',delivery).isDisabled())
+    const display=value=>value.replace(/\r\n?/g,'\n')
+    assert.ok(sample && text.startsWith(sample),'TXT preview must start with the original manuscript')
+    assert.ok(display(await delivery.getByTestId('export-sample').textContent())===display(sample))
+    const rendered=await request('test_verbatim_digest',{request:req})
+    assert.equal(rendered.error,undefined)
+    assert.deepEqual(rendered.value,{bytes,sha256:digest})
+    await snap('07-export')
+
+    await button('交稿核对',delivery).click()
+    const continuation=role('listbox','按交稿顺序核对',delivery).getByRole('option').nth(1)
+    assert.ok((await continuation.textContent()).includes(second))
+    await continuation.click()
+    await page.waitForFunction(id=>window.verbatimStart?.[id],first.chapters[1])
+    const start=await page.evaluate(id=>window.verbatimStart[id],first.chapters[1])
+    assert.deepEqual(start.req,req)
+    assert.equal(start.token,null)
+    assert.equal(start.value.chapterId,first.chapters[1])
+    assert.equal(start.value.page,1)
+    assert.ok(start.value.text.startsWith(first.opening),'A continuation cannot acquire a leading newline')
+    await button('章末',delivery).click()
+    const tail=delivery.getByTestId('export-review-text').filter({hasText:ending})
+    await tail.waitFor()
+    assert.equal(await continuation.getAttribute('aria-selected'),'true')
+    const end=await page.evaluate(()=>window.verbatimEnd)
+    assert.deepEqual(end.req,req)
+    assert.equal(end.token,null)
+    const last=end.value
+    assert.equal(last.sourceHash,hash)
+    assert.equal(last.chapterId,first.chapters[1])
+    assert.equal(last.page,last.pages)
+    assert.ok(last.text && text.endsWith(last.text),'The continuation must end with the original text')
+    assert.ok(display(await tail.textContent())===display(last.text))
+    assert.ok(await tail.evaluate((el,ending)=>{
+      const node=el.firstChild
+      const at=node.textContent.lastIndexOf(ending)
+      if(at<2) return false
+      const range=document.createRange()
+      const y=offset=>{
+        range.setStart(node,offset)
+        range.setEnd(node,offset+1)
+        return range.getBoundingClientRect().top
+      }
+      return y(at)>y(at-2)
+    },ending),'A standalone CR before the last sentence must display as a line break')
+    await snap('08-review')
+    await button('关闭',delivery).click()
+    await delivery.waitFor({state:'hidden'})
+    const writes=commands.filter(cmd=>cmd==='write_export'||cmd==='choose_export_directory')
+    assert.deepEqual(writes,[])
+    assert.equal(commands.filter(cmd=>cmd==='import_manuscript').length,1)
     if(out) await writeFile(join(out,'trial.json'),JSON.stringify({
       schema,client:process.env.VSS_STUDIO_DIST==='1'?'dist':'source',picker:'synthetic',decoder:'Rust UTF-8',
       source:{name,bytes,sha256:digest,unsplitJsonBytes:Buffer.byteLength(JSON.stringify({text}))},
       chapters:['第一章',second].map((title,i)=>({title,bytes:first.sizes[i],sha256:first.disk.bodySha256[i]})),
       warning:true,undo:true,reopens:1,importReceipts:1,originalWorkUnchanged:true,
       search:{text:ending,skipped:searchPage.skipped,hits:searchPage.hits.length,selectedChapter:2},
+      verbatim:{...rendered.value,file:files[0],sections:req.chapterIds.length,reviewedChapter:2,
+        options:req.options,exportWrites:writes.length},
     },null,2)+'\n',{flag:'wx'})
-    console.log('PASS long manuscript, warning, split, undo, rename, reopen and exact last sentence',{
+    console.log('PASS long import, split, reopen, search and byte-identical in-memory TXT rendering',{
       bytes,sha256:digest,chapterBytes:first.sizes,skipped:searchPage.skipped,hits:searchPage.hits.length,
+      rendered:rendered.value,exportWrites:writes.length,
     })
   },options)
 } finally {

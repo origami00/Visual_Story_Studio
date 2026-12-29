@@ -2,9 +2,9 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { exportApi, type ExportFolder, type ExportPreview, type ExportProgress, type ExportResult } from './exportApi'
 import { ExportSelection } from './ChapterPicker'
 import { ExportSettings } from './ExportFields'
-import { ExportReview, useExportReview } from './ExportReview'
+import { ExportReview, ExportText, useExportReview } from './ExportReview'
 import { checkedFolder, checkedPreview, checkedReceipt, reviewCatalog } from './exportProof'
-import { loadExportOptions, saveExportOptions } from './exportSettings'
+import { loadExportOptions, saveExportOptions, verbatimText } from './exportSettings'
 import type { Work } from './native'
 import './export-dialog.css'
 
@@ -56,7 +56,11 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   const cancelPending = useRef<string | null>(null)
   const selectedFolder = useRef<ExportFolder | null>(null)
   const [ids, setIds] = useState(() => work.chapters.filter(ch => !ch.archived).map(ch => ch.id))
-  const [options, setOptions] = useState(loadExportOptions)
+  // Keep the author's normal settings intact while the one-off TXT mode
+  // supplies the effective request. Renaming the file works in either mode.
+  const [settings, setSettings] = useState(loadExportOptions)
+  const [verbatim, setVerbatim] = useState(false)
+  const options = useMemo(() => verbatim ? verbatimText(settings) : settings, [settings, verbatim])
   const [folder, setFolder] = useState<ExportFolder | null>(null)
   const [attempt, setAttempt] = useState(0)
   const request = useMemo(() => ({ projectId, workId: work.id, documentId: work.documentId, revision: work.revision, chapterIds: ids, options, ...(assemblySourceHash ? {assemblySourceHash} : {}) }),
@@ -248,6 +252,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
     {result ? <section className="export-receipt" aria-live="polite">
       <h3 ref={receiptHeading} tabIndex={-1}>导出完成</h3>
       <p>已写入 {result.count} 个文件，共 {result.bytes.toLocaleString()} 字节。</p>
+      {verbatim && <p>原样拼接正文 · UTF-8 TXT，章间未添加字符。</p>}
       <p className="export-path">{result.path}</p>
       {result.recoveryPath && <p className="export-backup">替换前的文件保存在<br/>{result.recoveryPath}</p>}
       <button type="button" onClick={() => { void exportApi.reveal(result.jobId).catch(cause => {
@@ -259,19 +264,25 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
           <ExportSelection chapters={work.chapters} currentId={currentId} ids={ids} onChange={setIds} />
         </section>
         <div className="export-config">
-          <section><h3>文件设置</h3><ExportSettings options={options} onChange={setOptions} /></section>
+          <section>
+            <ExportSettings options={options} onVerbatim={setVerbatim}
+              onChange={patch => setSettings(current => ({ ...current, ...patch }))} />
+          </section>
           <section className="export-proof"><h3>导出预览</h3>
             <p ref={summary} tabIndex={-1} data-testid="export-summary" data-source-hash={preview?.sourceHash} data-group={preview?.group}
               role={previewError ? 'alert' : 'status'}>{!ids.length ? '请选择章节。' : previewError ||
               (preview ? `${preview.chapters} 章 · ${preview.characters.toLocaleString()} 字符 · ${preview.files.length} 个文件` : '正在生成预览…')}</p>
             {previewError && <button onClick={retry}>重新预览</button>}
             {preview && catalog && <>
+              {verbatim && !preview.truncated && !preview.sample && <p className="export-review-hint">
+                所选章节的正文都为空，将导出 0 字节的 TXT 文件。
+              </p>}
               {(!!catalog.empty.length || !!catalog.duplicates.length) && <p className="export-review-hint">
                 {[catalog.empty.length ? catalog.empty.length + ' 个空章' : '', catalog.duplicates.length ?
                   catalog.duplicates.length + ' 个同名章节' : ''].filter(Boolean).join(' · ')}，仍按所选顺序导出。
               </p>}
               <FileList files={preview.files} group={preview.group} open={openReview} />
-              <pre tabIndex={0} aria-label="正文预览" data-testid="export-sample">{preview.sample}</pre>
+              <pre tabIndex={0} aria-label="正文预览" data-testid="export-sample"><ExportText text={preview.sample} /></pre>
               {options.bom && <small>导出的 TXT 文件含 UTF-8 BOM，预览中不显示该标记。</small>}
               {preview.truncated && <small>{preview.group ? '此处展示第一份文件的开头。' : '此处展示正文开头。'}可在「交稿核对」逐章查看。</small>}
             </>}
