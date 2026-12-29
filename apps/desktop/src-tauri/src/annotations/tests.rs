@@ -212,6 +212,136 @@ fn saved_splices_shift_anchors_and_orphan_changed_quotes_without_guessing() {
     assert!(change(&mut f.db, &f.project, &f.actor, bad).is_err());
 }
 #[test]
+fn partial_replacement_replays_exact_selected_ordinals_and_preserves_other_anchors() {
+    let mut f = Fixture::new();
+    let before = "𠮷X\r\nX\rX\nX";
+    f.save(0, before);
+    let keep = f.create(0, 4, "X", "bookmark");
+    let changed = f.create(0, 6, "X", "author_note");
+    let last = f.create(0, 8, "X", "author_note");
+    let chapter = f.work.chapters[0].id.clone();
+    let base = f.work.revision;
+    let req = replace::ReplaceRequest {
+        work_id: f.work.id.clone(),
+        document_id: f.work.document_id.clone(),
+        expected_revision: base,
+        command_id: ids::new_id().unwrap(),
+        query: "X".into(),
+        replacement: "🌊\n".into(),
+        targets: vec![replace::ReplaceTarget {
+            chapter_id: chapter.clone(),
+            sha256: hash(before),
+            count: 2,
+            selection: replace::HitSelection::Exclude {
+                total: 4,
+                ordinals: vec![2, 4],
+            },
+        }],
+    };
+    let apply = |f: &Fixture, r: &replace::ReplaceRequest| {
+        replace::transaction(&f.db, &f.project, &f.actor, r, || Ok(()))
+    };
+    for i in 0..4 {
+        let mut bad = req.clone();
+        match i {
+            0 => bad.targets[0].selection = replace::HitSelection::All,
+            1 => bad.targets[0].sha256 = hash("旧稿"),
+            2 => bad.expected_revision -= 1,
+            _ => {
+                bad.targets[0].selection = replace::HitSelection::Exclude {
+                    total: 4,
+                    ordinals: vec![1, 1],
+                }
+            }
+        }
+        assert!(apply(&f, &bad).is_err());
+    }
+    // Abort after both the parent and its child have written their records.
+    let first = std::cell::Cell::new(true);
+    assert!(
+        replace::transaction(&f.db, &f.project, &f.actor, &req, || {
+            if first.replace(false) {
+                Ok(())
+            } else {
+                Err("CANCELLED".into())
+            }
+        })
+        .is_err()
+    );
+    assert_eq!(
+        manuscripts::get(&f.db, &f.project, &f.work.document_id)
+            .unwrap()
+            .revision,
+        base
+    );
+    assert!(f.rows().iter().all(|row| row.version == 1));
+    assert!(
+        !history::list(&f.db, &f.project, &f.work.document_id, &chapter)
+            .unwrap()
+            .iter()
+            .any(|row| row.entry.name == "批量替换前")
+    );
+
+    f.work = apply(&f, &req).unwrap();
+    assert_eq!(f.work.revision, base + 1);
+    assert_eq!(f.work.chapters[0].text, "𠮷🌊\r\n\r\nX\r🌊\r\n\nX");
+    assert_eq!(apply(&f, &req).unwrap().revision, base + 1);
+    let rows = f.rows();
+    assert_eq!(
+        rows.iter().find(|r| r.id == keep.id).unwrap().start,
+        Some(6)
+    );
+    assert_eq!(
+        rows.iter().find(|r| r.id == changed.id).unwrap().start,
+        None
+    );
+    assert_eq!(
+        rows.iter().find(|r| r.id == last.id).unwrap().start,
+        Some(12)
+    );
+    assert!(rows.iter().all(|row| row.version == 2));
+    let mut redirected = req.clone();
+    redirected.targets[0].selection = replace::HitSelection::Exclude {
+        total: 4,
+        ordinals: vec![1, 3],
+    };
+    assert_eq!(
+        apply(&f, &redirected).unwrap_err(),
+        "IDEMPOTENCY_KEY_REUSED"
+    );
+    let entries = history::list(&f.db, &f.project, &f.work.document_id, &chapter).unwrap();
+    let mut versions = entries.iter().filter(|row| row.entry.name == "批量替换前");
+    let id = &versions.next().unwrap().entry.id;
+    assert!(versions.next().is_none());
+    let original = history::preview(
+        &f.db,
+        &f.project,
+        &f.actor,
+        &f.work.document_id,
+        &chapter,
+        id,
+    )
+    .unwrap();
+    assert_eq!(original, before);
+    f.work = history::restore_version(
+        &mut f.db,
+        &f.project,
+        &f.actor,
+        history::Restore {
+            document: &f.work.document_id,
+            chapter: &chapter,
+            expected: base + 1,
+            id,
+            preview: &original,
+            command: &ids::new_id().unwrap(),
+        },
+    )
+    .unwrap();
+    assert_eq!(f.work.chapters[0].text, before);
+    assert_eq!(apply(&f, &req).unwrap_err(), "REVISION_CONFLICT");
+}
+
+#[test]
 fn actual_cross_chapter_replacement_keeps_receipts_history_statistics_and_anchor_groups() {
     let mut f = Fixture::new();
     f.save(0, "X甲\r\n保留\r乙X");
@@ -252,6 +382,7 @@ fn actual_cross_chapter_replacement_keeps_receipts_history_statistics_and_anchor
                 chapter_id: c.id.clone(),
                 sha256: hash(&c.text),
                 count: if i == 0 { 2 } else { 1 },
+                selection: replace::HitSelection::All,
             })
             .collect(),
     };

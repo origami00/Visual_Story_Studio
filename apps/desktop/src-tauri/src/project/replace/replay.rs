@@ -52,7 +52,7 @@ impl Batch<'_> {
             let before =
                 snapshots::preview(tx, self.project, work, &chapter.id, &child.snapshot_id)?;
             if hash(&before) != target.sha256
-                || self.literal.apply(&before, target.count, &mut remaining)? != chapter.text
+                || self.literal.apply(&before, target, &mut remaining)? != chapter.text
             {
                 return Err(INVALID.into());
             }

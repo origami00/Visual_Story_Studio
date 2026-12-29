@@ -15,7 +15,138 @@ fn literal_request(query: &str, replacement: &str) -> ReplaceRequest {
 fn replace(raw: &str, query: &str, replacement: &str, count: usize) -> Result<String, String> {
     let request = literal_request(query, replacement);
     let mut remaining = MAX_GROWTH;
-    Literal::new(&request)?.apply(raw, count, &mut remaining)
+    Literal::new(&request)?.apply(raw, &whole(count), &mut remaining)
+}
+
+fn whole(count: usize) -> ReplaceTarget {
+    ReplaceTarget {
+        chapter_id: String::new(),
+        sha256: String::new(),
+        count,
+        selection: HitSelection::All,
+    }
+}
+
+#[test]
+fn whole_chapter_wire_format_is_unchanged_and_malformed_hits_never_become_all() {
+    let legacy = json!({"chapterId":"chapter", "sha256":hash("XXXX"), "count":4});
+    let all: ReplaceTarget = serde_json::from_value(legacy.clone()).unwrap();
+    assert_eq!(json!(all), legacy);
+    let request = literal_request("X", "甲");
+    let literal = Literal::new(&request).unwrap();
+    let mut remaining = MAX_GROWTH;
+    let mut target = legacy;
+    target["count"] = json!(2);
+    // Even losing the entire selector cannot turn 2 of 4 into 4 of 4.
+    let stripped = serde_json::from_value(target.clone()).unwrap();
+    assert!(literal.apply("XXXX", &stripped, &mut remaining).is_err());
+    for selection in [
+        json!(null),
+        json!({}),
+        json!({"mode":"all"}),
+        json!({"mode":"exclude","total":4}),
+        json!({"mode":"exclude","total":4,"ordinals":null}),
+        json!({"mode":"exclude","ordinals":[1,3]}),
+        json!({"mode":"exclude","total":4,"ordinals":[1,3],"other":1}),
+        json!({"mode":"exclude","total":4,"ordinals":[]}),
+        json!({"mode":"exclude","total":2,"ordinals":[]}),
+        json!({"mode":"exclude","total":1,"ordinals":[1]}),
+        json!({"mode":"exclude","total":4,"ordinals":[1,1]}),
+        json!({"mode":"exclude","total":4,"ordinals":[4,1]}),
+        json!({"mode":"include","total":4,"ordinals":[1]}),
+        json!({"mode":"include","total":4,"ordinals":[0,2]}),
+        json!({"mode":"include","total":4,"ordinals":[1,5]}),
+        json!({"mode":"include","total":4,"ordinals":[1,2.5]}),
+        json!({"mode":"include","total":5,"ordinals":[1,2]}),
+    ] {
+        target["selection"] = selection;
+        if let Ok(parsed) = serde_json::from_value(target.clone()) {
+            assert!(
+                literal.apply("XXXX", &parsed, &mut remaining).is_err(),
+                "{target}"
+            );
+        }
+    }
+    assert_eq!(remaining, MAX_GROWTH);
+}
+
+#[test]
+fn selected_hits_keep_unselected_raw_bytes_and_cross_boundary_newlines() {
+    let raw = "𠮷甲\r\n乙🌊甲\r乙e\u{301}甲\n乙尾甲\r\n乙";
+    let mut target = whole(2);
+    let request = literal_request("甲\n乙", "$&\n新");
+    let literal = Literal::new(&request).unwrap();
+    let mut remaining = MAX_GROWTH;
+    for selection in [
+        HitSelection::Include {
+            total: 4,
+            ordinals: vec![2, 4],
+        },
+        HitSelection::Exclude {
+            total: 4,
+            ordinals: vec![1, 3],
+        },
+    ] {
+        target.selection = selection;
+        assert_eq!(
+            literal.apply(raw, &target, &mut remaining).unwrap(),
+            "𠮷甲\r\n乙🌊$&\r\n新e\u{301}甲\n乙尾$&\r\n新"
+        );
+    }
+    target.selection = HitSelection::Include {
+        total: 3,
+        ordinals: vec![1, 2],
+    };
+    let deletion = literal_request("X", "");
+    assert_eq!(
+        Literal::new(&deletion)
+            .unwrap()
+            .apply("\rXX\nX", &target, &mut remaining)
+            .unwrap(),
+        "\r\n\nX"
+    );
+    target.count = 1;
+    target.selection = HitSelection::Include {
+        total: 2,
+        ordinals: vec![2],
+    };
+    let repeated = literal_request("aa", "🌊");
+    assert_eq!(
+        Literal::new(&repeated)
+            .unwrap()
+            .apply("aaaaa", &target, &mut remaining)
+            .unwrap(),
+        "aa🌊a"
+    );
+}
+
+#[test]
+fn growth_limit_only_charges_selected_occurrences() {
+    let target = ReplaceTarget {
+        selection: HitSelection::Include {
+            total: 100_000,
+            ordinals: vec![50_000],
+        },
+        ..whole(1)
+    };
+    let raw = "X".repeat(100_000);
+    let request = literal_request("X", &"b".repeat(100_000));
+    let literal = Literal::new(&request).unwrap();
+    let mut remaining = 99_998;
+    assert!(literal.apply(&raw, &target, &mut remaining).is_err());
+    assert_eq!(remaining, 99_998);
+    remaining += 1;
+    let text = literal.apply(&raw, &target, &mut remaining).unwrap();
+    assert_eq!(remaining, 0);
+    assert_eq!(
+        text,
+        format!(
+            "{}{}{}",
+            "X".repeat(49_999),
+            request.replacement,
+            "X".repeat(50_000)
+        )
+    );
 }
 
 #[test]
@@ -78,24 +209,29 @@ fn boundary_bytes_count_towards_the_shared_growth_budget() {
     let literal = Literal::new(&request).unwrap();
     let mut remaining = 3;
     assert_eq!(
-        literal.apply("甲\rX\n尾", 1, &mut remaining).unwrap(),
+        literal
+            .apply("甲\rX\n尾", &whole(1), &mut remaining)
+            .unwrap(),
         "甲\rB\r\n\n尾"
     );
     assert_eq!(remaining, 1);
     assert!(
         literal
-            .apply("\rX\n", 1, &mut remaining)
+            .apply("\rX\n", &whole(1), &mut remaining)
             .unwrap_err()
             .contains("64 MiB")
     );
     assert_eq!(remaining, 1);
-    assert_eq!(literal.apply("X", 1, &mut remaining).unwrap(), "B\n");
+    assert_eq!(
+        literal.apply("X", &whole(1), &mut remaining).unwrap(),
+        "B\n"
+    );
     assert_eq!(remaining, 0);
     let deletion = literal_request("X", "");
     assert_eq!(
         Literal::new(&deletion)
             .unwrap()
-            .apply("\rXX\n", 2, &mut remaining)
+            .apply("\rXX\n", &whole(2), &mut remaining)
             .unwrap(),
         "\r\n\n"
     );
@@ -187,6 +323,7 @@ mod desktop {
                     chapter_id: w.chapters[i].id.clone(),
                     sha256: hash(&w.chapters[i].text),
                     count,
+                    selection: HitSelection::All,
                 })
                 .collect(),
         }
