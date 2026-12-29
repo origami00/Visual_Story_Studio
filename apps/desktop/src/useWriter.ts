@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Autosave, type SaveState, type RecoveryState } from './autosave'
 import { historyApi, type HistoryEntry, type StructuralChange } from './historyApi'
 import { DraftRecovery, UnconfirmedDraft, type RecoveryAction } from './draftRecovery'
+import { cleanExportSource, navigateExport, type ExportSource } from './exportNavigation'
+import type { ReaderLocation } from './readerEdit'
 import { applyEditorChange, editorText } from './lineEndings'
 import { captureViewport, restoreViewport } from './Manuscript'
 import { lastWritingPosition, rememberWritingPosition, setWritingPositionEnabled, writingPositionEnabled } from './writingPosition'
@@ -23,6 +25,7 @@ type Session = {
   opening: boolean
   recovery?: DraftRecovery
 }
+type ExportSession = ExportSource & { session: Session; origin: HTMLElement | null }
 function active(s: Session) {
   return s.work?.chapters.find(c => c.id === s.chapterId && !c.archived)
 }
@@ -55,9 +58,8 @@ export function useWriter() {
   const managing = useRef(false)
   const [storyTool, setStoryTool] = useState<StoryTool>()
   const inStory = useRef(false)
-  const [exporting, showExport] = useState(false)
-  const exportOpen = useRef(false)
-  const exportOrigin = useRef<HTMLElement | null>(null)
+  const [exportDialog, showExport] = useState<ExportSession | null>(null)
+  const exportOpen = useRef<ExportSession | null>(null)
   const [busy, setBusy] = useState('')
   const [problem, setError] = useState<string | SaveState | UpgradeFailure>('')
   const [message, setMessage] = useState('')
@@ -247,6 +249,7 @@ export function useWriter() {
       setError(finishComposition)
       return false
     }
+    const fromExport = !!exportOpen.current
     transition.current = true
     setBusy(label)
     setError('')
@@ -268,7 +271,9 @@ export function useWriter() {
         setBusy('')
         if (field.current) field.current.readOnly = false
         if (queuedExit.current) {
-          if (ok) queueMicrotask(() => close.current())
+          // An in-dialog action can dismiss export itself. A close requested
+          // while it was still open must never become permission to quit.
+          if (ok && !fromExport) queueMicrotask(() => close.current())
           else setMessage('操作尚未完成，窗口已保留。')
         }
       }
@@ -650,7 +655,7 @@ export function useWriter() {
     }
     return saved
   }
-  function prepareExport() {
+  function prepareExport(): Promise<boolean> {
     const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null
     return run('正在确认正文已保存', async () => {
       const current = session.current
@@ -658,24 +663,43 @@ export function useWriter() {
       if (!await flush(true) || current !== session.current || composing.current) return false
       if (current.saver?.state.status !== 'clean' || current.work.revision !== current.saver.state.revision)
         throw new Error('正文尚未保存，请保存成功后再导出。')
+      const dialog = { origin, session: current, project: current.project, work: current.work,
+        chapterId: current.chapterId, view: current.view }
+      exportOpen.current = dialog
+      showExport(dialog)
       return true
-    }, () => {
-      exportOrigin.current = origin
-      exportOpen.current = true
-      showExport(true)
     })
   }
-  function finishExport() {
-    exportOpen.current = false
-    showExport(false)
+  function closeExport(restoreFocus: boolean) {
+    if (!exportDialog || exportOpen.current !== exportDialog) return
+    exportOpen.current = null
+    showExport(null)
     setMessage('')
-    const previous = exportOrigin.current
-    exportOrigin.current = null
+    if (!restoreFocus) return
+    const previous = exportDialog.origin
     requestAnimationFrame(() => {
-      if (transition.current || document.querySelector('dialog[open]')) return
+      if (transition.current || exportOpen.current || document.querySelector('dialog[open]')) return
       const target = previous?.isConnected && previous !== document.body ? previous : field.current
       target?.focus({preventScroll:true})
     })
+  }
+  function finishExport() { closeExport(true) }
+  async function editExport(selected: Work, target: ReaderLocation, current: () => boolean,
+    after: () => void): Promise<boolean> {
+    const dialog = exportDialog
+    if (!dialog || exportOpen.current !== dialog || selected !== dialog.work || blockedExit ||
+        composing.current || transition.current || quitConfirmed.current) return false
+    const source = dialog.session
+    const valid = () => exportOpen.current === dialog && session.current === source &&
+      source.project === dialog.project && source.work === selected && source.chapterId === dialog.chapterId &&
+      source.view === dialog.view && !source.recovery?.unconfirmed && !composing.current &&
+      !queuedExit.current && !quitConfirmed.current && current() && cleanExportSource(dialog, source.saver, field.current)
+    return run('正在核对已保存正文', () => navigateExport(dialog, target, valid, native.refreshProject, id => {
+      // Keep the existing editor and its undo history on a same-chapter hit.
+      if (id !== source.chapterId) choose(dialog.project, selected, id)
+      closeExport(false)
+      after()
+    }))
   }
   function exportDraft() {
     return run('正在另存副本', async () => {
@@ -761,7 +785,7 @@ export function useWriter() {
     resumeEnabled, setResume,
     storyTool, enterStory, closeStory,
     enterOverview, openAuxiliary, selectWorkspaceTarget, prepareBackups, closeBackups, backups, applyUpgrade, dismissUpgrade, upgrade, reloadProject,
-    prepareExport, finishExport, exporting,
+    prepareExport, finishExport, editExport, exporting: !!exportDialog,
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, failedUpgrade, message, blockedExit, externalClose,
     currentDocument: () => { const s=session.current; return s?.work ? {projectId:s.project.id,work:s.work,chapterId:s.chapterId,view:s.view} : undefined },
     acceptMergeWork: (updated:Work,chapterId:string) => {
