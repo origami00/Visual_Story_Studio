@@ -54,6 +54,8 @@ P0-06-EXPORT · P0-06-EXPORT-REVIEW · Windows x64 · Development
 仅使用新建的隔离合成项目。在 `apps/desktop` 使用已审计工具链和锁文件。详见 [本地开发](README.md) 与 [依赖兼容性](COMPATIBILITY.md)。
 
 - `pnpm.cmd typecheck`、`pnpm.cmd test --maxWorkers=1 src/exportProof.test.ts src/exportSettings.test.ts src/exportSelection.test.ts src/autosave.test.ts src/autosaveInFlight.test.ts src/checkpoint.test.ts`、`pnpm.cmd build`。
+- `node tests/studio-manuscript-review.mjs` 通过相同的 SQLite 选章事务核对普通文稿、重名章、空章、跨段换行、归档和待恢复草稿。测试通道只接收无目标目录令牌的预览。
+- `node tests/export-review-edge.mjs` 检查同名组稿的六种格式、跨段换行和外部改稿。以上测试均不写交付文件。
 - `node tests/export-review.mjs` 使用 Chromium、Rust 和隔离 SQLite 组稿。另用 `node tests/export-review-guards.mjs` 模拟大目录、晚到结果、取消和回执异常。设 `VSS_STUDIO_DIST=1` 可复跑已构建前端。这两项不执行 Windows 原生写入。
 - `cargo test --manifest-path src-tauri/Cargo.toml --locked --offline --target x86_64-pc-windows-msvc -j 1 export:: -- --test-threads=1`。
 - `node tests/writing-smoke.mjs "<exe>" "<隔离验证目录>" --export`。长篇与取消用 `--export-scale`，打印稿单独复核用 `--export-pdf`。三者串行运行，均生成新的 UUID。

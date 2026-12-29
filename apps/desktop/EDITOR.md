@@ -1,5 +1,36 @@
 # P0-06-EDITOR / D02, E01
 
+## 2026-12-29 R3 · 通读、校对与修改建议
+
+P0-06-READER-EDIT、P0-06-MANUSCRIPT-PROOF、P0-06-ANNOTATION-REVIEW 和 P0-06-EXPORT-REVIEW 处于 `validation`。操作步骤见[从通读到交稿](README.md#从通读到交稿)。沿用 Development 项目格式 028。
+
+### 阅读定位
+
+- 主阅读、对照阅读和参考窗格按文稿分别记录章节、段落和滚动进度。遇旧记录时核对章节归属。只在明确点「回正文修改」或阅读区按 `Ctrl+Enter` 时转到主编辑器。跨章选区、章名、未完成的输入法组词或变动的原稿都不能直接套用选区。
+- 以编辑器统一换行后的 UTF-16 偏移定位，拒绝截断组合字符。没有选区时取首个可见正文行。跳转前完成保存和原生回读，核对项目、文稿、章节、修订与原文。等待期间切换阅读模式、章节或关闭窗格使原跳转失效。回到主窗格还会复核实际挂载的正文。
+- 行列跳转、搜索、批注、阅读和校对共用 `revealOffsets.ts`。调用方先验证身份、文本和范围。定位不发送输入事件。改字号与滚动发生在同一帧时，尊重最新滚动位置。
+
+### 文稿校对
+
+`proofreading/` 在本地 Worker 中处理当前文稿的在写章节。支持六类规则。校对不替换文字，不把文稿上传到外部服务，也不保存疑点列表。
+
+| 检查 | 判定范围 |
+| --- | --- |
+| 相邻重复段 | 两段非空正文去掉首尾空白后完全相同，至少 6 个 Unicode 码点。单章检查也核对上一在写章的结尾，空章截断前后对照。 |
+| 成对符号 | 按章检查中文引号、书名号、全角圆括号、直角引号和方头括号。中文双引号允许分段续引。 |
+| 标点连写 | 连续两个或更多 `，。、：；`。有意停顿由作者判断。 |
+| 行尾空白 | 半角、全角、不换行空格与制表符，在预览中显示对应记号。 |
+| 特殊字符 | 零宽空格、BOM、软连字符、替换符和部分控制字符。 |
+| 待补标记 | `【待补】`、`【待定】`、`【待改】` 或 `[TODO]`，英文忽略大小写。 |
+
+单次送入线程的正文上限为 16,777,216 个 UTF-16 单元，包含跨章比对的上一章。每次最多列出 2,000 处，每页 30 处，成对符号嵌套上限 128 层。超限时会提示，不把不完整的检查说成没有问题。超过 160 个 UTF-16 单元的疑点只定位开头。行列按码点显示，空行计入，自动折行不计。
+
+「继续校对」在同一修订按章节、规则和范围恢复具体疑点，避免同一位置出现两类疑点时串项。修订变化后清空略过记录，从新稿中靠近上次位置的疑点继续。切到其他文稿、结束校对或关窗后清除本次会话。「写修改建议」仅适用于长度合规且有可见正文的摘录。提交与重试规则见[批注说明](ANNOTATIONS.md)。
+
+### 定向验证
+
+在 `apps/desktop` 下运行 `pnpm test --maxWorkers=2 src/readerEdit.test.ts src/proofreading src/reader`。使用新建的合成项目依次运行 `node tests/studio-reader-edit.mjs`、`node tests/studio-reader-edge.mjs`、`node tests/studio-proofreading.mjs`、`node tests/studio-proof-suggestion.mjs`、`node tests/studio-proof-edge.mjs`、`node tests/studio-review-loading.mjs` 与 `node tests/studio-line-jump.mjs`。构建版先执行 `pnpm build`，再设置 `VSS_STUDIO_DIST=1`。Chromium 中模拟的输入法和关窗仍需在 Windows WebView2 实测。
+
 ## 2026-12-29 R2 · 续写与逐处替换
 
 P0-06-WRITING-RESUME、P0-06-REPLACE-HITS 处于 `validation`。本批沿用当前项目格式 028。操作入口见 [试写说明](README.md#回到停笔处)。
