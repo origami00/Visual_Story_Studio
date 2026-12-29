@@ -141,6 +141,6 @@ describe('从独立读回的作品接管编辑器', () => {
   })
   it('只有明确未提交的错误可以回到可编辑状态', () => {
     for (const code of ['PROJECT_BUSY','IMPORT_TEXT_NUL','IMPORT_INVALID_NAME','MIGRATION_SQL_FAILED']) expect(refused(code)).toBeTruthy()
-    for (const code of ['MIGRATION_COMMIT_UNKNOWN','IDEMPOTENCY_KEY_REUSED','HISTORY_INVALID','__proto__','其他错误']) expect(refused(code)).toBeUndefined()
+    for (const code of ['MIGRATION_COMMIT_UNKNOWN','IDEMPOTENCY_KEY_REUSED','HISTORY_INVALID','__proto__','其他错误',null,['PROJECT_BUSY'],{message:'PROJECT_BUSY'},Object.create(null)]) expect(refused(code)).toBeUndefined()
   })
 })

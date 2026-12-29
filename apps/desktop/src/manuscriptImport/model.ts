@@ -1,7 +1,7 @@
 import { chapterTitleError, trimChapterTitle } from '../chapterLabels'
 import type { Project, Work } from '../native'
 
-import { sourceError, sourceLimit, chapterLimit, type ImportChapter } from './split'
+import { sourceError, sourceLimit, chapterLimit, importTitleError, type ImportChapter } from './split'
 
 export type Part = ImportChapter
 export type Proposal = { name: string; chapters: Part[] }
@@ -65,7 +65,7 @@ export function inspectChapters(chapters: Part[]) {
   const titles = new Map<string,number>()
   if (!chapters.length || chapters.length > chapterLimit) throw Error('每次可导入 1 至 2,000 章，请调整分章方式。')
   const parts = chapters.map(({ title, text }, i) => {
-    const issue = chapterTitleError(title) || (invalid.test(title) ? '的名称含有无效文字。' : '')
+    const issue = importTitleError(title)
     if (issue) throw Error('第 ' + (i + 1) + ' 章' + issue)
     if (text.length > byteLimit - total) throw Error(tooLarge)
     total += encoder.encode(text).byteLength
@@ -158,6 +158,6 @@ const refusals: Record<string, string> = {
 // Only a first, definite refusal unlocks editing. Once a reply has gone
 // missing a later refusal cannot tell us whether the original write landed.
 export function refused(error: unknown) {
-  const code = error instanceof Error ? error.message : String(error)
-  return Object.hasOwn(refusals, code) ? refusals[code] : undefined
+  const code = error instanceof Error ? error.message : error
+  return typeof code === 'string' && Object.hasOwn(refusals, code) ? refusals[code] : undefined
 }

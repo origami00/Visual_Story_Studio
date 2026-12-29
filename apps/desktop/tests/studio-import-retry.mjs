@@ -54,7 +54,8 @@ await runStudio(async({page,request,open,commands})=>{
         window.replies++
         if (fault==='lost') {
           await new Promise(finish=>window.release=finish)
-          return {error:'MIGRATION_COMMIT_UNKNOWN'}
+          // A malformed response must not be coerced to a known refusal.
+          return {error:['PROJECT_BUSY']}
         }
         if (fault==='badReceipt') response.value.chapters[1].text+='多出的字'
       }

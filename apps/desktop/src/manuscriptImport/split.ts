@@ -112,13 +112,18 @@ export function partition(text: string, headings: Heading[], ignored: readonly n
   return parts
 }
 
+export function importTitleError(input: string) {
+  if (!/[^\p{White_Space}\ufeff]/u.test(input)) return '请输入章节名称。'
+  return /[\ufffe\uffff]/u.test(input) ? '章节名称不能包含无效字符。' : chapterTitleError(input)
+}
+
 export function planChapters(parts: Part[], names: ReadonlyMap<number,string>, keep: boolean) {
   const counts = new Map<string,number>()
   const rows = parts.map(part => {
     const input = names.get(part.key) ?? part.title
     const title = trimChapterTitle(input)
     const error = part.overlong && !input ? '原标题过长，请改名或并回正文。'
-      : /[\ufffe\uffff]/u.test(input) ? '章节名称不能包含无效字符。' : chapterTitleError(input)
+      : importTitleError(input)
     counts.set(title,(counts.get(title) ?? 0) + 1)
     return {...part,input,title,error}
   })

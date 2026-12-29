@@ -73,7 +73,7 @@ describe('分章预览校正', () => {
     expect(preview().chapters).toBeNull()
     names.set(parts[0].key,'夜行')
     expect(preview().invalid).toBe(1)
-    for (const name of ['夜\t行','𠮷'.repeat(101),'　','\ud800','夜\ufffe行','夜\uffff行']) {
+    for (const name of ['夜\t行','\ufeff　','𠮷'.repeat(101),'　','\ud800','夜\ufffe行','夜\uffff行']) {
       names.set(parts[1].key,name)
       expect(preview().chapters).toBeNull()
     }
