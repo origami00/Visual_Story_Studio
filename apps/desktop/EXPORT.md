@@ -94,7 +94,7 @@ P0-06-EXPORT · P0-06-EXPORT-REVIEW · P0-06-TXT-DIFFERENCE · Windows x64 · De
 - `node tests/studio-long-import.mjs` 将长稿解码、拆分、保存并重开，核对续章开头和结尾，再把合并渲染的所有字节与导入前的长度和 SHA-256 比对。用仅在末句差一个字的合成旧稿验证定位。`VSS_LONG_IMPORT_STRESS=1` 可换用密集标点样稿。两项联调均不选择真实目录或写入交付文件。
 - 在 Windows x64 运行[系统选稿及合稿演练](tests/manuscript-picker.md)，通过真实目录选择器输出合并后的 UTF-8 TXT，重新读回并逐字节核对。
 
-- `pnpm.cmd typecheck`、`pnpm.cmd test --maxWorkers=1 src/exportProof.test.ts src/exportSettings.test.ts src/exportSelection.test.ts src/autosave.test.ts src/autosaveInFlight.test.ts src/checkpoint.test.ts`、`pnpm.cmd build`。
+- `pnpm.cmd typecheck`、`pnpm.cmd test --maxWorkers=1 src/exportDifference.test.ts src/exportProof.test.ts src/exportSettings.test.ts src/exportSelection.test.ts src/autosave.test.ts src/autosaveInFlight.test.ts src/checkpoint.test.ts`、`pnpm.cmd build`。
 - `node tests/studio-manuscript-review.mjs` 通过相同的 SQLite 选章事务核对普通文稿、重名章、空章、跨段换行、归档和待恢复草稿。测试通道只接收无目标目录令牌的预览。
 - `node tests/export-review-edge.mjs` 检查同名组稿的六种格式、跨段换行和外部改稿。以上测试均不写交付文件。
 - `node tests/export-review.mjs` 使用 Chromium、Rust 和隔离 SQLite 组稿。另用 `node tests/export-review-guards.mjs` 模拟大目录、晚到结果、取消和回执异常。设 `VSS_STUDIO_DIST=1` 可复跑已构建前端。这两项不执行 Windows 原生写入。

@@ -139,7 +139,17 @@ export function ExportReview({ list, jumpButton, catalog, preview, folder, reque
   function cycle(matches: Catalog['rows']) {
     select((matches.find(row => row.index > index) ?? matches[0]).index)
   }
-  function go(page: number | null) { change({ index, page }) }
+  function go(page: number | null) {
+    if (!locked && !composing) change({ index, page })
+  }
+  // Native disabled would drop keyboard focus as soon as the page starts
+  // loading. Inactive steps have no handler and are skipped when tabbing.
+  function step(delta: -1 | 1) {
+    const target = page && page.page + delta
+    const enabled = page && target && target > 0 && target <= page.pages
+    return <button type="button" aria-disabled={!enabled} tabIndex={enabled ? 0 : -1}
+      onClick={enabled ? () => go(target) : undefined}>{delta < 0 ? '上一段' : '下一段'}</button>
+  }
   const path = (preview.group ? preview.group + '\\' : '') + item.file
   return <fieldset className="export-body export-review" disabled={locked}>
     <section className="export-review-index" aria-label="交稿目录">
@@ -227,9 +237,9 @@ export function ExportReview({ list, jumpButton, catalog, preview, folder, reque
         : <p role="status">正在核对已保存的正文…</p>}
       <nav aria-label="本章片段">
         <button type="button" onClick={() => go(1)} disabled={!!error}>章首</button>
-        <button type="button" disabled={!page || page.page === 1} onClick={() => page && go(page.page - 1)}>上一段</button>
+        {step(-1)}
         <small role="status">{page ? page.page + ' / ' + page.pages : '…'}</small>
-        <button type="button" disabled={!page || page.page === page.pages} onClick={() => page && go(page.page + 1)}>下一段</button>
+        {step(1)}
         <button type="button" onClick={() => go(null)} disabled={!!error}>章末</button>
       </nav>
     </section>
