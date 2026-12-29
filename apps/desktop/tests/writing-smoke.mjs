@@ -407,45 +407,85 @@ async function editingChecks() {
   assert.ok(await draft().inputValue()===two)
   evidence.nextInputAndReadMs=Date.now()-nextInput
   console.log('WebView2 long text insertion',evidence.longInputMs,'ms, next input and read',evidence.nextInputAndReadMs,'ms')
-  await page.getByRole('tab',{name:'作品',exact:true}).click()
-  await page.locator('.work-row').filter({hasText:'第一部'}).click()
-  await page.waitForFunction(text=>document.querySelector('.prose[data-document]')?.value===text,one)
+  async function selectWork(title,text) {
+    const tab=page.getByRole('tab',{name:'作品',exact:true})
+    if (await tab.getAttribute('aria-selected')!=='true') await tab.click()
+    await page.locator('.work-row').filter({hasText:title}).click()
+    await page.waitForFunction(value=>{
+      const area=document.querySelector('textarea.prose[data-document]')
+      return area?.value===value && !area.readOnly && document.activeElement===area
+    },text)
+    assert.equal(await draft().inputValue(),text)
+  }
+  // Inspect the focused editor before any work-row click or test-driven focus
+  // can mask an incorrect initial work or insertion point.
+  async function checkCaret(text,offset,previous='') {
+    await page.waitForFunction(({text,offset})=>{
+      const area=document.activeElement
+      return area instanceof HTMLTextAreaElement && area.matches('textarea.prose[data-document]') &&
+        !area.readOnly && area.value===text && area.selectionStart===offset && area.selectionEnd===offset
+    },{text,offset})
+    if (!previous) return
+    // A nonzero scrollTop alone also passes when a jump leaves the target
+    // thousands of lines offscreen. Measure the preceding glyph after layout.
+    const visible=await draft().evaluate(async (area,{offset,previous})=>{
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+      if (document.activeElement!==area || area.selectionStart!==offset || area.selectionEnd!==offset ||
+          area.scrollTop<=0 || area.value.slice(offset-previous.length,offset)!==previous) return false
+      const mirror=area.parentElement.querySelector('.prose.mirror').cloneNode(false)
+      mirror.style.width=area.clientWidth+'px'
+      mirror.textContent=area.value
+      area.after(mirror)
+      try {
+        const range=document.createRange()
+        range.setStart(mirror.firstChild,offset-previous.length)
+        range.setEnd(mirror.firstChild,offset)
+        const box=range.getBoundingClientRect()
+        const top=box.top-mirror.getBoundingClientRect().top-area.scrollTop
+        return box.height>0 && top>=-1 && top+box.height<=area.clientHeight+1
+      } finally { mirror.remove() }
+    },{offset,previous})
+    assert.ok(visible,'Expected the saved or requested character inside the visible editor')
+  }
+  await selectWork('第一部',one)
   await page.keyboard.press('Control+End')
   await page.keyboard.insertText('靠岸了。')
   const continued=one+'靠岸了。'
   await page.keyboard.press('Control+w')
   await page.getByRole('button',{name:/^打开项目/}).waitFor()
+  await page.locator('button.recent').filter({hasText:'写作专项'}).click()
+  await checkCaret(continued,continued.length)
+  await pass('An immediate close saves the final sentence and resumes its collapsed caret')
+
+  // The newest edit belongs to the first work, which is also the fallback
+  // when no preference exists. Leave from the other work without editing it.
+  await selectWork('第二部',two)
+  const middle=two.indexOf('𠮷',Math.floor(two.length/2))+'𠮷'.length
+  assert.ok(middle>two.length/2 && middle<two.length)
+  await draft().evaluate((area,offset)=>{
+    area.setSelectionRange(offset,offset)
+    area.scrollTop=(area.scrollHeight-area.clientHeight)/2
+  },middle)
+  await checkCaret(two,middle,'𠮷')
+  await page.keyboard.press('Control+w')
+  await page.getByRole('button',{name:/^打开项目/}).waitFor()
   await nativeControl('close').completed
   await exited()
   await launch()
-  await folderDialog(page.getByRole('button',{name:/^打开项目/}),'打开 vss 项目文件夹',location)
-  await draft().waitFor()
-  // Reopening through the actual picker should resume the confirmed insertion
-  // point before any work-row click or test-driven focus can mask a failure.
-  await page.waitForFunction(text => {
-    const area = document.activeElement
-    return area instanceof HTMLTextAreaElement && area.value === text && !area.readOnly &&
-      area.selectionStart === text.length && area.selectionEnd === text.length
-  }, continued)
-  await pass('Picker reopen resumes the active work with a collapsed caret at the saved sentence')
-  for (const [title,text] of [['第一部',continued],['第二部',two]]) {
-    const tab=page.getByRole('tab',{name:'作品',exact:true})
-    if (await tab.getAttribute('aria-selected')!=='true') await tab.click()
-    await page.locator('.work-row').filter({hasText:title}).click()
-    await page.waitForFunction(value=>document.querySelector('.prose[data-document]')?.value===value,text)
-    assert.equal(await draft().inputValue(),text)
-  }
-  await draft().focus()
+  await openProject()
+  await checkCaret(two,middle,'𠮷')
+  const options=page.getByLabel('当前作品',{exact:true}).locator('option')
+  assert.deepEqual(await options.allTextContents(),['第一部','第二部'])
+  assert.equal(await options.and(page.locator(':checked')).textContent(),'第二部')
+  await pass('Picker reopen resumes the non-default work with its collapsed caret inside the long draft')
+  await selectWork('第一部',continued)
+  await selectWork('第二部',two)
   await page.keyboard.press('Control+g')
   await input('行号或行列').fill('５９９９：９')
   await input('行号或行列').press('Enter')
-  await page.waitForFunction(offset => {
-    const area = document.activeElement
-    return area instanceof HTMLTextAreaElement && area.selectionStart === offset &&
-      area.selectionEnd === offset && area.scrollTop > 0
-  }, two.lastIndexOf('𠮷') + '𠮷'.length)
+  await checkCaret(two,two.lastIndexOf('𠮷')+'𠮷'.length,'𠮷')
   assert.equal(await draft().inputValue(), two)
-  await pass('WebView2 reaches the final supplementary character by Unicode column without changing the long draft')
+  await pass('WebView2 shows the caret after the final 𠮷 by Unicode column without changing the long draft')
   evidence.longDraftBytes=Buffer.byteLength(two)
   await pass('Switching works, restoring the editor, and reopening keep two independent drafts intact')
   await nativeControl('close').completed
