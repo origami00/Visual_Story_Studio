@@ -38,11 +38,11 @@ it("shares in-flight writes and drains the newest draft before either flush succ
   const second = save.flush();
   save.change("三");
   expect(write).toHaveBeenCalledTimes(1);
-  resolve(7);
+  resolve(4);
   expect(await Promise.all([first, second])).toEqual([true, true]);
   expect(write).toHaveBeenCalledTimes(2);
-  expect(write).toHaveBeenLastCalledWith("三", 7, expect.any(String));
-  expect(states.filter(s => s.status === "clean")).toEqual([{ status: "clean", revision: 8 }]);
+  expect(write).toHaveBeenLastCalledWith("三", 4, expect.any(String));
+  expect(states.filter(s => s.status === "clean")).toEqual([{ status: "clean", revision: 5 }]);
 });
 
 it("checks a lost receipt before undoing a committed write without applying it again", async () => {
@@ -191,4 +191,33 @@ it("ignores late acknowledgements and stops draining after disposal", async () =
   await vi.runAllTimersAsync();
   expect(write).toHaveBeenCalledTimes(1);
   expect(states.at(-1)?.status).toBe("saving");
+});
+
+it.each([null, "4", 3, 5, 4.5])("does not confirm a malformed chapter revision %j and replays the same request", async reply => {
+  const { save, write, states } = editor();
+  // Simulate malformed data at the IPC boundary despite invoke<number>().
+  write.mockResolvedValueOnce(reply as number);
+  save.change("末班船。");
+  expect(await save.flushForExit()).toBe(false);
+  expect(save.state).toEqual({ status: "error", revision: 3, error: "MIGRATION_COMMIT_UNKNOWN" });
+  expect(states.some(state => state.status === "clean")).toBe(false);
+  expect(await save.flushForExit()).toBe(true);
+  expect(write.mock.calls[1]).toEqual(write.mock.calls[0]);
+  expect(save.state).toEqual({ status: "clean", revision: 4 });
+});
+
+it.each([null, "false", 0, 1])("retains an unresolved command when its receipt check returns %j", async reply => {
+  const { save, write, checkReceipt } = editor();
+  save.change("丢回执的草稿");
+  write.mockRejectedValueOnce("MIGRATION_COMMIT_UNKNOWN");
+  expect(await save.flush()).toBe(false);
+  save.change("原文");
+  checkReceipt.mockResolvedValueOnce(reply as unknown as boolean).mockResolvedValueOnce(true);
+  expect(await save.flushForExit()).toBe(false);
+  expect(save.state).toEqual({ status: "error", revision: 3, error: "MIGRATION_COMMIT_UNKNOWN" });
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(await save.flushForExit()).toBe(true);
+  expect(checkReceipt.mock.calls[1]).toEqual(checkReceipt.mock.calls[0]);
+  expect(write).toHaveBeenLastCalledWith("原文", 4, expect.any(String));
+  expect(save.state).toEqual({ status: "clean", revision: 5 });
 });

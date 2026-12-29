@@ -120,14 +120,15 @@ it("explicit retry flushes exactly the newest text and retires the hold", async 
   expect(saver.state).toEqual({ status: "clean", revision: 8 });
 });
 
-it("does not carry the deferred retry over to a subsequent failed close", async () => {
+it("restages the latest text without carrying a deferred save over to a subsequent failed close", async () => {
   const { saver, write, stage } = await blockedExit();
   write.mockRejectedValueOnce("PROJECT_BUSY");
   expect(await saver.flushForExit()).toBe(false);
   saver.cancelExit();
   await vi.runAllTimersAsync();
-  expect(stage).toHaveBeenCalledTimes(1);
+  expect(stage.mock.calls.map(([text]) => text)).toEqual(["初稿", "最新稿"]);
   expect(write).toHaveBeenCalledTimes(2);
+  expect(saver.state).toEqual({ status: "error", revision: 7, error: "PROJECT_BUSY" });
 });
 
 it.each(["MIGRATION_COMMIT_UNKNOWN", "REVISION_CONFLICT", "transport"])(
