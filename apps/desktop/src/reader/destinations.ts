@@ -1,4 +1,5 @@
 import type { Chapter } from '../native'
+import { revealOffsets } from '../revealOffsets'
 import { editorText } from '../lineEndings'
 import type { Annotation, Selection } from './annotationApi'
 
@@ -28,24 +29,9 @@ export function destination(chapter: Chapter | undefined,
 export function revealSelection(area: HTMLTextAreaElement | null, target: Destination): boolean {
   if (!area?.isConnected || !area.clientWidth || area.disabled || area.closest('[inert]') ||
     !validDestination(area.dataset.document, area.value, target)) return false
-  const mirror = area.parentElement?.querySelector<HTMLElement>('.prose.mirror')
   const start = target.start
   area.focus({ preventScroll: true })
   if (document.activeElement !== area || !validDestination(area.dataset.document, area.value, target)) return false
-  area.setSelectionRange(start, start + target.quote.length, 'backward')
-  if (mirror) {
-    const ruler = mirror.cloneNode(false) as HTMLElement
-    ruler.style.width = area.clientWidth + 'px'
-    const text = document.createTextNode(area.value)
-    ruler.append(text)
-    mirror.after(ruler)
-    try {
-      const range = document.createRange()
-      range.setStart(text, start)
-      range.setEnd(text, start + (area.value.codePointAt(start)! > 0xffff ? 2 : 1))
-      const top = range.getBoundingClientRect().top - ruler.getBoundingClientRect().top
-      area.scrollTop = Math.max(0, top - area.clientHeight * .3)
-    } finally { ruler.remove() }
-  }
+  revealOffsets(area, start, start + target.quote.length)
   return true
 }

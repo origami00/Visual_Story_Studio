@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { editorText } from './lineEndings'
-import { readerLocation } from './readerEdit'
+import { readerLocation } from './readerRange'
 import type { ReaderEdit } from './useReaderEdit'
 import type { ReadingTransfer } from './workspaceWindows/transfer'
 import type { Chapter, Work } from './native'
@@ -90,6 +90,9 @@ function ReaderPane({ work, chapters, currentId, storageKey, legacyKey, name, fo
   const [editing, setEditing] = useState(false)
   const [problem, report] = useState('')
   const editingNow = useRef(false)
+  // Explicit jumps may leave the original chapter mounted in continuous mode.
+  // Ordinary scroll and resize callbacks do not invalidate a pending edit.
+  const navigation = useRef(0)
 
   function clearSelection() {
     report('')
@@ -100,6 +103,7 @@ function ReaderPane({ work, chapters, currentId, storageKey, legacyKey, name, fo
   }
 
   function navigate(id: string, mode = entry.mode) {
+    navigation.current++
     clearSelection()
     const next = { id, mode, paragraph: -1, fraction: 0 }
     mark.current = next
@@ -172,7 +176,8 @@ function ReaderPane({ work, chapters, currentId, storageKey, legacyKey, name, fo
       const article = Array.from(element.children).find(el => (el as HTMLElement).dataset.readerId === target.chapter.id)
       // The writer makes the entire stage inert while it saves and refreshes.
       // The selected article must stay mounted in this same visible pane.
-      const current = () => view.current === element && article?.parentElement === element &&
+      const origin = navigation.current
+      const current = () => navigation.current === origin && view.current === element && article?.parentElement === element &&
         element.isConnected && !!element.clientWidth && !!element.clientHeight && !element.closest('[hidden]')
       mark.current = visibleMark(element, entry.mode) ?? mark.current
       setEditing(true)
@@ -190,7 +195,7 @@ function ReaderPane({ work, chapters, currentId, storageKey, legacyKey, name, fo
     }
   }
   async function transfer(move:boolean){
-    if(!onTransfer||moving||(move&&!canMove)||!view.current)return
+    if(!onTransfer||moving||editingNow.current||(move&&!canMove)||!view.current)return
     const current=visibleMark(view.current,entry.mode)
     if(!current)return
     setMoving(true)
@@ -200,6 +205,7 @@ function ReaderPane({ work, chapters, currentId, storageKey, legacyKey, name, fo
   return <section className="reader-pane" aria-label={name} aria-busy={moving || editing} inert={moving}>
     <div className="reader-tools" inert={editing}>
       <select aria-label={name + '模式'} value={entry.mode} onChange={e => {
+        navigation.current++
         clearSelection()
         setEntry({ ...mark.current, mode: e.target.value as ReadingMode })
       }}>

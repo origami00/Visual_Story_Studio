@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
-import { ContinuousReader } from './ContinuousReader'
+import { deferredPanel } from './deferredDialog'
 import { useReaderEdit, type ReaderEdit } from './useReaderEdit'
 import { ProseStyle, proseVariables, useProseStyle } from './ProseStylePanel'
 import type { ProsePreferences } from './proseStyle'
@@ -17,6 +17,13 @@ import './chapter-writing.css'
 import type { Writer } from './useWriter'
 import { resumePosition,type ReadingTransfer } from './workspaceWindows/transfer'
 import { windowsApi, type Spec } from './workspaceWindows/api'
+
+const ContinuousReader = deferredPanel(() => import('./ContinuousReader').then(m => m.ContinuousReader),
+  (props, failed) => <div className="continuous-reader">
+    {failed ? <p className="reader-problem" role="alert">阅读区未能加载。{props.slot === 'reference'
+      ? '请关闭这个对照视图，保存正文后再试。' : '请点「返回写作」，保存正文后再试。'}</p>
+      : <p role="status">正在打开阅读区…</p>}
+  </div>)
 
 export const saveLabels = { clean: '已保存', dirty: '未保存', saving: '保存中', error: '保存失败' }
 

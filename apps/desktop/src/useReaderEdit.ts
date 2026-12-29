@@ -1,39 +1,12 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { editorText } from './lineEndings'
 import { native, type Work } from './native'
-import { revealSelection } from './reader/destinations'
+import { revealOffsets } from './revealOffsets'
 import { verifyReaderLocation, type ReaderLocation } from './readerEdit'
 import type { Writer } from './useWriter'
 
 export type ReaderEdit = (work: Work, target: ReaderLocation, current: () => boolean) => Promise<void>
 type Pending = ReaderLocation & { projectId: string; documentId: string; workId: string; view: number }
-
-function position(area: HTMLTextAreaElement, target: ReaderLocation) {
-  const {chapter, start, end} = target
-  const quote = area.value.slice(start, end)
-  if (quote.trim()) {
-    return revealSelection(area, { chapterId: chapter.id, start, quote, editorText: area.value })
-  }
-  // The annotation helper deliberately refuses empty/whitespace-only quotes.
-  // A reading location may be a caret, a blank line or the very end of a book.
-  area.setSelectionRange(start, end, 'backward')
-  const mirror = area.parentElement?.querySelector<HTMLElement>('.prose.mirror')
-  if (mirror) {
-    const ruler = mirror.cloneNode(false) as HTMLElement
-    const node = document.createTextNode(area.value + '\u200b')
-    ruler.style.width = area.clientWidth + 'px'
-    ruler.append(node)
-    mirror.after(ruler)
-    try {
-      const range = document.createRange()
-      range.setStart(node, start)
-      range.setEnd(node, start + (node.data.codePointAt(start)! > 0xffff ? 2 : 1))
-      const top = range.getBoundingClientRect().top - ruler.getBoundingClientRect().top
-      area.scrollTop = Math.max(0, top - area.clientHeight * .3)
-    } finally { ruler.remove() }
-  }
-  return true
-}
 
 export function useReaderEdit(writer: Writer, primary: RefObject<HTMLTextAreaElement | null>,
   blocked: boolean, activate: () => void): ReaderEdit {
@@ -57,8 +30,8 @@ export function useReaderEdit(writer: Writer, primary: RefObject<HTMLTextAreaEle
           current.view !== target.view || current.chapterId !== target.chapter.id) return fail()
       area.focus({ preventScroll: true })
       if (writer.field.current !== area || document.activeElement !== area || area.readOnly ||
-          !matches() || !position(area, target)) return fail()
-      area.dispatchEvent(new Event('select', {bubbles: true}))
+          !matches()) return fail()
+      revealOffsets(area, target.start, target.end)
     }
     // Desk can need one more layout pass to unmaximize a reference pane.
     if (primary.current?.clientWidth) show()

@@ -1,6 +1,11 @@
 // The caller must validate chapter identity, mounted text, and boundaries first.
 export function revealOffsets(area: HTMLTextAreaElement, offset: number, end = offset) {
   area.setSelectionRange(offset, end, end === offset ? 'none' : 'backward')
+  scrollToOffset(area, offset)
+  area.dispatchEvent(new Event('select', { bubbles: true }))
+}
+
+function scrollToOffset(area: HTMLTextAreaElement, offset: number) {
   const mirror = area.parentElement?.querySelector<HTMLElement>('.prose.mirror')
   if (!mirror) return
   // A trailing zero-width character gives the final empty line a measurable
@@ -17,5 +22,4 @@ export function revealOffsets(area: HTMLTextAreaElement, offset: number, end = o
     const top = range.getBoundingClientRect().top - ruler.getBoundingClientRect().top
     area.scrollTop = Math.max(0, top - area.clientHeight * .35)
   } finally { ruler.remove() }
-  area.dispatchEvent(new Event('select', { bubbles: true }))
 }

@@ -47,8 +47,10 @@ export function selectProse(area: HTMLTextAreaElement, target: Target, chapter: 
         span.end !== span.start + span.text.length || !revealSelection(area, {
           chapterId: chapter.id, editorText: editorText(chapter.text), start: span.start, quote: span.text,
         })) throw new Error('编辑器中的命中位置已经变化，请重新搜索。')
-  } else area.focus({ preventScroll: true })
-  area.dispatchEvent(new Event('select', { bubbles: true }))
+  } else {
+    area.focus({ preventScroll: true })
+    area.dispatchEvent(new Event('select', { bubbles: true }))
+  }
 }
 export function selectEntity(target:Target):boolean{
  const id = target.kind === 'chapter' ? target.context.chapterId : target.id

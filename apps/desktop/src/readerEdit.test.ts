@@ -45,3 +45,9 @@ it('accepts a matching local save during navigation, but never relocates a chang
   saved.works[0].chapters[1].text = '同名章换了正文'
   expect(check).toThrow('阅读内容已变化')
 })
+
+it('rejects reversed, out-of-range and split surrogate boundaries in the LF editor', () => {
+  for (const [start,end] of [[5,4],[0,7],[-1,0],[1,2],[0,1],[2.5,4]]) {
+    expect(() => verifyReaderLocation(project, project, other, {...target,start,end}, current)).toThrow('阅读内容已变化')
+  }
+})
