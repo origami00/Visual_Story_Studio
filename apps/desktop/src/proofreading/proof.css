@@ -1,0 +1,95 @@
+.modal:has(.proof) {
+  width: min(860px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+}
+.modal:has(.proof) .modal-content { padding: 14px 16px }
+.proof { display: grid; grid-template-columns: minmax(0,1fr); gap: 11px }
+.proof :is(.proof-head,.proof-toolbar,.proof-actions,nav) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.proof-toolbar label { display: flex; align-items: center; gap: 8px; color: var(--soft); white-space: nowrap; min-width: 0 }
+.proof-toolbar label:first-child { flex: 1 1 180px }
+.proof-toolbar label:nth-child(2) { flex: 0 1 174px }
+.proof-toolbar select {
+  padding: 6px 9px;
+  background: var(--input);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--ink);
+  flex: 1;
+  text-overflow: ellipsis;
+}
+.proof-toolbar [role=status] { font-size: 12px; color: var(--ring); margin-left: auto }
+.proof-head { color: var(--soft); font-size: 12px }
+.proof-head span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink) }
+.proof-head button { margin-left: auto; color: var(--ring) }
+.proof-note { color: var(--orange); font-size: 12px }
+.proof-body {
+  display: grid;
+  grid-template-columns: minmax(200px, 31%) minmax(0,1fr);
+  height: clamp(240px, 53dvh, 450px);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--canvas);
+  overflow: hidden;
+}
+.proof-results { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--panel) }
+.proof-list { flex: 1; min-height: 0; overflow-y: auto }
+.proof-list button {
+  width: 100%;
+  border-radius: 0;
+  padding: 10px 13px;
+  flex-flow: column;
+  align-items: flex-start;
+  white-space: normal;
+  text-align: left;
+  gap: 3px;
+  border-bottom: 1px solid var(--rule);
+  border-left: 3px solid transparent;
+}
+.proof-list button[aria-pressed=true] { background: var(--select); border-left-color: var(--ring); color: var(--on-blue) }
+.proof-list span { font-size: 12px }
+.proof-list button[aria-pressed=false] span { color: var(--soft) }
+.proof-results nav { border-top: 1px solid var(--rule); padding: 5px; justify-content: space-between; font-size: 12px }
+.proof nav button { padding: 4px 6px }
+.proof-inspect { padding: 22px 24px; overflow: auto; overflow-wrap: anywhere }
+.proof-index { color: var(--soft); font-size: 12px }
+.proof-inspect h3 { margin: 6px 0 12px; font-weight: 600; color: var(--strong); font-size: 16px }
+.proof-inspect blockquote {
+  margin: 0 0 20px;
+  padding: 12px 15px;
+  border-left: 2px solid var(--orange);
+  background: var(--input);
+  white-space: pre-wrap;
+  user-select: text;
+  color: var(--copy);
+  line-height: 1.95;
+  font-size: 16px;
+  tab-size: 4;
+}
+.proof-inspect mark {
+  background: color-mix(in srgb,var(--orange) 29%,transparent);
+  color: var(--strong);
+  box-shadow: inset 0 -1px var(--orange);
+}
+.proof-inspect p { color: var(--soft); margin-top: 5px }
+.proof-inspect button { padding: 5px 0; margin-top: 8px; color: var(--ring); white-space: normal }
+.proof-actions button:not(.primary), .proof-empty button { padding: 6px 12px; background: var(--raised) }
+.proof-actions button:not(.primary):enabled:hover, .proof-empty button:hover { background: var(--select); color: var(--on-blue) }
+.proof-empty { display: grid; justify-items: center; align-content: center; gap: 10px; color: var(--soft); min-height: min(220px,35dvh); background: var(--canvas) }
+.proof-empty .icon { color: var(--ring) }
+@media (max-width: 595px) {
+  .modal:has(.proof) .modal-content { padding: 10px }
+  .proof { gap: 7px }
+  .proof-body { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(100px,34%) minmax(160px,1fr); height: max(275px, 49dvh) }
+  .proof-results { border: none; border-bottom: 1px solid var(--line) }
+  .proof-list button { flex-direction: row; justify-content: flex-start; align-items: center; gap: 8px; padding: 7px 9px }
+  .proof-list strong { flex: none }
+  .proof-inspect { padding: 12px 15px }
+  .proof-inspect blockquote { margin-bottom: 10px }
+  .proof-actions .spacer { display: none }
+  .proof-actions { justify-content: flex-end }
+}

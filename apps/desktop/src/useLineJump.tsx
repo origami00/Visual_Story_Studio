@@ -1,3 +1,4 @@
+import { revealOffsets } from './revealOffsets'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from './UI'
 import { captureViewport, cursorOf, restoreViewport, type Viewport } from './Manuscript'
@@ -72,27 +73,6 @@ function matches(writer: Writer, area: HTMLTextAreaElement, text: string) {
     area.value === text && editorText(chapter.text) === text
 }
 
-function moveCaret(area: HTMLTextAreaElement, offset: number) {
-  area.setSelectionRange(offset, offset)
-  const mirror = area.parentElement?.querySelector<HTMLElement>('.prose.mirror')
-  if (!mirror) return
-  // A trailing zero-width character gives the final empty line a measurable
-  // box. Leave the manuscript mirror available for search and layout changes.
-  const ruler = mirror.cloneNode(false) as HTMLElement
-  ruler.style.width = area.clientWidth + 'px'
-  const text = document.createTextNode(area.value + '\u200b')
-  ruler.append(text)
-  mirror.after(ruler)
-  try {
-    const range = document.createRange()
-    range.setStart(text, offset)
-    range.setEnd(text, offset + (text.data.codePointAt(offset)! > 0xffff ? 2 : 1))
-    const top = range.getBoundingClientRect().top - ruler.getBoundingClientRect().top
-    area.scrollTop = Math.max(0, top - area.clientHeight * .35)
-  } finally { ruler.remove() }
-  area.dispatchEvent(new Event('select', { bubbles: true }))
-}
-
 export function useLineJump(writer: Writer, closeFind: () => void) {
   const [target, setTarget] = useState<Target>()
   const pending = useRef<{ source: Target; offset?: number } | undefined>(undefined)
@@ -123,7 +103,7 @@ export function useLineJump(writer: Writer, closeFind: () => void) {
     area.focus({ preventScroll: true })
     if (document.activeElement !== area || area.readOnly || !matches(writer, area, text)) return
     if (offset === undefined) restoreViewport(area, viewport)
-    else moveCaret(area, offset)
+    else revealOffsets(area, offset)
   }, [target, writer])
 
   return {

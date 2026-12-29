@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useWriter } from './useWriter'
+import { useProofreading } from './proofreading/useProofreading'
 import { useLineJump } from './useLineJump'
 import { explain, native, type ChapterDialogKind } from './native'
 import { ChapterDialog } from './ChapterDialog'
@@ -79,6 +80,7 @@ function Studio() {
   const [popup,show] = useState<Popup>()
   const [focus, solo] = useState(false)
   const [find, search] = useState(false)
+  const proof = useProofreading(writer, enterChapter)
   const lineJump = useLineJump(writer, () => search(false))
   const [projectSearch,showProjectSearch]=useState<SearchSession>()
   const [lastSearch,rememberSearch]=useState<SearchResume>()
@@ -172,7 +174,7 @@ function Studio() {
     quitFromScript.current=false;closeStory()
   },(source,archived)=>{targetNode(source.nodeId);setNodeLocation({kind:source.scene&&!archived?'scene':'node',id:source.nodeId,nodeId:source.nodeId,documentId:source.documentId,archived});showStory(true);writer.markPlanningDialog(true)})
   const hasDrafts = !!project?.drafts?.length || !!project?.creativeDrafts?.length
-  const modal = lineJump.visible || bindings.customizing || !!documentUtility || annotations.visible || promptTasks.visible || writingStats.visible || workSearch || !!projectSearch || searchDestination?.kind==='story' || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || hasDrafts || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
+  const modal = proof.visible || lineJump.visible || bindings.customizing || !!documentUtility || annotations.visible || promptTasks.visible || writingStats.visible || workSearch || !!projectSearch || searchDestination?.kind==='story' || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || hasDrafts || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
   useWorkspaceLocation(async request=>{
     if (request.projectId!==project?.id || modal || busy || script || variantPanel || assembly || advanced || inspection || writer.composing.current) return false
     const {workId,documentId,chapterId}=request.target
@@ -514,7 +516,11 @@ function Studio() {
   },[project?.id, work?.id, chapter?.title])
   useEffect(()=>{ if(!blockedExit) askDiscard(false) },[blockedExit])
 
+  function reviewManuscript() {
+    if (!overview && (!modal || popup === 'commands')) proof.open()
+  }
   const documents: Action[] = [
+    {command:'writing.proof',label:'文稿校对',icon:'checkCircle',execute:reviewManuscript,disabled:!work||overview},
     {command:'writing.prompt' as const,label:'生成提示任务',icon:'document',execute:()=>requestAnimationFrame(()=>promptTasks.open('create')),disabled:!work||overview},
     ...(workManuscripts.length>1 ? workManuscripts.map((item,index)=>({
       label:'小说文稿 · '+item.title+(workManuscripts.some((x,i)=>i!==index && x.title===item.title)?' · '+(index+1):''),
@@ -788,6 +794,7 @@ function Studio() {
         </EditorActivation.Provider>
       </div>}
     </div>
+    {proof.dialog}
     {lineJump.dialog}
     {projectSearch&&project&&work&&<StudioSearchDialog mode={projectSearch.mode} projectId={project.id}
       documentId={work.documentId} workId={work.id} manuscripts={project.works} documents={project.manuscriptDocuments}
@@ -805,6 +812,8 @@ function Studio() {
       {!focus&&<CommandBar active={activeCommands} settings={bindings.profile.settings} blocked={modal||!!busy||!ready}
         warning={bindings.profile.problem} customize={customize}/>}
       {focus && <button onClick={focusWriting} aria-label="退出专注模式"><Icon name="unfocus" size={14}/>退出专注</button>}
+      {proof.canResume && !overview && <button disabled={modal || !!busy} title="保存当前输入并复查文稿" onClick={reviewManuscript}>
+        <Icon name="checkCircle" size={14}/>继续校对</button>}
       {busy || writer.message ? <span className="foot-message" role="status" title={busy||writer.message}>{busy || writer.message}</span> :
         work ? <div className="hints"><Icon name="mouse" size={14}/><kbd>Ctrl Shift N</kbd>新建章节<span>·</span><kbd>F2</kbd>重命名<span>·</span>右键 区域菜单</div> :
         <span className="hints"><Icon name="keyboard" size={14}/>Ctrl N　新建{project?'作品':'项目'}{!project&&'　　 Ctrl O　打开项目'}</span>}

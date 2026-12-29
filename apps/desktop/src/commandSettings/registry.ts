@@ -17,6 +17,7 @@ export const catalog={
   'writing.find':['在正文中查找','作品'],
   'writing.goToLine':['转到行列','正文'],
   'writing.search':['跨章节查找与替换','作品'],
+  'writing.proof':['文稿校对','正文'],
   'writing.annotation':['书签与批注','正文'],
   'writing.stats':['写作统计','作品'],
   'writing.focus':['专注写作','作品'],
