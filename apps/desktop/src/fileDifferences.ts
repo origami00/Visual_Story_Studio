@@ -17,13 +17,35 @@ function simple(code: number) {
   return code <= 0x7f || code >= 0x4e00 && code <= 0x9fff || code >= 0x3000 && code <= 0x301f
 }
 
-function side(text: string, segmenter?: Intl.Segmenter) {
+function regional(text: string, at: number) {
+  const cp = text.codePointAt(at)!
+  return cp >= 0x1f1e6 && cp <= 0x1f1ff
+}
+
+function side(text: string) {
+  const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh', { granularity: 'grapheme' }) : undefined
   let segments: Intl.Segments | undefined
+  let runStart = 0, runEnd = 0
   function edge(at: number, forward: boolean) {
     while (at > 0 && at < text.length) {
       const a = text.charCodeAt(at - 1), b = text.charCodeAt(at)
       if (a === 13 && b === 10) return at + (forward ? 1 : -1)
       if (simple(a) && simple(b) || a === 13 || a === 10 || b === 13 || b === 10) break
+      // ICU counts preceding regional indicators at each random query.
+      // Cache the current run. Interior pairs occupy four UTF-16 units;
+      // leave its edges to ICU for any preceding or trailing attachments.
+      const unit = b >= 0xdc00 && b <= 0xdfff ? at - 1 : at
+      if (regional(text, unit)) {
+        if (unit < runStart || unit >= runEnd) {
+          runStart = unit
+          runEnd = unit + 2
+          while (regional(text, runStart - 2)) runStart -= 2
+          while (regional(text, runEnd)) runEnd += 2
+        }
+        const inside = (at - runStart) % 4
+        const cut = at - inside + (forward && inside ? 4 : 0)
+        if (cut > runStart && cut < runEnd) return cut
+      }
       if (segmenter) {
         const item = (segments ??= segmenter.segment(text)).containing(at)!
         return forward && item.index < at ? item.index + item.segment.length : item.index
@@ -58,6 +80,12 @@ function side(text: string, segmenter?: Intl.Segmenter) {
   return { text, edge, tokens }
 }
 
+// Reuse one resolver for every offset in this text. At a valid boundary
+// both directions return the original offset, otherwise round down or up.
+export function fileBoundary(text: string): (at: number, forward: boolean) => number {
+  return side(text).edge
+}
+
 type Side = ReturnType<typeof side>
 
 // Trim only the shared suffix whose start is a boundary on both sides.
@@ -72,11 +100,7 @@ function commonSuffix(a: Side, b: Side, start: number) {
     n = safe
     if (attempt === 1) {
       // With opposite pairing there is no common cut inside this run.
-      while (n >= 2) {
-        const cp = a.text.codePointAt(x - n)!
-        if (cp < 0x1f1e6 || cp > 0x1f1ff) break
-        n -= 2
-      }
+      while (n >= 2 && regional(a.text, x - n)) n -= 2
     }
   }
   return 0
@@ -87,7 +111,7 @@ function commonSuffix(a: Side, b: Side, start: number) {
 function nearby(a: Side, b: Side, gap: FileDifference) {
   const left = a.tokens(gap.start, gap.end), right = b.tokens(gap.otherStart, gap.otherEnd)
   const row = new Uint8Array(right.length + 1)
-  let best = 0, distance = Infinity
+  let best = 0, distance = Infinity, drift = Infinity
   let match: [number, number] | undefined
   for (let i = left.length - 1; i >= 0; i--) {
     // Repeated punctuation or blank lines should not outweigh the words
@@ -98,10 +122,14 @@ function nearby(a: Side, b: Side, gap: FileDifference) {
       const below = row[j]
       if (left[i].text === right[j].text) {
         row[j] = diagonal + weight
-        const cost = Math.max(i, j) + i + j
-        if (row[j] > best || row[j] === best && cost < distance) {
+        // On a long run of identical letters a replacement can also look
+        // like an insertion. At equal distance prefer aligned suffixes.
+        const cost = Math.max(i, j)
+        const shift = Math.abs((gap.end - left[i].at) - (gap.otherEnd - right[j].at))
+        if (row[j] > best || row[j] === best && (cost < distance || cost === distance && shift < drift)) {
           best = row[j]
           distance = cost
+          drift = shift
           match = [left[i].at, right[j].at]
         }
       } else row[j] = Math.max(below, row[j + 1])
@@ -149,8 +177,7 @@ function passage(a: Side, b: Side, gap: FileDifference) {
 export function findFileDifferences(manuscript: string, reference: string): { ranges: FileDifference[]; truncated: boolean } {
   const ranges: FileDifference[] = []
   if (manuscript === reference) return { ranges, truncated: false }
-  const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh', { granularity: 'grapheme' }) : undefined
-  const a = side(manuscript, segmenter), b = side(reference, segmenter)
+  const a = side(manuscript), b = side(reference)
   let i = 0, j = 0, end = manuscript.length, otherEnd = reference.length
   while (i < end || j < otherEnd) {
     let n = 0
