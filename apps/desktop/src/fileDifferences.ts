@@ -1,0 +1,183 @@
+// Offsets refer to the decoded files, before any textarea newline conversion.
+export interface FileDifference {
+  start: number
+  end: number
+  otherStart: number
+  otherEnd: number
+}
+
+const limit = 100
+const lookahead = 96 // each token contributes at most two points to the Uint8 row
+const block = 8
+const search = 4096
+
+// Cheap, unambiguous boundaries for ordinary Chinese and ASCII prose. Older
+// webviews without a segmenter keep uncertain clusters together as one span.
+function simple(code: number) {
+  return code <= 0x7f || code >= 0x4e00 && code <= 0x9fff || code >= 0x3000 && code <= 0x301f
+}
+
+function side(text: string, segmenter?: Intl.Segmenter) {
+  let segments: Intl.Segments | undefined
+  function edge(at: number, forward: boolean) {
+    while (at > 0 && at < text.length) {
+      const a = text.charCodeAt(at - 1), b = text.charCodeAt(at)
+      if (a === 13 && b === 10) return at + (forward ? 1 : -1)
+      if (simple(a) && simple(b) || a === 13 || a === 10 || b === 13 || b === 10) break
+      if (segmenter) {
+        const item = (segments ??= segmenter.segment(text)).containing(at)!
+        return forward && item.index < at ? item.index + item.segment.length : item.index
+      }
+      at += forward ? 1 : -1
+    }
+    return at
+  }
+
+  // Segment only a short window starting at a known boundary. Never trust
+  // the last cluster of a clipped window (or a dangling high surrogate).
+  function tokens(start: number, end: number) {
+    const items: { at: number; text: string }[] = []
+    let stop = Math.min(end, start + 1024)
+    if (stop < end && /[\ud800-\udbff]/u.test(text[stop - 1])) stop--
+    if (segmenter) {
+      for (const { index, segment } of segmenter.segment(text.slice(start, stop))) {
+        if (stop < end && start + index + segment.length === stop) break
+        items.push({ at: start + index, text: segment })
+        if (items.length === lookahead) break
+      }
+    } else {
+      for (let at = start; at < stop && items.length < lookahead;) {
+        const next = edge(at + 1, true)
+        if (next > stop) break
+        items.push({ at, text: text.slice(at, next) })
+        at = next
+      }
+    }
+    return items
+  }
+  return { text, edge, tokens }
+}
+
+type Side = ReturnType<typeof side>
+
+// Trim only the shared suffix whose start is a boundary on both sides.
+// An odd extra regional indicator can offset every flag in an entire run.
+function commonSuffix(a: Side, b: Side, start: number) {
+  const x = a.text.length, y = b.text.length
+  let n = 0
+  while (x - n > start && y - n > start && a.text.charCodeAt(x - n - 1) === b.text.charCodeAt(y - n - 1)) n++
+  for (let attempt = 0; attempt < 3 && n; attempt++) {
+    const safe = Math.min(x - a.edge(x - n, true), y - b.edge(y - n, true))
+    if (safe === n) return n
+    n = safe
+    if (attempt === 1) {
+      // With opposite pairing there is no common cut inside this run.
+      while (n >= 2) {
+        const cp = a.text.codePointAt(x - n)!
+        if (cp < 0x1f1e6 || cp > 0x1f1ff) break
+        n -= 2
+      }
+    }
+  }
+  return 0
+}
+
+// A bounded longest common subsequence. Only the first matching pair is
+// needed, so one row suffices. Prefer nearby matches when text repeats.
+function nearby(a: Side, b: Side, gap: FileDifference) {
+  const left = a.tokens(gap.start, gap.end), right = b.tokens(gap.otherStart, gap.otherEnd)
+  const row = new Uint8Array(right.length + 1)
+  let best = 0, distance = Infinity
+  let match: [number, number] | undefined
+  for (let i = left.length - 1; i >= 0; i--) {
+    // Repeated punctuation or blank lines should not outweigh the words
+    // on either side when a paragraph is rewrapped.
+    const weight = /^[\p{Punctuation}\p{White_Space}]/u.test(left[i].text) ? 1 : 2
+    let diagonal = 0
+    for (let j = right.length - 1; j >= 0; j--) {
+      const below = row[j]
+      if (left[i].text === right[j].text) {
+        row[j] = diagonal + weight
+        const cost = Math.max(i, j) + i + j
+        if (row[j] > best || row[j] === best && cost < distance) {
+          best = row[j]
+          distance = cost
+          match = [left[i].at, right[j].at]
+        }
+      } else row[j] = Math.max(below, row[j + 1])
+      diagonal = below
+    }
+  }
+  if (best < 8 && Math.max(gap.end - gap.start, gap.otherEnd - gap.otherStart) > lookahead) {
+    return passage(a, b, gap) ?? match
+  }
+  return match
+}
+
+// Longer insertions and rewrites can hide the next unchanged passage beyond
+// the small alignment window. Probe bounded literal blocks, then extend the
+// winning match left and move its start to a whole grapheme on both sides.
+function passage(a: Side, b: Side, gap: FileDifference) {
+  const x = Math.min(gap.end, gap.start + search)
+  const y = Math.min(gap.otherEnd, gap.otherStart + search)
+  const anchors = new Map<string, number>()
+  for (let i = gap.start; i <= x - block; i += block) {
+    const key = a.text.slice(i, i + block)
+    if (!anchors.has(key)) anchors.set(key, i)
+  }
+  let distance = Infinity, left = 0, right = 0
+  for (let j = gap.otherStart; j <= y - block && j - gap.otherStart < distance; j++) {
+    const i = anchors.get(b.text.slice(j, j + block))
+    if (i === undefined) continue
+    const cost = i - gap.start + j - gap.otherStart
+    if (cost < distance) { distance = cost; left = i; right = j }
+  }
+  if (!Number.isFinite(distance)) return
+  const end = left + block
+  while (left > gap.start && right > gap.otherStart && a.text[left - 1] === b.text[right - 1]) { left--; right-- }
+  while (left < end) {
+    const skip = Math.max(a.edge(left, true) - left, b.edge(right, true) - right)
+    if (!skip) return [left, right] as const
+    left += skip
+    right += skip
+  }
+}
+
+// Advance monotonically over equal text. Each change gets a fixed local
+// search budget. If there is a 101st difference, the 100th range covers
+// everything remaining up to the verified common suffix.
+export function findFileDifferences(manuscript: string, reference: string): { ranges: FileDifference[]; truncated: boolean } {
+  const ranges: FileDifference[] = []
+  if (manuscript === reference) return { ranges, truncated: false }
+  const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh', { granularity: 'grapheme' }) : undefined
+  const a = side(manuscript, segmenter), b = side(reference, segmenter)
+  let i = 0, j = 0, end = manuscript.length, otherEnd = reference.length
+  while (i < end || j < otherEnd) {
+    let n = 0
+    while (i + n < end && j + n < otherEnd && manuscript.charCodeAt(i + n) === reference.charCodeAt(j + n)) n++
+    const same = Math.min(a.edge(i + n, false) - i, b.edge(j + n, false) - j)
+    i += same
+    j += same
+    if (i === end && j === otherEnd) break
+    if (!ranges.length) {
+      const suffix = commonSuffix(a, b, i)
+      end -= suffix
+      otherEnd -= suffix
+    } else if (!same || ranges.length === limit) {
+      // A block probe may have matched only a fragment of a giant cluster.
+      // Fold the remainder into the last change rather than losing any text.
+      const last = ranges[ranges.length - 1]
+      last.end = end
+      last.otherEnd = otherEnd
+      return { ranges, truncated: same > 0 && ranges.length === limit }
+    }
+    const gap = { start: i, end, otherStart: j, otherEnd }
+    ranges.push(gap)
+    if (i === end || j === otherEnd) break
+    const next = nearby(a, b, gap)
+    if (!next || next[0] === i && next[1] === j) break
+    i = gap.end = next[0]
+    j = gap.otherEnd = next[1]
+  }
+  return { ranges, truncated: false }
+}
