@@ -40,6 +40,7 @@ export function ChapterPreview({text,format,disabled,onChange}: Props) {
   const rows = plan?.rows ?? []
   const index = Math.max(0,rows.findIndex(row => row.key === selected))
   const item = rows[index]
+  const toPreface = index === 0 && item?.key >= 0 && rows.length > 1
   const from = Math.floor(index / listSize) * listSize
   const end = Math.min(rows.length,from+listSize)
   const page = chapterPage(item?.text ?? '',leaf.index)
@@ -146,7 +147,7 @@ export function ChapterPreview({text,format,disabled,onChange}: Props) {
           <div className="cp-jump">
             <input aria-label="跳转章节" placeholder="输入章序" inputMode="numeric" value={jump}
               aria-invalid={badJump} onChange={e => { setJump(e.target.value); warn(false) }}
-              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); seek() } }}/>
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); seek() } }}/>
             <button type="button" onClick={seek}>跳转</button>
           </div>
           <div className="cp-list scroll" role="group" aria-label="预览目录" onKeyDown={keys}>
@@ -174,9 +175,10 @@ export function ChapterPreview({text,format,disabled,onChange}: Props) {
             <label>章节名称<input ref={title} value={item.input} aria-label="章节名称"
               aria-describedby={titleHelp} aria-invalid={!!item.error} autoComplete="off"
               onChange={e => rename(new Map(names).set(item.key,e.target.value))}
-              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); show(item.key,'row') } }}/></label>
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); show(item.key,'row') } }}/></label>
             {item.key >= 0 && <button type="button" onClick={join}
-              title="保留原始标题行，将这一节并入前文">并回正文</button>}
+              title={toPreface ? '首个标题留在序言正文中，章数不变' : index ?
+                '保留原始标题行，将这一节并入前文' : '保留原始标题行，改为整篇一章'}>并回正文</button>}
             {last !== undefined && <button type="button" onClick={undo}>撤销并回</button>}
           </div>
           <div id={titleHelp} className="cp-meta">
@@ -184,10 +186,13 @@ export function ChapterPreview({text,format,disabled,onChange}: Props) {
               <span>第 {index+1} 章　原稿第 {item.line} 行</span>
               {plan.counts.get(item.title)! > 1 && <span>同名章</span>}
               {item.empty && <span>{keep ? '仅标题' : '空章'}</span>}
+              {toPreface && <span>首章并回后转为序言</span>}
             </>}
           </div>
+          {/* A text node in <pre> does not render lone CR as a line break.
+              Convert for display only, after choosing offsets in the original. */}
           <pre ref={body} className="cp-body scroll" role="region" aria-label="本章正文预览"
-            tabIndex={0}>{page.text}</pre>
+            tabIndex={0}>{page.text.replace(/\r\n?/gu,'\n')}</pre>
           <div className="cp-pages" role="group" aria-label="正文翻页">
             <button type="button" onClick={() => move(0)}>开头</button>
             <button type="button" disabled={!page.page} onClick={() => move(page.page-1)}>上一页</button>
