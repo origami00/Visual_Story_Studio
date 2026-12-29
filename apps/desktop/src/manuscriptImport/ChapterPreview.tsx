@@ -1,6 +1,8 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { chapterPage, partition, planChapters, type ImportChapter, type SplitMode } from './split'
 import { useSplitScan } from './splitScan'
+import { useLongReview } from './useLongReview'
+import { riskLabel } from './longReview'
 import './chapter-preview.css'
 
 interface Props {
@@ -27,25 +29,31 @@ export function ChapterPreview({text,format,disabled,onChange}: Props) {
   const [composing, compose] = useState(false)
   const [leaf, setLeaf] = useState({index:0,tail:false})
   const {headings,error,retry} = useSplitScan(text,mode,level)
-  const parts = useMemo(() => headings && partition(text,headings,ignored,keep), [text,headings,ignored,keep])
+  const original = useMemo(() => headings && partition(text,headings,ignored,keep), [text,headings,ignored,keep])
+  const long = useLongReview(original,names)
+  const { division } = long
+  const fixed = !!division || long.waiting
+  const parts = division?.parts ?? original
   const plan = useMemo(() => parts && planChapters(parts,names,keep), [parts,names,keep])
   const last = useMemo(() => {
     const keys = new Set(headings?.map(h => h.start))
     return ignored.filter(key => keys.has(key)).at(-1)
   }, [headings,ignored])
 
-  const valid = composing ? null : plan?.chapters ?? null
+  const valid = composing || long.waiting ? null : plan?.chapters ?? null
   useLayoutEffect(() => { onChange(valid) }, [valid,onChange])
 
   const rows = plan?.rows ?? []
   const index = Math.max(0,rows.findIndex(row => row.key === selected))
   const item = rows[index]
-  const toPreface = index === 0 && item?.key >= 0 && rows.length > 1
+  const continued = division?.continuations.get(item?.key)
+  const toPreface = !fixed && index === 0 && item?.key >= 0 && rows.length > 1
   const from = Math.floor(index / listSize) * listSize
   const end = Math.min(rows.length,from+listSize)
   const page = chapterPage(item?.text ?? '',leaf.index)
   const title = useRef<HTMLInputElement>(null)
   const active = useRef<HTMLButtonElement>(null)
+  const divideButton = useRef<HTMLButtonElement>(null)
   const body = useRef<HTMLPreElement>(null)
   const focus = useRef<'row' | 'name' | 'page' | null>(null)
   const titleHelp = useId()
@@ -55,8 +63,8 @@ export function ChapterPreview({text,format,disabled,onChange}: Props) {
     if (view) view.scrollTop = leaf.tail ? view.scrollHeight : 0
   }, [item?.key,keep,leaf])
   useLayoutEffect(() => {
-    active.current?.scrollIntoView({block:'nearest'})
-  }, [item?.key,index])
+    if (!disabled) active.current?.scrollIntoView({block:'nearest'})
+  }, [item?.key,index,disabled])
   useLayoutEffect(() => {
     if (!disabled && focus.current) {
       const control = focus.current === 'row' ? active.current : focus.current === 'name' ? title.current : body.current
@@ -64,6 +72,12 @@ export function ChapterPreview({text,format,disabled,onChange}: Props) {
     }
     focus.current = null
   })
+  // Queue focus for the next render, when the continuation is the active
+  // row. It can be on a different page from the previously selected row.
+  useLayoutEffect(() => {
+    if (division) show(division.continuations.keys().next().value,
+      document.activeElement === divideButton.current ? 'row' : null)
+  }, [division])
 
   function show(key?: number, target: typeof focus.current = null) {
     focus.current = target
@@ -102,8 +116,16 @@ export function ChapterPreview({text,format,disabled,onChange}: Props) {
     ignore(ignored.filter(key => key !== last))
     show(last,'row')
   }
+  function undoDivision() {
+    if (!division) return
+    const restored = new Map(names)
+    for (const key of division.continuations.keys()) restored.delete(key)
+    rename(restored)
+    long.reset()
+    show(continued?.original ?? item.key,'row')
+  }
 
-  const hint = !plan ? '' : !plan.headings ?
+  const hint = !plan ? '' : division && !plan.headings ? '拆分保留原文、空白和换行。' : !plan.headings ?
     mode === 'single' ? '整篇保留原文、空白和换行。' :
     headings?.length ? '标题均已并回正文。' : '未识别到独立标题，按整篇一章预览。' :
     keep ? '标题行仍在正文中，改名只影响目录。' :
@@ -118,7 +140,7 @@ export function ChapterPreview({text,format,disabled,onChange}: Props) {
       }
     }}>
     <div className="cp-settings">
-      <label>分章方式<select aria-label="分章方式" value={mode} onChange={e => {
+      <label>分章方式<select aria-label="分章方式" value={mode} disabled={fixed} onChange={e => {
         setMode(e.target.value as SplitMode)
         show()
       }}>
@@ -126,11 +148,11 @@ export function ChapterPreview({text,format,disabled,onChange}: Props) {
         <option value="chinese">中文章名</option>
         <option value="markdown">Markdown # 标题</option>
       </select></label>
-      {mode === 'markdown' && <select aria-label="标题级别" value={level}
+      {mode === 'markdown' && <select aria-label="标题级别" value={level} disabled={fixed}
         onChange={e => { setLevel(Number(e.target.value)); show() }}>
         {levels.map((label,i) => <option key={i} value={i}>{label}</option>)}
       </select>}
-      {mode !== 'single' && <label><input type="checkbox" checked={keep} onChange={e => {
+      {mode !== 'single' && <label><input type="checkbox" checked={keep} disabled={fixed} onChange={e => {
         setKeep(e.target.checked)
         show(selected)
       }}/>在正文保留标题行</label>}
@@ -142,13 +164,23 @@ export function ChapterPreview({text,format,disabled,onChange}: Props) {
         {retry && <button type="button" onClick={retry}>重新识别</button>}</> :
         <span role="status">正在识别章节…</span>}
     </div> : <>
-      <div className="cp-main">
+      {long.risks.length > 0 && <div className="cp-long" data-applied={!!division}>
+        <span aria-live="polite">{division
+          ? '按原文顺序新增 ' + division.continuations.size + ' 个续章。撤销会移除续章名称，之后可调整分章方式。'
+          : long.waiting ? '正在查找段落和句子边界…'
+          : long.message || riskLabel(long.risks) + ' 可拆分后逐章核对。'}</span>
+        {!long.full && <button type="button" ref={divideButton} disabled={composing}
+          onClick={division ? undoDivision : long.waiting ? long.reset : long.start}>
+          {division ? '撤销拆分' : long.waiting ? '取消拆分' : '拆分长章'}
+        </button>}
+      </div>}
+      <div className="cp-main" inert={long.waiting} aria-busy={long.waiting}>
         <div className="cp-nav">
           <div className="cp-jump">
-            <input aria-label="跳转章节" placeholder="输入章序" inputMode="numeric" value={jump}
+            <input aria-label="跳转章节" placeholder="输入章序" inputMode="numeric" value={jump} disabled={long.waiting}
               aria-invalid={badJump} onChange={e => { setJump(e.target.value); warn(false) }}
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); seek() } }}/>
-            <button type="button" onClick={seek}>跳转</button>
+            <button type="button" onClick={seek} disabled={long.waiting}>跳转</button>
           </div>
           <div className="cp-list scroll" role="group" aria-label="预览目录" onKeyDown={keys}>
             {rows.slice(from,end).map((row,i) => {
@@ -158,7 +190,8 @@ export function ChapterPreview({text,format,disabled,onChange}: Props) {
                 ref={current ? active : undefined} aria-label={'第 '+(from+i+1)+' 章 · '+name}
                 title={name} onClick={() => show(row.key)}>
                 <span>{from+i+1}</span><bdi>{name}</bdi>
-                {row.error ? <small>改名</small> : row.empty && <small>{keep ? '仅标题' : '空章'}</small>}
+                {row.error ? <small>改名</small> : row.empty ? <small>{row.onlyTitle ? '仅标题' : '空章'}</small>
+                  : division?.continuations.has(row.key) && <small>续章</small>}
               </button>
             })}
           </div>
@@ -172,20 +205,20 @@ export function ChapterPreview({text,format,disabled,onChange}: Props) {
         </div>
         <div className="cp-detail">
           <div className="cp-edit">
-            <label>章节名称<input ref={title} value={item.input} aria-label="章节名称"
+            <label>章节名称<input ref={title} value={item.input} aria-label="章节名称" disabled={long.waiting}
               aria-describedby={titleHelp} aria-invalid={!!item.error} autoComplete="off"
               onChange={e => rename(new Map(names).set(item.key,e.target.value))}
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); show(item.key,'row') } }}/></label>
-            {item.key >= 0 && <button type="button" onClick={join}
+            {!fixed && item.key >= 0 && <button type="button" onClick={join}
               title={toPreface ? '首个标题留在序言正文中，章数不变' : index ?
                 '保留原始标题行，将这一节并入前文' : '保留原始标题行，改为整篇一章'}>并回正文</button>}
-            {last !== undefined && <button type="button" onClick={undo}>撤销并回</button>}
+            {!fixed && last !== undefined && <button type="button" onClick={undo}>撤销并回</button>}
           </div>
           <div id={titleHelp} className="cp-meta">
             {item.error ? <span role="alert">{item.error}</span> : <>
-              <span>第 {index+1} 章　原稿第 {item.line} 行</span>
+              <span>第 {index+1} 章　{continued ? '原第 ' + continued.number + ' 章的续章' : '原稿第 ' + item.line + ' 行'}</span>
               {plan.counts.get(item.title)! > 1 && <span>同名章</span>}
-              {item.empty && <span>{keep ? '仅标题' : '空章'}</span>}
+              {item.empty && <span>{item.onlyTitle ? '仅标题' : '空章'}</span>}
               {toPreface && <span>首章并回后转为序言</span>}
             </>}
           </div>
@@ -210,7 +243,8 @@ export function ChapterPreview({text,format,disabled,onChange}: Props) {
         </> : <>
           <span className={!keep && plan.headings ? 'cp-extract' : undefined}>{hint}</span>
           {!!(plan.empty || plan.duplicates) && <span className="cp-counts">
-            {plan.empty > 0 && (keep ? '仅标题 ' : '空章 ') + plan.empty}
+            {plan.onlyTitles > 0 && '仅标题 ' + plan.onlyTitles}
+            {plan.empty > plan.onlyTitles && (plan.onlyTitles ? '　空章 ' : '空章 ') + (plan.empty-plan.onlyTitles)}
             {plan.duplicates > 0 && '　同名章 ' + plan.duplicates}
           </span>}
         </>}

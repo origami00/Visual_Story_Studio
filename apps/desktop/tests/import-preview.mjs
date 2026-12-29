@@ -20,7 +20,7 @@ const fixture = String.raw`
   window.Worker = function(...args) {
     if (window.fail) throw Error('Synthetic worker failure')
     if (window.hold) return {
-      postMessage() { window.release = () => this.onmessage({data:{headings:[]}}) },
+      postMessage() { window.release = (data={headings:[]}) => this.onmessage({data}) },
       terminate() { window.retired = true },
     }
     return new Native(...args)
@@ -269,5 +269,129 @@ try {
   assert.equal(await page.evaluate(() => window.chapters.map(c => c.text).join('') === window.source+'第一章\n末尾'),true)
   assert.equal(await page.evaluate(() => JSON.stringify({...localStorage,...sessionStorage}).includes('归港')),false)
   console.log('PASS 2000 chapters, bounded DOM, end pages, keyboard jump and recoverable overflow')
+
+  // The stored body fits by itself. It exceeds the native budget only
+  // after adding the chapter title and other search projection metadata.
+  await page.evaluate(() => {
+    const half = '岸'.repeat(1398040)
+    window.prose = '原稿序言\r' + half + '月落。\r\n　新的一天。' + half + '𠮷字。\r'
+    window.source = '原稿序言\r# 长夜\n' + window.prose.slice('原稿序言\r'.length)
+    window.preview(window.source,'md')
+  })
+  await count(2)
+  const split = button('拆分长章')
+  await split.waitFor()
+  await active.press('End')
+  await name.fill('北岸')
+  await keep.uncheck()
+  await fits()
+  await snap('05-warning')
+  await page.evaluate(() => { window.hold=true; window.retired=false; window.release=null })
+  await split.click()
+  await page.waitForFunction(() => !!window.release)
+  assert.equal(await chapters(),null)
+  assert.ok(await keep.isDisabled())
+  assert.ok(await page.locator('input[aria-label="跳转章节"]').isDisabled())
+  await button('取消拆分').click()
+  await count(2)
+  await page.evaluate(() => { window.hold=false; window.fail=true; window.release() })
+  await stable()
+  assert.ok(await page.evaluate(() => window.retired && window.chapters.length === 2))
+  await split.click()
+  await page.getByText(/暂时无法拆分/).waitFor()
+  await count(2)
+  assert.ok(await page.evaluate(() => window.chapters.map(c => c.text).join('') === window.prose))
+  await page.evaluate(() => { window.fail=false })
+  await split.click()
+  await count(3)
+  await fits()
+  await snap('06-split')
+  assert.ok(await active.evaluate(el => el === document.activeElement))
+  assert.ok(await mode.isDisabled())
+  assert.equal(await name.inputValue(),'北岸（续）')
+  const previewSummary = () => page.evaluate(() => ({
+    titles:window.chapters.map(c => c.title),same:window.chapters.map(c => c.text).join('') === window.prose,
+    middle:window.chapters[1].text.slice(-5),next:window.chapters[2]?.text.slice(0,6),
+  }))
+  assert.deepEqual(await previewSummary(),{
+    titles:['序言','北岸','北岸（续）'],same:true,middle:'月落。\r\n',next:'　新的一天。',
+  })
+  await name.fill('日出')
+  assert.deepEqual((await previewSummary()).titles,['序言','北岸','日出'])
+  await button('撤销拆分').click()
+  await count(2)
+  assert.ok(await mode.isEnabled())
+  assert.equal(await name.inputValue(),'北岸')
+  assert.ok(await active.evaluate(el => el === document.activeElement))
+  assert.ok((await previewSummary()).same)
+  await split.click()
+  await count(3)
+  assert.deepEqual((await previewSummary()).titles,['序言','北岸','北岸（续）'])
+  console.log('PASS mixed-ending long chapter, omitted heading, worker cancellation, retry, rename and undo')
+
+  await page.evaluate(() => {
+    window.source = '第一章\n' + '\t'.repeat(4194304) + '尾\n' + '第二章\n云\n'.repeat(1999)
+    window.preview(window.source)
+  })
+  await count(2000)
+  await page.getByText(/拆分后将超过 2,000 章/).waitFor()
+  assert.equal(await split.count(),0)
+  assert.ok(await page.evaluate(() => window.chapters.map(c => c.text).join('') === window.source))
+  await active.press('ArrowDown')
+  await button('并回正文').click()
+  await count(1999)
+  await split.click()
+  await count(2000)
+  assert.ok(await page.evaluate(() => window.chapters.map(c => c.text).join('') === window.source))
+  assert.equal(await rows.count(),30)
+  await button('撤销拆分').click()
+  await button('撤销并回').click()
+  await count(2000)
+  assert.ok(await page.evaluate(() => window.chapters.map(c => c.text).join('') === window.source))
+  console.log('PASS 2,000 chapter limit with dense escapes, join, split, undo both, exact source preserved')
+
+  // A long split can finish while the author is editing the work title,
+  // or while the entire preview is hidden behind the source picker.
+  await page.evaluate(() => {
+    const other=document.createElement('input')
+    other.id='external-title'
+    other.style.position='absolute'
+    document.body.append(other)
+    window.source='第一章\n海岸\n'.repeat(22)+'第二章\n'+'\t'.repeat(4194304)
+    window.preview(window.source)
+  })
+  await count(23)
+  for (const hide of [false,true]) {
+    await page.evaluate(() => {window.hold=true; window.release=null})
+    await split.click()
+    await page.waitForFunction(() => !!window.release)
+    await page.evaluate(hide => {
+      if (hide) {
+        document.querySelector('.studio').style.display='none'
+        window.lock(true)
+      }
+      document.getElementById('external-title').focus()
+    },hide)
+    await stable()
+    await page.evaluate(() => window.release([[2097156]]))
+    await count(24)
+    if (hide) await page.evaluate(() => {
+      document.querySelector('.studio').style.display=''
+      window.lock(false)
+    })
+    await stable()
+    assert.equal(await page.evaluate(() => document.activeElement.id),'external-title')
+    assert.equal(await active.locator('small').textContent(),'空章')
+    assert.match(await page.locator('.cp-counts').textContent(),/仅标题 1　空章 1/)
+    assert.ok(await active.evaluate(el => {
+      const r=el.getBoundingClientRect(), list=el.parentElement.getBoundingClientRect()
+      return r.top >= list.top-1 && r.bottom <= list.bottom+1
+    }))
+    assert.ok(await page.evaluate(() => window.chapters.map(c => c.text).join('') === window.source))
+    await button('撤销拆分').click()
+    await count(23)
+    await active.press('Home')
+  }
+  console.log('PASS delayed split preserves external focus, shows the continuation on reentry, counts blank and title-only chapters')
   assert.deepEqual(errors,[])
 } finally {await browser.close()}

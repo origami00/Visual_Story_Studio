@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { Project, Work } from '../native'
 import {sourceError} from './split'
 import {editorText, pasteEditorText} from '../lineEndings'
-import { byteLimit, checkedSource, confirmImport, inspectChapters, oversizedForSearch, refused, workNameError, type Request } from './model'
+import { byteLimit, checkedSource, confirmImport, inspectChapters, refused, workNameError, type Request } from './model'
+import { searchRisks } from './longReview'
 
 const title = '纸上来信'
 const sample = '第一章\r\n　纸上的𠮷字。\n\r未完。\r'
@@ -67,12 +68,14 @@ describe('确认作者选择的只读快照', () => {
   })
   it('超出检索上限的判断按单章编码和转义计算，仍可导入', () => {
     const full = {title:'长稿',text:'a'.repeat(byteLimit - 11)}
-    expect(oversizedForSearch([full])).toBe(false)
-    expect(oversizedForSearch([{...full,text:full.text + 'a'}])).toBe(true)
+    // Even a body whose JSON fits exactly leaves no space for the heading
+    // and native search context in the same record.
+    expect(searchRisks([full])).toEqual([{index:0,risk:'over'}])
+    expect(searchRisks([{...full,text:'a'.repeat(byteLimit-128)}])).toEqual([{index:0,risk:'over'}])
     const tabs = '\t'.repeat(byteLimit / 2)
     const part = {title:'上',text:'行' + tabs}
-    expect(oversizedForSearch(inspectChapters([part]).parts)).toBe(true)
-    expect(oversizedForSearch([0,1].map(() => ({...part,text:tabs.slice(1, byteLimit/4)})))).toBe(false)
+    expect(searchRisks(inspectChapters([part]).parts)).toEqual([{index:0,risk:'over'}])
+    expect(searchRisks([0,1].map(() => ({...part,text:tabs.slice(1, byteLimit/4)})))).toEqual([])
     for (const ch of ['\x0b','\x7f','\ufffe','\uffff']) {
       expect(() => inspectChapters([{...part,text:'甲'+ch}])).toThrow()
     }

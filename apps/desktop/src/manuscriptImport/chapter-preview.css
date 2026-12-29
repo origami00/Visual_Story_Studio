@@ -17,6 +17,13 @@
 .chapter-preview button:enabled:hover { background: var(--hover); color: var(--strong) }
 .cp-settings label + label, .cp-settings select + label { margin-left: 5px }
 .cp-settings [role=status] { color: var(--ring); margin-left: auto; white-space: nowrap }
+.cp-long {
+  display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 11px;
+  border-left: 3px solid var(--orange); color: var(--copy); line-height: 1.5;
+  background: var(--canvas); font-size: 12px;
+}
+.cp-long[data-applied=true] { border-color: var(--ring) }
+.chapter-preview .cp-long button { flex: none; margin-left: auto; color: var(--ring); border: 1px solid var(--rule) }
 .cp-main {
   flex: 1; min-width: 0; min-height: 0; display: grid;
   grid-template-columns: clamp(174px, 27%, 248px) minmax(0, 1fr);
@@ -61,6 +68,7 @@
   color: var(--soft); border: 1px solid var(--rule); background: var(--canvas);
 }
 @container (max-width: 730px) {
+  .cp-long { padding: 2px 5px 2px 8px; gap: 5px }
   .chapter-preview .cp-settings, .chapter-preview .cp-edit { gap: 5px }
   .cp-settings select, .cp-settings label { font-size: 12px }
   .cp-settings label + label, .cp-settings select + label { margin-left: 0 }

@@ -53,13 +53,6 @@ export function workNameError(name: string, works: Work[]) {
   return works.some(w => fold(w.title) === key) ? duplicate : ''
 }
 
-// A valid manuscript can still exceed the existing per-record search limit
-// after JSON escaping. The storage format here is vss.plain_text.v1.
-export function oversizedForSearch(parts: Part[]) {
-  return parts.some(({text}) => text.length * 3 + 11 > byteLimit &&
-    encoder.encode(JSON.stringify({text})).byteLength > byteLimit)
-}
-
 export function inspectChapters(chapters: Part[]) {
   let total = 0, empty = 0
   const titles = new Map<string,number>()

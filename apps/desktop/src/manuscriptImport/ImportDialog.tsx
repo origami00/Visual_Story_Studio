@@ -7,8 +7,9 @@ import { Dialog } from '../UI'
 import type { Writer } from '../useWriter'
 import { ChapterPreview } from './ChapterPreview'
 import { SourcePanel, size } from './SourcePanel'
-import { checkedSource, inspectChapters, oversizedForSearch, workNameError,
+import { checkedSource, inspectChapters, workNameError,
   type Format, type Part, type Snapshot } from './model'
+import { riskLabel, searchRisks, type Risks } from './longReview'
 import { sourceError } from './split'
 import { useImport } from './useImport'
 import './import-dialog.css'
@@ -21,7 +22,7 @@ interface Props {
   onClose: () => void
   onImported: (count:number) => void
 }
-type Confirmation = ReturnType<typeof inspectChapters> & { name:string; searchWarning:boolean }
+type Confirmation = ReturnType<typeof inspectChapters> & { name:string; risks:Risks }
 type Prompt = {kind:'discard'} | {kind:'replace'; source:Snapshot} |
   {kind:'original'} | {kind:'confirm'; review:Confirmation}
 
@@ -111,7 +112,7 @@ export function ImportDialog({writer,project,initialName,closeRequest,onClose,on
     clear()
     try {
       const result = inspectChapters(chapters)
-      ask({kind:'confirm',review:{...result,name:trimChapterTitle(name),searchWarning:oversizedForSearch(result.parts)}})
+      ask({kind:'confirm',review:{...result,name:trimChapterTitle(name),risks:searchRisks(result.parts)}})
     } catch (e) { warn(explain(e)) }
   }
   function commit(plan: Confirmation) {
@@ -206,7 +207,7 @@ function ConfirmationDialog({plan,project,unusedPaste,submit,close}: {
       </div>
       {plan.repeated > 0 && <p>有 {plan.repeated} 章与其他章节同名，将按预览顺序分别保存。</p>}
       {plan.empty > 0 && <p>有 {plan.empty} 个空章，将保留在目录中。</p>}
-      {plan.searchWarning && <p className="mi-warning">有章节的存储大小超过 8 MiB，项目搜索会跳过。建议返回分成较小的章节。</p>}
+      {plan.risks.length > 0 && <p className="mi-warning">{riskLabel(plan.risks)}可返回核对，选择「拆分长章」，或保留原章并在正文中用 Ctrl+F 查找。</p>}
       {unusedPaste && <p className="mi-warning">粘贴区还有其他内容，本次仅导入预览中的文稿，其余内容将随窗口关闭。</p>}
     </div>
     <div className="actions">

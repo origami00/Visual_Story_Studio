@@ -87,6 +87,7 @@ export interface Part extends ImportChapter {
   line: number
   empty: boolean
   overlong: boolean
+  headingEnd?: number // in this part, only when the heading is retained
 }
 
 export function partition(text: string, headings: Heading[], ignored: readonly number[], keep: boolean): Part[] {
@@ -106,6 +107,7 @@ export function partition(text: string, headings: Heading[], ignored: readonly n
     parts.push({
       key:h.start, line:h.line, title:h.title ?? '', overlong:h.title === null,
       empty:!/[^\p{White_Space}\ufeff]/u.test(content),
+      headingEnd:keep ? leading.length + h.after - h.start : undefined,
       text:leading + (keep ? text.slice(h.start,end) : content),
     })
   }
@@ -125,17 +127,18 @@ export function planChapters(parts: Part[], names: ReadonlyMap<number,string>, k
     const error = part.overlong && !input ? '原标题过长，请改名或并回正文。'
       : importTitleError(input)
     counts.set(title,(counts.get(title) ?? 0) + 1)
-    return {...part,input,title,error}
+    return {...part,input,title,error,onlyTitle:part.empty && !!part.headingEnd}
   })
   const invalid = rows.findIndex(row => !!row.error)
   const headings = rows.filter(row => row.key >= 0).length
   const empty = rows.filter(row => row.empty).length
+  const onlyTitles = rows.filter(row => row.onlyTitle).length
   const duplicates = rows.filter(row => row.title && counts.get(row.title)! > 1).length
   const problem = rows.length > chapterLimit ? '最多 2,000 章，请将后续章节并回前文。'
     : !keep && empty === rows.length ? '移除标题行后整篇为空，请保留标题行。'
     : invalid >= 0 ? '第 ' + (invalid+1) + ' 章的名称需要修改。' : ''
   const chapters: ImportChapter[] | null = problem ? null : rows.map(({title,text}) => ({title,text}))
-  return {rows,counts,invalid,headings,empty,duplicates,problem,chapters}
+  return {rows,counts,invalid,headings,empty,onlyTitles,duplicates,problem,chapters}
 }
 
 // Bound DOM size even for a single eight-megabyte paragraph. Adjacent
