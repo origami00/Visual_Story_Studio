@@ -1,5 +1,5 @@
-// P0-06-LONG-REGRESSION. Replace the system picker's synthetic reply only.
-// The browser, import, project search and SQLite reopen use the real services.
+// P0-06-LONG-REGRESSION. Replace the picker with a synthetic UTF-8 stream.
+// The decoder, import, project search and SQLite reopen use real services.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {mkdtempSync,readdirSync,realpathSync,rmdirSync} from 'node:fs'
@@ -36,6 +36,19 @@ function fixture() {
     '　上船前，她从口袋里取出夹在信封间的船票，翻到背面。天色渐暗，铅笔的印子很浅。她把票举到舱门边的灯下。'
   ].join('\n')
   const gap='\r\n'
+  const marker='　门牌上刻着一个𠮷字。'
+  if(process.env.VSS_LONG_IMPORT_STRESS==='1') {
+    // Adjacent CJK punctuation and very long wrapped paragraphs exercise
+    // both the editable textarea and the hidden selection measurement.
+    const start='第一章'+gap+first
+    const tail=last+'\r'+ending+'。\n'
+    const passage=(last+first+next).replaceAll('\n','')
+    const free=bytes-Buffer.byteLength(start+next+gap.repeat(3)+marker+tail)
+    const section=passage.repeat(Math.floor(free/4/Buffer.byteLength(passage)))
+    const left=free-Buffer.byteLength(section)*4
+    const padding=passage.repeat(4).slice(0,Math.floor(left/3))+' '.repeat(left%3)
+    return [start+section,marker+section+padding,next+section,section+tail].join(gap)
+  }
   const road='　她把伞夹在臂弯里，沿着木栈桥往下走。旧时总在路口晒网的老人已经搬走了，墙上还挂着他用粉笔写下的潮汐表。远处传来一声汽笛。最后一块礁石露了出来，湿漉漉的石头上一串脚印直通塔下。'
   const boat='　小船在堤岸边停稳，白雨衣的老人朝她招了招手。他说父亲每年都来，最后一次来的时候，拎着一把坏了伞骨的黑伞。林遥跟在老人身后走回码头。船屋的锁已经锈了，钥匙转了两圈才打开。'
   const flat=text=>text.replaceAll('\n','')
@@ -45,30 +58,31 @@ function fixture() {
   // Keep the large synthetic filler away from the reviewed opening, the
   // continuation and the unique searchable ending.
   const passage='海上起了雾，灯还亮着。'
-  const marker='　门牌上刻着一个𠮷字。'
   function section(before,after) {
     const room=bytes/4-Buffer.byteLength(before+after)
     const pad=passage.repeat(Math.ceil(room/Buffer.byteLength(passage)))
     return before+pad.slice(0,Math.floor(room/3))+' '.repeat(room%3)+after
   }
-  const text=section(start,gap)+section(marker,gap)+section(turn,gap)+section('',tail)
-  assert.equal(Buffer.byteLength(text),bytes)
-  assert.equal(Buffer.byteLength(JSON.stringify({text})),limit-100)
-  return text
+  return section(start,gap)+section(marker,gap)+section(turn,gap)+section('',tail)
 }
 
 const text=fixture()
+assert.equal(Buffer.byteLength(text),bytes)
+assert.equal(Buffer.byteLength(JSON.stringify({text})),limit-100)
 const digest=sha(text)
 const out=process.env.VSS_LONG_IMPORT_EVIDENCE_DIR
 if(out) await mkdir(out)
 const root=realpathSync(mkdtempSync(join(tmpdir(),'vss-long-import-')))
 let searchPage
 const options={
-  serviceTemp:root,timeoutMs:90000,
+  serviceTemp:root,timeoutMs:90000,manuscriptUtf8:text,
   afterReply(command,reply) {
     if(command==='project_search') searchPage=reply.value
     if(command==='choose_manuscript_source'&&!reply.error) {
-      reply.value={fileName:name+'.txt',encoding:'UTF-8',bytes,text}
+      assert.equal(reply.value.fileName,name+'.txt')
+      assert.equal(reply.value.encoding,'UTF-8')
+      assert.equal(reply.value.bytes,bytes)
+      assert.equal(sha(reply.value.text),digest)
     }
   },
 }
@@ -222,9 +236,12 @@ try {
       return el?.dataset.document===id && document.activeElement===el &&
         el.value.slice(el.selectionStart,el.selectionEnd)===phrase
     },[first.chapters[1],ending])
+    assert.ok(await field('正文').evaluate(el=>
+      el.scrollTop>0 && Math.abs(el.scrollHeight-el.clientHeight-el.scrollTop)<=1
+    ),'The selected final sentence must be on the last visible screen')
     await snap('06-located')
     if(out) await writeFile(join(out,'trial.json'),JSON.stringify({
-      schema,client:process.env.VSS_STUDIO_DIST==='1'?'dist':'source',picker:'synthetic',
+      schema,client:process.env.VSS_STUDIO_DIST==='1'?'dist':'source',picker:'synthetic',decoder:'Rust UTF-8',
       source:{name,bytes,sha256:digest,unsplitJsonBytes:Buffer.byteLength(JSON.stringify({text}))},
       chapters:['第一章',second].map((title,i)=>({title,bytes:first.sizes[i],sha256:first.disk.bodySha256[i]})),
       warning:true,undo:true,reopens:1,importReceipts:1,originalWorkUnchanged:true,

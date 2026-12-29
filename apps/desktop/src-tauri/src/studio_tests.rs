@@ -428,9 +428,16 @@ fn invoke_with_search(
         // Acknowledge only this synthetic project. The next open_recent
         // drops the connection, checks the on-disk file and reconnects.
         "close_project" => Ok(Value::Null),
-        // Replace only the Windows chooser with a fixed synthetic stream.
+        // Replace only the Windows chooser with synthetic in-memory bytes.
         // Decode, import, project readback and reopen use application code.
         "choose_manuscript_source" => {
+            if let Some(text) = args["testManuscriptUtf8"].as_str() {
+                return Ok(json!(crate::manuscript_source::read(
+                    Path::new("潮痕.txt"),
+                    text.len() as u64,
+                    text.as_bytes()
+                )?));
+            }
             let text = "# 河堤上的信箱\r\n　末班船离岸时，灯塔闪了三下。\n\r\n# 回信\r林遥把信装进旧船票，写下明天的潮汐。\r\n";
             let mut raw = vec![0xff, 0xfe];
             raw.extend(text.encode_utf16().flat_map(u16::to_le_bytes));

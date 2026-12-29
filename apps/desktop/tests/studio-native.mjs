@@ -132,6 +132,12 @@ export async function runStudio(test,{testName,timeoutMs=8000,startupTimeoutMs=3
     await page.exposeFunction('testCommand',async(command,args)=>{
       commands.push(command)
       const start=performance.now()
+      if(command==='choose_manuscript_source' && options.manuscriptUtf8!==undefined) {
+        // This argument lives only on the Rust test pipe. The client still
+        // submits the active project ID alone and never supplies a file path.
+        assert.deepEqual(Object.keys(args),['projectId'])
+        args={...args,testManuscriptUtf8:options.manuscriptUtf8}
+      }
       const data=await service.request(command,args)
       if(data.nativeMs!==undefined)samples.push({command,nativeMs:data.nativeMs,pipeMs:performance.now()-start})
       if(data.error&&!options.expectedError?.(command,data.error)) errors.push(command+' '+data.error)
