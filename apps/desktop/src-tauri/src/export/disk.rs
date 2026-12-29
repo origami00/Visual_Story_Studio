@@ -877,6 +877,45 @@ mod tests {
             vec![("作品.txt".into(), b"new contents".to_vec())]
         }
         #[test]
+        fn verbatim_publishes_exact_bytes_and_keeps_backup_on_empty_replacement() {
+            use crate::export::{Manuscript, Section, filenames, tests::verbatim_options, text};
+            let dir = tempfile::tempdir().unwrap();
+            let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();
+            let options = verbatim_options();
+            let write = |parts: [&str; 3], replace: Option<&str>| {
+                let book = Manuscript {
+                    title: "合成稿",
+                    chapters: parts
+                        .map(|text| Section {
+                            title: "同名",
+                            text,
+                        })
+                        .into(),
+                };
+                let (group, names) = filenames(&book, &options);
+                publish_rendered(
+                    &folder,
+                    &names,
+                    group.as_deref(),
+                    replace,
+                    &AtomicBool::new(false),
+                    |_| text::render(&book, &options),
+                )
+                .unwrap()
+            };
+            let first = write(["  舟𠮷\r", "", "\n岸\t  "], None);
+            let expected = "  舟𠮷\r\n岸\t  ".as_bytes();
+            assert_eq!(std::fs::read(&first.path).unwrap(), expected);
+            let digest = existing_digest(&folder, "合成稿.txt").unwrap().unwrap();
+            let empty = write(["", "", ""], Some(&digest));
+            assert_eq!(empty.path, first.path);
+            assert!(std::fs::read(empty.path).unwrap().is_empty());
+            assert_eq!(
+                std::fs::read(empty.recovery_path.unwrap()).unwrap(),
+                expected
+            );
+        }
+        #[test]
         fn no_clobber_and_stale_confirmation_preserve_original() {
             let dir = tempfile::tempdir().unwrap();
             let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();

@@ -102,7 +102,10 @@ pub(crate) fn read(work: &Work, options: &Options, cursor: Cursor) -> Result<Pag
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::export::{Format, LineEnding, Separation, manuscript, preview};
+    use crate::export::{
+        Format, LineEnding, Separation, fixture_verbatim_digest, manuscript, preview,
+        tests::verbatim_options,
+    };
 
     fn work() -> Work {
         let chapters = [
@@ -153,6 +156,115 @@ mod tests {
             chapter_id: id.into(),
             page,
         }
+    }
+
+    #[test]
+    fn verbatim_preview_and_review_preserve_literal_page_breaks_and_body_bytes() {
+        let mut work = work();
+        let options = verbatim_options();
+        work.chapters[0].text = "\u{feff}  甲\u{c}\r".into();
+        work.chapters[1].text.clear();
+        work.chapters[2].text = "\n".to_owned() + &"𠮷".repeat(PAGE_SIZE - 2) + "\r\n尾  ";
+        let preview = preview(&work, &options, None).unwrap();
+        assert!(!preview.truncated);
+        let mut joined = String::new();
+        for (i, chapter) in work.chapters.iter().enumerate() {
+            let last = read(&work, &options, cursor(&work, &chapter.id, None)).unwrap();
+            assert_eq!(last.order, i + 1);
+            let mut body = String::new();
+            for number in 1..=last.pages {
+                let page = read(&work, &options, cursor(&work, &chapter.id, Some(number))).unwrap();
+                body.push_str(&page.text);
+            }
+            assert_eq!(body, chapter.text);
+            joined.push_str(&body);
+        }
+        assert_eq!(preview.sample, joined);
+        assert_eq!(
+            text::render(&manuscript(&work), &options).unwrap(),
+            joined.as_bytes()
+        );
+    }
+
+    #[test]
+    fn verbatim_truncation_counts_only_emitted_body_scalars() {
+        let mut work = work();
+        let options = verbatim_options();
+        let mut empty = work.chapters.remove(0);
+        empty.title = "𠮷".repeat(100);
+        empty.text.clear();
+        work.chapters = (0..2000)
+            .map(|i| Chapter {
+                id: i.to_string(),
+                ..empty.clone()
+            })
+            .collect();
+        let summary = preview(&work, &options, None).unwrap();
+        assert_eq!(summary.items.len(), 2000);
+        assert!(summary.sample.is_empty() && !summary.truncated);
+        assert_eq!(fixture_verbatim_digest(&work, &options).unwrap().0, 0);
+
+        work.chapters[800].text = "𠮷".repeat(4095);
+        work.chapters[1800].text = "\t".into();
+        let exact = preview(&work, &options, None).unwrap();
+        assert!(!exact.truncated);
+        assert_eq!(exact.sample, "𠮷".repeat(4095) + "\t");
+        work.chapters[1999].text = " ".into();
+        let over = preview(&work, &options, None).unwrap();
+        assert!(over.truncated);
+        assert_eq!(over.sample, exact.sample);
+    }
+
+    #[test]
+    fn verbatim_rejects_each_conflicting_option_before_preview_review_or_render() {
+        let work = work();
+        let good = verbatim_options();
+        let check = |bad: Options| {
+            assert!(preview(&work, &bad, None).is_err());
+            assert!(read(&work, &bad, cursor(&work, "a", None)).is_err());
+            assert!(text::render(&manuscript(&work), &bad).is_err());
+            assert!(fixture_verbatim_digest(&work, &bad).is_err());
+        };
+        for format in [
+            Format::Markdown,
+            Format::Docx,
+            Format::Html,
+            Format::Epub,
+            Format::Pdf,
+        ] {
+            check(Options {
+                format,
+                ..good.clone()
+            });
+        }
+        for line_ending in [LineEnding::Lf, LineEnding::Crlf] {
+            check(Options {
+                line_ending,
+                ..good.clone()
+            });
+        }
+        let enable: [fn(&mut Options); 5] = [
+            |o| o.split = true,
+            |o| o.include_work = true,
+            |o| o.include_chapter = true,
+            |o| o.indent = true,
+            |o| o.bom = true,
+        ];
+        for toggle in enable {
+            let mut bad = good.clone();
+            toggle(&mut bad);
+            check(bad);
+        }
+        assert!(
+            fixture_verbatim_digest(
+                &work,
+                &Options {
+                    separation: Separation::None,
+                    ..good
+                }
+            )
+            .is_err()
+        );
     }
 
     #[test]

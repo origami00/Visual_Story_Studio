@@ -296,6 +296,7 @@ mod tests {
         };
         let mut o = options();
         for (sep, expected) in [
+            (Separation::Verbatim, "AB"),
             (Separation::None, "A\nB"),
             (Separation::Blank, "A\n\nB"),
             (Separation::Rule, "A\n\n---\n\nB"),
