@@ -433,7 +433,7 @@ fn invoke_with_search(
             db,
             project,
             actor,
-            &decode!(),
+            decode!(),
             || Ok(())
         )?)),
         "project_workspace_directory" => Ok(json!(crate::project_workspaces::load(
