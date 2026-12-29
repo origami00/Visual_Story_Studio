@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useWriter } from './useWriter'
+import { useEditorReveal } from './useReaderEdit'
+import type { TxtRecheck } from './ExportDialog'
 import { useProofreading } from './proofreading/useProofreading'
 import { useLineJump } from './useLineJump'
 import { explain, native, type ChapterDialogKind } from './native'
@@ -93,6 +95,14 @@ function Studio() {
   const [searchOrigin,setSearchOrigin]=useState<SearchOrigin>()
   const returnPoint = useRef<{view: number; viewport: SearchViewport | null} | undefined>(undefined)
   const [workSearch, showWorkSearch] = useState(false)
+  const revealEdit = useEditorReveal(writer, writer.field)
+  const [txt, setTxt] = useState<{ view: number; settings: TxtRecheck; resume: boolean }>()
+  const canRecheck = txt && work && writer.view === txt.view
+  // A view belongs to one editing session. Changing chapters, switching
+  // documents or closing the project retires even the in-memory file name.
+  useLayoutEffect(() => {
+    if (txt && !canRecheck) setTxt(undefined)
+  }, [txt, canRecheck])
   const [reset, resetKey] = useState(0)
   const [activation, activate] = useState({ sequence: 0, find: false })
   const [overview, browse] = useState(false)
@@ -394,7 +404,9 @@ function Studio() {
     writer.notice('已导入新作品，共 ' + count + ' 章。')
   }
   function showExport() {
-    if (work && !busy && (!modal || popup === 'commands')) void writer.prepareExport()
+    if (!work || busy || (modal && popup !== 'commands')) return
+    if (txt?.resume) setTxt({ ...txt, resume: false })
+    void writer.prepareExport()
   }
   function historyAction(intent:'toggle'|'name') {
     if (!work || busy || writer.composing.current ||
@@ -838,6 +850,9 @@ function Studio() {
       {focus && <button onClick={focusWriting} aria-label="退出专注模式"><Icon name="unfocus" size={14}/>退出专注</button>}
       {proof.canResume && !overview && <button disabled={modal || !!busy} title="保存当前输入并复查文稿" onClick={reviewManuscript}>
         <Icon name="checkCircle" size={14}/>继续校对</button>}
+      {canRecheck && !overview && <button disabled={modal || !!busy} title="保存正文并沿用上次的文件名和选章顺序，需重新选择文件夹"
+        onClick={() => { setTxt({ ...txt, resume: true }); void writer.prepareExport() }}>
+        <Icon name="search" size={14}/>继续核对 TXT</button>}
       {busy || writer.message ? <span className="foot-message" role="status" title={busy||writer.message}>{busy || writer.message}</span> :
         work ? <div className="hints"><Icon name="mouse" size={14}/><kbd>Ctrl Shift N</kbd>新建章节<span>·</span><kbd>F2</kbd>重命名<span>·</span>右键 区域菜单</div> :
         <span className="hints"><Icon name="keyboard" size={14}/>Ctrl N　新建{project?'作品':'项目'}{!project&&'　　 Ctrl O　打开项目'}</span>}
@@ -889,7 +904,17 @@ function Studio() {
       initialName={intake.initialName} closeRequest={intake.closeRequest} onImported={finishImport}
       onClose={()=>{setIntake(undefined);writer.clearError()}}/>}
     {writer.exporting && project && work && chapter && <ExportDialog projectId={project.id}
-      work={work} currentId={chapter.id} closeNotice={writer.message} onClose={writer.finishExport}/>}
+      work={work} currentId={chapter.id} closeNotice={writer.message}
+      recheck={canRecheck && txt.resume ? txt.settings : undefined}
+      onClose={() => { setTxt(undefined); writer.finishExport() }}
+      onEdit={(target, settings, current) => writer.editExport(work, target, current, () => {
+        const doc = writer.currentDocument()!
+        setTxt({ view: doc.view, settings, resume: false })
+        returnPoint.current = undefined
+        setLocated(undefined)
+        revealEdit(work, target)
+        enterChapter()
+      })}/>}
     {bindings.customizing&&<CommandSettings onClose={finishCustomizing} profile={bindings.profile} install={bindings.install}/>}
     {promptTasks.dialog}
     {annotations.dialog}

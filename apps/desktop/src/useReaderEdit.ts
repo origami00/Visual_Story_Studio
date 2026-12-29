@@ -8,8 +8,9 @@ import type { Writer } from './useWriter'
 export type ReaderEdit = (work: Work, target: ReaderLocation, current: () => boolean) => Promise<void>
 type Pending = ReaderLocation & { projectId: string; documentId: string; workId: string; view: number }
 
-export function useReaderEdit(writer: Writer, primary: RefObject<HTMLTextAreaElement | null>,
-  blocked: boolean, activate: () => void): ReaderEdit {
+// Both a reading passage and a checked export can lead back to the editor.
+// Apply a selection only after the actual editor for this view is writable.
+export function useEditorReveal(writer: Writer, field: RefObject<HTMLTextAreaElement | null>) {
   const pending = useRef<Pending | null>(null)
 
   useLayoutEffect(() => {
@@ -19,7 +20,7 @@ export function useReaderEdit(writer: Writer, primary: RefObject<HTMLTextAreaEle
       if (pending.current !== target) return
       pending.current = null
       const current = writer.currentDocument()
-      const area = primary.current
+      const area = field.current
       const matches = () => area?.isConnected && area.clientWidth && !area.closest('[hidden],[inert]') &&
         area.dataset.document === target.chapter.id && area.dataset.view === String(target.view) &&
         !writer.composing.current && !document.querySelector('dialog[open]') &&
@@ -34,13 +35,22 @@ export function useReaderEdit(writer: Writer, primary: RefObject<HTMLTextAreaEle
       revealOffsets(area, target.start, target.end)
     }
     // Desk can need one more layout pass to unmaximize a reference pane.
-    if (primary.current?.clientWidth) show()
+    if (field.current?.clientWidth) show()
     else {
       const frame = requestAnimationFrame(show)
       return () => cancelAnimationFrame(frame)
     }
   })
 
+  return (work: Work, target: ReaderLocation) => {
+    const doc = writer.currentDocument()!
+    pending.current = { ...target, projectId: doc.projectId, workId: work.id, documentId: work.documentId, view: doc.view }
+  }
+}
+
+export function useReaderEdit(writer: Writer, primary: RefObject<HTMLTextAreaElement | null>,
+  blocked: boolean, activate: () => void): ReaderEdit {
+  const reveal = useEditorReveal(writer, primary)
   return async (work, target, current) => {
     const project = writer.project
     if (writer.composing.current) throw new Error('请先完成输入法组词，再回正文修改。')
@@ -59,8 +69,7 @@ export function useReaderEdit(writer: Writer, primary: RefObject<HTMLTextAreaEle
       }
       return {project: fresh, documentId: work.documentId, chapterId: target.chapter.id}
     }, () => {
-      const doc = writer.currentDocument()!
-      pending.current = {...target, projectId: project.id, workId: work.id, documentId: work.documentId, view: doc.view}
+      reveal(work, target)
       activate()
     })
     if (!ok) throw new Error(stale ? '阅读内容已变化，请重新打开项目核对最新正文。'

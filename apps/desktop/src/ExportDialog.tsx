@@ -4,10 +4,16 @@ import { ExportSelection } from './ChapterPicker'
 import { ExportSettings } from './ExportFields'
 import { ExportReview, ExportText, useExportReview } from './ExportReview'
 import { differencePosition } from './exportDifference'
+import { exportEditLocation } from './exportEdit'
 import { checkedFolder, checkedPreview, checkedReceipt, reviewCatalog, verifyCompleteSample } from './exportProof'
 import { loadExportOptions, saveExportOptions, verbatimText } from './exportSettings'
 import type { Work } from './native'
+import type { ReaderLocation } from './readerEdit'
 import './export-dialog.css'
+
+// Only the author’s chapter order and name survive a trip to the editor.
+// A fresh preview, folder and replacement consent are always required.
+export interface TxtRecheck { chapterIds: string[]; fileStem: string }
 
 interface Props {
   projectId: string
@@ -16,6 +22,8 @@ interface Props {
   assemblySourceHash?: string
   closeNotice: string
   onClose: () => void
+  recheck?: TxtRecheck
+  onEdit?: (target: ReaderLocation, settings: TxtRecheck, current: () => boolean) => Promise<boolean>
 }
 
 function problem(cause: unknown) {
@@ -80,7 +88,7 @@ function FileList({ files, group, open }: Pick<ExportPreview, 'files' | 'group'>
   </details>
 }
 
-export function ExportDialog({ projectId, work, currentId, closeNotice, onClose, assemblySourceHash }: Props) {
+export function ExportDialog({ projectId, work, currentId, closeNotice, onClose, assemblySourceHash, onEdit, recheck }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const receiptHeading = useRef<HTMLHeadingElement>(null)
@@ -92,15 +100,16 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   const titleId = useId()
   const mounted = useRef(false)
   const choosing = useRef(false)
+  const returning = useRef(false)
   const composing = useRef(false)
   const activeJob = useRef<string | null>(null)
   const cancelPending = useRef<string | null>(null)
   const selectedFolder = useRef<ExportFolder | null>(null)
-  const [ids, setIds] = useState(() => work.chapters.filter(ch => !ch.archived).map(ch => ch.id))
+  const [ids, setIds] = useState(() => recheck?.chapterIds ?? work.chapters.filter(ch => !ch.archived).map(ch => ch.id))
   // Keep the author's normal settings intact while the one-off TXT mode
   // supplies the effective request. Renaming the file works in either mode.
-  const [settings, setSettings] = useState(loadExportOptions)
-  const [verbatim, setVerbatim] = useState(false)
+  const [settings, setSettings] = useState(() => ({ ...loadExportOptions(), fileStem: recheck?.fileStem ?? '' }))
+  const [verbatim, setVerbatim] = useState(!!recheck)
   const options = useMemo(() => verbatim ? verbatimText(settings) : settings, [settings, verbatim])
   const [folder, setFolder] = useState<ExportFolder | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -110,17 +119,20 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   const [answer, setAnswer] = useState<{ query: typeof query; value?: ExportPreview; error?: string }>()
   const [confirmation, setConfirmation] = useState<ExportPreview>()
   const [picking, setPicking] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [inComposition, setComposition] = useState(false)
   const [job, setJob] = useState('')
   const [cancelling, setCancelling] = useState(false)
   const [progress, setProgress] = useState<ExportProgress>()
   const [result, setResult] = useState<ExportResult>()
   const [message, setMessage] = useState('')
-  const locked = picking || Boolean(job)
+  const locked = picking || editing || Boolean(job)
   const preview = answer?.query === query ? answer.value : undefined
   const previewError = answer?.query === query ? answer.error : ''
   const catalog = useMemo(() => preview && reviewCatalog(preview, work.chapters), [preview, work.chapters])
   const review = useExportReview(request, preview)
+  const visiblePage = useRef(review.page)
+  useLayoutEffect(() => { visiblePage.current = review.page }, [review.page])
   const reviewing = !!review.position
   const confirmed = !!preview && confirmation === preview
   const canWrite = !!(preview && folder && !locked && !inComposition && (!reviewing || review.page) &&
@@ -129,9 +141,30 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   function openReview(index: number) { review.setPosition({ index, page: 1 }) }
   function locateDifference() {
     const target = preview && differencePosition(preview)
-    if (!target || composing.current || choosing.current || activeJob.current) return
+    if (!target || composing.current || choosing.current || activeJob.current || returning.current) return
     jumpButton.current?.focus({ preventScroll: true })
     review.setPosition({ ...target, locate: true })
+  }
+  async function editDifference() {
+    const page = review.page
+    if (!onEdit || assemblySourceHash || !preview?.difference || !page || !folder || composing.current ||
+        locked || choosing.current || activeJob.current || returning.current) return
+    returning.current = true
+    setEditing(true)
+    setMessage('')
+    setConfirmation(undefined)
+    const current = () => mounted.current && !!dialog.current?.open && returning.current && !composing.current &&
+      selectedFolder.current === folder && visiblePage.current === page
+    try {
+      const target = exportEditLocation(work, request, preview, page)
+      const ok = await onEdit(target, { chapterIds: ids, fileStem: options.fileStem }, current)
+      if (!ok && mounted.current) setMessage('未能确认最新正文。请重试，若稿件已变化，请重新打开项目后核对。')
+    } catch (cause) {
+      if (mounted.current) setMessage(problem(cause))
+    } finally {
+      returning.current = false
+      if (mounted.current) setEditing(false)
+    }
   }
   function leaveReview() {
     if (review.error) retry()
@@ -197,7 +230,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   }, [])
 
   async function choose() {
-    if (composing.current || activeJob.current || choosing.current) return
+    if (composing.current || activeJob.current || choosing.current || returning.current) return
     choosing.current = true
     setPicking(true)
     setConfirmation(undefined)
@@ -228,7 +261,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   }
 
   async function write() {
-    if (composing.current || !canWrite || !preview || !folder || activeJob.current || choosing.current) return
+    if (composing.current || !canWrite || !preview || !folder || activeJob.current || choosing.current || returning.current) return
     const jobId = crypto.randomUUID()
     activeJob.current = jobId
     setJob(jobId)
@@ -275,7 +308,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
     }
   }
 
-  const close = () => { if (!composing.current && !activeJob.current && !choosing.current) onClose() }
+  const close = () => { if (!composing.current && !activeJob.current && !choosing.current && !returning.current) onClose() }
   return <dialog ref={dialog} className="export-dialog" aria-labelledby={titleId}
     onCompositionStartCapture={() => { composing.current = true; setComposition(true) }}
     onCompositionEndCapture={() => { composing.current = false; setComposition(false) }}
@@ -293,14 +326,14 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
     }}
     onCancel={event => {
       event.preventDefault()
-      if (composing.current || activeJob.current || choosing.current) return
+      if (composing.current || activeJob.current || choosing.current || returning.current) return
       if (!result && reviewing) leaveReview()
       else close()
     }}
     onKeyDownCapture={event => {
       if (event.key !== 'Escape') return
       const ignore = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 ||
-        composing.current || event.repeat || activeJob.current || choosing.current
+        composing.current || event.repeat || activeJob.current || choosing.current || returning.current
       if (!ignore && (result || !reviewing)) return
       // After several Esc presses Chromium may send a non-cancelable
       // dialog cancel event. Handle review navigation before that default.
@@ -363,6 +396,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
       {review.position && (preview && catalog && catalog.rows[review.position.index] ?
         <ExportReview list={reviewList} jumpButton={jumpButton} catalog={catalog} preview={preview} request={request} folder={folder?.path}
           position={review.position} page={review.page} error={review.error} locked={locked} composing={inComposition}
+          edit={onEdit && !assemblySourceHash ? editDifference : undefined}
           change={review.setPosition} retry={retry} /> :
         <section className="export-proof export-review-wait">
           {previewError || catalog ? <><p role="alert">{previewError || '章节顺序已变化，请返回设置重新选择。'}</p>
@@ -395,7 +429,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
         </div>
       </footer>
     </>}
-    {closeNotice && <p className="export-notice" role="status">{closeNotice}</p>}
+    {(closeNotice || editing) && <p className="export-notice" role="status">{closeNotice || '正在核对最新正文…'}</p>}
     {message && <p className="export-error" role="alert">{message}</p>}
   </dialog>
 }

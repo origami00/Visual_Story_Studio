@@ -80,11 +80,12 @@ interface Props {
   error?: string
   locked: boolean
   composing: boolean
+  edit?: () => void
   change: (position: ReviewPosition) => void
   retry: () => void
 }
 
-export function ExportReview({ list, jumpButton, catalog, preview, folder, request, position, page, error, locked, composing, change, retry }: Props) {
+export function ExportReview({ list, jumpButton, catalog, preview, folder, request, position, page, error, locked, composing, edit, change, retry }: Props) {
   const { rows, empty, duplicates } = catalog
   const { index } = position
   const item = rows[index]
@@ -222,12 +223,15 @@ export function ExportReview({ list, jumpButton, catalog, preview, folder, reque
       {error ? <div className="export-review-failure">
         <p role="alert">{error}</p><button type="button" onClick={retry}>重新预览</button>
       </div> : page ? <>
-        {range && difference && <div id={infoId} role="status" className="export-difference-info"
-          data-testid="export-difference-info" data-kind={difference.kind}>
-          <strong>首处差异</strong> · 第 {difference.byteOffset + 1} 字节 · 本章第 {difference.line} 行第 {difference.column} 列
-          <span>{difference.kind === 'existingLonger' ? '本次正文到此结束，同名文件还有内容。'
-            : difference.kind === 'existingShorter' ? '同名文件到此结束，本次正文还有内容。'
-            : differenceHint(page.text.slice(range.start, range.end))}</span>
+        {range && difference && <div className="export-difference-info">
+          <div id={infoId} role="status" data-testid="export-difference-info" data-kind={difference.kind}>
+            <strong>首处差异</strong> · 第 {difference.byteOffset + 1} 字节 · 本章第 {difference.line} 行第 {difference.column} 列
+            <span>{difference.kind === 'existingLonger' ? '本次正文到此结束，同名文件还有内容。'
+              : difference.kind === 'existingShorter' ? '同名文件到此结束，本次正文还有内容。'
+              : differenceHint(page.text.slice(range.start, range.end))}</span>
+          </div>
+          {edit && <button type="button" data-testid="export-edit-difference" disabled={composing}
+            title="关闭导出，回到差异所在位置。不会替换同名文件。" onClick={edit}>回正文修改</button>}
         </div>}
         <pre ref={text} tabIndex={0} aria-label="核对正文" aria-describedby={difference ? infoId : undefined}
           data-testid="export-review-text">

@@ -14,11 +14,12 @@ export function ExportSelection({ chapters, currentId, ids, onChange }: {
   const all = useMemo(() => catalog.map(chapter => chapter.id), [catalog])
   const byId = useMemo(() => new Map(catalog.map(chapter => [chapter.id, chapter])), [catalog])
   const order = useMemo(() => new Map(ids.map((id, index) => [id, index + 1])), [ids])
-  const [mode, setMode] = useState<Mode>('whole')
+  const [mode, setMode] = useState<Mode>(() =>
+    ids.length === all.length && ids.every((id, i) => id === all[i]) ? 'whole' : 'custom')
   const [start, setStart] = useState('1')
   const [end, setEnd] = useState(String(all.length))
   const [query, setQuery] = useState('')
-  const [ordered, setOrdered] = useState(false)
+  const [ordered, setOrdered] = useState(mode === 'custom')
   const [page, setPage] = useState(0)
   const inOrder = mode !== 'custom' || ordered
   const visible = useMemo(() => {
