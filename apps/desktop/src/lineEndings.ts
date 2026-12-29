@@ -26,10 +26,24 @@ export function pasteEditorText(original:string, start:number, end:number, inser
   return joinLines(joinLines(left,inserted),right)
 }
 
-export function applyEditorChange(original: string, value: string): string {
+export interface EditorRange { start: number; end: number }
+
+export function applyEditorChange(original: string, value: string, range?: EditorRange): string {
   if (!original.includes('\r')) return value
   const before = editorText(original)
   if (before === value) return original
+  const eol = original.match(/\r\n?|\n/)![0]
+  // A prefix diff cannot tell which of two adjacent, visually identical
+  // newlines was selected. Trust beforeinput only if both sides still match.
+  if (range) {
+    const { start, end } = range
+    const next = value.length - (before.length - end)
+    if (Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && start < end &&
+        end <= before.length && next >= start && value.startsWith(before.slice(0, start)) &&
+        value.endsWith(before.slice(end))) {
+      return pasteEditorText(original, start, end, value.slice(start, next).replace(/\n/g, eol))
+    }
+  }
   let left = 0
   let from = 0
   while (left < before.length && before[left] === value[left]) {
@@ -44,7 +58,6 @@ export function applyEditorChange(original: string, value: string): string {
     right--
     end--
   }
-  const eol = original.match(/\r\n?|\n/)![0]
   const inserted = value.slice(left, end).replace(/\n/g, eol)
   return joinLines(joinLines(original.slice(0, from), inserted), original.slice(until))
 }
