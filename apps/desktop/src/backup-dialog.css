@@ -1,47 +1,99 @@
 .modal.backup-dialog {
-  width: min(710px, calc(100vw - 24px)); max-height: calc(100dvh - 28px);
-  overflow: hidden; padding: 0;
+  width: min(936px, calc(100vw - 24px)); height: min(670px, calc(100dvh - 24px));
+  max-height: none; overflow: hidden; padding: 0;
 }
-.backup-dialog[open] { display: flex; flex-direction: column }
-.backup-dialog .modal-title { flex: none }
-.backup-body {
-  display: grid; gap: 15px; min-height: 0; overflow: auto; padding: 14px 18px;
-  overscroll-behavior: contain; user-select: text;
+.backup-dialog[open], .backup-browser, .backup-list, .backup-details, .backup-auto, .backup-confirm {
+  display: flex; flex-direction: column; min-height: 0;
 }
+.backup-dialog .modal-title { flex: none; gap: 12px }
+.backup-dialog .modal-title h2 { flex: none }
+.backup-project, .backup-row-path {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft);
+}
+.backup-project { user-select: text }
+.backup-body { display: grid; flex: 1; min-height: 0; padding: 12px 16px; user-select: text }
 .backup-dialog h3 { margin: 0; font-size: 14px; font-weight: 600 }
-.backup-project { color: var(--soft); overflow-wrap: anywhere }
-.backup-heading, .backup-folder, .backup-auto label {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+.backup-heading, .backup-folder, .backup-auto label, .backup-filters, .backup-status {
+  display: flex; align-items: center; gap: 8px;
 }
 .backup-heading { justify-content: space-between }
-.backup-dialog .actions { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 }
-.backup-dialog .backup-body button, .backup-status button {
+.backup-dialog .actions { display: flex; gap: 6px; margin: 0 }
+.backup-dialog :is(.backup-body, .backup-status) button:not(.backup-row), .backup-dialog .backup-settings {
   background: var(--bar); border: 1px solid var(--rule); padding: 4px 9px; min-height: 28px;
 }
-.backup-dialog .backup-body button.primary { background: var(--select); color: var(--on-blue) }
-.backup-dialog .backup-body button:enabled:hover, .backup-status button:enabled:hover { border-color: var(--ring) }
-.backup-empty { color: var(--soft); padding-top: 10px }
-.backup-entries { list-style: none; padding: 0; margin: 0 }
-.backup-entries li { display: grid; gap: 4px; padding: 9px 0; border-bottom: 1px solid var(--rule) }
-.backup-path, .backup-folder span, .backup-status p, .backup-confirm dd { overflow-wrap: anywhere }
-.backup-path { font: 12px/1.5 var(--mono); color: var(--soft) }
-.backup-verification { font-size: 12px; color: var(--soft) }
+.backup-dialog .backup-body button.primary:not(.backup-row) { background: var(--select); color: var(--on-blue) }
+.backup-dialog button:not(.backup-row):enabled:hover { border-color: var(--ring) }
+.backup-dialog .form-error { margin-top: 0 }
+.backup-count, .backup-status .backup-last-copy { font-size: 12px; font-weight: 400; color: var(--soft) }
+.backup-count { margin-left: 6px }
+.backup-browser { gap: 10px }
+.backup-filters input, .backup-filters select, .backup-auto input[type=number] {
+  background: var(--input); border: 1px solid var(--rule); padding: 4px 8px; min-height: 29px; border-radius: 3px;
+}
+.backup-filters input { flex: 1 }
+.backup-filters select { width: 8em }
+.backup-empty { color: var(--soft); padding: 16px 0 }
+.backup-results {
+  display: grid; min-height: 0; flex: 1; grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
+  gap: 16px;
+}
+.backup-list { border: 1px solid var(--rule); border-radius: 4px; background: var(--input); overflow: hidden }
+.backup-entries {
+  flex: 1; min-height: 0; overflow-y: auto; list-style: none; padding: 0; margin: 0; overscroll-behavior: contain;
+}
+.backup-entries li + li { border-top: 1px solid var(--rule) }
+.backup-entries .backup-row {
+  display: grid; grid-template-columns: minmax(0,1fr); gap: 2px; width: 100%; border-radius: 0;
+  text-align: left; padding: 8px 11px; font-size: 12px;
+}
+.backup-row strong, .backup-fields dd { font-variant-numeric: tabular-nums }
+.backup-summary, .backup-row-path, .backup-verification, .backup-operation p { font-size: 12px; color: var(--soft) }
 .backup-verification.verified { color: var(--green) }
 .backup-verification.failed { color: var(--negative) }
-.backup-auto { display: grid; gap: 10px; border-top: 1px solid var(--rule); padding-top: 12px }
+.backup-entries .backup-row[aria-selected=true] { background: var(--select); color: var(--on-blue) }
+.backup-entries .backup-row[aria-selected=true] span { color: inherit }
+.backup-pages { border-top: 1px solid var(--rule); padding: 5px; font-size: 12px; color: var(--soft) }
+.backup-details { gap: 8px }
+.backup-fields, .backup-confirm > div:first-child, .backup-auto > div:first-child {
+  overflow-y: auto; overscroll-behavior: contain; flex: 1; padding: 3px;
+}
+.backup-fields dl, .backup-confirm dl {
+  display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 6px 12px; margin: 10px 0;
+}
+.backup-dialog dt { color: var(--soft) }
+.backup-dialog dd, .backup-path, .backup-folder span, .backup-status p { overflow-wrap: anywhere }
+.backup-path, .backup-confirm dd {
+  padding: 8px; border-radius: 3px; font: 12px/1.6 var(--mono); background: var(--input); color: var(--copy);
+}
+.backup-operation { border-top: 1px solid var(--rule); padding-top: 8px }
+.backup-operation .actions { justify-content: flex-end; margin-top: 5px }
+.backup-auto, .backup-confirm { gap: 12px }
+.backup-auto > div:first-child, .backup-confirm > div:first-child { display: grid; align-content: start; gap: 12px }
 .backup-dialog .backup-auto input[type=checkbox] {
   width: 15px; height: 15px; margin: 0; accent-color: var(--blue); appearance: auto;
 }
-.backup-dialog .backup-auto input[type=number] {
-  width: 6em; border: 1px solid var(--rule); background: var(--input); border-radius: 3px; padding: 3px 6px;
-}
-.backup-confirm { display: grid; gap: 12px; border-left: 2px solid var(--orange); padding-left: 12px }
-.backup-confirm dl { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 5px 10px }
-.backup-confirm dt { color: var(--soft) }
-.backup-confirm .actions { justify-content: flex-end }
-.backup-status { display: grid; gap: 5px; justify-items: start; padding: 0 18px 12px; user-select: text }
+.backup-auto input[type=number] { width: 7em }
+.backup-folder button { flex: none }
+.backup-confirm dt { padding-top: 8px }
+.backup-confirm dd { max-height: clamp(60px, 18dvh, 128px); overflow-y: auto; overscroll-behavior: contain }
+.backup-confirm .actions, .backup-auto .actions { justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--rule) }
+.backup-status { flex: none; padding: 0 16px; user-select: text; justify-content: space-between }
+.backup-status > div { max-height: min(120px, 18dvh); overflow-y: auto; overscroll-behavior: contain }
+.backup-status p { margin-bottom: 8px }
 .backup-status p:empty { display: none }
-@media (max-height: 390px) {
-  .backup-dialog[open] { display: block; overflow: auto }
-  .backup-body { overflow: visible }
+.backup-status button { flex: none; margin-bottom: 8px }
+
+@media (max-height: 560px) {
+  .backup-body { padding: 8px 12px }
+  .backup-browser { gap: 7px }
+  .backup-fields dl { gap: 3px 9px; margin: 6px 0 }
+  .backup-operation { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 5px }
+  .backup-operation .actions { margin-top: 0 }
+}
+@media (max-height: 390px), (max-width: 670px) {
+  .backup-dialog[open] { overflow: auto }
+  .backup-body { flex: none; min-height: 340px }
+  .backup-results { grid-template-columns: 1fr }
+  .backup-entries { max-height: 240px }
+  .backup-filters, .backup-heading, .backup-operation { flex-wrap: wrap }
 }
