@@ -32,9 +32,20 @@ export interface ExportPreview {
   truncated: boolean
   sourceHash: string
   chapters: number
+  items: ExportItem[]
   characters: number
   existingDigest: string | null
   conflict: boolean
+}
+export interface ExportItem { chapterId: string; title: string; characters: number }
+export interface ReviewCursor { sourceHash: string; chapterId: string; page: number | null }
+export interface ReviewPage {
+  sourceHash: string
+  chapterId: string
+  order: number
+  page: number
+  pages: number
+  text: string
 }
 export interface ExportFolder { token: string; path: string }
 export interface ExportProgress { jobId: string; completed: number; total: number; message: string }
@@ -57,6 +68,8 @@ export const exportApi = {
   release: (token: string) => call<void>('release_export_directory', {token}),
   preview: (request: ExportRequest, token: string | null) =>
     call<ExportPreview>('preview_export', {request, token}),
+  review: (request: ExportRequest, review: ReviewCursor) =>
+    call<ReviewPage>('preview_export', { request, token: null, review }),
   write: (request: ExportRequest, token: string, sourceHash: string, replaceDigest: string | null, jobId: string) =>
     call<ExportResult>('write_export', {input: {request, token, sourceHash, replaceDigest, jobId}}),
   cancel: (jobId: string) => call<boolean>('cancel_export', {jobId}),

@@ -2,6 +2,8 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { exportApi, type ExportFolder, type ExportPreview, type ExportProgress, type ExportResult } from './exportApi'
 import { ExportSelection } from './ChapterPicker'
 import { ExportSettings } from './ExportFields'
+import { ExportReview, useExportReview } from './ExportReview'
+import { checkedFolder, checkedPreview, checkedReceipt, reviewCatalog } from './exportProof'
 import { loadExportOptions, saveExportOptions } from './exportSettings'
 import type { Work } from './native'
 import './export-dialog.css'
@@ -23,13 +25,19 @@ function release(folder: ExportFolder | null) {
   if (folder) void exportApi.release(folder.token).catch(() => {})
 }
 
-function FileList({ files, group }: Pick<ExportPreview, 'files' | 'group'>) {
-  const [limit, setLimit] = useState(30)
+function FileList({ files, group, open }: Pick<ExportPreview, 'files' | 'group'> & { open: (index: number) => void }) {
+  const [start, setStart] = useState(0)
   return <details className="export-file-list" data-testid="export-files" open={files.length === 1 || undefined}>
     <summary>输出文件（{files.length}）</summary>
     {group && <p>{group} /</p>}
-    <ul>{files.slice(0, limit).map(name => <li key={name}>{name}</li>)}</ul>
-    {files.length > limit && <button type="button" onClick={() => setLimit(limit + 30)}>显示更多文件</button>}
+    <ul key={start}>{files.slice(start, start + 30).map((name, i) => <li key={name}>
+      <button type="button" aria-label={'核对文件 ' + name} onClick={() => open(start + i)}>{name}</button>
+    </li>)}</ul>
+    {files.length > 30 && <nav aria-label="文件分页">
+      <button type="button" disabled={!start} onClick={() => setStart(start - 30)}>上一组文件</button>
+      <small>{start + 1} – {Math.min(files.length, start + 30)}</small>
+      <button type="button" disabled={start + 30 >= files.length} onClick={() => setStart(start + 30)}>下一组文件</button>
+    </nav>}
   </details>
 }
 
@@ -37,11 +45,15 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const receiptHeading = useRef<HTMLHeadingElement>(null)
+  const reviewButton = useRef<HTMLButtonElement>(null)
+  const summary = useRef<HTMLParagraphElement>(null)
+  const focusWarning = useRef(false)
   const titleId = useId()
   const mounted = useRef(false)
   const choosing = useRef(false)
   const composing = useRef(false)
   const activeJob = useRef<string | null>(null)
+  const cancelPending = useRef<string | null>(null)
   const selectedFolder = useRef<ExportFolder | null>(null)
   const [ids, setIds] = useState(() => work.chapters.filter(ch => !ch.archived).map(ch => ch.id))
   const [options, setOptions] = useState(loadExportOptions)
@@ -62,8 +74,19 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   const locked = picking || Boolean(job)
   const preview = answer?.query === query ? answer.value : undefined
   const previewError = answer?.query === query ? answer.error : ''
+  const catalog = useMemo(() => preview && reviewCatalog(preview, work.chapters), [preview, work.chapters])
+  const review = useExportReview(request, preview)
+  const reviewing = !!review.position
   const confirmed = !!preview && confirmation === preview
-  const canWrite = !!(preview && folder && !locked && !inComposition && (!preview.conflict || (preview.existingDigest && confirmed)))
+  const canWrite = !!(preview && folder && !locked && !inComposition && (!reviewing || review.page) &&
+    (!preview.conflict || (preview.existingDigest && confirmed)))
+  const retry = () => { setConfirmation(undefined); setAttempt(n => n + 1) }
+  function openReview(index: number) { review.setPosition({ index, page: 1 }) }
+  function leaveReview() {
+    if (review.error) retry()
+    review.setPosition(undefined)
+    reviewButton.current?.focus()
+  }
 
   useLayoutEffect(() => {
     mounted.current = true
@@ -82,23 +105,32 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   useLayoutEffect(() => {
     if (result) receiptHeading.current?.focus()
   }, [result])
+  useLayoutEffect(() => {
+    if (review.error) setConfirmation(undefined)
+    if (previewError && focusWarning.current) {
+      focusWarning.current = false
+      summary.current?.focus()
+      summary.current?.scrollIntoView({ block: 'center' })
+    }
+  }, [review.error, previewError])
 
   useEffect(() => {
-    if (!ids.length || result || inComposition) return
+    if (!ids.length || result || inComposition || answer?.query === query) return
     let current = true
     const timer = window.setTimeout(() => {
-      void exportApi.preview(query.request, query.folder?.token ?? null).then(
-        value => { if (current) setAnswer({ query, value }) },
-        cause => { if (current) setAnswer({ query, error: problem(cause) }) },
-      )
+      void exportApi.preview(query.request, query.folder?.token ?? null).then(value => {
+        if (current) setAnswer({ query, value: checkedPreview(value, query.request, !!query.folder) })
+      }).catch(cause => { if (current) setAnswer({ query, error: problem(cause) }) })
     }, 170)
     return () => { current = false; window.clearTimeout(timer) }
-  }, [query, ids.length, result, inComposition])
+  }, [query, ids.length, result, inComposition, answer])
 
   useEffect(() => {
     let current = true
     const subscription = exportApi.listen(next => {
-      if (current && activeJob.current === next.jobId) setProgress(next)
+      if (current && activeJob.current && activeJob.current === next?.jobId &&
+          Number.isSafeInteger(next.total) && Number.isSafeInteger(next.completed) &&
+          next.completed >= 0 && next.completed <= next.total && typeof next.message === 'string') setProgress(next)
     })
     void subscription.catch(() => {})
     return () => { current = false; void subscription.then(stop => stop()).catch(() => {}) }
@@ -113,6 +145,14 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
       const next = await exportApi.choose()
       if (!mounted.current) { release(next); return }
       if (next) {
+        try { checkedFolder(next) }
+        catch (cause) {
+          release(next)
+          if (selectedFolder.current?.token !== next.token) release(selectedFolder.current)
+          selectedFolder.current = null
+          setFolder(null)
+          throw cause
+        }
         if (selectedFolder.current?.token !== next.token) release(selectedFolder.current)
         selectedFolder.current = next
         setFolder(next)
@@ -132,9 +172,20 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
     try {
       const receipt = await exportApi.write(request, folder.token, preview.sourceHash,
         confirmed ? preview.existingDigest : null, jobId)
-      if (mounted.current) { setResult(receipt); saveExportOptions(options) }
+      if (!mounted.current || activeJob.current !== jobId) return
+      try {
+        setResult(checkedReceipt(receipt, jobId, folder, preview, request))
+        saveExportOptions(options)
+      } catch (cause) {
+        // The native job may already have published. Never infer success or
+        // retry a write automatically when the receipt cannot be matched.
+        review.setPosition(undefined)
+        setConfirmation(undefined)
+        focusWarning.current = true
+        setAnswer({ query, error: problem(cause) })
+      }
     } catch (cause) {
-      if (mounted.current) { setMessage(problem(cause)); setAttempt(n => n + 1) }
+      if (mounted.current) { setMessage(problem(cause)); retry() }
     } finally {
       activeJob.current = null
       if (mounted.current) setJob('')
@@ -142,8 +193,9 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   }
 
   async function cancel() {
-    if (!activeJob.current || cancelling) return
+    if (!activeJob.current || cancelling || cancelPending.current === activeJob.current) return
     const id = activeJob.current
+    cancelPending.current = id
     setCancelling(true)
     try {
       if (!await exportApi.cancel(id) && activeJob.current === id && mounted.current) {
@@ -152,6 +204,8 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
       }
     } catch (cause) {
       if (activeJob.current === id && mounted.current) { setMessage(problem(cause)); setCancelling(false) }
+    } finally {
+      if (cancelPending.current === id) cancelPending.current = null
     }
   }
 
@@ -160,18 +214,23 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
     onCompositionStartCapture={() => { composing.current = true; setComposition(true) }}
     onCompositionEndCapture={() => { composing.current = false; setComposition(false) }}
     onPointerDownCapture={e => {
-      if (composing.current && (e.target as HTMLElement).closest('button,select,summary,input[type=checkbox]')) {
+      if (composing.current && (e.target as HTMLElement).closest('button,select,summary,input[type=checkbox],[role=listbox]')) {
         e.stopPropagation()
         e.preventDefault()
       }
     }}
     onClickCapture={e => {
-      if (composing.current && (e.target as HTMLElement).closest('button,select,summary,input[type=checkbox]')) {
+      if (composing.current && (e.target as HTMLElement).closest('button,select,summary,input[type=checkbox],[role=listbox]')) {
         e.stopPropagation()
         e.preventDefault()
       }
     }}
-    onCancel={event => { event.preventDefault(); close() }}
+    onCancel={event => {
+      event.preventDefault()
+      if (composing.current || activeJob.current || choosing.current) return
+      if (!result && reviewing) leaveReview()
+      else close()
+    }}
     onKeyDownCapture={event => {
       if ((event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) && event.key === 'Escape') {
         event.preventDefault()
@@ -180,7 +239,11 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
     }}>
     <header className="export-head">
       <div><h2 ref={heading} tabIndex={-1} id={titleId}>导出作品</h2><p title={work.title}>{work.title}</p></div>
-      <button type="button" onClick={close} disabled={locked}>关闭</button>
+      <div className="export-head-actions">
+        {!result && <button ref={reviewButton} type="button" disabled={(!reviewing && !preview) || locked}
+          onClick={() => reviewing ? leaveReview() : openReview(0)}>{reviewing ? '返回设置' : '交稿核对'}</button>}
+        <button type="button" onClick={close} disabled={locked}>关闭</button>
+      </div>
     </header>
     {result ? <section className="export-receipt" aria-live="polite">
       <h3 ref={receiptHeading} tabIndex={-1}>导出完成</h3>
@@ -191,24 +254,39 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
         if (mounted.current) setMessage(problem(cause))
       }) }}>打开所在文件夹</button>
     </section> : <>
-      <fieldset className="export-body" disabled={locked}>
+      <fieldset className="export-body" hidden={reviewing} disabled={locked || reviewing}>
         <section className="export-chapters" aria-label="导出章节">
           <ExportSelection chapters={work.chapters} currentId={currentId} ids={ids} onChange={setIds} />
         </section>
         <div className="export-config">
           <section><h3>文件设置</h3><ExportSettings options={options} onChange={setOptions} /></section>
           <section className="export-proof"><h3>导出预览</h3>
-            <p data-testid="export-summary" data-source-hash={preview?.sourceHash} data-group={preview?.group}
+            <p ref={summary} tabIndex={-1} data-testid="export-summary" data-source-hash={preview?.sourceHash} data-group={preview?.group}
               role={previewError ? 'alert' : 'status'}>{!ids.length ? '请选择章节。' : previewError ||
               (preview ? `${preview.chapters} 章 · ${preview.characters.toLocaleString()} 字符 · ${preview.files.length} 个文件` : '正在生成预览…')}</p>
-            {previewError && <button onClick={() => setAttempt(n => n + 1)}>重新预览</button>}
-            {preview && <><FileList files={preview.files} group={preview.group} />
+            {previewError && <button onClick={retry}>重新预览</button>}
+            {preview && catalog && <>
+              {(!!catalog.empty.length || !!catalog.duplicates.length) && <p className="export-review-hint">
+                {[catalog.empty.length ? catalog.empty.length + ' 个空章' : '', catalog.duplicates.length ?
+                  catalog.duplicates.length + ' 个同名章节' : ''].filter(Boolean).join(' · ')}，仍按所选顺序导出。
+              </p>}
+              <FileList files={preview.files} group={preview.group} open={openReview} />
               <pre tabIndex={0} aria-label="正文预览" data-testid="export-sample">{preview.sample}</pre>
-              {preview.truncated && <small>此处仅展示正文节选。</small>}
+              {options.bom && <small>导出的 TXT 文件含 UTF-8 BOM，预览中不显示该标记。</small>}
+              {preview.truncated && <small>{preview.group ? '此处展示第一份文件的开头。' : '此处展示正文开头。'}可在「交稿核对」逐章查看。</small>}
             </>}
           </section>
         </div>
       </fieldset>
+      {review.position && (preview && catalog && catalog.rows[review.position.index] ?
+        <ExportReview catalog={catalog} preview={preview} request={request} folder={folder?.path}
+          position={review.position} page={review.page} error={review.error} locked={locked} composing={inComposition}
+          change={review.setPosition} retry={retry} /> :
+        <section className="export-proof export-review-wait">
+          {previewError || catalog ? <><p role="alert">{previewError || '章节顺序已变化，请返回设置重新选择。'}</p>
+            {previewError && <button type="button" onClick={retry} disabled={locked}>重新预览</button>}</> :
+            <p role="status">正在核对交稿目录…</p>}
+        </section>)}
       <footer className="export-footer">
         <div className="export-destination"><span>目标目录</span>
           <span className="export-path" title={folder?.path}>{folder?.path ?? '尚未选择文件夹'}</span>
@@ -222,7 +300,8 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
           {confirmed && !job && <small>将在同一目录保留原文件的 .bak 副本。</small>}
           {job && <div className="export-progress" role="status"><progress
             value={progress?.total ? progress.completed : undefined} max={progress?.total || 1}/>
-            <span>{cancelling ? '正在取消…' : progress?.message || '正在导出…'}</span></div>}
+            <span>{cancelling ? '正在取消…' : progress && progress.completed === progress.total ?
+              '正在核对导出结果…' : progress?.message || '正在导出…'}</span></div>}
           {job ? <button disabled={cancelling} onClick={cancel}>取消导出</button> :
             <button className="export-primary" disabled={!canWrite} onClick={write}>开始导出</button>}
         </div>
