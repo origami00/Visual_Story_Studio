@@ -190,6 +190,39 @@ fn real_disk_retry_returns_the_live_work_without_touching_the_original() {
     assert_eq!(manuscripts::list(&db, &project).unwrap().0.len(), 2);
     let untouched = manuscripts::get(&db, &project, &old.document_id).unwrap();
     assert!(serde_json::to_value(&untouched).unwrap() == serde_json::to_value(&original).unwrap());
+
+    // An empty chapter chosen by the author is still an import baseline.
+    let doc = &work.document_id;
+    let empty = &work.chapters[1].id;
+    let entries = crate::history::list(&db, &project, doc, empty).unwrap();
+    let draft = entries
+        .iter()
+        .find(|row| row.entry.name == "导入初稿")
+        .unwrap();
+    let preview =
+        crate::history::preview(&db, &project, &actor, doc, empty, &draft.entry.id).unwrap();
+    assert!(preview.is_empty());
+    crate::history::restore_version(
+        &mut db,
+        &project,
+        &actor,
+        crate::history::Restore {
+            document: doc,
+            chapter: empty,
+            expected: 2,
+            id: &draft.entry.id,
+            preview: &preview,
+            command: &id(),
+        },
+    )
+    .unwrap();
+    drop(db);
+    let db = studio_tests::connect(&path);
+    let restored = manuscripts::get(&db, &project, doc).unwrap();
+    assert_eq!(restored.revision, 3);
+    assert_eq!(&restored.chapters[1].id, empty);
+    assert!(restored.chapters[1].text.is_empty());
+    assert!(restored.chapters[0].text == req.chapters[0].text);
     assert_eq!(
         db.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
             .unwrap(),
@@ -212,9 +245,15 @@ fn input_is_scoped_and_invalid_requests_leave_no_rows() {
     let changes = db.total_changes();
     for (field, value, message) in [
         ("name", "　", "IMPORT_INVALID_NAME"),
+        ("name", "　\u{feff} \u{feff}", "IMPORT_INVALID_NAME"),
         ("name", "甲\n", "IMPORT_INVALID_NAME"),
         ("name", "甲\u{fffe}", "IMPORT_INVALID_NAME"),
         ("title", "", "IMPORT_INVALID_CHAPTER_TITLE"),
+        (
+            "title",
+            "\u{feff}　\u{feff}",
+            "IMPORT_INVALID_CHAPTER_TITLE",
+        ),
         ("title", "名\0称", "IMPORT_INVALID_CHAPTER_TITLE"),
         ("title", "名\u{ffff}称", "IMPORT_INVALID_CHAPTER_TITLE"),
         ("text", "\r\n　\t\u{feff}", "IMPORT_TEXT_EMPTY"),
@@ -246,6 +285,7 @@ fn input_is_scoped_and_invalid_requests_leave_no_rows() {
         "COMMAND_PERMISSION_DENIED"
     );
     assert_eq!(db.total_changes(), changes);
+    assert!(valid_title("\u{feff}远\u{feff}山\u{feff}"));
     let work = import_manuscript(&mut db, &project, &actor, &req).unwrap();
     assert!(work.sectioned && work.chapters.len() == 1 && work.chapters[0].title == "序");
     assert_eq!(
@@ -326,8 +366,8 @@ fn limits_count_scalars_and_body_bytes_across_all_chapters() {
     req.chapters[1999].title = "🌙".repeat(101);
     assert_eq!(req.validate().unwrap_err(), "IMPORT_INVALID_CHAPTER_TITLE");
     req.chapters[1999].title.pop();
-    req.chapters[0].text = "字".repeat((MAX_BYTES - 2) / 3);
-    req.chapters[1999].text = "\r\n!".into();
+    req.chapters[0].text = "字".repeat((MAX_BYTES - 5) / 3);
+    req.chapters[1999].text = "灯\r\n!".into();
     assert_eq!(req.validate().unwrap_err(), "IMPORT_TEXT_TOO_LARGE");
     req.chapters[1999].text.pop();
     let work = import_manuscript(&mut db, &project, &actor, &req).unwrap();
@@ -337,6 +377,45 @@ fn limits_count_scalars_and_body_bytes_across_all_chapters() {
         MAX_BYTES
     );
     assert_eq!(counts(&db), [1, 1, 2000, 2000, 2000, 1, 1, 1, 0, 0]);
+    let last = &work.chapters[1999].id;
+    save::save(
+        &mut db,
+        &project,
+        &actor,
+        save::Edit {
+            document: &work.document_id,
+            chapter: Some(last),
+            expected: 1,
+            text: "灯\r\n火",
+            command: &id(),
+        },
+    )
+    .unwrap();
+    // The only new aggregate must not include the unrelated 8 MiB chapter.
+    let (snapshots, bytes): (i64, i64) = db
+        .query_row(
+            "SELECT count(*),sum(octet_length(snapshot_json)) FROM revisions",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(snapshots, 1);
+    assert!(bytes < req.chapters[0].text.len() as i64);
+    let entries = crate::history::list(&db, &project, &work.document_id, last).unwrap();
+    let draft = entries
+        .iter()
+        .find(|row| row.entry.name == "导入初稿")
+        .unwrap();
+    let preview = crate::history::preview(
+        &db,
+        &project,
+        &actor,
+        &work.document_id,
+        last,
+        &draft.entry.id,
+    )
+    .unwrap();
+    assert!(preview == req.chapters[1999].text);
 }
 
 #[test]

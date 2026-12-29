@@ -15,7 +15,9 @@ mod tests;
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 
 fn valid_title(value: &str) -> bool {
-    !value.contains(['\u{fffe}', '\u{ffff}']) && ids::title(value).is_ok()
+    ids::title(value).is_ok()
+        && !value.contains(['\u{fffe}', '\u{ffff}'])
+        && value.chars().any(|c| !c.is_whitespace() && c != '\u{feff}')
 }
 
 impl ImportManuscript {

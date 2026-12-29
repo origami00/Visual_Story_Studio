@@ -287,7 +287,11 @@ pub(crate) fn on_save(
     // complete body in the reversible operation. Avoid serializing every
     // section of a large work just to store that same short line twice.
     let small_section = before.chapters.len() > 1 && inserted < 1024;
-    if small_section && chapter.text.is_empty() && chapter.block_revision == 1 {
+    // In an import even an empty section may be a deliberate placeholder.
+    let imported = before.sectioned
+        && chapter.block_revision == 1
+        && imported_block(tx, project, before, chapter)?;
+    if small_section && chapter.text.is_empty() && chapter.block_revision == 1 && !imported {
         return Ok(());
     }
     let last = tx
@@ -317,12 +321,7 @@ pub(crate) fn on_save(
         Some(_) => return Ok(()),
         // Copy the original only when this chapter is first changed. Capturing
         // every aggregate at import would repeat the whole directory N times.
-        None if chapter.block_revision == 1
-            && !chapter.text.is_empty()
-            && imported_block(tx, project, before, chapter)? =>
-        {
-            ("initial", "导入初稿", false)
-        }
+        None if imported => ("initial", "导入初稿", false),
         None if small_section && !major && chapter.block_revision < 16 => return Ok(()),
         None if !chapter.text.is_empty() => ("initial", "首次修改前", false),
         None => ("initial", "首次保存", true),
