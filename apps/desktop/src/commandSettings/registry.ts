@@ -12,6 +12,8 @@ export const catalog={
   'project.relations':['作品关系','作品'],
   'project.search':['项目搜索与引用','作品'],
   'project.semantic':['跨作品与世界关系检索','作品'],
+  'project.resumeSearch':['继续上次搜索','作品'],
+  'project.returnFromSearch':['返回搜索前文档','作品'],
   'writing.find':['在正文中查找','作品'],
   'writing.search':['跨章节查找与替换','作品'],
   'writing.annotation':['书签与批注','正文'],
