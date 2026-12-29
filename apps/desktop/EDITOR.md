@@ -1,5 +1,15 @@
 # P0-06-EDITOR / D02, E01
 
+## 2026-12-29 R2 · 续写与逐处替换
+
+P0-06-WRITING-RESUME、P0-06-REPLACE-HITS 处于 `validation`。本批沿用当前项目格式 028。操作入口见 [试写说明](README.md#回到停笔处)。
+
+- `writingPosition.ts` 只保存当前主正文的单个光标与视口，按项目隔离。使用 LF 视图校验长度和 UTF-16 偏移，拒绝拆开代理对。行列跳转与状态栏按 Unicode 码点计列，从 1 开始。检查脚本为 `node tests/studio-writing-resume.mjs` 与 `node tests/studio-line-jump.mjs`。
+- `workSearchSelection.ts` 按章管理包含或排除的原始命中序号。全章选择沿用原请求和历史回执。预览与原生事务均核对原始文稿，前端在接纳结果前按所选位置核对正文。检查脚本为 `node tests/studio-replace-hits.mjs`。
+- 草稿对照与搜索定位按需加载。草稿未决时禁止编辑。若模块不可用，仅能保留草稿返回项目库。检查脚本为 `node tests/studio-writing-load.mjs`。
+
+## 早期开发记录
+
 状态 `review`。云端接续只使用合成资料，沿用 Frozen V1.1 与 ADR-007/008/009/010、原始 schema 004。未修改迁移、锁文件、依赖或浏览器正文持久化。
 
 跨章查找使用独立 worker、LF 视图与原文偏移，确认章节、命中数量、原文 SHA-256 和文档 revision 后才调用原生事务。Tauri 通过当前活动 Project 的原生绑定鉴权，Rust 再核对归属、版本、摘要和真实匹配。每章替换前保留保护版本，批量提交与收据同事务，失败重试保留命令键。未确认结果不替换编辑器状态。混合换行拼接避免独立 CR/LF 被折叠，并把边界补字节计入增长预算。
