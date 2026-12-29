@@ -171,6 +171,12 @@ async function verifyDelivery(ctx,parts) {
   const bytes=await readFile(path)
   assert.deepEqual(bytes,original)
   // Compare the existing file in place. Do not consent to replacement.
+  const chapterId=await ctx.draft().evaluate(el=>{
+    el.focus()
+    el.setSelectionRange(0,0)
+    return el.dataset.document
+  })
+  assert.ok(chapterId)
   await setup()
   const locate=button(modal,'定位首处差异')
   const info=modal.getByTestId('export-difference-info')
@@ -217,6 +223,35 @@ async function verifyDelivery(ctx,parts) {
   await button(modal,'返回设置').click()
   await button(modal,'整部作品').click()
   await verify('match',original)
+
+  // The existing file continues with chapter 2. Return to the end of the
+  // selected first chapter, then resume those settings with no folder grant.
+  await button(modal,'当前章节').click()
+  await verify('different',chapter)
+  await locate.click()
+  await mark.waitFor({state:'attached'})
+  assert.equal(await info.getAttribute('data-kind'),'existingLonger')
+  await button(modal,'回正文修改').click()
+  await modal.waitFor({state:'hidden'})
+  await page.waitForFunction(id=>{
+    const field=document.activeElement
+    return field?.matches('textarea.prose') && !field.readOnly && field.dataset.document===id
+  },chapterId)
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
+  const caret=lf(parts[0]).length
+  assert.equal(caret,26)
+  assert.deepEqual(await ctx.draft().evaluate(el=>[el===document.activeElement,el.value,el.selectionStart,el.selectionEnd]),
+    [true,lf(parts[0]),caret,caret])
+  await button(page,'继续核对 TXT').click()
+  await modal.locator('[data-testid=export-summary][data-source-hash]').waitFor()
+  assert.ok(await role(modal,'checkbox','原样拼接正文').isChecked())
+  assert.equal(await modal.getByTestId('export-files').locator('li').textContent(),name)
+  assert.equal(await modal.getByTestId('verbatim-bytes').textContent(),'70 字节')
+  assert.equal(await modal.locator('.export-checksum code').textContent(),hash(chapter))
+  assert.equal(await modal.locator('.export-destination .export-path[title]').count(),0)
+  assert.equal(await role(modal,'checkbox','确认替换现有文件').count(),0)
+  assert.equal(await locate.count(),0)
+  assert.ok(await button(modal,'开始导出').isDisabled())
   await button(modal,'关闭').click()
   await modal.waitFor({state:'hidden'})
   await folder()
@@ -225,7 +260,8 @@ async function verifyDelivery(ctx,parts) {
   assert.ok(after.isFile() && !after.isSymbolicLink() && after.nlink===1n)
   assert.deepEqual([after.dev,after.ino,after.mtimeNs],[stat.dev,stat.ino,stat.mtimeNs])
   assert.deepEqual(await readFile(path),bytes)
-  return {name,bytes:bytes.length,sha256:hash(bytes),comparedWithoutReplacement:true,firstDifference}
+  return {name,bytes:bytes.length,sha256:hash(bytes),comparedWithoutReplacement:true,firstDifference,
+    editorCaret:caret,resumedWithoutFolder:true}
 }
 
 export async function run(ctx) {
@@ -298,6 +334,7 @@ export async function run(ctx) {
   const verbatim=await verifyDelivery(ctx,final.parts)
   await ctx.pass('Reopened chapters published as one UTF-8 file with no inserted separators, BOM or headings')
   await ctx.pass('Located the end of the 70-byte chapter at byte 71, then matched the unchanged 135-byte TXT again')
+  await ctx.pass('Returned to the chapter end in the editor and resumed a 70-byte preview without a folder')
   await ctx.closeWindow()
   assert.deepEqual(await readDisk(ctx),imported)
   for (const file of files) await verify(file)
