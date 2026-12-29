@@ -17,6 +17,9 @@ export function ProjectCenter({ onOpen, onInspect, onClose, opening = false, ope
   const dialog = useRef<HTMLDialogElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
+  const openButton = useRef<HTMLButtonElement>(null)
+  const failureNotice = useRef<HTMLParagraphElement>(null)
+  const wasOpening = useRef(false)
   const [refresh, reload] = useState(0)
   const [data, setData] = useState<Registry>()
   const [failure, fail] = useState('')
@@ -50,6 +53,14 @@ export function ProjectCenter({ onOpen, onInspect, onClose, opening = false, ope
   useLayoutEffect(() => {
     if (confirm) dialog.current?.querySelector<HTMLButtonElement>('.pc-cancel')?.focus()
   }, [confirm])
+  useLayoutEffect(() => {
+    // Native dialogs can't restore focus to a trigger disabled during preflight.
+    if (wasOpening.current && !opening) {
+      if (openError) failureNotice.current?.focus()
+      else openButton.current?.focus()
+    }
+    wasOpening.current = opening
+  }, [opening, openError])
 
   const results = useMemo(() => filterProjects(data?.projects ?? [], prefs, shelf, query), [data, prefs, shelf, query])
   const pages = Math.max(1, Math.ceil(results.length / pageSize))
@@ -64,6 +75,19 @@ export function ProjectCenter({ onOpen, onInspect, onClose, opening = false, ope
 
   useLayoutEffect(() => { if (list.current) list.current.scrollTop = 0 }, [shelf, query, current])
   function clear() { notify(''); report(''); ask(false) }
+  function openSelected() {
+    if (busy || hidden || !id) return
+    clear()
+    // An interrupted upgrade may have committed one or more steps. The old
+    // schema and size must not be presented alongside the new failure report.
+    record(current => {
+      if (!current[id]) return current
+      const next = { ...current }
+      delete next[id]
+      return next
+    })
+    onOpen(id)
+  }
   function choose(next: Shelf) {
     clear()
     show(next)
@@ -209,14 +233,14 @@ export function ProjectCenter({ onOpen, onInspect, onClose, opening = false, ope
         <button className="pc-cancel" onClick={() => ask(false)}>取消</button>
       </> : <>
         <div className="pc-status" aria-live="polite">
-          {(openError || problem || preferences.warning) && <p className="pc-warning" role="alert">{openError || problem || preferences.warning}</p>}
+          {(openError || problem || preferences.warning) && <p ref={failureNotice} tabIndex={-1} className="pc-warning" role="alert">{openError || problem || preferences.warning}</p>}
           {!!data?.invalidCount && <p className="pc-warning">{data.invalidCount} 条登记无法读取，已跳过。</p>}
           {!openError && !problem && !preferences.warning && <p>{opening ? '正在打开项目…' : notice || (checking ? '正在诊断项目，切换选择不会中止检查。' :
             hidden ? '恢复显示后即可打开项目。' : '隐藏仅影响列表，项目文件会保留。')}</p>}
         </div>
         <button onClick={escape} disabled={saving || opening}>关闭</button>
-        <button className="primary" disabled={!project || hidden || busy || loading}
-          onClick={() => { if (id) onOpen(id) }}><Icon name="folderOpen" size={15}/>打开项目</button>
+        <button ref={openButton} className="primary" disabled={!project || hidden || busy || loading}
+          onClick={openSelected}><Icon name="folderOpen" size={15}/>打开项目</button>
       </>}
     </div>
   </dialog>

@@ -31,6 +31,6 @@ export function matchesUpgradePlan(
 
 export function matchesUpgradeReceipt(info: UpgradeInfo, result: UpgradeResult | null | undefined) {
   return !!result && result.from === info.from && result.to === info.to &&
-    result.project?.id === info.projectId && result.project.path === info.path &&
+    result.project?.id === info.projectId && result.project.path === info.path && result.project.title === info.title &&
     Array.isArray(result.project.works) && typeof result.backupPath === 'string' && !!result.backupPath.trim()
 }
