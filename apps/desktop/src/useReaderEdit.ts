@@ -72,18 +72,25 @@ export function useReaderEdit(writer: Writer, primary: RefObject<HTMLTextAreaEle
     const project = writer.project
     if (writer.composing.current) throw new Error('请先完成输入法组词，再回正文修改。')
     if (!project || writer.busy || blocked || !current()) throw new Error('请先完成当前操作，再回正文修改。')
+    let stale = false
     const ok = await writer.navigateDocument(async () => {
       const fresh = await native.refreshProject(project.id)
       if (!current() || writer.composing.current || document.querySelector('dialog[open]')) {
         throw new Error('阅读区已切换，请重新选择。')
       }
-      verifyReaderLocation(project, fresh, work, target, writer.currentDocument())
+      try {
+        verifyReaderLocation(project, fresh, work, target, writer.currentDocument())
+      } catch (error) {
+        stale = true
+        throw error
+      }
       return {project: fresh, documentId: work.documentId, chapterId: target.chapter.id}
     }, () => {
       const doc = writer.currentDocument()!
       pending.current = {...target, projectId: project.id, workId: work.id, documentId: work.documentId, view: doc.view}
       activate()
     })
-    if (!ok) throw new Error('未能确认最新正文，已保留阅读位置。请核对保存状态后重试。')
+    if (!ok) throw new Error(stale ? '阅读内容已变化，请重新打开项目核对最新正文。'
+      : '未能确认最新正文，已保留阅读位置。请核对保存状态后重试。')
   }
 }

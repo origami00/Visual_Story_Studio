@@ -10,7 +10,7 @@ import { FindBar } from './FindBar'
 import { Icon } from './Icons'
 import { Desk, EditorActivation, type Pane, type HistoryControl } from './Desk'
 import { HistoryPane } from './HistoryPane'
-import { explain, type ChapterDialogKind, type Work } from './native'
+import { explain, type ChapterDialogKind, type Project, type Work } from './native'
 import { chapterCount, stamp, type Preferences } from './settings'
 import { ChapterList } from './ChapterList'
 import './chapter-writing.css'
@@ -89,18 +89,24 @@ function Stats({writer, prefs, set, prose, setProse}: Pick<Props,'writer'|'prefs
     <button className="subtle export" onClick={()=>void writer.exportDraft()}><Icon name="download" size={15}/>另存本章副本</button>
   </div>
 }
-function Reference({projectId, works, initial, style, transfer, onEdit}: {
+function Reference({project, initial, style, transfer, onEdit}: {
   onEdit: ReaderEdit
-  projectId:string;works:Work[];initial:string;style:ProsePreferences;transfer:(work:Work)=>ReadingTransfer
+  project:Project;initial:string;style:ProsePreferences;transfer:(work:Work)=>ReadingTransfer
 }) {
+  const {works, manuscriptDocuments} = project
+  const titles = new Map(manuscriptDocuments?.map(doc => [doc.documentId, doc.title]))
+  const counts = new Map<string, number>()
+  for (const work of works) counts.set(work.title, (counts.get(work.title) ?? 0) + 1)
   const [selected, select] = useState(initial)
   const item = works.find(w => w.documentId === selected) ?? works.find(w=>w.chapters.some(c=>c.id===initial)) ?? works[0]
   const chapter = item.chapters.find(c=>c.id===initial && !c.archived) ?? item.chapters.find(c=>!c.archived)
   return <div className="reference pane-fill">
     <select aria-label="对照作品" value={item.documentId} onChange={e=>select(e.target.value)}>
-      {works.map(w=><option key={w.documentId} value={w.documentId}>{w.title}</option>)}
+      {works.map((w,i)=><option key={w.documentId} value={w.documentId}>
+        {counts.get(w.title) === 1 ? w.title : (i+1) + ' · ' + w.title + ' · ' + (titles.get(w.documentId) || '文稿')}
+      </option>)}
     </select>
-    <ContinuousReader key={item.documentId} projectId={projectId} work={item} currentId={chapter?.id ?? ''} style={style} slot="reference" onTransfer={transfer(item)} onEdit={onEdit}/>
+    <ContinuousReader key={item.documentId} projectId={project.id} work={item} currentId={chapter?.id ?? ''} style={style} slot="reference" onTransfer={transfer(item)} onEdit={onEdit}/>
   </div>
 }
 export function Writing(props:Props) {
@@ -188,7 +194,7 @@ export function Writing(props:Props) {
       disabled={!!writer.busy} modified={writer.saving.status!=='clean'} onSelect={props.visitChapter}
       onAction={props.chapterAction} onMove={props.moveChapter} onSwitchWork={choose} onNewWork={create}/>
     if (kind==='properties') return <Stats writer={writer} prefs={prefs} set={set} prose={prose} setProse={setProse}/>
-    if (kind==='preview') return <LinkedPane key={id} pane={id} linked={linkedViews.linked.has(id)} session={linkedViews.session} source={linkedViews.source} workTitle={work.title} title={chapter.title} fontSize={prefs.font} style={prose} onLineJump={props.onLineJump} findBar={find&&linkedViews.activePane===id?<FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>:undefined}><Reference projectId={project.id} works={project.works} initial={chapter.id} style={prose} transfer={item=>transfer(item,retireReference)} onEdit={editReading}/></LinkedPane>
+    if (kind==='preview') return <LinkedPane key={id} pane={id} linked={linkedViews.linked.has(id)} session={linkedViews.session} source={linkedViews.source} workTitle={work.title} title={chapter.title} fontSize={prefs.font} style={prose} onLineJump={props.onLineJump} findBar={find&&linkedViews.activePane===id?<FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>:undefined}><Reference project={project} initial={chapter.id} style={prose} transfer={item=>transfer(item,retireReference)} onEdit={editReading}/></LinkedPane>
     if (kind==='history') return <HistoryPane projectId={project.id} works={project.works}
       work={work} chapter={chapter} text={chapter.text} busy={!!writer.busy}
       refresh={writer.historyRefresh} openName={openName} onName={writer.nameVersion}
