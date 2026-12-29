@@ -175,6 +175,7 @@ try {
     assert.equal(await btn('已固定').getAttribute('aria-pressed'), 'true')
     assert.equal(await pick(26).getAttribute('aria-selected'), 'true')
     assert.equal(await hasFocus(openSelected), true)
+    assert.equal(await center.getByRole('alert').count(), 0, 'Cancelling should not revive unrelated open errors')
   }
   const cancelled = await upgradeCalls()
   assert.deepEqual(cancelled.map(([command]) => command), Array.from({ length: 4 }, () =>
@@ -231,7 +232,8 @@ try {
   assert.equal(await search.inputValue(), '渡口')
   assert.equal(await pick(1).getAttribute('aria-selected'), 'true')
   assert.equal(await center.getByRole('region', { name: '诊断报告' }).count(), 0)
-  assert.match(await interrupted.innerText(), /渡口手记.*database\.sqlite/u)
+  const recovery = await interrupted.innerText()
+  assert.match(recovery, /渡口手记.*database\.sqlite/u)
   await snap('02-interrupted')
   assert.ok(await interrupted.evaluate(element => {
     for (let item = element; item && item.tagName !== 'DIALOG'; item = item.parentElement) {
@@ -243,6 +245,13 @@ try {
     }
     return false
   }), 'The complete backup location can be reached and selected in a compact window')
+  await openSelected.click()
+  await review(27)
+  await upgrade.getByRole('checkbox').check()
+  await upgrade.getByRole('button', { name: '暂不升级' }).click()
+  await upgrade.waitFor({ state: 'hidden' })
+  assert.equal(await hasFocus(openSelected), true)
+  assert.equal(await interrupted.innerText(), recovery, 'The prior backup must still be locatable after a cancelled retry')
   await pick(0).click()
   assert.equal(await interrupted.count(), 0)
   await page.evaluate(() => { window.openMode = 'fail' })
@@ -284,6 +293,7 @@ try {
   await open()
   await btn('最近打开').click()
   await visible(1)
+  assert.equal(await center.getByRole('alert').count(), 0, 'A new center session must not remember the previous warning')
   const previousScans = [['diagnose_project', { projectId: projectId(1) }]]
   assert.deepEqual(await scans(), previousScans)
   assert.doesNotMatch(await page.evaluate(() => localStorage.getItem('vss.writer.project-center.v1')), /Synthetic|远山|草稿/)
