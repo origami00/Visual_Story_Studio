@@ -13,6 +13,7 @@ import {runStudio} from './studio-native.mjs'
 const limit=8*1024*1024
 const bytes=limit-128
 const ending='旧船票上还有一行潮汐刻度'
+const earlier=ending.slice(0,-1)+'印'
 const name='潮痕'
 const sha=text=>createHash('sha256').update(text).digest('hex')
 
@@ -91,7 +92,7 @@ const options={
 // Both versions stay in the test process. The webview receives just the same
 // bounded preview and coordinates that it would get from a folder check.
 async function locateLastEdit({page,request,delivery,req,last,chapterBytes}) {
-  const existing=text.replace(ending,'旧船票上还有一行潮汐刻印')
+  const existing=text.replace(ending,earlier)
   const saved=Buffer.from(text),old=Buffer.from(existing)
   assert.equal(old.length,saved.length)
   const byteOffset=bytes-6
@@ -113,19 +114,28 @@ async function locateLastEdit({page,request,delivery,req,last,chapterBytes}) {
   await button('返回设置').click()
   await delivery.getByLabel('文件名',{exact:true}).fill(fileStem)
   await button('核对文件 '+fileStem+'.txt').waitFor()
-  await page.evaluate(value=>{
-    const token=crypto.randomUUID()
+  await page.exposeFunction('compareLongDraft',req=>request('test_verbatim_compare',{request:req,token:null,existing}))
+  await page.evaluate(()=>{
+    let token
+    window.checkedFolders=0
     const call=window.testCommand
     window.testCommand=async(cmd,args)=>{
-      if(cmd==='choose_export_directory') return {value:{token,path:'D:\\试写\\上次交稿'}}
-      if(cmd==='release_export_directory' && args.token===token) return {}
-      if(cmd==='preview_export' && args.token===token) {
+      if(cmd==='choose_export_directory' && !token) {
+        token=crypto.randomUUID()
+        window.checkedFolders++
+        return {value:{token,path:'D:\\试写\\上次交稿'}}
+      }
+      if(cmd==='release_export_directory' && args.token===token) {
+        token=undefined
+        return {}
+      }
+      if(cmd==='preview_export' && token && args.token===token) {
         window.comparedLongRequest=args.request
-        return {value}
+        return window.compareLongDraft(args.request)
       }
       return call(cmd,args)
     }
-  },value)
+  })
   await button('选择文件夹').click()
   await button('定位首处差异').click()
   assert.deepEqual(await page.evaluate(()=>window.comparedLongRequest),selected)
@@ -397,8 +407,63 @@ try {
     await snap('08-review')
     const difference=await locateLastEdit({page,request,delivery,req,last,chapterBytes:first.sizes[0]})
     await snap('09-difference')
+    // The click only selects a character. Type through the real editor and
+    // immediately recheck. A fresh preview must use the saved revision.
+    const edit=button('回正文修改',delivery)
+    assert.equal(await edit.count(),1)
+    await edit.click()
+    await delivery.waitFor({state:'detached'})
+    const resume=button('继续核对 TXT')
+    await resume.waitFor()
+    await page.waitForFunction(id=>{
+      const el=document.activeElement
+      return el?.dataset.document===id && !el.readOnly &&
+        el.value.slice(el.selectionStart,el.selectionEnd)==='度' &&
+        el.selectionEnd===el.value.length-2 && el.scrollTop>0 &&
+        Math.abs(el.scrollHeight-el.clientHeight-el.scrollTop)<=1
+    },first.chapters[1])
+    const beforeEdit=(await read()).find(w=>w.id===first.work)
+    assert.equal(beforeEdit.revision,1)
+    assert.equal(sha(beforeEdit.chapters.map(c=>c.text).join('')),digest)
+    await snap('10-edit')
+    await page.keyboard.insertText('印')
+    await resume.click()
+    await ready.waitFor()
+    assert.equal(await verbatim.isChecked(),true)
+    assert.equal(await field('文件名',delivery).inputValue(),'潮痕旧稿')
+    assert.equal(await delivery.getByLabel('确认替换现有文件').count(),0)
+    assert.ok(await button('开始导出',delivery).isDisabled())
+    const revised={...req,revision:req.revision+1,options:{...req.options,fileStem:'潮痕旧稿'}}
+    const fresh=await page.evaluate(()=>window.verbatimPreview)
+    assert.deepEqual(fresh.req,revised)
+    assert.equal(fresh.token,null)
+    assert.notEqual(fresh.hash,hash)
+    assert.deepEqual(fresh.preview,{bytes,sha256:difference.existingSha256})
+    await button('选择文件夹',delivery).click()
+    await delivery.locator('.export-comparison[data-state=match]').waitFor()
+    assert.deepEqual(await page.evaluate(()=>window.comparedLongRequest),revised)
+    assert.equal(await page.evaluate(()=>window.checkedFolders),2)
+    assert.equal(await delivery.getByLabel('确认替换现有文件').isChecked(),false)
+    assert.equal(await button('定位首处差异',delivery).count(),0)
+    assert.ok(await button('开始导出',delivery).isDisabled())
+    await snap('11-rechecked')
     await button('关闭',delivery).click()
     await delivery.waitFor({state:'hidden'})
+    assert.equal(await resume.count(),0)
+    await page.evaluate(()=>window.synthetic.close())
+    await page.waitForFunction(()=>window.synthetic.closed)
+    await open()
+    const saved=await read()
+    assert.equal(sha(JSON.stringify(saved.find(w=>w.id===original.id))),originalDigest)
+    const updated=saved.find(w=>w.id===first.work)
+    assert.equal(updated.revision,revised.revision)
+    assert.deepEqual(updated.chapters.map(c=>c.id),first.chapters)
+    assert.ok(updated.chapters.map(c=>c.text).join('')===text.replace(ending,earlier))
+    const disk=verifyImportDisk(inspect,updated,ids[0])
+    assert.equal(disk.bodySha256[0],first.disk.bodySha256[0])
+    assert.notEqual(disk.bodySha256[1],first.disk.bodySha256[1])
+    const editResult={from:'度',to:'印',revision:updated.revision,bodySha256:disk.bodySha256,
+      rechecked:fresh.preview,folders:2,replaced:false}
     const writes=commands.filter(cmd=>cmd==='write_export'||cmd==='choose_export_directory')
     assert.deepEqual(writes,[])
     assert.equal(commands.filter(cmd=>cmd==='import_manuscript').length,1)
@@ -406,7 +471,7 @@ try {
       schema,client:process.env.VSS_STUDIO_DIST==='1'?'dist':'source',picker:'synthetic',decoder:'Rust UTF-8',
       source:{name,bytes,sha256:digest,unsplitJsonBytes:Buffer.byteLength(JSON.stringify({text}))},
       chapters:['第一章',second].map((title,i)=>({title,bytes:first.sizes[i],sha256:first.disk.bodySha256[i]})),
-      warning:true,undo:true,reopens:1,importReceipts:1,originalWorkUnchanged:true,
+      warning:true,undo:true,reopens:2,importReceipts:1,originalWorkUnchanged:true,editResult,
       search:{text:ending,skipped:searchPage.skipped,hits:searchPage.hits.length,selectedChapter:2},
       difference,
       verbatim:{...rendered.value,preview,truncated,file:files[0],sections:req.chapterIds.length,reviewedChapter:2,
@@ -414,7 +479,7 @@ try {
     },null,2)+'\n',{flag:'wx'})
     console.log('PASS long import, split, reopen, search and byte-identical in-memory TXT rendering',{
       bytes,sha256:digest,chapterBytes:first.sizes,skipped:searchPage.skipped,hits:searchPage.hits.length,
-      preview,truncated,rendered:rendered.value,difference,exportWrites:writes.length,
+      preview,truncated,rendered:rendered.value,difference,editResult,exportWrites:writes.length,
     })
   },options)
 } finally {
