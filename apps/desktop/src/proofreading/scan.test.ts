@@ -30,6 +30,15 @@ describe('文稿校对', () => {
     expect(quote('\n'+b,result.hits[0])).toBe(a)
     expect(check(['𠮷𠮷𠮷\n𠮷𠮷𠮷'],'duplicate').hits).toHaveLength(0)
   })
+  it('单章筛选保留跨章重复来源，不显示前章其他疑点，不跨空章连接',()=>{
+    const text = '天色沉了下来。'
+    const context = {id:'a',text:'风，，转向了。\n'+text,contextOnly:true}
+    const next = {id:'c',text}
+    const one = scan([context,next])
+    expect(one.hits).toHaveLength(1)
+    expect(one.hits[0]).toMatchObject({chapterId:'c',rule:'duplicate',previous:{chapterId:'a',line:2}})
+    expect(scan([context,{id:'b',text:''},next]).hits).toEqual([])
+  })
   it('按章核对成对符号，保留跨段对话与层层嵌套的书名，排除中英文单引号歧义', () => {
     expect(check(['“她说《夜行〈雨〉》。\n“我们走吧。”\n「『谁？』」\nTom\'s “海”。']).hits).toEqual([])
     const a='“门没锁。\n）进来。'

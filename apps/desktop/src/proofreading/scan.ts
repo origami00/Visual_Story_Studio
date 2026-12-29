@@ -11,7 +11,7 @@ export const labels = {
 export type Rule = keyof typeof labels
 export type Passage = { chapterId: string; start: number; end: number; line: number; column: number }
 export type Finding = Passage & { rule: Rule; previous?: Passage; expected?: string }
-export type Source = { id: string; text: string }
+export type Source = { id: string; text: string; contextOnly?: boolean }
 export type Report = { hits: Finding[]; limited: boolean }
 export const maxFindings = 2_000
 export const maxUnits = 16 * 1024 * 1024
@@ -63,11 +63,11 @@ export function scan(chapters: Source[], only?: Rule): Report {
           // the first word, so do not move the streaming column cursor here.
           const start = offset + indent
           const here = { chapterId:chapter.id, line, column:indent+1, start, end:start+trimmed.length }
-          if (previous?.text === trimmed) flag({ ...here, rule:'duplicate', previous:previous.at })
+          if (!chapter.contextOnly && previous?.text === trimmed) flag({ ...here, rule:'duplicate', previous:previous.at })
           previous = { text: trimmed, at: here }
         } else previous = undefined
       }
-      if (only !== 'duplicate') for (const match of row.matchAll(tokens)) {
+      if (!chapter.contextOnly && only !== 'duplicate') for (const match of row.matchAll(tokens)) {
         if (limited && hits.length === maxFindings) break
         const value = match[0], i = match.index
         if (closing.has(value) || opening.has(value)) {
@@ -92,7 +92,7 @@ export function scan(chapters: Source[], only?: Rule): Report {
           if (i + value.length !== row.length) continue
           rule = 'trailing'
         } else if (/^[，。、：；]/u.test(value)) rule = 'punctuation'
-        else if (/^[【[]/u.test(value)) rule = 'placeholder'
+        else if (value.startsWith('【') || value.startsWith('[')) rule = 'placeholder'
         else rule = 'invisible'
         if (accepts(rule)) flag({ ...at(i,value.length), rule })
       }
@@ -103,6 +103,8 @@ export function scan(chapters: Source[], only?: Rule): Report {
     if (pairing && offset >= text.length && !(limited && hits.length === maxFindings)) {
       for (const item of stack) flag(item)
     }
+    // Do not connect two spans across an intervening empty chapter.
+    if (previous?.at.chapterId !== chapter.id) previous = undefined
     const sorted = hits.splice(first).sort((a,b) => a.start - b.start || a.end - b.end)
     hits.push(...sorted)
     if (limited && hits.length === maxFindings) break

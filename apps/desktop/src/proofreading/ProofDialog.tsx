@@ -41,9 +41,13 @@ export function ProofDialog({projectId,work,chapterId,writer,resume,onLocate,onC
   const [selected,select] = useState<number>()
   const [error,fail] = useState('')
   const list = useRef<HTMLDivElement>(null)
+  const inspect = useRef<HTMLElement>(null)
+  const documents = writer.project?.manuscriptDocuments?.filter(doc => doc.workId === work.id) ?? []
+  const current = documents.findIndex(doc => doc.documentId === work.documentId)
+  const title = '《'+work.title+'》'+(documents.length > 1 && current >= 0
+    ? ' · 文稿 '+(current+1)+' · '+documents[current].title : '')
   const moving = useRef(false)
-  const chapters = useMemo(() => scope ? active.filter(ch => ch.id === scope) : active,[active,scope])
-  const {report,error:scanError,retry} = useScan(chapters,rule)
+  const {report,error:scanError,retry} = useScan(active,scope,rule)
   const hits = useMemo(() => report?.hits.filter(h => !skipped.has(hitKey(h))) ?? [],[report,skipped])
   const initial = nearest(hits,order,resume?.scope === scope && resume.rule === rule ? resume : undefined)
   const index = Math.min(selected ?? initial,hits.length-1)
@@ -63,6 +67,13 @@ export function ProofDialog({projectId,work,chapterId,writer,resume,onLocate,onC
   useLayoutEffect(() => {
     const button = list.current?.querySelector<HTMLElement>('[aria-pressed=true]')
     button?.scrollIntoView({block:'nearest'})
+    const box = inspect.current
+    const target = box?.querySelector('mark')
+    if (box && target) {
+      box.scrollTop = 0
+      const at = target.getBoundingClientRect().top - box.getBoundingClientRect().top
+      if (at > box.clientHeight - 36) box.scrollTop = at - box.clientHeight * 0.3
+    }
   },[hit,index])
 
   function move(to: number, focus = false) {
@@ -91,14 +102,13 @@ export function ProofDialog({projectId,work,chapterId,writer,resume,onLocate,onC
     try {
       const ok = await writer.navigateDocument(async() => {
         const project = await native.refreshProject(projectId)
-        if (!verifySource(projectId,work,project)) throw new Error('文稿已变化。请关闭校对，重新打开项目后再检查。')
+        if (writer.project?.path !== project.path || !verifySource(projectId,work,project)) throw new Error('文稿已变化。请关闭校对，重新打开项目后再检查。')
         return {project,documentId:work.documentId,chapterId:target.chapterId}
       },() => onLocate(session,span,value))
       if (!ok) fail('未能核对原文位置，请保留现有输入。')
     } finally { moving.current = false }
   }
 
-  const label = (item: Finding) => labels[item.rule]
   return <Dialog title="文稿校对" close={onClose} busy={locked} error={writer.error || error}>
     <section className="proof" aria-label="校对范围与结果" onKeyDown={e => e.stopPropagation()}>
       <div className="proof-toolbar">
@@ -115,7 +125,7 @@ export function ProofDialog({projectId,work,chapterId,writer,resume,onLocate,onC
         <span role="status">{status}</span>
       </div>
       <div className="proof-head">
-        <span title={work.title}>《{work.title}》</span>
+        <span title={title}>{title}</span>
         <span>只标出疑点，不改动正文</span>
         {!!skipped.size && <button type="button" disabled={locked} onClick={()=>{skip(new Set());reset()}}>恢复全部略过（{skipped.size}）</button>}
       </div>
@@ -133,7 +143,7 @@ export function ProofDialog({projectId,work,chapterId,writer,resume,onLocate,onC
           }}>
             {visible.map((item,i) => <button type="button" disabled={locked} key={hitKey(item)}
               aria-pressed={item===hit} tabIndex={item===hit?0:-1} onClick={()=>move(start+i)}>
-              <strong>{label(item)}</strong>
+              <strong>{labels[item.rule]}</strong>
               <span>{location(item,order)}</span>
             </button>)}
           </div>
@@ -143,11 +153,11 @@ export function ProofDialog({projectId,work,chapterId,writer,resume,onLocate,onC
             <button disabled={start+pageSize>=hits.length || locked} onClick={()=>move(start+pageSize)}>下一页</button>
           </nav>}
         </div>
-        <article className="proof-inspect scroll" aria-label="核对原文" tabIndex={0}>
+        <article ref={inspect} className="proof-inspect scroll" aria-label="核对原文" tabIndex={0}>
           <div className="proof-index">{index+1} / {hits.length}　{location(hit,order)}</div>
           <h3>{chapter.title}</h3>
           <blockquote>{sample.before}<mark>{sample.focus}</mark>{sample.after}</blockquote>
-          <strong>{label(hit)}</strong>
+          <strong>{labels[hit.rule]}</strong>
           <p>{hit.rule==='pair' ? '本章未找到配对的「'+hit.expected+'」，请核对符号和嵌套顺序。' : help[hit.rule]}</p>
           {hit.previous && <button disabled={locked} onClick={()=>void locate(hit.previous!)}>
             查看前一处 · {location(hit.previous,order)}</button>}
@@ -155,7 +165,7 @@ export function ProofDialog({projectId,work,chapterId,writer,resume,onLocate,onC
         </article>
       </div> : <div className="proof-empty">
         {scanError ? <><p role="alert">{scanError}</p><button onClick={retry} disabled={locked}>重新检查</button></>
-          : waiting ? <p>正在检查 {chapters.length} 章，可以随时关闭。</p> : <>
+          : waiting ? <p>正在检查 {scope ? 1 : active.length} 章，可以随时关闭。</p> : <>
             <Icon name={report?.limited?'warning':'checkCircle'}/>
             <p>{report?.limited?'当前未列出其他疑点。':skippedHere?'当前范围的疑点均已略过。':'当前范围未发现上述疑点。'}</p>
           </>}
