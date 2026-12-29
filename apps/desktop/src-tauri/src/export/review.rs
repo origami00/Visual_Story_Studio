@@ -44,6 +44,7 @@ pub(crate) struct Page {
 const PAGE_SIZE: usize = 2048;
 
 pub(crate) fn read(work: &Work, options: &Options, cursor: Cursor) -> Result<Page, String> {
+    options.validate()?;
     let (index, chapter) = work
         .chapters
         .iter()

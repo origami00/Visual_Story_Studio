@@ -120,7 +120,7 @@ pub(super) fn write_section(
         send(nl);
         send(nl);
     }
-    if !first {
+    if !first && options.separation != Separation::Verbatim {
         send(nl);
         if options.separation != Separation::None {
             send(nl);
@@ -161,6 +161,7 @@ pub(super) fn write_section(
 }
 
 pub(crate) fn render(book: &Manuscript<'_>, options: &Options) -> Result<Vec<u8>, String> {
+    options.validate()?;
     if !matches!(options.format, Format::Txt | Format::Markdown) {
         return Err("此文本导出器不支持所选格式。".into());
     }

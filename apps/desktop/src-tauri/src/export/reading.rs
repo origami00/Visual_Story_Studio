@@ -97,7 +97,7 @@ fn content(out: &mut String, book: &Manuscript<'_>, options: &Options) -> Result
         let mut section_class = "";
         if index != 0 {
             match options.separation {
-                Separation::None => {}
+                Separation::None | Separation::Verbatim => {}
                 Separation::Blank => out.push_str(r#"<div class="chapter-gap"></div>"#),
                 Separation::Rule => out.push_str(r#"<hr class="chapter-rule"/>"#),
                 Separation::Page => section_class = r#" class="chapter-page""#,
@@ -212,6 +212,7 @@ fn epub(book: &Manuscript<'_>, options: &Options, title: &str) -> Result<Vec<u8>
 }
 
 pub(crate) fn render(book: &Manuscript<'_>, options: &Options) -> Result<Vec<u8>, String> {
+    options.validate()?;
     let mut title = String::new();
     if options.include_work && !book.title.trim().is_empty() {
         append_text(&mut title, book.title)?;
