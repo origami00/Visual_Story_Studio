@@ -465,9 +465,8 @@ try {
     const editResult={from:'度',to:'印',revision:updated.revision,bodySha256:disk.bodySha256,
       rechecked:fresh.preview,folders:2,replaced:false}
 
-    // P0-06-FILE-COMPARE. Pick the original again through the Rust decoder.
-    // Reverse the edit from a different chapter, then check the SQLite bodies
-    // after another independent open. No export command is needed here.
+    // P0-06-APPLY-CHANGE. Restore just the last changed glyph from a picked
+    // snapshot, then verify the raw SQLite bodies after an independent open.
     const comparison=role('dialog','对照外部稿')
     const choose=button('选择对照稿',comparison)
     const compare=button('继续对照')
@@ -481,18 +480,24 @@ try {
     assert.equal(await comparison.getByRole('button',{name:'下一处'}).isDisabled(),true)
     assert.ok(await comparison.evaluate(box=>box.innerText.length<1600))
     await snap('12-file-difference')
-    await button('回正文修改',comparison).click()
+    await button('采纳此处',comparison).click()
+    const confirmAdoption=role('dialog','确认采纳此处')
+    await confirmAdoption.waitFor()
+    assert.deepEqual(await confirmAdoption.locator('mark').allTextContents(),['印','度'])
+    assert.ok(await confirmAdoption.evaluate(box=>box.innerText.length<1000))
+    await snap('15-file-confirm')
+    await button('确认采纳',confirmAdoption).click()
     await compare.waitFor()
+    await button('撤销采纳').waitFor()
     await page.waitForFunction(id=>{
       const el=document.activeElement
       return el?.dataset.document===id && !el.readOnly &&
-        el.value.slice(el.selectionStart,el.selectionEnd)==='印' &&
+        el.value.slice(el.selectionStart,el.selectionEnd)==='度' &&
         el.selectionEnd===el.value.length-2 && el.scrollTop>0 &&
         Math.abs(el.scrollHeight-el.clientHeight-el.scrollTop)<=1
     },first.chapters[1])
     assert.equal(await resume.count(),0)
     await snap('13-file-selected')
-    await page.keyboard.insertText('度')
     await compare.click()
     await choose.waitFor()
     assert.equal(await comparison.getByTestId('file-comparison').count(),0)
@@ -521,7 +526,7 @@ try {
     const recovered=verifyImportDisk(inspect,checked,ids[0])
     assert.deepEqual(recovered.bodySha256,first.disk.bodySha256)
     const externalResult={from:'印',to:'度',revision:checked.revision,bodySha256:recovered.bodySha256,
-      picks:2,recheckedSha256:sha(checked.chapters.map(c=>c.text).join('')),exportCalls:0}
+      adopted:true,picks:2,recheckedSha256:sha(checked.chapters.map(c=>c.text).join('')),exportCalls:0}
     const writes=commands.filter(cmd=>cmd==='write_export'||cmd==='choose_export_directory')
     assert.deepEqual(writes,[])
     assert.equal(commands.filter(cmd=>cmd==='import_manuscript').length,1)

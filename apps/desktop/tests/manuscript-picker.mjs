@@ -306,6 +306,57 @@ async function compareOriginal(ctx,file,select) {
   return {file:file.name,wholeMatch:true,editorCaret:caret,explicitPicks:3}
 }
 
+// Start from the saved imported work. Recover a single local change from a
+// fresh pick, without writing to the original or the exported TXT copy.
+async function adoptOriginal(ctx,before,file,select) {
+  const {page}=ctx
+  const [first,second]=file.parts
+  const revised=first.replace('三下','四下')
+  const at=lf(first).indexOf('三下')
+  assert.ok(at>=0 && revised!==first)
+  const save=async parts=>{
+    await ctx.draft().press('Control+s')
+    await page.locator('.save-state.clean').waitFor()
+    return verifyImport(ctx,before,parts)
+  }
+  await ctx.draft().evaluate((el,offset)=>{
+    el.focus()
+    el.setSelectionRange(offset,offset+1)
+  },at)
+  await page.keyboard.insertText('四')
+  const edited=await save([revised,second])
+  const doc=await page.getByLabel('当前作品',{exact:true}).inputValue()
+  const revision=disk=>disk.documents.find(([id])=>id===doc)[2]
+  const dialog=role(page,'dialog','对照外部稿')
+  const prompt=role(page,'dialog','确认采纳此处')
+  const choose=button(dialog,'选择对照稿')
+  await ctx.button('文件').click()
+  await role(page,'menuitem','对照外部稿').click()
+  await choose.waitFor()
+  await select(file,choose)
+  await button(dialog,'采纳此处').click()
+  await prompt.waitFor()
+  assert.deepEqual(await prompt.locator('mark').allTextContents(),['四','三'])
+  assert.deepEqual(await readDisk(ctx),edited)
+  await button(prompt,'确认采纳').click()
+  await button(page,'撤销采纳').waitFor()
+  await page.waitForFunction(offset=>{
+    const el=document.activeElement
+    return el?.matches('textarea.prose') && !el.readOnly && el.selectionStart===offset &&
+      el.selectionEnd===offset+1 && el.value[offset]==='三'
+  },at)
+  const restored=await save(file.parts)
+  assert.equal(revision(restored),revision(edited)+1)
+  await button(page,'继续对照').click()
+  await choose.waitFor()
+  assert.equal(await dialog.getByTestId('file-comparison').count(),0)
+  await select(file,choose)
+  await dialog.locator('[data-testid=file-comparison][data-state=match]').waitFor()
+  await button(dialog,'关闭').click()
+  await dialog.waitFor({state:'hidden'})
+  return {restored,result:{from:'四',to:'三',explicitPicks:2,matched:true}}
+}
+
 export async function run(ctx) {
   await ctx.launch()
   await ctx.createProject()
@@ -378,13 +429,16 @@ export async function run(ctx) {
   await ctx.pass('Located the end of the 70-byte chapter at byte 71, then matched the unchanged 135-byte TXT again')
   await ctx.pass('Returned to the chapter end in the editor and resumed a 70-byte preview without a folder')
   const external=await compareOriginal(ctx,final,select)
+  assert.deepEqual(await readDisk(ctx),imported)
+  await ctx.pass('Matched the UTF-16 original, located the missing second chapter and rechecked without a write')
+  const {restored,result:adoption}=await adoptOriginal(ctx,before,final,select)
   assert.deepEqual(await readdir(ctx.exportsDir),[verbatim.name])
   assert.equal(hash(await readFile(join(ctx.exportsDir,verbatim.name))),verbatim.sha256)
-  await ctx.pass('Matched the UTF-16 original, located the missing second chapter and rechecked without a write')
+  await ctx.pass('Adopted one original glyph from a fresh pick, verified the raw chapters and matched again')
   await ctx.closeWindow()
-  assert.deepEqual(await readDisk(ctx),imported)
+  assert.deepEqual(await readDisk(ctx),restored)
   for (const file of files) await verify(file)
   ctx.evidence.manuscriptPicker={files:files.map(({name,data})=>({name,bytes:data.length,sha256:hash(data)})),
-    originalWorkUnchanged:true,importReceipts:1,chapters:2,reopened:true,verbatim,external}
+    originalWorkUnchanged:true,importReceipts:1,chapters:2,reopened:true,verbatim,external,adoption}
   await ctx.pass('The same first chapter reopened, SQLite preserved raw line endings and every source stayed unchanged')
 }

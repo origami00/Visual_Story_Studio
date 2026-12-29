@@ -173,8 +173,8 @@ try {
     await reopen()
     await verify('final',3,original)
     assert.equal(await area.inputValue(),display(original[0]))
-    // Compare a short revision from the writing view. Leave both chapters
-    // untouched so the import and recovery evidence stays independently useful.
+    // Compare a short revision from the writing view. Check that navigating
+    // and reselecting alone leave both chapters untouched.
     const revision=original.join('').replace('三下','四下').replace('明天','明早')
     const fileName='退潮之前校订.txt'
     let picks=0
@@ -219,10 +219,73 @@ try {
     assert.equal(picks,1)
     await btn('选择对照稿',panel).click()
     await compare('三','四')
-    await btn('关闭',panel).click()
-    await panel.waitFor({state:'hidden'})
     assert.equal(picks,2)
     await verify('compared',3,original)
+
+    // P0-06-APPLY-CHANGE. Choose the second difference first. Check the raw
+    // SQLite chapters after save, undo, redo, and the final independent open.
+    const prompt=role('dialog','确认采纳此处')
+    const review=async (before,after)=>{
+      await btn('采纳此处',panel).click()
+      await prompt.waitFor()
+      assert.deepEqual(await prompt.locator('mark').allTextContents(),[before,after])
+      assert.ok(await btn('取消',prompt).evaluate(el=>document.activeElement===el))
+    }
+    const savedSelection=async (chapter,selected)=>{
+      await focus(chapter)
+      await page.waitForFunction(expected=>{
+        const el=document.activeElement
+        return el?.matches('textarea.prose') && el.value.slice(el.selectionStart,el.selectionEnd)===expected
+      },selected)
+      await area.press('Control+s')
+      await page.locator('.save-state.clean').waitFor()
+    }
+    const resume=async seen=>{
+      await btn('继续对照').click()
+      await btn('选择对照稿',panel).waitFor()
+      assert.equal(picks,seen)
+      assert.equal(await panel.getByTestId('file-comparison').count(),0)
+      await btn('选择对照稿',panel).click()
+    }
+    const partial=[original[0],original[1].replace('明天','明早')]
+    const complete=[revised[0],partial[1]]
+    assert.equal(complete.join(''),revision)
+    await page.keyboard.press('F7')
+    await compare('天','早')
+    await review('天','早')
+    await snap('17-short-preview')
+    await btn('确认采纳',prompt).click()
+    await savedSelection(second,'早')
+    await verify('adopted',4,partial)
+    await snap('18-short-adopted')
+    await btn('撤销采纳').click()
+    await savedSelection(second,'天')
+    await verify('undone',5,original)
+    await snap('19-short-undone')
+    await btn('重做采纳').click()
+    await savedSelection(second,'早')
+    await verify('redone',6,partial)
+    await resume(2)
+    await compare('三','四')
+    assert.ok(await btn('下一处',panel).isDisabled())
+    await snap('20-short-remaining')
+    await review('三','四')
+    await btn('确认采纳',prompt).click()
+    await savedSelection(first,'四')
+    await verify('complete',7,complete)
+    await resume(3)
+    await panel.locator('[data-testid=file-comparison][data-state=match]').waitFor()
+    assert.equal(picks,4)
+    assert.equal(await btn('采纳此处',panel).count(),0)
+    await snap('21-short-match')
+    await btn('关闭',panel).click()
+    await panel.waitFor({state:'hidden'})
+    await reopen()
+    await verify('afterReopen',7,complete)
+    assert.equal(await btn('撤销采纳').count(),0)
+    assert.equal(await btn('继续对照').count(),0)
+    assert.equal(await area.inputValue(),display(complete[0]))
+    await snap('22-short-reopened')
     await btn('总览').click()
     await page.locator('.work-list li').nth(1).waitFor()
     await snap('12-overview')
@@ -233,8 +296,8 @@ try {
     assert.ok(!counts.create_work && !counts.edit_chapters && !counts.write_export)
     assert.equal(await page.evaluate(()=>/末班船|潮汐/.test(JSON.stringify([localStorage,sessionStorage]))),false)
     if(out) await writeFile(join(out,'trial.json'),JSON.stringify({schema,client:process.env.VSS_STUDIO_DIST==='1'?'dist':'source',
-      original,titles,reopens:2,counts,disk,reference:{fileName,revision,picks}},null,2)+'\n',{flag:'wx'})
-    console.log('PASS UTF-16 import, initial history, restore, two reopens, read-only UTF-8 comparison and six independent SQLite reads')
+      original,titles,reopens:3,counts,disk,reference:{fileName,revision,picks}},null,2)+'\n',{flag:'wx'})
+    console.log('PASS UTF-16 import, restore, two independent adoptions, undo, redo, match, three reopens and eleven SQLite reads')
   },{timeoutMs:30000,serviceTemp:root})
 } finally {
   if (!readdirSync(root).length) rmdirSync(root)
