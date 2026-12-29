@@ -15,7 +15,7 @@ fn request() -> ImportManuscript {
         name: " 远山 ".into(),
         command_id: id(),
         chapters: [
-            ("　回望", "  山川🌙\r\n\r\n末行\r"),
+            ("　回望", "  山川🌙\r\n\r\n\t末行\r"),
             ("回望 ", ""),
             ("后记", "灯火\n　 "),
         ]
@@ -127,6 +127,19 @@ fn real_disk_retry_returns_the_live_work_without_touching_the_original() {
 
     let mut db = studio_tests::connect(&path);
     let before = db.total_changes();
+    // Lose the first success response and contend for the write lock on
+    // reopen. A busy retry must not consume or replace the earlier receipt.
+    db.busy_timeout(std::time::Duration::ZERO).unwrap();
+    let mut locker = studio_tests::connect(&path);
+    let busy = locker
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
+    assert_eq!(
+        import_manuscript(&mut db, &project, &actor, &req).unwrap_err(),
+        "PROJECT_BUSY"
+    );
+    busy.rollback().unwrap();
+    drop(locker);
     let work = import_manuscript(&mut db, &project, &actor, &req).unwrap();
     assert_eq!(work.id, first.id);
     assert_eq!(work.title, "远山");
@@ -200,10 +213,16 @@ fn input_is_scoped_and_invalid_requests_leave_no_rows() {
     for (field, value, message) in [
         ("name", "　", "IMPORT_INVALID_NAME"),
         ("name", "甲\n", "IMPORT_INVALID_NAME"),
+        ("name", "甲\u{fffe}", "IMPORT_INVALID_NAME"),
         ("title", "", "IMPORT_INVALID_CHAPTER_TITLE"),
         ("title", "名\0称", "IMPORT_INVALID_CHAPTER_TITLE"),
+        ("title", "名\u{ffff}称", "IMPORT_INVALID_CHAPTER_TITLE"),
         ("text", "\r\n　\t\u{feff}", "IMPORT_TEXT_EMPTY"),
         ("text", "甲\0乙", "IMPORT_TEXT_NUL"),
+        ("text", "甲\u{000c}乙", "IMPORT_TEXT_INVALID"),
+        ("text", "甲\u{0085}乙", "IMPORT_TEXT_INVALID"),
+        ("text", "甲\u{fffe}乙", "IMPORT_TEXT_INVALID"),
+        ("text", "甲\u{ffff}乙", "IMPORT_TEXT_INVALID"),
         ("commandId", "no", "COMMAND_INVALID"),
     ] {
         let mut bad = req.clone();
@@ -243,8 +262,46 @@ fn input_is_scoped_and_invalid_requests_leave_no_rows() {
     )
     .unwrap();
     let changes = db.total_changes();
-    assert!(import_manuscript(&mut db, &project, &actor, &req).is_err());
+    assert_eq!(
+        import_manuscript(&mut db, &project, &actor, &req).unwrap_err(),
+        "HISTORY_INVALID"
+    );
     assert_eq!(db.total_changes(), changes);
+}
+
+#[test]
+fn unavailable_import_cannot_be_reported_as_a_new_write_failure_or_recreated() {
+    let (mut db, project) = studio_tests::migrated_memory();
+    let actor = id();
+    let req = request();
+    let first = import_manuscript(&mut db, &project, &actor, &req).unwrap();
+    db.execute(
+        "UPDATE works SET archived_at=updated_at WHERE id=?1",
+        [&first.id],
+    )
+    .unwrap();
+    // Another work can use the title once the original import was archived.
+    let new = save::create_work(&mut db, &project, &actor, &req.name, &id()).unwrap();
+    let before = db.total_changes();
+    assert_eq!(
+        import_manuscript(&mut db, &project, &actor, &req).unwrap_err(),
+        "MIGRATION_COMMIT_UNKNOWN"
+    );
+    assert_eq!(db.total_changes(), before);
+    assert_eq!(manuscripts::list(&db, &project).unwrap().0[0].id, new.id);
+    db.execute(
+        "UPDATE works SET archived_at=updated_at WHERE id=?1",
+        [&new.id],
+    )
+    .unwrap();
+    db.execute("UPDATE works SET archived_at=NULL WHERE id=?1", [&first.id])
+        .unwrap();
+    assert_eq!(
+        import_manuscript(&mut db, &project, &actor, &req)
+            .unwrap()
+            .id,
+        first.id
+    );
 }
 
 #[test]
