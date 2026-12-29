@@ -397,6 +397,15 @@ impl Publication<'_> {
 mod tests {
     use super::*;
 
+    pub(super) fn verbatim_options() -> Options {
+        serde_json::from_value(serde_json::json!({
+            "format":"txt", "split":false, "includeWork":false, "includeChapter":false,
+            "separation":"verbatim", "indent":false, "lineEnding":"original", "bom":false,
+            "fileStem":"合成稿"
+        }))
+        .unwrap()
+    }
+
     fn options() -> Options {
         Options {
             format: Format::Txt,
