@@ -328,7 +328,14 @@ pub(crate) fn get_preserved(
         .pop()
         .ok_or_else(|| UNSUPPORTED.into())
 }
-pub fn create(tx: &Transaction<'_>, project: &str, name: &str, now: i64) -> Result<Work, String> {
+/// The caller must install either the legacy blank placement or the reviewed
+/// chapters and read the whole manuscript back in the same transaction.
+pub(crate) fn create_document(
+    tx: &Transaction<'_>,
+    project: &str,
+    name: &str,
+    now: i64,
+) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() || name.chars().any(char::is_control) {
         return Err("请输入有效的作品名称。".into());
@@ -348,8 +355,6 @@ pub fn create(tx: &Transaction<'_>, project: &str, name: &str, now: i64) -> Resu
 
     let work = new_id()?;
     let document = new_id()?;
-    let block = new_id()?;
-    let item = new_id()?;
     tx.execute(
         "INSERT INTO content_block_types(type_key,display_name,created_at,updated_at)
          VALUES(?1,'纯文本',?2,?2) ON CONFLICT(type_key) DO NOTHING",
@@ -366,6 +371,13 @@ pub fn create(tx: &Transaction<'_>, project: &str, name: &str, now: i64) -> Resu
         params![document, work, now],
     )
     .map_err(database_error)?;
+    Ok(document)
+}
+
+pub fn create(tx: &Transaction<'_>, project: &str, name: &str, now: i64) -> Result<Work, String> {
+    let document = create_document(tx, project, name, now)?;
+    let block = new_id()?;
+    let item = new_id()?;
     tx.execute(
         "INSERT INTO content_blocks(id,origin_document_id,owner_document_id,block_type,
                                     content_json,created_at,updated_at)

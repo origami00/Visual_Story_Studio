@@ -1,5 +1,8 @@
 //! Development-only commands for an already authenticated, bound desktop project.
+mod import;
 mod scoped;
+
+pub use import::import_manuscript;
 
 use crate::{
     ids,
@@ -14,6 +17,21 @@ use sha2::{Digest, Sha256};
 const ENVIRONMENT: &str = "development";
 const MAX_REVISION: i64 = serde_jcs::MAX_SAFE_INTEGER as i64;
 const SQL_FAILED: &str = "MIGRATION_SQL_FAILED";
+
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ImportChapter {
+    pub title: String,
+    pub text: String,
+}
+
+#[derive(Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ImportManuscript {
+    pub name: String,
+    pub chapters: Vec<ImportChapter>,
+    pub command_id: String,
+}
 
 pub(crate) fn sql_error(error: rusqlite::Error) -> String {
     match error.sqlite_error_code() {
@@ -253,6 +271,9 @@ impl<'a> Command<'a> {
                                 AND v.deleted_at IS NULL AND v.status IN('active','draft') AND n.deleted_at IS NULL
                                 AND w.deleted_at IS NULL AND w.archived_at IS NULL)))
                           AND o.sequence_no=1
+                          AND (r.command_type<>'work.import' OR (o.target_type='work'
+                            AND s.document_id=json_extract(r.result_json,'$.document_id')
+                            AND s.editor_type='novel'))
                           AND ((?6 IS NOT NULL AND s.document_id=?6 AND s.variant_id IS NULL
                             AND o.target_type=?7
                             AND o.target_id=COALESCE(?8,json_extract(r.result_json,'$.recordId'),json_extract(r.result_json,'$.id'))
@@ -268,7 +289,7 @@ impl<'a> Command<'a> {
                             OR (o.target_type='content_variant' AND s.variant_id=o.target_id AND s.document_id IS NULL
                               AND (r.command_type<>'variant.create' OR o.target_id=json_extract(r.result_json,'$.variant_id')))
                             OR (o.target_type='work' AND r.command_type IN
-                                ('work.create','work.rename','work.archive','work.restore','structure.edit')
+                                ('work.create','work.import','work.rename','work.archive','work.restore','structure.edit')
                               AND s.variant_id IS NULL AND o.target_id=json_extract(r.result_json,'$.work_id')
                               AND EXISTS(SELECT 1 FROM documents d JOIN works w ON w.id=d.work_id
                                 WHERE d.id=s.document_id AND d.work_id=o.target_id AND w.project_id=r.project_id)))))),
@@ -396,7 +417,12 @@ impl<'a> Command<'a> {
         )?;
         let (target_type, target_id) = if matches!(
             self.kind,
-            "work.create" | "work.rename" | "work.archive" | "work.restore" | "structure.edit"
+            "work.create"
+                | "work.import"
+                | "work.rename"
+                | "work.archive"
+                | "work.restore"
+                | "structure.edit"
         ) {
             ("work", &work.id)
         } else {
@@ -550,6 +576,19 @@ pub fn create_work(
         "work.create",
         json!({"name": name}),
     )?;
+    create_once(db, command, |tx, now| {
+        let work = manuscripts::create(tx, project, name, now)?;
+        let forward = json!({"name": work.title, "document_id": work.document_id});
+        Ok((work, forward))
+    })
+}
+
+fn create_once(
+    db: &mut Connection,
+    command: Command<'_>,
+    create: impl FnOnce(&Transaction<'_>, i64) -> Result<(Work, Value), String>,
+) -> Result<Work, String> {
+    let project = command.project;
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sql_error)?;
@@ -573,11 +612,11 @@ pub fn create_work(
         return Ok(work);
     }
     let now = ids::now_ms();
-    let work = manuscripts::create(&tx, project, name, now)?;
+    let (work, forward) = create(&tx, now)?;
     let effect = Effect {
         group: ids::new_id()?,
         result: json!({"work_id": work.id, "document_id": work.document_id}),
-        forward: json!({"name": work.title, "document_id": work.document_id}),
+        forward,
         inverse: json!({"work_id": work.id, "deleted": true}),
     };
     command.commit(tx, &work, now, effect)?;
