@@ -71,10 +71,11 @@ export class Autosave {
   private schedule(): void {
     clearTimeout(this.timer);
     if (this.active || this.exit) return;
-    if (this.composing) this.stopStaging();
+    const unchanged = this.draft === this.saved && this.buffer === "none";
+    if (this.composing || unchanged) this.stopStaging();
     else this.queueStage();
     if (!this.pending) {
-      const status = this.draft === this.saved && this.buffer === "none" ? "clean" : "dirty";
+      const status = unchanged ? "clean" : "dirty";
       if (status !== this.current.status) this.publish({ status, revision: this.current.revision });
     }
     if (!this.composing && this.current.status !== "clean") this.queueIdleSave();
@@ -148,10 +149,15 @@ export class Autosave {
     if (!this.awaitingExitDecision) return;
     const resume = this.exit;
     this.exit = undefined;
-    if ((resume === "deferred" || resume === "stageOnly") && !this.disposed && !this.composing && !this.pending) {
-      this.queueStage();
-      if (resume === "deferred") this.queueIdleSave();
-    }
+    if (resume === "deferred" || resume === "stageOnly") this.resumeAfterRejection(resume);
+  }
+
+  // A manual save, navigation or close can cancel the normal checkpoint.
+  // Only an edit that has not yet been attempted can resume idle saving.
+  private resumeAfterRejection(mode: "stageOnly" | "deferred") {
+    if (this.disposed || this.composing || this.pending) return;
+    if (this.buffer !== "current") this.queueStage();
+    if (mode === "deferred") this.queueIdleSave();
   }
 
   /** False means keep the editor open, including while an IME owns uncommitted text. */
@@ -224,16 +230,9 @@ export class Autosave {
             return true;
           }
           if (failed && !failed.discarded && !this.disposed) {
-            const newer = failed.text !== this.draft;
-            if (this.exit === "flushing") {
-              // Close cancelled the stage timer. When the author resumes,
-              // protect the current draft without retrying a rejected save.
-              if (newer) this.exit = "deferred";
-              else if (this.checkpoint && this.buffer !== "current") this.exit = "stageOnly";
-            } else if (newer && !this.composing) {
-              this.queueStage();
-              this.queueIdleSave();
-            }
+            const resume = failed.text === this.draft ? "stageOnly" : "deferred";
+            if (this.exit === "flushing") this.exit = resume;
+            else this.resumeAfterRejection(resume);
           }
         } else if (this.buffer === "current") {
           // A committed write retires the checkpoint atomically. Without a
