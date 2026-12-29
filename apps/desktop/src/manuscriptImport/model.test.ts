@@ -91,6 +91,28 @@ describe('从独立读回的作品接管编辑器', () => {
     const collision={...work,id:uuid(),documentId:uuid()}
     expect(() => confirmImport({...before,works:[collision]},request,work,after)).toThrow()
   })
+  it('整份项目交回编辑器之前核对旧稿，允许前端时间不同和作品列表重排', () => {
+    const {before,request,work,after}=fixture()
+    const prior=[fixture().work,fixture().work]
+    before.works=prior
+    after.works.push(...structuredClone(prior).reverse())
+    after.works[1].updatedAt++
+    after.works[2].chapters[0].updatedAt++
+    expect(confirmImport(before,request,work,after).documentId).toBe(work.documentId)
+    const changes: ((old:Work)=>void)[]=[
+      w=>{w.revision++}, w=>{w.title+='改'}, w=>{w.sectioned=false}, w=>{w.id=uuid()},
+      w=>{w.chapters[1].text='旧稿的过期响应'}, w=>{w.chapters[0].archived=true},
+      w=>{w.chapters[1].id=uuid()}, w=>{w.chapters[1].title+='甲'}, w=>{w.chapters.pop()},
+      w=>{w.chapters.reverse()}, w=>{w.documentId=prior[0].documentId},
+    ]
+    for(const change of changes) {
+      const next=structuredClone(after)
+      change(next.works[1])
+      expect(()=>confirmImport(before,request,work,next)).toThrow()
+    }
+    expect(()=>confirmImport(before,request,work,{...after,works:[work]})).toThrow()
+    expect(()=>confirmImport(before,request,work,{...after,path:'不同目录'})).toThrow()
+  })
   it('核对回执和实际作品的每一章，包括同名章调序、尾字符或换行差异', () => {
     const mutations: ((value: Work)=>void)[] = [
       w=>{w.revision++}, w=>{w.title+='一'}, w=>{w.updatedAt++}, w=>{w.sectioned=false}, w=>{w.documentId=uuid()},

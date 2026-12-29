@@ -81,11 +81,32 @@ export function inspectChapters(chapters: Part[]) {
   return { parts, empty, repeated, bytes: total }
 }
 
+// The editor receives the entire project. One stale chapter with a current
+// revision would otherwise become the base of a later save to another work.
+// Compare persisted fields only. Autosave uses client-side display times and
+// the list of works may be reordered by the native last-modified sort.
+function preserved(before: Work[], after: Work[]) {
+  if (after.length !== before.length + 1) return false
+  const byDocument = new Map(after.map(w => [w.documentId,w]))
+  if (byDocument.size !== after.length || new Set(after.map(w=>w.id)).size !== after.length) return false
+  return before.every(work => {
+    const saved = byDocument.get(work.documentId)
+    return saved && saved.id === work.id && saved.revision === work.revision &&
+      saved.title === work.title && saved.sectioned === work.sectioned &&
+      saved.chapters.length === work.chapters.length && work.chapters.every((chapter,i) => {
+        const row = saved.chapters[i]
+        return chapter.id === row.id && chapter.title === row.title &&
+          chapter.archived === row.archived && chapter.text === row.text
+      })
+  })
+}
+
 // A retry can return a work which someone has since revised. Never attach
 // the writer to a different text, an existing placement or the wrong project.
 export function confirmImport(before: Project, request: Request, receipt: Work, after: Project) {
   const fail = '无法核对新作品的保存结果，原稿仍在本窗口。'
-  if (before.id !== after.id || !Array.isArray(after.works) || !receipt ||
+  if (before.id !== after.id || before.title !== after.title || before.path !== after.path ||
+      !receipt || !Array.isArray(after.works) || !preserved(before.works,after.works) ||
       after.drafts?.length || after.creativeDrafts?.length) throw Error(fail)
   const matches = after.works.filter(item => item.id === receipt.id || item.documentId === receipt.documentId)
   const [work] = matches
