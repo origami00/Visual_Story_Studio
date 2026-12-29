@@ -1,0 +1,239 @@
+// P0-06-LONG-REGRESSION. Replace the system picker's synthetic reply only.
+// The browser, import, project search and SQLite reopen use the real services.
+import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
+import {mkdtempSync,readdirSync,realpathSync,rmdirSync} from 'node:fs'
+import {mkdir,writeFile} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {reader} from './fixture-disk.mjs'
+import {verifyImportDisk} from './import-disk.mjs'
+import {runStudio} from './studio-native.mjs'
+
+const limit=8*1024*1024
+const bytes=limit-128
+const ending='旧船票上还有一行潮汐刻度'
+const name='潮痕'
+const sha=text=>createHash('sha256').update(text).digest('hex')
+
+// The text JSON fits by 100 bytes. Its search record also contains IDs,
+// revisions and other metadata, pushing a single chapter past the same cap.
+function fixture() {
+  const first=[
+    '　末班渡轮离岸时，林遥在候船室的失物箱里找到了父亲的伞。撑开来，伞布上还留着去年补过的两针蓝线。伞柄已经磨得发亮，摸上去有点暖，像刚刚有人握过。',
+    '　“这把伞什么时候送来的？”她问。值班的姑娘把登记簿翻到昨天，沿着窄窄的一列字往下找。“清早六点。一个穿白雨衣的老人，说是有人要来取。”',
+    '　那时海上刚起雾。父亲离开小岛已有九年，岛上认识他的人大多搬去了对岸。林遥捏着伞带上的铜扣，忽然想起小时候他教她看潮的办法。水退到第三根木桩，通往灯塔的路就会从海里露出来。'
+  ].join('\n')
+  const next=[
+    '　灯塔的铁门掩着。林遥用伞尖抵住门缝，听见里面传来收音机的沙沙声。窗台上摆了一排小玻璃瓶，瓶口塞着写满日期的纸卷。最靠外的一只，写的是她离开小岛的那一天。',
+    '　她把纸卷摊在膝头。纸上画着一道弯弯曲曲的海岸线，礁石和沙滩都涂成淡蓝色。小时候他们常在这里捡贝壳，每捡到一枚，父亲就让她在海图上点一颗星。',
+    '　星星一直延伸到图纸边缘。最后一颗下面，父亲用铅笔画了一把小伞。伞尖所指的地方，正是老码头背风的那间船屋。她把纸卷放回瓶里，推开窗，看见一条小船正穿过薄雾。'
+  ].join('\n')
+  const last=[
+    '　船屋里有一张旧桌子，桌面被盐水泡得起了毛。林遥拿伞柄敲了敲右边的抽屉，木头发出一声轻响，抽屉开了。',
+    '　里面整整齐齐放着九封信。每一封都写着她的名字，邮票贴得端端正正，唯独收信的地址空着。她把信装进挎包，在桌前坐了一会儿。',
+    '　门外，潮水又漫过了石阶。白雨衣的老人把缆绳套上木桩，隔着雨帘向她挥手。她也挥了挥手，把那把伞撑开，走进雨里。',
+    '　上船前，她从口袋里取出夹在信封间的船票，翻到背面。天色渐暗，铅笔的印子很浅。她把票举到舱门边的灯下。'
+  ].join('\n')
+  const gap='\r\n'
+  const road='　她把伞夹在臂弯里，沿着木栈桥往下走。旧时总在路口晒网的老人已经搬走了，墙上还挂着他用粉笔写下的潮汐表。远处传来一声汽笛。最后一块礁石露了出来，湿漉漉的石头上一串脚印直通塔下。'
+  const boat='　小船在堤岸边停稳，白雨衣的老人朝她招了招手。他说父亲每年都来，最后一次来的时候，拎着一把坏了伞骨的黑伞。林遥跟在老人身后走回码头。船屋的锁已经锈了，钥匙转了两圈才打开。'
+  const flat=text=>text.replaceAll('\n','')
+  const start='第一章'+gap+first+road+flat(next)+boat+flat(last)
+  const turn=next+boat+flat(last)
+  const tail=flat(first)+road+flat(next)+boat+last+'\r'+ending+'。\n'
+  // Keep the large synthetic filler away from the reviewed opening, the
+  // continuation and the unique searchable ending.
+  const passage='海上起了雾，灯还亮着。'
+  const marker='　门牌上刻着一个𠮷字。'
+  function section(before,after) {
+    const room=bytes/4-Buffer.byteLength(before+after)
+    const pad=passage.repeat(Math.ceil(room/Buffer.byteLength(passage)))
+    return before+pad.slice(0,Math.floor(room/3))+' '.repeat(room%3)+after
+  }
+  const text=section(start,gap)+section(marker,gap)+section(turn,gap)+section('',tail)
+  assert.equal(Buffer.byteLength(text),bytes)
+  assert.equal(Buffer.byteLength(JSON.stringify({text})),limit-100)
+  return text
+}
+
+const text=fixture()
+const digest=sha(text)
+const out=process.env.VSS_LONG_IMPORT_EVIDENCE_DIR
+if(out) await mkdir(out)
+const root=realpathSync(mkdtempSync(join(tmpdir(),'vss-long-import-')))
+let searchPage
+const options={
+  serviceTemp:root,timeoutMs:90000,
+  afterReply(command,reply) {
+    if(command==='project_search') searchPage=reply.value
+    if(command==='choose_manuscript_source'&&!reply.error) {
+      reply.value={fileName:name+'.txt',encoding:'UTF-8',bytes,text}
+    }
+  },
+}
+
+try {
+  await runStudio(async({page,request,open,commands,schema})=>{
+    await page.setViewportSize({width:1280,height:800})
+    const snap=async label=>{
+      if(!out) return
+      await page.mouse.move(4,4)
+      await page.evaluate(()=>document.fonts.ready)
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
+      const image=await page.screenshot({animations:'disabled'})
+      await writeFile(join(out,label+'.png'),image,{flag:'wx'})
+    }
+    const inspect=reader(root)
+    const [{id:projectId}]=(await request('list_projects',{})).value
+    const role=(kind,label,scope=page)=>scope.getByRole(kind,{name:label,exact:true})
+    const button=(label,scope)=>role('button',label,scope)
+    const field=(label,scope)=>role('textbox',label,scope)
+    const dialog=role('dialog','导入文稿')
+    const confirm=role('dialog','确认导入')
+    const rows=role('group','预览目录',dialog).getByRole('button')
+    const split=button('拆分长章',dialog)
+    const undo=button('撤销拆分',dialog)
+    const create=button('导入为新作品',dialog)
+    const commit=button('确认导入',confirm)
+    const title=field('章节名称',dialog)
+    const read=async()=>{
+      const {error,value}=await request('refresh_project',{projectId})
+      assert.equal(error,undefined)
+      assert.equal(value.drafts.length,0)
+      return value.works
+    }
+    await field('正文').fill('原有作品的最后一句。')
+    await button('文件').click()
+    await role('menuitem','导入文稿').click()
+    await button('选择文件',dialog).waitFor()
+    const [original]=await read()
+    assert.equal(original.chapters[0].text,'原有作品的最后一句。')
+    const originalDigest=sha(JSON.stringify(original))
+    await page.evaluate(()=>{
+      const call=window.testCommand
+      window.importIds=[]
+      window.testCommand=(cmd,args)=>{
+        if (cmd==='import_manuscript') window.importIds.push(args.request.commandId)
+        return call(cmd,args)
+      }
+    })
+    await button('选择文件',dialog).click()
+    await rows.first().waitFor()
+    assert.equal(await rows.count(),1)
+    assert.equal(await field('作品名称',dialog).inputValue(),name)
+    assert.equal(await title.inputValue(),'第一章')
+    assert.ok(await role('checkbox','在正文保留标题行',dialog).isChecked())
+    await snap('01-warning')
+
+    // An author can still choose the original single chapter, with a warning.
+    await create.click()
+    await commit.waitFor()
+    assert.ok(await commit.isEnabled())
+    const unsplit=await confirm.innerText()
+    assert.match(unsplit,/1 章/)
+    assert.match(unsplit,/项目搜索/)
+    await snap('02-keep')
+    await button('返回核对',confirm).click()
+    const checkTail=async()=>{
+      await button('末尾',dialog).click()
+      assert.ok((await role('region','本章正文预览',dialog).textContent()).includes(ending))
+    }
+    const splitOnce=async()=>{
+      await split.click()
+      await rows.nth(1).waitFor()
+      assert.equal(await rows.count(),2)
+      assert.equal(await rows.first().getAttribute('title'),'第一章')
+      assert.equal(await rows.nth(1).getAttribute('aria-pressed'),'true')
+    }
+    await splitOnce()
+    await checkTail()
+    await undo.click()
+    await rows.nth(1).waitFor({state:'hidden'})
+    assert.equal(await rows.count(),1)
+    assert.equal(await title.inputValue(),'第一章')
+    assert.ok(await split.isEnabled())
+    await checkTail()
+    await splitOnce()
+    await snap('03-split')
+    const second='第二章 明天的海图'
+    await title.fill(second)
+    assert.equal(await rows.nth(1).getAttribute('title'),second)
+    await create.click()
+    await commit.waitFor()
+    const summary=await confirm.innerText()
+    assert.match(summary,/2 章/)
+    assert.doesNotMatch(summary,/项目搜索/)
+    assert.equal(commands.filter(cmd=>cmd==='import_manuscript').length,0)
+    assert.equal(sha(JSON.stringify(await read())),sha(JSON.stringify([original])))
+    await snap('04-confirm')
+    await commit.click()
+    await dialog.waitFor({state:'detached'})
+    const ids=await page.evaluate(()=>window.importIds)
+    assert.equal(ids.length,1)
+
+    async function verify() {
+      const works=await read()
+      assert.equal(works.length,2)
+      assert.equal(sha(JSON.stringify(works.find(w=>w.id===original.id))),originalDigest)
+      const work=works.find(w=>w.id!==original.id)
+      assert.equal(work.title,name)
+      assert.equal(work.revision,1)
+      assert.equal(work.sectioned,true)
+      assert.deepEqual(work.chapters.map(c=>[c.title,c.archived]),[['第一章',false],[second,false]])
+      const [a,b]=work.chapters
+      assert.ok(a.id!==b.id && a.text.length && b.text.length && b.text.includes(ending))
+      const joined=a.text+b.text
+      assert.equal(Buffer.byteLength(joined),bytes)
+      assert.equal(sha(joined),digest)
+      assert.ok(joined===text,'Split bodies must preserve all original UTF-8 text and line endings')
+      const disk=verifyImportDisk(inspect,work,ids[0])
+      await page.waitForFunction(id=>document.querySelector('textarea.prose')?.dataset.document===id,a.id)
+      return {work:work.id,document:work.documentId,chapters:[a.id,b.id],
+        sizes:[Buffer.byteLength(a.text),Buffer.byteLength(b.text)],disk}
+    }
+    const first=await verify()
+    await page.evaluate(()=>window.synthetic.close())
+    await page.waitForFunction(()=>window.synthetic.closed)
+    await open()
+    assert.deepEqual(await verify(),first)
+    assert.equal(commands.filter(cmd=>cmd==='choose_manuscript_source').length,1)
+    assert.equal(commands.filter(cmd=>cmd==='import_manuscript').length,1)
+
+    // Search for the last sentence via the application and confirm the
+    // selection lands on the continuation, including after CR normalization.
+    await button('视图').click()
+    await role('menuitem','项目搜索与引用').click()
+    await field('查找文字').fill(ending)
+    await page.getByLabel('类型',{exact:true}).selectOption('text')
+    await button('搜索').click()
+    const results=role('list','搜索结果')
+    await results.waitFor({state:'attached'})
+    assert.equal(searchPage.skipped,0)
+    assert.equal(searchPage.limited,false)
+    assert.equal(searchPage.hits.length,1)
+    assert.equal(searchPage.hits[0].target.context.chapterId,first.chapters[1])
+    await results.getByRole('button').click()
+    await button('打开准确命中').waitFor()
+    await snap('05-search')
+    await button('打开准确命中').click()
+    await page.waitForFunction(([id,phrase])=>{
+      const el=document.querySelector('textarea.prose')
+      return el?.dataset.document===id && document.activeElement===el &&
+        el.value.slice(el.selectionStart,el.selectionEnd)===phrase
+    },[first.chapters[1],ending])
+    await snap('06-located')
+    if(out) await writeFile(join(out,'trial.json'),JSON.stringify({
+      schema,client:process.env.VSS_STUDIO_DIST==='1'?'dist':'source',picker:'synthetic',
+      source:{name,bytes,sha256:digest,unsplitJsonBytes:Buffer.byteLength(JSON.stringify({text}))},
+      chapters:['第一章',second].map((title,i)=>({title,bytes:first.sizes[i],sha256:first.disk.bodySha256[i]})),
+      warning:true,undo:true,reopens:1,importReceipts:1,originalWorkUnchanged:true,
+      search:{text:ending,skipped:searchPage.skipped,hits:searchPage.hits.length,selectedChapter:2},
+    },null,2)+'\n',{flag:'wx'})
+    console.log('PASS long manuscript, warning, split, undo, rename, reopen and exact last sentence',{
+      bytes,sha256:digest,chapterBytes:first.sizes,skipped:searchPage.skipped,hits:searchPage.hits.length,
+    })
+  },options)
+} finally {
+  if(!readdirSync(root).length) rmdirSync(root)
+}
