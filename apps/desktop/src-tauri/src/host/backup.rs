@@ -469,6 +469,16 @@ pub async fn backup_verify(
     result
 }
 
+// A cancelled or failed recheck can leave the original digest on disk.
+// Require a successful check of this record before doing the live checks in
+// restore_backup. Older entries obtain their digest through backup_verify.
+fn restore_manifest(entry: &storage::Record) -> Result<&str, String> {
+    match (entry.verification, entry.report.manifest_sha256.as_deref()) {
+        (Verification::Verified, Some(digest)) => Ok(digest),
+        _ => Err("请先校验此备份，再恢复独立副本。".into()),
+    }
+}
+
 #[tauri::command]
 pub async fn backup_restore(
     store: State<'_, Desktop>,
@@ -489,11 +499,7 @@ pub async fn backup_restore(
             s.active(&project_id)?;
             let catalog = storage::load(&profile, &project_id)?;
             let entry = catalog.entry(&backup_id)?;
-            let digest = entry
-                .report
-                .manifest_sha256
-                .as_deref()
-                .ok_or("请先校验此备份，再恢复独立副本。")?;
+            let digest = restore_manifest(entry)?;
             let bundle = entry.directory.open()?;
             // Restore verifies the exact manifest selected from the catalog
             // and holds that manifest throughout the copy.

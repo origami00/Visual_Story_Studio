@@ -134,6 +134,44 @@ mod windows {
     }
 
     #[test]
+    fn restore_requires_both_a_successful_check_and_its_saved_manifest() {
+        let (dir, profile, project) = fixture();
+        let mut catalog = storage::load(profile.path(), &project).unwrap();
+        let folder = FolderGuard::open(dir.path()).unwrap();
+        let mut report = Report {
+            id: ids::new_id().unwrap(),
+            project_id: project.clone(),
+            created_at: 1,
+            schema: 4,
+            files: 3,
+            bytes: 16384,
+            path: dir.path().to_owned(),
+            manifest_sha256: None,
+        };
+        // An old catalog can say "verified" but have no manifest digest.
+        let directory = Directory::capture(&folder).unwrap();
+        catalog.put(report.clone(), directory.clone()).unwrap();
+        storage::save(&profile, &mut catalog).unwrap();
+        let mut catalog = storage::load(profile.path(), &project).unwrap();
+        assert!(restore_manifest(catalog.entry(&report.id).unwrap()).is_err());
+        let digest = "a".repeat(64);
+        report.manifest_sha256 = Some(digest.clone());
+        // A successful backup_verify records the digest on that same folder.
+        catalog.put(report.clone(), directory.clone()).unwrap();
+        for status in [Verification::Failed, Verification::Unchecked] {
+            catalog.entries[0].verification = status;
+            storage::save(&profile, &mut catalog).unwrap();
+            catalog = storage::load(profile.path(), &project).unwrap();
+            assert!(restore_manifest(catalog.entry(&report.id).unwrap()).is_err());
+            catalog.put(report.clone(), directory.clone()).unwrap();
+            assert_eq!(
+                restore_manifest(catalog.entry(&report.id).unwrap()).unwrap(),
+                digest
+            );
+        }
+    }
+
+    #[test]
     fn catalog_does_not_accept_unknown_or_cross_project_backups() {
         let (dir, profile, project) = fixture();
         let mut catalog = storage::load(profile.path(), &project).unwrap();
