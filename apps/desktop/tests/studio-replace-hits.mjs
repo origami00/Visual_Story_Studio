@@ -59,6 +59,9 @@ await runStudio(async ({page, request, open, commands}) => {
     name: '选择第 ' + chapter + ' 章第 ' + ordinal + ' 处', exact: true,
   })
   const row = dialog.locator('.work-search-results article')
+  const focused = item => item.evaluate(el => el === document.activeElement)
+  const review = dialog.getByRole('region', {name: '确认批量替换'})
+  const results = dialog.getByRole('region', {name: '查找和替换预览'})
   const chapters = dialog.locator('.work-search-chapters input')
   const input = name => dialog.getByRole('textbox', {name, exact: true})
   const start = async () => {
@@ -74,6 +77,7 @@ await runStudio(async ({page, request, open, commands}) => {
     await button('替换所选命中…').click()
     await dialog.getByText('仅预览已选命中').waitFor()
     await row.first().waitFor()
+    assert.ok(await focused(review))
   }
   const consent = dialog.getByRole('checkbox', {name: '我确认只处理已选中的命中，保留未选中的原文。'})
   const confirm = async n => {
@@ -93,6 +97,7 @@ await runStudio(async ({page, request, open, commands}) => {
   await hit(1, 2).check()
   await button('下一页').click()
   await hit(1, 31).waitFor()
+  assert.ok(await focused(results))
   await button('选择本页').click()
   await hit(1, 40).uncheck()
   await button('下一页').click()
@@ -121,11 +126,15 @@ await runStudio(async ({page, request, open, commands}) => {
   await consent.check()
   await button('下一页').click()
   await dialog.getByText(/第 31–33 处/).waitFor()
+  assert.ok(await focused(results))
+  assert.ok(await results.evaluate(el =>
+    el.querySelector('ins').getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom))
   assert.equal(await consent.isChecked(), false)
   assert.deepEqual(await row.locator('header span:first-child').allTextContents(),
     ['第 1 章第 62 处','第 2 章第 1 处','第 2 章第 3 处'])
   if (process.env.VSS_REPLACE_CAPTURE) await page.screenshot({path: process.env.VSS_REPLACE_CAPTURE + '-review.png'})
   await button('返回预览').click()
+  assert.ok(await focused(button('替换所选命中…')))
   assert.ok(await hit(1, 62).isChecked())
   assert.equal(commands.includes('replace_chapters'), false)
   await input('跨章替换内容').fill('换稿')
@@ -133,10 +142,12 @@ await runStudio(async ({page, request, open, commands}) => {
   await show()
   await confirm(33)
   await dialog.getByRole('alert').waitFor()
+  assert.ok(await focused(button('替换所选命中…')))
   assert.equal(await body.inputValue(), lf(a))
   await show()
   await confirm(33)
   await dialog.getByText('替换完成，请重新查找核对。').waitFor()
+  assert.ok(await focused(input('跨章查找内容')))
   await dialog.getByRole('button', {name: '关闭', exact: true}).click()
   const requests = await page.evaluate(() => window.replaceRequests)
   assert.equal(requests.length, 2)

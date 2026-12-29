@@ -9,7 +9,7 @@
 .work-search .form-hint, .work-search-range > span { margin-right: auto }
 .work-search :is(.work-search-toolbar,article) button:not(.primary) { background: var(--raised); padding: 4px 9px }
 .work-search :is(.work-search-toolbar,article) button:not(.primary):enabled:hover { background: var(--select); color: var(--on-blue) }
-.work-search :is(button,input,textarea):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px }
+.work-search :is(button,input,textarea,[tabindex]):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px }
 .work-search-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
 .work-search-fields label { display: grid; gap: 6px; min-width: 0; font-size: 13px }
 .work-search textarea { width: 100%; box-sizing: border-box; min-height: 54px; max-height: 150px; resize: vertical; padding: 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--input); color: var(--ink); font: inherit }
@@ -31,7 +31,8 @@
 .work-search-results header strong { overflow-wrap: anywhere; color: var(--strong); flex: 1 }
 .work-search-results header span { color: var(--soft) }
 .work-search-results p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; margin: 4px 0; user-select: text }
-.work-search-results p small { display: inline-block; min-width: 4em; color: var(--soft); margin-right: 8px }
+.work-search-results article p { display: grid; grid-template-columns: 5em minmax(0, 1fr); gap: 6px }
+.work-search-results p small { color: var(--soft) }
 .work-search-results mark { background: color-mix(in srgb, var(--orange) 28%, transparent); color: var(--strong) }
 .work-search-results ins { text-decoration: none; background: color-mix(in srgb, var(--blue) 20%, transparent); color: var(--strong) }
 .work-search-results em { font-size: 12px; color: var(--soft); font-style: normal }
