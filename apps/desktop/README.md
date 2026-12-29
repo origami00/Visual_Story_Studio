@@ -140,6 +140,7 @@ node tests/writing-smoke.mjs $exe $env:TEMP --chapter-layout
 $env:VSS_STUDIO_DIST = '1'
 node tests/studio-save-retry.mjs
 node tests/studio-save-contention.mjs
+node tests/studio-editorial-trial.mjs
 node tests/studio-search-panel.mjs
 node tests/studio-search-resume.mjs
 node tests/studio-search-resume-ime.mjs
@@ -153,6 +154,18 @@ node tests/studio-search-variants.mjs
 `studio-save-contention.mjs` 另需 Python 3（Windows 上的 `python` 或 Linux 上的 `python3`）。它只对本次临时合成项目持有 SQLite 写锁，独立读回关窗受阻时的旧稿、解除占用后的恢复草稿，以及重试和两次重开后的正文。这里模拟的是窗口关闭事件。
 
 三条章节窗口命令分别检查章节结构与重开、写锁及重试、拖动与键盘排序及跨作品切换。另可用 `node tests/writing-smoke.mjs $exe $env:TEMP --chapter-legacy $oldExe` 检查跨版行为。`$oldExe` 是已留存的首批写作版原文件，测试前校验其 SHA-256。测试使用独立 UUID 的合成项目，旧版和新版均须保持可用。
+
+### 从通读到交稿的三章验收
+
+`studio-editorial-trial.mjs` 使用 Chromium、Rust 服务和一个临时 SQLite 项目。需安装 Python 3，Windows 使用 `python`，Linux 使用 `python3`。脚本通过界面录入《远山》三章，改写第二章、关窗重开、批注跨章重复句、解决批注、改标点和末句，再次关窗重开。九次独立只读核对包括批注草稿尚未提交、批注与锚点更新，以及两个同名章按第 1、3、2 章排列后的交稿预览。此场景模拟关窗，停在预览，不选择输出目录。可把 `VSS_EDITORIAL_EVIDENCE_DIR` 设为尚不存在的证据子目录，保存 13 张界面截图和 `trial.json`。
+
+在 Windows x64 交互桌面使用上文编译的 `$exe`（`vss-desktop-dev.exe`），选用独立测试账户、WebView2、Python 3 和本机固定 NTFS 磁盘。下面的命令在临时目录中创建全新的测试目录。请勿传入创作项目或同步盘路径。试用 ZIP 的启动检查见[独立窗口检查](#在-windows-上检查开发试用包)。
+
+```powershell
+node tests/writing-smoke.mjs $exe $env:TEMP --editorial
+```
+
+本机脚本用系统目录对话框建稿，提前准备关窗信号，两次在输入后立即发出 `WM_CLOSE`，等进程退出再检查磁盘。第二次重开后将三个 TXT 文件写进本次测试目录下的「副本」文件夹。对比每份文件与核对页、原文和写入回执，再退出并检查项目。预期 3 次正常退出，`results.json` 中 `complete` 为 `true`，`editorial.delivery.files` 的原章序为 1、3、2，UTF-8 字节数为 203、200、164，合计 567。第二个文件含钥匙结尾，第三个含「返程票」。原稿章序保持不变。中文输入法候选词提交和实体键盘操作仍需手测。
 
 ### 第五批 Windows 验证
 

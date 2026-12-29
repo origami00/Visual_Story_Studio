@@ -23,7 +23,7 @@ const mode = (process.argv[4] || '--core').replace(/^--/, '')
 const controllerMode = mode === 'webview'
 const webviewMode = controllerMode || mode === 'webview-cdp'
 const exportMode = ['export','export-scale','export-pdf'].includes(mode)
-assert.ok(exportMode || webviewMode || ['backup','upgrade-work','core','editing','chapters','chapter-failure','chapter-legacy','chapter-layout',
+assert.ok(exportMode || webviewMode || ['backup','upgrade-work','core','editing','editorial','chapters','chapter-failure','chapter-legacy','chapter-layout',
   'history','history-structure','history-recovery','history-performance','history-guards','workspace-windows','cli-inspect',
   'cli-batch-edit','cli-chapter-structure'].includes(mode),'Unknown mode')
 const root = resolve(process.argv[3] || tmpdir(), 'vss-writing-' + exercise)
@@ -182,7 +182,7 @@ async function launch(program=exe) {
     sha256:program===exe?evidence.exeSha256:evidence.legacySha256,webview:evidence.webview}
   if (webviewProof) Object.assign(launchRecord,webviewProof)
   evidence.launches.push(launchRecord)
-  if (mode==='history-recovery'||mode==='backup'||mode==='upgrade-work'||exportMode) {
+  if (mode==='history-recovery'||mode==='backup'||mode==='upgrade-work'||mode==='editorial'||exportMode) {
     if (mode!=='upgrade-work') assert.equal(program,exe)
     const identity=await nativeControl('identify').completed
     const info=/FIXTURE (\d+) (\d+) (\d+) (\d+)/.exec(identity)
@@ -646,7 +646,7 @@ async function createProject() {
   await page.getByText(location,{exact:true}).waitFor()
   await input('项目名称').fill('章节试写')
   await button('创建项目').click()
-  await input('作品名称').fill('潮声')
+  await input('作品名称').fill(mode==='editorial' ? '远山' : '潮声')
   await button('创建作品').click()
   await draft().waitFor()
   await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='正文')
@@ -719,6 +719,7 @@ try {
   if (mode==='backup') await (await import('./backup-flow.mjs')).run(ctx)
   if (mode==='upgrade-work') await (await import('./upgrade-work-flow.mjs')).run(ctx,resolve(process.argv[5]||''))
   if (mode==='editing') await editingChecks()
+  if (mode==='editorial') await (await import('./editorial-flow.mjs')).run(ctx)
   if (mode==='core') await coreChecks()
   if (mode==='chapters') await (await import('./chapter-flow.mjs')).run(ctx)
   if (mode==='chapter-failure') await (await import('./chapter-failure.mjs')).run(ctx)
@@ -734,7 +735,7 @@ try {
   if (mode==='cli-batch-edit') await (await import('./cli-batch-edit-flow.mjs')).run(ctx)
   if (mode==='cli-chapter-structure') await (await import('./cli-chapter-structure-flow.mjs')).run(ctx)
   if (exportMode) await (await import('./export-flow.mjs')).run(ctx)
-  const expected={webview:1,'webview-cdp':1,export:2,'export-scale':2,'export-pdf':1,backup:3,'upgrade-work':4,'chapter-failure':2,'chapter-legacy':5,'chapter-layout':2,
+  const expected={editorial:3,webview:1,'webview-cdp':1,export:2,'export-scale':2,'export-pdf':1,backup:3,'upgrade-work':4,'chapter-failure':2,'chapter-legacy':5,'chapter-layout':2,
     history:3,'history-structure':2,'history-recovery':7,'history-performance':2,'history-guards':3,'workspace-windows':3,'cli-inspect':2,
     'cli-batch-edit':2,'cli-chapter-structure':2}
   assert.equal(evidence.exits.length,expected[mode]??3)
