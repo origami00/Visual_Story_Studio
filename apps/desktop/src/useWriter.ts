@@ -16,6 +16,7 @@ function active(s: Session) {
   return s.work?.chapters.find(c => c.id === s.chapterId && !c.archived)
 }
 type Leave = 'quit' | 'library'
+type UpgradeFailure = { upgradeProjectId: string; message: string }
 const fresh: SaveState = { status: 'clean', revision: 0 }
 const finishComposition = '请先完成输入法组词，再保存或切换。'
 const upgradeMismatch = '升级信息与选中的项目或版本不符。请刷新项目列表，重新诊断后再打开。'
@@ -47,12 +48,13 @@ export function useWriter() {
   const exportOrigin = useRef<HTMLElement | null>(null)
   const exported = useRef<{ hash:string; path:string } | undefined>(undefined)
   const [busy, setBusy] = useState('')
-  const [problem, setError] = useState<string | SaveState>('')
+  const [problem, setError] = useState<string | SaveState | UpgradeFailure>('')
   const [message, setMessage] = useState('')
   const [blockedExit, setBlockedExit] = useState<Leave | null>(null)
   // A save notice belongs to one failed attempt. A retry, even an automatic
   // one, replaces its state without hiding unrelated project or export errors.
-  const error = typeof problem === 'string' ? problem :
+  const failedUpgrade = typeof problem !== 'string' && 'upgradeProjectId' in problem ? problem : undefined
+  const error = typeof problem === 'string' ? problem : failedUpgrade ? failedUpgrade.message :
     problem === saving && saving.status === 'error' && !blockedExit
       ? `${explain(saving.error)} 当前正文仍保留在窗口中，可重试或另存副本。`
       : ''
@@ -285,6 +287,11 @@ export function useWriter() {
         setMessage('项目已升级。原数据库备份位于 ' + result.backupPath)
         await rememberOpened(next.id)
         return true
+      } catch (reason) {
+        // Only an applied plan can report migration and backup information.
+        // A later preflight or cancellation error must not replace that record.
+        setError({ upgradeProjectId: request.projectId, message: explain(reason) })
+        return false
       } finally {
         offerUpgrade(undefined)
       }
@@ -696,7 +703,7 @@ export function useWriter() {
     storyTool, enterStory, closeStory,
     enterOverview, openAuxiliary, selectWorkspaceTarget, prepareBackups, closeBackups, backups, applyUpgrade, dismissUpgrade, upgrade, reloadProject,
     prepareExport, finishExport, exporting,
-    ready, library, project, work, chapter, view, field, composing, busy, saving, error, message, blockedExit, externalClose,
+    ready, library, project, work, chapter, view, field, composing, busy, saving, error, failedUpgrade, message, blockedExit, externalClose,
     currentDocument: () => { const s=session.current; return s?.work ? {projectId:s.project.id,work:s.work,chapterId:s.chapterId,view:s.view} : undefined },
     acceptMergeWork: (updated:Work,chapterId:string) => {
       const s=session.current; const previous=s?.work

@@ -12,7 +12,7 @@ type Props = {
   onOpen: (item: ProjectSummary) => void
   onClose: () => void
   opening?: boolean
-  upgrading?: boolean
+  failedUpgradeId?: string
   openError?: string
 }
 const shelves = { all: '全部项目', recent: '最近打开', pinned: '已固定', hidden: '已隐藏' }
@@ -20,14 +20,13 @@ const empty = { all: '没有可显示的本机项目。', recent: '成功打开�
   pinned: '固定项目后，可以从这里快速打开。', hidden: '隐藏的项目可以在这里恢复显示。' }
 const pageSize = 50
 
-export function ProjectCenter({ onOpen, onInspect, onClose, opening = false, upgrading = false, openError = '' }: Props) {
+export function ProjectCenter({ onOpen, onInspect, onClose, opening = false, failedUpgradeId, openError = '' }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const openButton = useRef<HTMLButtonElement>(null)
   const failureNotice = useRef<HTMLParagraphElement>(null)
   const wasOpening = useRef(false)
-  const reviewed = useRef(false)
   const [refresh, reload] = useState(0)
   const [data, setData] = useState<Registry>()
   const [failure, fail] = useState('')
@@ -64,19 +63,15 @@ export function ProjectCenter({ onOpen, onInspect, onClose, opening = false, upg
     if (confirm) dialog.current?.querySelector<HTMLButtonElement>('.pc-cancel')?.focus()
   }, [confirm])
   useLayoutEffect(() => {
-    if (upgrading) reviewed.current = true
+    if (!opening && requested && requested === failedUpgradeId && openError)
+      remember(previous => ({ ...previous, [requested]: openError }))
     // Native dialogs can't restore focus to a trigger disabled during preflight.
     if (wasOpening.current && !opening) {
-      // A cancelled retry must not erase the existing backup location. Keep
-      // failures from an actual upgrade only for this project center session.
-      if (reviewed.current && requested && openError)
-        remember(previous => ({ ...previous, [requested]: openError }))
-      reviewed.current = false
       if (openError) failureNotice.current?.focus({ preventScroll: true })
       else openButton.current?.focus()
     }
     wasOpening.current = opening
-  }, [opening, upgrading, requested, openError])
+  }, [opening, failedUpgradeId, requested, openError])
 
   const results = useMemo(() => filterProjects(data?.projects ?? [], prefs, shelf, query), [data, prefs, shelf, query])
   const pages = Math.max(1, Math.ceil(results.length / pageSize))
@@ -88,7 +83,9 @@ export function ProjectCenter({ onOpen, onInspect, onClose, opening = false, upg
   const hidden = shelf === 'hidden'
   const busy = !!checking || saving || opening
   const loading = !data && !failure
-  const projectError = id && !opening && ((id === requested && openError) || upgradeErrors[id])
+  const currentError = id && !opening && id === requested && openError
+  const previousUpgrade = id && !opening && upgradeErrors[id]
+  const projectError = currentError || previousUpgrade
   const warning = (projectError && `《${project?.title}》${projectError}`) || problem || preferences.warning
 
   useLayoutEffect(() => { if (list.current) list.current.scrollTop = 0 }, [shelf, query, current])
@@ -253,6 +250,8 @@ export function ProjectCenter({ onOpen, onInspect, onClose, opening = false, upg
       </> : <>
         <div key={id} className="pc-status" aria-live="polite">
           {warning && <p ref={failureNotice} tabIndex={-1} className="pc-warning" role="alert">{warning}</p>}
+          {currentError && previousUpgrade && failedUpgradeId !== id &&
+            <p className="pc-warning" role="alert">《{project?.title}》{previousUpgrade}</p>}
           {!!data?.invalidCount && <p className="pc-warning">{data.invalidCount} 条登记无法读取，已跳过。</p>}
           {!warning && <p>{opening ? '正在打开项目…' : notice || (checking ? '正在诊断项目，切换选择不会中止检查。' :
             hidden ? '恢复显示后即可打开项目。' : '隐藏仅影响列表，项目文件会保留。')}</p>}

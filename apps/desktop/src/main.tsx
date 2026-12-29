@@ -809,7 +809,8 @@ function Studio() {
     </footer>
 
     {!project && projectCenter && <ProjectCenter onInspect={inspectPreservation} onClose={closeProjectCenter}
-      onOpen={writer.openRecent} opening={!!busy || !!writer.upgrade} upgrading={!!writer.upgrade} openError={error}/>}
+      onOpen={writer.openRecent} opening={!!busy || !!writer.upgrade}
+      failedUpgradeId={writer.failedUpgrade?.upgradeProjectId} openError={error}/>}
     {documentUtility && <DocumentUtilityDialog label={documentUtility.kind === 'extensions' ? '扩展' : '剧本格式交换'}
       dirty={utilityDirty} onClose={closeDocumentUtility}>
       <Suspense fallback={<p role="status" className="story-panel-message">正在打开文稿工具…</p>}>

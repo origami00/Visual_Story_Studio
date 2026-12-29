@@ -53,6 +53,10 @@ try {
             window.holdCancellation = false
           }
           if (pendingUpgrade?.token === args.token) pendingUpgrade = undefined
+          if (window.rejectCancellation) {
+            window.rejectCancellation = false
+            throw Error('未收到取消升级的确认。')
+          }
           return
         }
         if (command === 'list_projects') return projects.slice(0, 20)
@@ -278,8 +282,18 @@ try {
   await upgrade.waitFor({ state: 'hidden' })
   assert.equal(await hasFocus(openSelected), true)
   assert.equal(await interrupted.innerText(), recovery, 'The prior backup must still be locatable after a cancelled retry')
+  await openSelected.click()
+  await review(27)
+  await page.evaluate(() => { window.rejectCancellation = true })
+  await upgrade.getByRole('button', { name: '暂不升级' }).click()
+  const cancellation = center.getByRole('alert').filter({ hasText: '未收到取消升级的确认' })
+  await cancellation.waitFor()
+  assert.equal(await hasFocus(cancellation), true)
+  assert.equal(await interrupted.count(), 1, 'a cancellation error must not replace the upgrade backup path')
+  assert.equal(await interrupted.innerText(), recovery)
   await pick(0).click()
   assert.equal(await interrupted.count(), 0)
+  assert.equal(await cancellation.count(), 0)
   await page.evaluate(() => { window.openMode = 'fail' })
   await openSelected.click()
   const unavailable = center.getByRole('alert').filter({ hasText: '原目录不可访问。' })
@@ -287,6 +301,8 @@ try {
   assert.equal(await interrupted.count(), 0)
   await pick(1).click()
   await interrupted.waitFor()
+  assert.equal(await interrupted.innerText(), recovery)
+  assert.equal(await cancellation.count(), 0)
   assert.equal(await unavailable.count(), 0)
   await page.evaluate(() => { window.openMode = 'upgrade' })
   await page.setViewportSize({ width: 1152, height: 760 })
