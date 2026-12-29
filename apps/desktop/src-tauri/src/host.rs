@@ -14,6 +14,7 @@ pub(crate) mod history_pack;
 pub(crate) mod interchange;
 pub(crate) mod layout_exchange;
 pub(crate) mod management;
+pub(crate) mod manuscript_source;
 pub(crate) mod maps;
 pub(crate) mod narrative_diagnostics;
 pub(crate) mod node_screenplays;

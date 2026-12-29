@@ -351,6 +351,7 @@ fn run(exercise: Option<String>) -> tauri::Result<()> {
                 host::layout_exchange::confirm_layout_exchange,
                 host::layout_exchange::publish_layout_exchange,
                 host::layout_exchange::release_layout_exchange,
+                host::manuscript_source::choose_manuscript_source,
                 host::interchange::inspect_screenplay_exchange,
                 host::interchange::import_screenplay_exchange,
                 host::interchange::preview_screenplay_exchange,
