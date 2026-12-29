@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { deferredDialog } from '../deferredDialog'
 import { editorText } from '../lineEndings'
 import { revealOffsets } from '../revealOffsets'
@@ -10,10 +10,12 @@ const ProofDialog = deferredDialog('文稿校对', () => import('./ProofDialog')
 
 // Only keep offsets and filters while working on this document. Closing the
 // project or ending review drops the session. No local storage or body cache.
-export function useProofreading(writer: Writer, enterChapter: () => void) {
+export function useProofreading(writer: Writer, enterChapter: () => void, openSuggestion: (body: string) => void) {
+  const suggestion = useRef(openSuggestion)
+  suggestion.current = openSuggestion
   const [visible, show] = useState(false)
   const [resume, remember] = useState<Session>()
-  const [pending, queue] = useState<{target: Passage; text: string}>()
+  const [pending, queue] = useState<{target: Passage; text: string; note?: string}>()
   const {project,work,chapter} = writer
   const current = resume && resume.projectId === project?.id && resume.documentId === work?.documentId &&
     resume.workId === work.id ? resume : undefined
@@ -36,12 +38,12 @@ export function useProofreading(writer: Writer, enterChapter: () => void) {
     remember(undefined)
   }
 
-  function locate(session: Session, target: Passage, text: string) {
+  function locate(session: Session, target: Passage, text: string, note?: string) {
     writer.markHistoryDialog(false)
     show(false)
     remember(session)
     enterChapter()
-    queue({target, text})
+    queue({target, text, note})
   }
 
   useLayoutEffect(() => {
@@ -64,6 +66,15 @@ export function useProofreading(writer: Writer, enterChapter: () => void) {
         return
       }
       revealOffsets(area,target.start,target.end)
+      if (pending.note) {
+        // Let the ordinary annotation editor own the draft and the save. Never
+        // create an anchor if the selection was adjusted or its pane changed.
+        if (area.selectionStart !== target.start || area.selectionEnd !== target.end || !ready()) {
+          writer.fail('原文选区已改变，未新建批注。请重新选择。')
+          return
+        }
+        suggestion.current(pending.note)
+      }
     })
     return () => cancelAnimationFrame(frame)
   },[pending,writer.busy,writer.view,writer.saving.status,current,chapter])

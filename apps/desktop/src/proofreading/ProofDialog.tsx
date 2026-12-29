@@ -15,7 +15,7 @@ type Props = {
   chapterId: string
   writer: Writer
   resume?: Session
-  onLocate: (session: Session, target: Passage, text: string) => void
+  onLocate: (session: Session, target: Passage, text: string, note?: string) => void
   onClose: () => void
 }
 
@@ -58,6 +58,10 @@ export function ProofDialog({projectId,work,chapterId,writer,resume,onLocate,onC
   const chapter = hit && active[order.get(hit.chapterId)!-1]
   const text = useMemo(() => chapter ? editorText(chapter.text) : '',[chapter])
   const sample = hit && preview(text,hit)
+  const description = hit && (hit.rule === 'pair'
+    ? '本章未找到配对的「'+hit.expected+'」，请核对符号和嵌套顺序。' : help[hit.rule])
+  const canAnnotate = hit && hit.rule !== 'invisible' && hit.rule !== 'trailing' &&
+    hit.end - hit.start <= 160 && !!text.slice(hit.start,hit.end).trim()
   const waiting = !report && !scanError
   const locked = !!writer.busy
   const skippedHere = (report?.hits.length ?? 0) - hits.length
@@ -85,7 +89,7 @@ export function ProofDialog({projectId,work,chapterId,writer,resume,onLocate,onC
   }
   function reset() { select(0); fail('') }
 
-  async function locate(target: Passage) {
+  async function locate(target: Passage, note?: string) {
     if (locked || moving.current || !hit || writer.composing.current) return
     const value = passageText(work,target)
     if (value === undefined) {
@@ -104,7 +108,7 @@ export function ProofDialog({projectId,work,chapterId,writer,resume,onLocate,onC
         const project = await native.refreshProject(projectId)
         if (writer.project?.path !== project.path || !verifySource(projectId,work,project)) throw new Error('文稿已变化。请关闭校对，重新打开项目后再检查。')
         return {project,documentId:work.documentId,chapterId:target.chapterId}
-      },() => onLocate(session,span,value))
+      },() => onLocate(session,span,value,note))
       if (!ok) fail('未能核对原文位置，请保留现有输入。')
     } finally { moving.current = false }
   }
@@ -158,7 +162,10 @@ export function ProofDialog({projectId,work,chapterId,writer,resume,onLocate,onC
           <h3>{chapter.title}</h3>
           <blockquote>{sample.before}<mark>{sample.focus}</mark>{sample.after}</blockquote>
           <strong>{labels[hit.rule]}</strong>
-          <p>{hit.rule==='pair' ? '本章未找到配对的「'+hit.expected+'」，请核对符号和嵌套顺序。' : help[hit.rule]}</p>
+          <p>{description}</p>
+          {canAnnotate && <button title="核对正文并填写修改建议，保存后才会写入批注"
+            disabled={locked} onClick={()=>void locate(hit,description)}>
+            <Icon name="tag" size={14}/>写修改建议</button>}
           {hit.previous && <button disabled={locked} onClick={()=>void locate(hit.previous!)}>
             查看前一处 · {location(hit.previous,order)}</button>}
           {hit.end-hit.start>160 && <p>片段较长，只定位到开头。</p>}
