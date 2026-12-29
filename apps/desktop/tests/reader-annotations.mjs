@@ -83,6 +83,7 @@ const fixture = String.raw`
     if (!writer.chapter) return null
     return <div style={{display:'flex',flexDirection:'column',height:450}}>
       <button id="launch" onClick={tool.open}>书签与批注</button>
+      <button id="suggest" onClick={()=>tool.openSuggestion('核对选中的用词。')}>转为修改建议</button>
       <output id="save">{writer.saving.status}</output>
       <Manuscript key={writer.view} id={writer.chapter.id} view={writer.view} field={writer.field}
         value={editorText(writer.chapter.text)} onChange={writer.change}
@@ -96,6 +97,7 @@ const fixture = String.raw`
     native.list=async()=>[]
     native.save=async(_p,_d,_c,text,rev)=>{
       if (!window.allowSave) throw 'PROJECT_BUSY'
+      if (window.holdSave) await new Promise(resolve=>{window.releaseSave=resolve})
       window.stored=text
       return rev+1
     }
@@ -235,8 +237,15 @@ try {
   await page.evaluate(()=>window.startWriter())
   const manuscript = page.getByRole('textbox',{name:'正文',exact:true})
   const open = page.locator('#launch')
+  const suggest = page.locator('#suggest')
   await manuscript.waitFor()
+  await manuscript.evaluate(t=>t.setSelectionRange(4,4))
+  await suggest.click()
+  await manuscript.evaluate(t=>t.setSelectionRange(1,2)) // Inside the first surrogate pair.
+  await suggest.click()
+  await manuscript.evaluate(t=>t.setSelectionRange(4,6))
   await manuscript.dispatchEvent('compositionstart')
+  await suggest.click()
   await open.click()
   assert.equal(await dialog.count(),0)
   assert.equal(await page.evaluate(()=>window.scope),undefined)
@@ -265,7 +274,47 @@ try {
   })
   assert.equal(await page.evaluate(()=>window.activated),true)
   assert.ok(await manuscript.evaluate(t=>t.scrollTop>0 && document.activeElement===t))
+  const beforeSuggestion = await page.evaluate(()=>window.requests.length)
+  const selection = await manuscript.evaluate(t=>({start:t.selectionStart,end:t.selectionEnd}))
+  await suggest.click()
+  assert.equal(await field.inputValue(),'核对选中的用词。')
+  assert.equal(await dialog.getByLabel('批注类别',{exact:true}).inputValue(),'revision_request')
+  assert.equal(await dialog.locator('blockquote').innerText(),'远方')
+  await page.evaluate(()=>window.tryClose())
+  assert.equal(await page.evaluate(()=>!!window.destroyed),false)
+  await page.keyboard.press('Escape')
+  await button('继续编辑').click()
+  assert.equal(await field.inputValue(),'核对选中的用词。')
+  await button('关闭书签与批注').click()
+  await button('放弃修改').click()
+  await dialog.waitFor({state:'detached'})
+  assert.equal(await page.evaluate(()=>window.requests.length),beforeSuggestion)
+  await manuscript.evaluate((t,s)=>t.setSelectionRange(s.start,s.end),selection)
+  await page.evaluate(()=>{window.failRead=true})
+  await suggest.click()
+  await dialog.getByText('项目暂时不可读',{exact:true}).waitFor()
+  assert.ok(await button('保存批注').isDisabled())
+  await button('刷新').click()
+  await field.fill('保留当前表达。')
+  await button('保存批注').click()
+  await dialog.getByText('已添加批注',{exact:true}).waitFor()
+  const suggestions = await page.evaluate(n=>window.requests.slice(n),beforeSuggestion)
+  assert.equal(suggestions.length,1)
+  assert.deepEqual(suggestions[0].request.action,{op:'create',kind:'revision_request',body:'保留当前表达。',
+    target:{chapterId:'second',start:selection.start,quote:'远方'}})
+  await button('关闭书签与批注').click()
+  await dialog.waitFor({state:'detached'})
+  await page.evaluate(()=>{window.holdSave=true})
+  await manuscript.fill('远方在远方')
+  await manuscript.evaluate(t=>t.setSelectionRange(0,2))
+  await suggest.click()
+  await page.waitForFunction(()=>!!window.releaseSave)
+  await manuscript.evaluate(t=>{t.setSelectionRange(3,5);window.releaseSave()})
+  await page.waitForFunction(()=>window.stored==='远方在远方' && !document.querySelector('textarea.prose').readOnly)
+  assert.equal(await dialog.count(),0,'a different occurrence was selected during the save')
+  assert.equal(await page.evaluate(()=>window.requests.length),beforeSuggestion+1)
   assert.deepEqual(errors,[])
+  console.log('Suggestions passed: explicit selection, IME, no automatic change, discard, failed read, edited note and exact chapter')
   console.log('Writer passed: composition guard, failed save, successful retry, close guard, guarded switch, reveal')
   console.log('Browser UI interactions passed: bookmark, note, guarded close, retry, edit, resolve, dismiss, reopen, relink, filter, paragraph, failed read, footer fully visible, no external requests')
 } finally {

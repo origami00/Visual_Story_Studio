@@ -17,6 +17,7 @@ interface Props {
   chapterId: string
   selection: Span | null
   initial?: AnnotationSnapshot
+  suggestion?: string
   onLocate: (target: Destination) => void
   onClose: () => void
   onGuard: (pending: boolean) => void
@@ -49,7 +50,7 @@ export function AnnotationPanel(props: Props) {
   return <Panel key={JSON.stringify([projectId, work.id, work.documentId, chapterId])} {...props}/>
 }
 
-function Panel({ projectId, work: currentWork, chapterId, selection, initial, onLocate, onClose, onGuard }: Props) {
+function Panel({ projectId, work: currentWork, chapterId, selection, initial, suggestion, onLocate, onClose, onGuard }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
   // Never transplant an existing quote, edit or pending receipt onto a newer revision.
@@ -86,7 +87,8 @@ function Panel({ projectId, work: currentWork, chapterId, selection, initial, on
   const [error,fail] = useState(opening.error ?? '')
   const [refresh,reload] = useState(0)
   const [busy,setBusy] = useState(false)
-  const [draft,compose] = useState<Draft>()
+  const [draft,compose] = useState<Draft | undefined>(() =>
+    suggestion ? { op: 'create', kind: 'revision_request', body: suggestion } : undefined)
   const [discard,askDiscard] = useState<'close'|'cancel'>()
   const writingNote = useRef<HTMLTextAreaElement>(null)
   const composing = useRef(false)
@@ -200,7 +202,7 @@ function Panel({ projectId, work: currentWork, chapterId, selection, initial, on
   }
 
   async function save(action: Action, feedback: string) {
-    if (writing.current || busy || stale || !rows || composing.current || discard) return
+    if (writing.current || busy || stale || !rows || composing.current || discard || (action.op === 'create' && full)) return
     if (action.op !== 'create' && (!row || row.readOnly || action.id !== row.id || action.version !== row.version)) {
       fail('标记已变化，请保留输入并重新核对。')
       return
@@ -315,7 +317,7 @@ function Panel({ projectId, work: currentWork, chapterId, selection, initial, on
               <button type="button" disabled={busy} onClick={()=>close('cancel')}>取消</button>
             </div>
           </> : <>
-            {draft.op==='create' ? <label>批注类别<select disabled={blocked || unconfirmed || !!discard} value={draft.kind}
+            {draft.op==='create' ? <label>批注类别<select aria-label="批注类别" disabled={blocked || unconfirmed || !!discard} value={draft.kind}
               onChange={e=>compose({...draft,kind:e.target.value as Kind})}>
               {noteKinds.map(k=><option key={k} value={k}>{categories[k]}</option>)}
             </select></label> : <strong>{categories[draft.row.kind]} · {chapters.get(draft.row.chapterId)?.label}</strong>}
@@ -335,7 +337,8 @@ function Panel({ projectId, work: currentWork, chapterId, selection, initial, on
               }}>放弃修改</button>
             </div> : <div className="an-line">
               <button type="submit" className="an-primary"
-                disabled={blocked || !dirty || (!editingBookmark && !draft.body.trim())}>
+                disabled={blocked || !dirty || (draft.op === 'create' && (full || !source.target)) ||
+                  (!editingBookmark && !draft.body.trim())}>
                 {editingBookmark?'保存书签':'保存批注'}</button>
               <button type="button" disabled={busy} onClick={()=>close('cancel')}>取消</button>
               <small>{draft.body.length} / 4096</small>
@@ -384,7 +387,7 @@ function Panel({ projectId, work: currentWork, chapterId, selection, initial, on
               const attempt = retry.current
               if (attempt) void save(attempt.action, attempt.feedback)
             }}>重试原操作</button>
-          </> : !draft && <button disabled={busy} onClick={()=>{fail('');reload(n=>n+1)}}>刷新</button>}
+          </> : (!draft || !rows) && <button disabled={busy} onClick={()=>{fail('');reload(n=>n+1)}}>刷新</button>}
         </> : <>
           <span role="status">{busy?'保存中…':message || (rows ? visible.length+' 条标记' : '')}</span>
           {notice && <span>{notice}</span>}
