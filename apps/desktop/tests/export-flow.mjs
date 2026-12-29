@@ -524,9 +524,22 @@ async function publish(ctx, book, name, scope, settings, folder = ctx.exportsDir
   const identity = await local(folder, true)
   await chooseFolder(ctx, modal, folder)
   const { names, group, hash } = await preview(modal, book, chapters, settings)
+  let reviewed
   if (group) {
     const details = modal.getByTestId('export-files')
     if (!await details.evaluate(el => el.open)) await details.locator('summary').click()
+    if (name === 'custom') {
+      // The first two selected chapters have identical titles and were
+      // reordered. The second review must match the actual second TXT.
+      await by(details, 'button', '核对文件 ' + names[1]).click()
+      const text = await modal.getByTestId('export-review-text').textContent({ timeout: 90000 })
+      assert.equal(text, [book.title, chapters[1].title, chapters[1].text].join('\n\n'))
+      assert.equal(await modal.getByTestId('export-review-file').textContent(), group + '\\' + names[1])
+      reviewed = Buffer.from(text)
+      await ctx.snap('export-review-second')
+      await by(modal, 'button', '返回设置').click()
+      assert.equal(await modal.getByTestId('export-summary').getAttribute('data-source-hash'), hash)
+    }
   }
   await inspectLayout(ctx, name)
   await ctx.snap('export-preview-' + name)
@@ -543,6 +556,7 @@ async function publish(ctx, book, name, scope, settings, folder = ctx.exportsDir
   for (const file of names) {
     const data = await bytes(join(parent, file))
     assert.ok(data.length > 0)
+    if (reviewed && file === names[1]) assert.deepEqual(data, reviewed)
     if (name === 'current') assert.deepEqual(data, Buffer.from(chapters[0].text))
     if (settings.format === 'pdf') assert.equal(data.subarray(0, 5).toString('ascii'), '%PDF-')
     const path = [basename(folder), group, file].filter(Boolean).join('/')
