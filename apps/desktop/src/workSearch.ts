@@ -245,3 +245,66 @@ export function previewWorkReplacement(work: Work, snapshot: WorkSearchSnapshot,
   // Shared replacement value avoids allocating repeated large strings per hit.
   return {...page, replacement: editorText(replacement), snapshot}
 }
+
+// Match the LF view with the same non-overlapping scan as the preview. Compare
+// raw spans as we go so even a damaged line ending outside the edits is caught.
+// Never build a second manuscript or retain a list of every occurrence.
+function matchesReplacedChapter(before: string, after: string, spans: Iterable<Match>, replacement: string,
+  target: WorkReplacementTarget): boolean {
+  const subset = target.selection
+  if (!Number.isSafeInteger(target.count) || target.count < 1 || typeof after !== 'string') return false
+  if (subset !== undefined && (!subset || !['include', 'exclude'].includes(subset.mode) ||
+      !Array.isArray(subset.ordinals) || target.count >= subset.total)) return false
+  const ending = before.match(/\r\n?|\n/)?.[0] ?? '\n'
+  const insert = replacement.replaceAll('\n', ending)
+  let input = 0, output = 0
+  function consume(text: string, start: number, end: number) {
+    if (start === end) return true
+    // Native splices keep a standalone CR and a following LF as two lines.
+    if (after[output - 1] === '\r' && text[start] === '\n' && after[output++] !== '\n') return false
+    for (let pos = start; pos < end; pos++) {
+      if (text.charCodeAt(pos) !== after.charCodeAt(output++)) return false
+    }
+    return true
+  }
+  let total = 0, changed = 0, explicit = 0
+  for (const {ordinal, rawStart, rawEnd} of spans) {
+    total = ordinal
+    if (subset) {
+      const listed = subset.ordinals[explicit] === ordinal
+      if (listed) explicit++
+      if (listed !== (subset.mode === 'include')) continue
+    }
+    if (!consume(before, input, rawStart) || !consume(insert, 0, insert.length)) return false
+    input = rawEnd
+    changed++
+  }
+  return changed === target.count && total === (subset?.total ?? target.count) &&
+    explicit === (subset?.ordinals.length ?? 0) && consume(before, input, before.length) && output === after.length
+}
+
+export function matchesReplacementReceipt(previous: Work, updated: Work, snapshot: WorkSearchSnapshot,
+  replacement: string, targets: readonly WorkReplacementTarget[]): boolean {
+  if (!targets.length || !snapshot.query || !isWorkSearchCurrent(previous, snapshot) ||
+      updated?.id !== previous.id || updated.documentId !== previous.documentId ||
+      updated.title !== previous.title || updated.sectioned !== previous.sectioned ||
+      !Number.isSafeInteger(updated.revision) || updated.revision !== previous.revision + targets.length ||
+      !Array.isArray(updated.chapters) || updated.chapters.length !== previous.chapters.length) return false
+  const insert = editorText(replacement)
+  if (snapshot.query === insert) return false
+  let index = 0
+  for (const [i, before] of previous.chapters.entries()) {
+    const after = updated.chapters[i]
+    if (after?.id !== before.id || after.title !== before.title || after.archived !== before.archived) return false
+    const target = targets[index]
+    if (target?.chapterId !== before.id) {
+      if (after.text !== before.text) return false
+      continue
+    }
+    if (before.archived) return false
+    const spans = matches({...snapshot, chapters: [before]})
+    if (!matchesReplacedChapter(before.text, after.text, spans, insert, target)) return false
+    index++
+  }
+  return index === targets.length
+}

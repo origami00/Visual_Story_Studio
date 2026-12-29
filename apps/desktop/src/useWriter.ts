@@ -4,7 +4,7 @@ import { historyApi, type DraftAction, type HistoryEntry, type StructuralChange 
 import { applyEditorChange } from './lineEndings'
 import { explain, native, type UpgradeInfo, type Project, type ProjectSummary, type Work, type ChapterAction } from './native'
 
-import { isWorkSearchCurrent, type WorkSearchSnapshot, type WorkReplacementTarget } from './workSearch'
+import type { WorkSearchSnapshot, WorkReplacementTarget } from './workSearch'
 import { creativeNative, type ResolveCreative } from './creativeRecovery'
 import { lastChapter, lastWork, rememberChapter } from './readingPosition'
 import type { StoryTool } from './StoryWorkspace'
@@ -489,6 +489,7 @@ export function useWriter() {
 
   function replaceChapters(snapshot: WorkSearchSnapshot, replacement: string, confirmed: WorkReplacementTarget[]) {
     return mutateHistory('正在保留原稿并批量替换', async (s, previous) => {
+      const { isWorkSearchCurrent, matchesReplacementReceipt } = await import('./workSearch')
       if (!isWorkSearchCurrent(previous, snapshot)) throw new Error('正文或章节已变化，请重新查找并预览。')
       const chapters = new Map(snapshot.chapters.map(chapter => [chapter.id, chapter]))
       const targets = await Promise.all(confirmed.map(async target => {
@@ -503,6 +504,8 @@ export function useWriter() {
         workId: snapshot.workId, documentId: snapshot.documentId, expectedRevision: snapshot.revision,
         commandId, query: snapshot.query, replacement, targets,
       })
+      if (!matchesReplacementReceipt(previous, updated, snapshot, replacement, confirmed))
+        throw new Error('批量替换回执与预览不符。请按原选择重试，或重开项目核对正文和版本记录。')
       installResult(s, previous, updated, s.chapterId, targets.length)
       setMessage('批量替换已保存，可在版本历史恢复各章原稿。')
     })
