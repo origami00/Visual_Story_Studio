@@ -25,12 +25,13 @@ export class Autosave {
   private staging?: Promise<boolean>;
   // An older or unacknowledged checkpoint still needs retirement on undo,
   // but it does not prove the current draft can be recovered.
-  private buffer: "none" | "possible" | "current" = "none";
+  private buffer: "none" | "possible" | { text: string } = "none";
+  private manualRetry?: { text: string; error: string };
   private composing = false;
   private disposed = false;
   // Resuming after a rejected exit may owe a checkpoint for the failed draft,
   // or both a checkpoint and an idle save for a newer, unattempted edit.
-  private exit?: "flushing" | "blocked" | "stageOnly" | "deferred";
+  private exit?: "flushing" | "blocked" | "deferred";
   private active: Promise<boolean> | undefined;
   private pending: { text: string; expectedRevision: number; commandId: string; discarded?: boolean } | undefined;
 
@@ -57,8 +58,7 @@ export class Autosave {
   change(text: string): void {
     if (this.disposed || text === this.draft) return;
     this.draft = text;
-    if (this.buffer === "current") this.buffer = "possible";
-    this.checkpoint?.notify(null);
+    this.checkpoint?.notify(this.hasCheckpoint ? { length: text.length } : null);
     this.schedule();
   }
 
@@ -68,12 +68,24 @@ export class Autosave {
     this.schedule();
   }
 
+  private get hasCheckpoint() {
+    return typeof this.buffer === "object" && this.buffer.text === this.draft;
+  }
+
   private schedule(): void {
     clearTimeout(this.timer);
     if (this.active || this.exit) return;
     const unchanged = this.draft === this.saved && this.buffer === "none";
-    if (this.composing || unchanged) this.stopStaging();
+    if (this.composing || unchanged || this.hasCheckpoint) this.stopStaging();
     else this.queueStage();
+    // Starting or cancelling composition is not permission to retry a failed
+    // save. Resume the checkpoint if needed and wait for actual new text.
+    if (this.manualRetry && (this.composing || this.manualRetry.text === this.draft || this.pending?.text === this.draft)) {
+      if (this.current.status !== "error") {
+        this.publish({ status: "error", revision: this.current.revision, error: this.manualRetry.error });
+      }
+      return;
+    }
     if (!this.pending) {
       const status = unchanged ? "clean" : "dirty";
       if (status !== this.current.status) this.publish({ status, revision: this.current.revision });
@@ -94,11 +106,18 @@ export class Autosave {
   // Never capture the intermediate text owned by an IME.
   private queueStage() {
     if (!this.checkpoint || this.disposed || this.composing || this.active || this.pending || this.exit ||
-        this.stageTimer || this.staging || (this.draft === this.saved && this.buffer === "none")) return;
+        this.stageTimer || this.staging || this.hasCheckpoint || (this.draft === this.saved && this.buffer === "none")) return;
     this.stageTimer = setTimeout(() => {
       this.stageTimer = undefined;
       if (!this.active && !this.pending && !this.composing && !this.disposed) void this.stage();
     }, 180);
+  }
+
+  private async writeCheckpoint(text: string, revision: number) {
+    // Tauri serializes the Rust unit result as null. Local adapters can return
+    // undefined. A different payload cannot confirm that the slot was changed.
+    const reply: unknown = await this.checkpoint!.write(text, revision, crypto.randomUUID());
+    if (reply !== null && reply !== undefined) throw new Error("MIGRATION_COMMIT_UNKNOWN");
   }
 
   private stage(): Promise<boolean> {
@@ -109,9 +128,9 @@ export class Autosave {
     const revision = this.current.revision;
     // Even a lost response can mean there is now a real on-disk checkpoint.
     this.buffer = "possible";
-    this.staging = checkpoint.write(text, revision, crypto.randomUUID()).then(
+    this.staging = this.writeCheckpoint(text, revision).then(
       () => {
-        this.buffer = !dirty ? "none" : this.draft === text ? "current" : "possible";
+        this.buffer = dirty ? { text } : "none";
         if (!this.disposed && this.draft === text) {
           checkpoint.notify(dirty ? { length: text.length } : null);
           if (!dirty) this.publish({ status: "clean", revision });
@@ -149,15 +168,15 @@ export class Autosave {
     if (!this.awaitingExitDecision) return;
     const resume = this.exit;
     this.exit = undefined;
-    if (resume === "deferred" || resume === "stageOnly") this.resumeAfterRejection(resume);
+    if (resume === "deferred") this.resumeAfterRejection();
   }
 
   // A manual save, navigation or close can cancel the normal checkpoint.
   // Only an edit that has not yet been attempted can resume idle saving.
-  private resumeAfterRejection(mode: "stageOnly" | "deferred") {
+  private resumeAfterRejection() {
     if (this.disposed || this.composing || this.pending) return;
-    if (this.buffer !== "current") this.queueStage();
-    if (mode === "deferred") this.queueIdleSave();
+    this.queueStage();
+    if (this.manualRetry?.text !== this.draft) this.queueIdleSave();
   }
 
   /** False means keep the editor open, including while an IME owns uncommitted text. */
@@ -209,6 +228,7 @@ export class Autosave {
       ({ text, revision }) => {
         this.active = undefined;
         this.pending = undefined;
+        this.manualRetry = undefined;
         this.saved = text;
         if (revision !== this.current.revision) {
           this.buffer = "none";
@@ -222,19 +242,20 @@ export class Autosave {
         const message = error instanceof Error ? error.message : String(error);
         // save.rs reports commit or post-commit failures as MIGRATION_COMMIT_UNKNOWN.
         // A failed retry cannot tell us whether an earlier attempt committed.
-        if (!replay && (message === "PROJECT_BUSY" || message === "MIGRATION_SQL_FAILED")) {
-          const failed = this.pending;
+        const failed = this.pending;
+        const rejected = !replay && (message === "PROJECT_BUSY" || message === "MIGRATION_SQL_FAILED");
+        this.manualRetry = { text: rejected && failed ? failed.text : this.draft, error: message };
+        if (rejected) {
           this.pending = undefined;
           if (this.draft === this.saved && this.buffer === "none") {
             this.publish({ status: "clean", revision: this.current.revision });
             return true;
           }
           if (failed && !failed.discarded && !this.disposed) {
-            const resume = failed.text === this.draft ? "stageOnly" : "deferred";
-            if (this.exit === "flushing") this.exit = resume;
-            else this.resumeAfterRejection(resume);
+            if (this.exit === "flushing") this.exit = "deferred";
+            else this.resumeAfterRejection();
           }
-        } else if (this.buffer === "current") {
+        } else if (typeof this.buffer === "object") {
           // A committed write retires the checkpoint atomically. Without a
           // valid reply we cannot promise the previous recovery slot remains.
           this.buffer = "possible";
@@ -250,6 +271,7 @@ export class Autosave {
 
   private publish(state: SaveState): void {
     if (this.disposed) return;
+    if (state.status === "clean") this.manualRetry = undefined;
     this.current = state;
     this.notify(state);
   }
@@ -266,7 +288,7 @@ export class Autosave {
     this.stopStaging();
     if (this.buffer === "none" || !this.checkpoint) return true;
     try {
-      await this.checkpoint.write(this.saved, this.current.revision, crypto.randomUUID());
+      await this.writeCheckpoint(this.saved, this.current.revision);
       this.buffer = "none";
       if (!this.disposed) this.checkpoint.notify(null);
       return true;
