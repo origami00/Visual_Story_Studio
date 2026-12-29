@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { ExportDifference, ExportPreview, ExportRequest, ReviewPage } from './exportApi'
 import { differencePosition, differenceRange } from './exportDifference'
-import { checkedPage, checkedPreview } from './exportProof'
+import { checkedPage, checkedPreview, verifyCompleteSample } from './exportProof'
 import { loadExportOptions, verbatimText } from './exportSettings'
 
 const sha = (body: Buffer | string) => createHash('sha256').update(body).digest('hex')
@@ -116,6 +116,55 @@ describe('first different byte in the selected TXT', () => {
 })
 
 describe('difference evidence', () => {
+  it('verifies the real shorter file digest for any known prefix, even partway through a scalar', async () => {
+    const full = '𠮷甲'
+    const prefix = '甲'.repeat(4096)
+    for (const source of [fixture([full], 0, 0, 0, 'existingShorter'), fixture([full], 0, 0, 2, 'existingShorter'),
+      fixture([prefix + '海'], 0, 4096, 0, 'existingShorter'), fixture([prefix + '海'], 0, 4, 1, 'existingShorter')]) {
+      const { preview, request } = source
+      await verifyCompleteSample(checkedPreview(preview, request, true))
+      const invalid = { ...preview, existingDigest: sha(source.difference.byteOffset ? '' : '甲') }
+      await expect(verifyCompleteSample(checkedPreview(invalid, request, true))).rejects.toThrow(/SHA-256/)
+    }
+    // The native reader alone can verify a prefix that extends beyond the sample.
+    await verifyCompleteSample(fixture([prefix + '海'], 0, 4096, 1, 'existingShorter').preview)
+  })
+
+  it('checks the position immediately after the sample, allowing LF after a final CR', () => {
+    const body = 'a'.repeat(4096) + 'X'
+    const source = fixture([body], 0, 4096)
+    check(source, 'X')
+    const { preview, difference, request } = source
+    const shifted = { ...preview, difference: { ...difference, line: 2, column: 1 } }
+    expect(() => checkedPreview(shifted, request, true)).toThrow(/差异/)
+    const cr = '甲'.repeat(4095) + '\r'
+    check(fixture([cr + '\n海'], 0, 4095, 1), '\r\n')
+    check(fixture([cr + '海'], 0, 4096), '海')
+    check(fixture([cr, '\n海'], 1, 0), '\n')
+  })
+
+  it('rejects a known next chapter even when consecutive headings are identical', () => {
+    for (const chapters of [['甲', '乙'], ['引', '甲', '乙']]) {
+      const { preview, request, difference } = fixture(chapters, chapters.length - 2, 0)
+      const wrong = { ...preview, difference: { ...difference, byteOffset: difference.byteOffset + 4, column: 2 } }
+      expect(() => checkedPreview(wrong, request, true)).toThrow(/差异/)
+    }
+  })
+
+  it('does not attribute whitespace from another known page to its neighboring chapter', () => {
+    const chapters = ['A', '   ', 'B']
+    const { preview, difference, review, position } = fixture(chapters, 1, 1)
+    for (const [index, pageStartByte, column] of [[0, 0, 3], [2, 2, 1]]) {
+      const other = fixture(chapters, index, 0)
+      const invalid = { ...preview, difference: { ...difference,
+        chapterId: other.review.chapterId, pageStartByte, column } }
+      expect(checkedPage(review, other.preview, position)).toBe(review)
+      expect(differenceRange(invalid, review)).toBeUndefined()
+      expect(() => checkedPage(other.review, invalid, other.position)).toThrow()
+      expect(() => checkedPage(review, invalid, position)).toThrow()
+    }
+  })
+
   it('rejects malformed coordinates, non-scalar page starts, impossible pages and unselected chapters', () => {
     const { request, preview, difference } = fixture(['海\r\n', '𠮷甲'], 1, 2, 1)
     for (const patch of [

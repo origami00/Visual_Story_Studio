@@ -75,7 +75,7 @@ describe('one-file verbatim TXT', () => {
 
   it('requires a location only when a comparable file differs, before authorizing a replacement', () => {
     const body = plan('甲', 1)
-    const source = { ...body, conflict: true, existingDigest: fingerprint('乙').sha256 }
+    const source = { ...body, conflict: true, existingDigest: fingerprint('申').sha256 }
     const difference = { kind: 'changed' as const, byteOffset: 2, chapterId: 'c', page: 1, pageStartByte: 0, line: 1, column: 1 }
     const valid = { ...source, difference }
     const receipt = { ...ack(source, 3), recoveryPath: 'D:\\交付\\.vss-export-recovery-' + 'f'.repeat(32) + '.bak' }

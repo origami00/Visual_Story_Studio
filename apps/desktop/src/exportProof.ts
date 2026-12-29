@@ -16,9 +16,24 @@ export function checkedFolder(folder: ExportFolder) {
   return folder
 }
 
-function validComparison(preview: ExportPreview) {
-  return preview.verbatim && preview.existingDigest && preview.existingDigest !== preview.verbatim.sha256
-    ? !!differencePosition(preview) : preview.difference === undefined
+function validComparison(preview: ExportPreview, page?: ReviewPage) {
+  const { verbatim, existingDigest, difference, items } = preview
+  if (!verbatim || !existingDigest || existingDigest === verbatim.sha256) return difference === undefined
+  const target = differencePosition(preview)
+  if (!difference || !target) return false
+  if (!page) return true
+  if (difference.chapterId === page.chapterId)
+    return target.page <= page.pages && (difference.kind !== 'existingLonger' || target.page === page.pages) &&
+      (target.page !== page.page || !!differenceRange(preview, page))
+
+  // Non-whitespace counts alone cannot distinguish "A ", " B" from "A", "  B".
+  // A page of another chapter accounts for at least its own UTF-8 byte length.
+  const before = page.order <= target.index
+  const available = before ? difference.pageStartByte - (target.page - 1) * 2048 : verbatim.bytes - difference.byteOffset - 1
+  const neighbors = before ? items.slice(0, target.index) : items.slice(target.index + 1)
+  const bytes = new TextEncoder().encode(page.text).length
+  return neighbors.reduce((n, item) => n + (item.chapterId === page.chapterId ?
+    Math.max(bytes, item.characters) : item.characters), 0) <= available
 }
 
 export function checkedPreview(preview: ExportPreview, request: ExportRequest, hasFolder: boolean) {
@@ -52,16 +67,24 @@ export function checkedPreview(preview: ExportPreview, request: ExportRequest, h
   return preview
 }
 
-// When the complete payload is available, verify it locally as well. A
-// truncated sample must never be substituted for the full native digest.
-export async function verifyCompleteSample(preview: ExportPreview) {
-  if (!preview.verbatim || preview.truncated) return
+async function verifyDigest(bytes: Uint8Array<ArrayBuffer>, expected: string | null) {
   const message = '无法核对原样 TXT 预览的 SHA-256，请重新预览。'
   if (!globalThis.crypto?.subtle) throw Error(message)
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(preview.sample))
+  const hash = await crypto.subtle.digest('SHA-256', bytes)
     .catch(() => { throw Error(message) })
   const actual = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')
-  if (actual !== preview.verbatim.sha256) throw Error(message)
+  if (actual !== expected) throw Error(message)
+}
+
+// Never substitute a truncated sample for the full native digest. A shorter
+// existing file may still be completely known, even if it ends mid-scalar.
+export async function verifyCompleteSample(preview: ExportPreview) {
+  const { verbatim, difference, truncated } = preview
+  if (!verbatim || (truncated && difference?.kind !== 'existingShorter')) return
+  const bytes = new TextEncoder().encode(preview.sample)
+  if (!truncated) await verifyDigest(bytes, verbatim.sha256)
+  if (difference?.kind === 'existingShorter' && difference.byteOffset <= bytes.length)
+    await verifyDigest(bytes.subarray(0, difference.byteOffset), preview.existingDigest)
 }
 
 // Assembly labels may include a variant name, while the published heading may
@@ -94,14 +117,10 @@ function validWindow({ text, page, pages }: ReviewPage, characters: number) {
 
 export function checkedPage(value: ReviewPage, preview: ExportPreview, position: ReviewPosition) {
   const item = preview.items[position.index]
-  const target = preview.difference
   if (!value || !item || value.sourceHash !== preview.sourceHash || value.chapterId !== item.chapterId ||
       value.order !== position.index + 1 || !count(value.pages) || !count(value.page) ||
       !value.page || value.page > value.pages || value.page !== (position.page ?? value.pages) ||
-      !validWindow(value, item.characters) || !validComparison(preview) ||
-      (target && target.chapterId === item.chapterId &&
-        (target.page > value.pages || (target.kind === 'existingLonger' && target.page !== value.pages) ||
-          (target.page === value.page && !differenceRange(preview, value)))))
+      !validWindow(value, item.characters) || !validComparison(preview, value))
     throw Error('核对片段与预览不符，请重新预览。')
   return value
 }
