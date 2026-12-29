@@ -140,6 +140,7 @@ fn invoke_with_search(
         | "set_primary_variant"
         | "stage_checkpoint"
         | "save_document"
+        | "check_document_save"
         | "writing_activity"
         | "mutate_shot_list"
         | "preview_edit_exchange"
@@ -287,6 +288,22 @@ fn invoke_with_search(
         return Ok(
             json!({"sourceDocumentId":source.document_id,"targetWorkId":work.id,"targetDocumentId":work.document_id,"targetChapterId":work.chapters[0].id,"characterId":character,"worldId":world,"otherWorldId":other_world,"loreId":lore,"eventId":event,"timelineId":timeline,"ruleId":rule}),
         );
+    }
+    if cmd == "test_save_fault" {
+        // Fail after the manuscript update and checkpoint retirement but before
+        // the receipt is sealed. The entire chapter transaction must roll back.
+        if args["enabled"] == true {
+            db.execute_batch(
+                "CREATE TEMP TRIGGER reject_chapter_save BEFORE INSERT ON command_receipts
+                 WHEN NEW.command_type='chapter.save'
+                 BEGIN SELECT RAISE(ABORT,'synthetic receipt failure'); END;",
+            )
+            .unwrap();
+        } else {
+            db.execute_batch("DROP TRIGGER IF EXISTS temp.reject_chapter_save;")
+                .unwrap();
+        }
+        return Ok(Value::Null);
     }
     if cmd == "test_search_fault" {
         if args["enabled"] == true {
@@ -616,6 +633,12 @@ fn invoke_with_search(
                 command: request["commandId"].as_str().ok_or("COMMAND_INVALID")?,
             }
         )?)),
+        "resolve_draft" => Ok(json!(history::resolve_draft(
+            db,
+            project,
+            actor,
+            decode!()
+        )?)),
         "history_list" => Ok(json!(history::list(
             db,
             project,
@@ -645,7 +668,7 @@ fn invoke_with_search(
                 expected_revision: args["expectedRevision"].as_i64().ok_or("COMMAND_INVALID")?,
             }
         )?)),
-        "stage_checkpoint" | "save_document" => {
+        "stage_checkpoint" | "save_document" | "check_document_save" => {
             let edit = save::Edit {
                 document: request["documentId"].as_str().ok_or("COMMAND_INVALID")?,
                 chapter: request["chapterId"].as_str(),
@@ -655,11 +678,19 @@ fn invoke_with_search(
                 text: request["text"].as_str().ok_or("COMMAND_INVALID")?,
                 command: request["commandId"].as_str().ok_or("COMMAND_INVALID")?,
             };
-            if cmd == "save_document" {
-                Ok(json!(save::save(db, project, actor, edit)?))
-            } else {
-                checkpoints::stage(db, project, actor, edit)?;
-                Ok(Value::Null)
+            match cmd {
+                "check_document_save" => Ok(json!(save::check(
+                    db,
+                    project,
+                    actor,
+                    edit,
+                    args["previous"].as_str().ok_or("COMMAND_INVALID")?,
+                )?)),
+                "save_document" => Ok(json!(save::save(db, project, actor, edit)?)),
+                _ => {
+                    checkpoints::stage(db, project, actor, edit)?;
+                    Ok(Value::Null)
+                }
             }
         }
         "structure_read" | "structure_history" | "structure_edit" => {

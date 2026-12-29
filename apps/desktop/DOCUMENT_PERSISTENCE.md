@@ -30,3 +30,12 @@ Linux 验证：统一外部 `test-core`（同源 Rust 模块，真实 SQLite，�
 尚未实现：Variant 归档/删除、容器与多块变体编辑、跨 Work 派生、文档混合呈现与引用装配 UI。未提交变体恢复缓冲在后续恢复阶段实现，见 CREATIVE_RECOVERY.md。保留现有实体和文档不受影响；上述能力不以已实现宣称。Windows WebView2/真实 IME/文件句柄与原生关闭验收仍待 Windows 隔离合成项目。
 
 阶段二已运行：`test-core` 21/21（其中 7 项变体 SQLite 回归）；`pnpm typecheck`；`pnpm test` 181/181；`pnpm build`；专用合成宿主 TypeScript 检查与 `node tests/variants-flow.mjs` 通过。该 React 流程覆盖丢回执后改稿、CRLF、引用 COW、关闭二次确认、合成 composition 事件和重开，仅为 Linux Chromium/合成 IPC，不代表 Windows 或真实 SQLite 前端联调验收。
+
+## 小说正文保存失败后继续写作
+
+P0-06-SAVE-RETRY · Development · 项目格式 028
+
+- 写完立即按 Ctrl+S、切换文稿或关窗时，若首次保存因项目占用或写入错误被明确拒绝，磁盘正文保持原样。如果最后一次输入还没有确认暂存，应用会尝试暂存这份草稿。关窗受阻时会等你点「继续编辑」后再尝试。
+- 暂存成功后仍需点「重试」或按 Ctrl+S 提交刚才保存失败的正文。取消输入法组词、回到相同稿件时不会自动重试。若写入期间另有新输入，继续编辑后会按正常节奏保存较新的稿件。
+- 「草稿已暂存」只表示当前输入已写进恢复缓冲。若保存结果无法确认，应用会撤下这条提示，保留窗口和原请求。相同正文重试时复用命令编号。改写或撤回后先核对原请求，再从已确认的修订继续。核对失败时可另存副本，避免强制退出。
+- 在 `apps/desktop` 运行 `node tests/studio-save-retry.mjs`，可用合成稿件验证输入法组词保护、拒写、重试、丢回执、重开和草稿恢复。设置 `VSS_STUDIO_DIST=1` 时先运行 `pnpm build`。浏览器模拟输入法与关窗事件，Rust 服务读写临时 SQLite 文件。Windows 系统输入法、窗口销毁和 NTFS 文件锁需另行实机验证。
