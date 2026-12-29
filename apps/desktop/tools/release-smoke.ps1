@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-Checks a published Windows x64 ZIP in a fresh, isolated exercise window.
+Checks a Windows x64 ZIP in a fresh, isolated exercise window.
 .DESCRIPTION
 Run with 64-bit Windows PowerShell 5.1 on an interactive Windows desktop.
 No source checkout, Node, installation, download, or administrator access is used.
@@ -19,18 +19,21 @@ Required independently obtained, 64-digit SHA-256 of the complete ZIP.
 Select the four-file MSVC package, with a statically linked WebView2 loader.
 .PARAMETER WindowTitle
 Optional exact native window title required by a version-specific entry point.
+.PARAMETER DevelopmentSource
+Only for a Development trial. Supply the complete lowercase 40-hex source
+revision independently of the ZIP. Both the folder and the full source line
+must match. The archive SHA-256 is still required. Trial evidence is separate.
 .EXAMPLE
 powershell.exe -NoProfile -STA -File .\release-smoke.ps1 -ZipPath '.\release.zip' -Sha256 '<64 hex digits>'
 .EXAMPLE
 powershell.exe -NoProfile -STA -File .\release-smoke.ps1 -ZipPath '.\release.zip' -Sha256 '<64 hex digits>' -Msvc
 #>
 [CmdletBinding()]
-param([string]$ZipPath, [string]$Sha256, [switch]$Msvc, [string]$WindowTitle = '')
+param([string]$ZipPath, [string]$Sha256, [switch]$Msvc, [string]$WindowTitle = '', [string]$DevelopmentSource = '')
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $script:LoaderSha256 = '86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5'
-$script:PackageRoot = 'Visual Story Studio/'
 $script:ProgramName = 'Visual Story Studio.exe'
 
 function Assert-Smoke([bool]$Condition, [string]$Code) {
@@ -64,8 +67,13 @@ function Assert-SmokePe([IO.Stream]$Stream) {
         Assert-Smoke ($reader.ReadUInt16() -eq 2) 'PACKAGE_GUI_REQUIRED'
     } finally { $reader.Dispose(); $Stream.Position = 0 }
 }
-function Read-SmokePackage([string]$Path, [string]$ExpectedSha, [string]$Destination, [bool]$StaticLoader) {
-    Assert-Smoke ($ExpectedSha -cmatch '^[0-9a-fA-F]{64}$') 'ARCHIVE_SHA256_REQUIRED'
+function Read-SmokePackage([string]$Path, [string]$ExpectedSha, [string]$Destination, [bool]$StaticLoader, [string]$TrialSource = '') {
+    Assert-Smoke ($ExpectedSha -cmatch '\A[0-9a-fA-F]{64}\z') 'ARCHIVE_SHA256_REQUIRED'
+    $packageRoot = 'Visual Story Studio/'
+    if ($TrialSource) {
+        Assert-Smoke ($TrialSource -cmatch '\A[0-9a-f]{40}\z') 'DEVELOPMENT_SOURCE_REQUIRED'
+        $packageRoot = 'Visual Story Studio Development ' + $TrialSource.Substring(0, 10) + '/'
+    }
     Add-Type -AssemblyName System.IO.Compression
     $source = $null; $zip = $null; $exe = $null; $dll = $null
     try {
@@ -83,7 +91,7 @@ function Read-SmokePackage([string]$Path, [string]$ExpectedSha, [string]$Destina
         $total = 0L
         foreach ($entry in $zip.Entries) {
             $name = $entry.FullName
-            Assert-Smoke ($expected.Where({ ($script:PackageRoot + $_) -ceq $name }).Count -eq 1) 'PACKAGE_MEMBER_REJECTED'
+            Assert-Smoke ($expected.Where({ [StringComparer]::Ordinal.Equals(($packageRoot + $_), $name) }).Count -eq 1) 'PACKAGE_MEMBER_REJECTED'
             Assert-Smoke ($seen.Add($name)) 'PACKAGE_DUPLICATE_MEMBER'
             $kind = ($entry.ExternalAttributes -shr 16) -band 0xf000
             Assert-Smoke ($kind -eq 0 -or $kind -eq 0x8000) 'PACKAGE_NONREGULAR_MEMBER'
@@ -93,6 +101,17 @@ function Read-SmokePackage([string]$Path, [string]$ExpectedSha, [string]$Destina
             $total += $entry.Length
         }
         Assert-Smoke ($total -le 208MB) 'PACKAGE_TOTAL_SIZE'
+        if ($TrialSource) {
+            # windows_download.py emits a UTF-8 BOM and a second line with
+            # the *full* source. The ten characters in the folder are not enough.
+            $label = -join @(@(0x6e90,0x7801,0x63d0,0x4ea4) | ForEach-Object { [char]$_ })
+            $entry = $zip.GetEntry($packageRoot + 'README.txt')
+            $reader = [IO.StreamReader]::new($entry.Open(), [Text.UTF8Encoding]::new($true, $true), $false)
+            try {
+                [void]$reader.ReadLine()
+                Assert-Smoke ([StringComparer]::Ordinal.Equals($reader.ReadLine(), "$label $TrialSource")) 'DEVELOPMENT_SOURCE_MISMATCH'
+            } finally { $reader.Dispose() }
+        }
         # Extraction starts only after the complete archive has passed validation.
         Assert-Smoke (![IO.Directory]::Exists($Destination) -and ![IO.File]::Exists($Destination)) 'OUTPUT_ALREADY_EXISTS'
         [void][IO.Directory]::CreateDirectory($Destination)
@@ -242,12 +261,17 @@ $script:SmokeUiWorker = {
     }
 }
 
-function Invoke-ReleaseSmoke([string]$InputZip, [string]$ExpectedSha, [bool]$StaticLoader, [string]$ExpectedWindowTitle = '') {
+function Invoke-ReleaseSmoke([string]$InputZip, [string]$ExpectedSha, [bool]$StaticLoader, [string]$ExpectedWindowTitle = '', [string]$TrialSource = '') {
     $id = [guid]::NewGuid(); $root = $null; $package = $null; $app = $null; $worker = $null
     $stdout = $null; $stderr = $null; $uiOutput = $null; $uiError = $null; $appStarted = $false; $workerStarted = $false
     $result = [ordered]@{ format = 'release-smoke.v1'; complete = $false; stage = 'ARGUMENTS'; mode = $(if ($StaticLoader) {'msvc'} else {'gnu'}); exercise = $id.ToString('D'); checks = [ordered]@{} }
     try {
-        Assert-Smoke (![string]::IsNullOrWhiteSpace($InputZip) -and $ExpectedSha -cmatch '^[0-9a-fA-F]{64}$') 'ZIP_AND_SHA256_REQUIRED'
+        if ($TrialSource) {
+            $result.format = 'development-smoke.v1'
+            Assert-Smoke ($TrialSource -cmatch '\A[0-9a-f]{40}\z') 'DEVELOPMENT_SOURCE_REQUIRED'
+            $result.sourceCommit = $TrialSource
+        }
+        Assert-Smoke (![string]::IsNullOrWhiteSpace($InputZip) -and $ExpectedSha -cmatch '\A[0-9a-fA-F]{64}\z') 'ZIP_AND_SHA256_REQUIRED'
         $result.stage = 'WINDOWS_DESKTOP'
         Assert-Smoke ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT -and [Environment]::Is64BitProcess) 'WINDOWS_X64_REQUIRED'
         Assert-Smoke ([Environment]::UserInteractive -and [Diagnostics.Process]::GetCurrentProcess().SessionId -ne 0) 'INTERACTIVE_DESKTOP_REQUIRED'
@@ -255,8 +279,9 @@ function Invoke-ReleaseSmoke([string]$InputZip, [string]$ExpectedSha, [bool]$Sta
         $root = Join-Path ([IO.Path]::GetTempPath()) ('vss-release-smoke-' + $id.ToString('D'))
         Assert-Smoke (![IO.Directory]::Exists($root) -and ![IO.File]::Exists($root)) 'OUTPUT_ALREADY_EXISTS'
         [void][IO.Directory]::CreateDirectory($root)
-        $package = Read-SmokePackage ([IO.Path]::GetFullPath($InputZip)) $ExpectedSha (Join-Path $root 'program with spaces') $StaticLoader
+        $package = Read-SmokePackage ([IO.Path]::GetFullPath($InputZip)) $ExpectedSha (Join-Path $root 'program with spaces') $StaticLoader $TrialSource
         $result.archiveSha256 = $package.ArchiveSha256; $result.exeSha256 = $package.ExeSha256
+        if ($TrialSource) { $result.checks.developmentSource = $true }
         $result.checks.archiveHash = $true; $result.checks.exactMembers = $true; $result.checks.x64Gui = $true
         if (!$StaticLoader) { $result.checks.loaderHash = $true }
         $result.stage = 'VISIBLE_WINDOW'
@@ -338,7 +363,7 @@ function Invoke-ReleaseSmoke([string]$InputZip, [string]$ExpectedSha, [bool]$Sta
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    $output = @(Invoke-ReleaseSmoke $ZipPath $Sha256 ([bool]$Msvc) $WindowTitle)
+    $output = @(Invoke-ReleaseSmoke $ZipPath $Sha256 ([bool]$Msvc) $WindowTitle $DevelopmentSource)
     # Preserve JSON stdout while using the final pipeline item as the exit code.
     if ($output.Count -gt 1) { $output[0..($output.Count-2)] | Write-Output }
     exit [int]$output[-1]

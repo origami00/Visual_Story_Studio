@@ -26,7 +26,7 @@ function Image([int]$Machine = 0x8664, [int]$Subsystem = 2) {
     [BitConverter]::GetBytes([uint16]$Subsystem).CopyTo($bytes, 0xdc)
     return ,$bytes
 }
-function Zip([object[]]$Names, [byte[]]$Exe = (Image), [string]$Special = '', [int]$NoticesSize = 0) {
+function Zip([object[]]$Names, [byte[]]$Exe = (Image), [string]$Special = '', [int]$NoticesSize = 0, [string]$Trial = '') {
     $path = Join-Path $testRoot ([guid]::NewGuid().ToString('D') + ' package.zip')
     $file = [IO.File]::Open($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     $archive = [IO.Compression.ZipArchive]::new($file, [IO.Compression.ZipArchiveMode]::Create, $true)
@@ -36,6 +36,10 @@ function Zip([object[]]$Names, [byte[]]$Exe = (Image), [string]$Special = '', [i
             if ($Special -eq 'symlink' -and $name.EndsWith('README.txt')) { $entry.ExternalAttributes = -1577123840 }
             $payload = [Text.Encoding]::ASCII.GetBytes('synthetic')
             if ($name.EndsWith('.exe')) { $payload = $Exe }
+            elseif ($Trial -and $name.EndsWith('README.txt')) {
+                $label = -join @(@(0x6e90,0x7801,0x63d0,0x4ea4) | ForEach-Object { [char]$_ })
+                $payload = [Text.Encoding]::UTF8.GetBytes([char]0xfeff + "Trial`r`n$label $Trial`r`n")
+            }
             elseif ($Special -eq 'oversize' -and $name.EndsWith('README.txt')) { $payload = [byte[]]::new(2MB+1) }
             elseif ($Special -eq 'license-oversize' -and $name.EndsWith('LICENSE.txt')) { $payload = [byte[]]::new(2MB+1) }
             elseif ($NoticesSize -gt 0 -and $name.EndsWith('ThirdPartyNotices.txt')) { $payload = [byte[]]::new($NoticesSize) }
@@ -49,18 +53,54 @@ function Digest([string]$Path) {
     $stream = [IO.File]::OpenRead($Path)
     try { return Get-SmokeHash $stream } finally { $stream.Dispose() }
 }
-function Reject([string]$Path, [string]$Code, [bool]$Static = $true, [string]$Hash = '') {
+function Reject([string]$Path, [string]$Code, [bool]$Static = $true, [string]$Hash = '', [string]$Trial = '') {
     if (!$Hash) { $Hash = Digest $Path }
     $destination = Join-Path $testRoot ([guid]::NewGuid().ToString('D'))
     $package = $null; $rejected = $false
-    try { $package = Read-SmokePackage $Path $Hash $destination $Static }
+    try { $package = Read-SmokePackage $Path $Hash $destination $Static $Trial }
     catch { Check ($_.Exception.Message -ceq $Code); $rejected = $true }
     finally { if ($package) { $package.ExeHandle.Dispose(); if ($package.DllHandle) { $package.DllHandle.Dispose() } } }
     Check $rejected
     return $destination
 }
 $names = @('Visual Story Studio/Visual Story Studio.exe', 'Visual Story Studio/README.txt', 'Visual Story Studio/LICENSE.txt', 'Visual Story Studio/ThirdPartyNotices.txt')
+$trialSource = '1234567890' + ('a' * 30)
+$trialNames = @($names | ForEach-Object { $_.Replace('Studio/', 'Studio Development 1234567890/') })
 try {
+    Test {
+        $path = Zip $trialNames -Trial $trialSource
+        $package = Read-SmokePackage $path (Digest $path) (Join-Path $testRoot 'accepted trial') $true $trialSource
+        try { Check ($package.ExeSha256 -cmatch '^[0-9a-f]{64}$') }
+        finally { $package.ExeHandle.Dispose() }
+    }
+    Test { [void](Reject (Zip $trialNames -Trial $trialSource) 'PACKAGE_MEMBER_REJECTED') }
+    Test { [void](Reject (Zip $names) 'PACKAGE_MEMBER_REJECTED' -Trial $trialSource) }
+    Test { [void](Reject (Zip $trialNames) 'DEVELOPMENT_SOURCE_REQUIRED' -Trial '1234567890') }
+    Test { [void](Reject (Zip $trialNames) 'DEVELOPMENT_SOURCE_REQUIRED' -Trial ($trialSource + "`n")) }
+    Test { [void](Reject (Zip $trialNames) 'DEVELOPMENT_SOURCE_MISMATCH' -Trial $trialSource) }
+    Test {
+        $path = Zip $trialNames -Trial ('1234567890' + ('b' * 30))
+        $destination = Reject $path 'DEVELOPMENT_SOURCE_MISMATCH' -Trial $trialSource
+        Check (![IO.Directory]::Exists($destination))
+    }
+    Test {
+        $path = Zip ($trialNames + 'Visual Story Studio Development 1234567890/WebView2Loader.dll') -Trial $trialSource
+        [void](Reject $path 'LOADER_SHA256_MISMATCH' $false -Trial $trialSource)
+    }
+    Test {
+        $destination = Reject (Zip $trialNames -Trial $trialSource) 'ARCHIVE_SHA256_MISMATCH' -Hash ('0'*64) -Trial $trialSource
+        Check (![IO.Directory]::Exists($destination))
+    }
+    Test {
+        # Missing inputs stop before desktop access on every platform.
+        $result = @(Invoke-ReleaseSmoke '' '' $false '' $trialSource)
+        $status = $result[0] | ConvertFrom-Json
+        Check ($result[-1] -eq 1 -and !$status.complete -and $status.stage -ceq 'ARGUMENTS')
+        Check ($status.format -ceq 'development-smoke.v1' -and $status.sourceCommit -ceq $trialSource)
+        Check ($status.failureCode -ceq 'ZIP_AND_SHA256_REQUIRED')
+        $official = @(Invoke-ReleaseSmoke '' '' $true)
+        Check (($official[0] | ConvertFrom-Json).format -ceq 'release-smoke.v1')
+    }
     Test {
         $path = Zip $names
         $package = Read-SmokePackage $path ((Digest $path).ToUpperInvariant()) (Join-Path $testRoot 'accepted program with spaces') $true
