@@ -28,6 +28,15 @@ export interface ExportRequest {
 // UTF-8 bytes of all selected bodies in output order. The source hash also
 // binds document identity, revision and chapter metadata.
 export interface VerbatimDigest { bytes: number; sha256: string }
+export interface ExportDifference {
+  kind: 'changed' | 'existingShorter' | 'existingLonger'
+  byteOffset: number
+  chapterId: string
+  page: number
+  pageStartByte: number
+  line: number
+  column: number
+}
 export interface ExportPreview {
   files: string[]
   group: string | null
@@ -35,6 +44,7 @@ export interface ExportPreview {
   truncated: boolean
   sourceHash: string
   verbatim?: VerbatimDigest
+  difference?: ExportDifference
   chapters: number
   items: ExportItem[]
   characters: number
