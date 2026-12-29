@@ -301,3 +301,77 @@ it.each(['ordinary', 'manual rejection', 'cancelled exit'])(
     expect(write).toHaveBeenCalledTimes(mode === 'ordinary' ? 0 : 1)
   },
 )
+
+it.each(['PROJECT_BUSY', 'MIGRATION_SQL_FAILED', 'MIGRATION_COMMIT_UNKNOWN'])(
+  'keeps an unchanged %s failure on manual retry across cancelled IME sessions', async error => {
+    const {saver, write, check, buffer, notify} = session()
+    const failed = '没有上船。'
+    saver.change(failed)
+    write.mockRejectedValueOnce(error)
+    expect(await saver.flushForExit()).toBe(false)
+    saver.cancelExit()
+    await vi.runAllTimersAsync()
+    const definite = error !== 'MIGRATION_COMMIT_UNKNOWN'
+    expect(buffer).toHaveBeenCalledTimes(definite ? 1 : 0)
+
+    for (const temporary of ['', '没有上船。chuan']) {
+      saver.setComposing(true)
+      if (temporary) {
+        saver.change(temporary)
+        saver.change(failed)
+      }
+      saver.setComposing(false)
+      await vi.runAllTimersAsync()
+      expect(saver.state).toEqual({status: 'error', revision: 7, error})
+      expect(buffer).toHaveBeenCalledTimes(definite ? 1 : 0)
+      expect(write).toHaveBeenCalledTimes(1)
+      expect(check).not.toHaveBeenCalled()
+      if (definite) expect(notify).toHaveBeenLastCalledWith({length: failed.length})
+    }
+
+    saver.setComposing(true)
+    saver.change('没有上船。后来她回家了。')
+    saver.setComposing(false)
+    await vi.runAllTimersAsync()
+    expect(check).toHaveBeenCalledTimes(definite ? 0 : 1)
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(write).toHaveBeenLastCalledWith('没有上船。后来她回家了。', 7, expect.any(String))
+    expect(saver.state).toEqual({status: 'clean', revision: 8})
+  },
+)
+
+it('resumes the interrupted fallback but not a failed save when composition is cancelled', async () => {
+  const {saver, write, buffer} = session()
+  saver.change('没有上船。')
+  write.mockRejectedValueOnce('PROJECT_BUSY')
+  expect(await saver.flush()).toBe(false)
+  saver.setComposing(true)
+  saver.change('没有上船。chuan')
+  await vi.runAllTimersAsync()
+  expect(buffer).not.toHaveBeenCalled()
+  saver.change('没有上船。')
+  saver.setComposing(false)
+  await vi.runAllTimersAsync()
+  expect(buffer).toHaveBeenCalledExactlyOnceWith('没有上船。', 7, expect.any(String))
+  expect(write).toHaveBeenCalledTimes(1)
+  expect(saver.state).toEqual({status: 'error', revision: 7, error: 'PROJECT_BUSY'})
+  expect(await saver.flush()).toBe(true)
+  expect(write).toHaveBeenCalledTimes(2)
+})
+
+it.each([false, {}, 'MIGRATION_COMMIT_UNKNOWN'])(
+  'does not confirm an invalid checkpoint, retirement or discard reply %j', async invalid => {
+    const {saver, write, buffer, notify} = session()
+    buffer.mockResolvedValue(invalid as unknown as void)
+    saver.change('必须可核对的恢复稿')
+    await vi.advanceTimersByTimeAsync(180)
+    expect(notify).toHaveBeenLastCalledWith({error: 'MIGRATION_COMMIT_UNKNOWN'})
+    saver.change('原始🌊')
+    expect(await saver.flushForExit()).toBe(false)
+    expect(saver.state).toEqual({status: 'error', revision: 7, error: 'MIGRATION_COMMIT_UNKNOWN'})
+    expect(await saver.abandon()).toBe(false)
+    expect(write).not.toHaveBeenCalled()
+    buffer.mockResolvedValueOnce(null as unknown as void)
+    expect(await saver.abandon()).toBe(true)
+  },
+)
