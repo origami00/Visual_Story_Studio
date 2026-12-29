@@ -66,6 +66,26 @@ function cluster(text: string, at: number, segments?: Intl.Segments) {
   return [left,right]
 }
 
+function graphemes(text: string) {
+  return typeof Intl.Segmenter === 'function' && /[^\x00-\x7f]/u.test(text)
+    ? new Intl.Segmenter('zh',{granularity:'grapheme'}).segment(text) : undefined
+}
+
+// Only for worker suggestions on the current 8 MiB source, whose permitted
+// characters cost at most twice their UTF-8 size after JSON escaping. Eight
+// cuts leave room for awkward clusters and bound work on a malformed reply.
+export function safeChapterCuts(text: string, cuts: readonly number[]): boolean {
+  if (!Array.isArray(cuts) || !cuts.length || cuts.length > 8) return false
+  let previous = 0
+  for (const at of cuts) {
+    if (!Number.isSafeInteger(at) || at <= previous || at >= text.length ||
+        /[\udc00-\udfff]/u.test(text.charAt(at))) return false
+    previous = at
+  }
+  const segments = graphemes(text)
+  return cuts.every(at => segments ? segments.containing(at)?.index === at : boundary(text,at))
+}
+
 const sentence = '。！？!?…；;.'
 const closing = '”’」』）》】'
 function preference(text: string, at: number) {
@@ -120,8 +140,7 @@ function cut(text: string, start: number, remaining: number, segments?: Intl.Seg
 export function splitLongChapter(text: string): string[] | null {
   let remaining = bytes(text)
   if (remaining <= budget) return [text]
-  const segments = typeof Intl.Segmenter === 'function' && /[^\x00-\x7f]/u.test(text)
-    ? new Intl.Segmenter('zh',{granularity:'grapheme'}).segment(text) : undefined
+  const segments = graphemes(text)
   const parts: string[] = []
   let start = 0
   while (remaining > budget) {
