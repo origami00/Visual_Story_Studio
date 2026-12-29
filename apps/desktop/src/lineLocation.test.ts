@@ -1,6 +1,29 @@
-import { expect, it } from 'vitest'
-import { lineCount, locateLine } from './lineLocation'
+import { expect, it, vi } from 'vitest'
+import { isCaretBoundary, lineCount, locateLine } from './lineLocation'
 import { editorText } from './lineEndings'
+
+it('agrees with grapheme cuts for raw CRLF, ASCII, Han and adjoining complex characters', () => {
+  const segmenter = new Intl.Segmenter('zh', { granularity: 'grapheme' })
+  for (const text of ['\r\n\r甲a\t乙\n𠮷', 'A\u0301B海\uFE0F岸', '👩‍💻🇨🇳甲䷀乙', '\u0600甲乙一', '甲1️⃣乙']) {
+    const cuts = new Set([text.length, ...Array.from(segmenter.segment(text), glyph => glyph.index)])
+    for (let at = 0; at <= text.length; at++) expect(isCaretBoundary(text, at)).toBe(cuts.has(at))
+  }
+  for (const at of [-1, 0.5, NaN, Infinity, 3]) expect(isCaretBoundary('甲乙', at)).toBe(false)
+})
+
+it('allows known ASCII and Han cuts without a segmenter while keeping uncertain boundaries closed', async () => {
+  vi.resetModules()
+  vi.stubGlobal('Intl', Object.create(Intl, { Segmenter: { value: undefined } }))
+  try {
+    const { isCaretBoundary: cut } = await import('./lineLocation')
+    const text = '灯甲三下A\tB㐀潮\r\n岸'
+    for (let at = 0; at <= text.length; at++) expect(cut(text, at)).toBe(at !== text.indexOf('\n'))
+    for (const pair of ['海\u0301', '𠮷', '甲🇨🇳', '\u0600甲', '海\uFE0F']) expect(cut(pair, 1)).toBe(false)
+  } finally {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  }
+})
 
 it('uses logical lines, including a final blank line and an empty manuscript', () => {
   const text = editorText('海\r\n\r🦉𠮷回信\n')

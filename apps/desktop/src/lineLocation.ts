@@ -8,11 +8,20 @@ export function graphemeAt(text: string, offset: number) {
   return graphemes?.segment(text).containing(offset)
 }
 
+// Between two ordinary chars the boundary is certain without segmenting
+// an entire chapter. Never infer it from just one side (e.g. 甲 + VS16).
+function ordinary(code: number) {
+  return code <= 0x7f || (code >= 0x3400 && code <= 0x9fff)
+}
+
 // A DOM Range inside a grapheme can report a different offset from the
 // insertion/deletion point used by the browser's native editor.
 export function isCaretBoundary(text: string, offset: number) {
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > text.length) return false
-  if (!offset || offset === text.length || text[offset] === '\n' || text[offset - 1] === '\n') return true
+  if (!offset || offset === text.length) return true
+  const left = text.charCodeAt(offset - 1), right = text.charCodeAt(offset)
+  if (left === 13 && right === 10) return false
+  if (left === 10 || left === 13 || right === 10 || right === 13 || (ordinary(left) && ordinary(right))) return true
   return graphemeAt(text, offset)?.index === offset
 }
 
