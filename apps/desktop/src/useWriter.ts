@@ -18,6 +18,7 @@ function active(s: Session) {
 type Leave = 'quit' | 'library'
 const fresh: SaveState = { status: 'clean', revision: 0 }
 const finishComposition = '请先完成输入法组词，再保存或切换。'
+const upgradeMismatch = '升级信息与选中的项目或版本不符。请刷新项目列表，重新诊断后再打开。'
 const chapterPending = '章名尚未提交。请先完成操作，或取消本次修改后再关闭窗口。'
 
 // Serialise all transitions that can retire an editor. No change in visibility
@@ -228,18 +229,23 @@ export function useWriter() {
     try { await recordProjectOpened(id) }
     catch (reason) { setError(explain(reason)) }
   }
-  function open(action:()=>Promise<Project | null>, after?:()=>void) {
+  function openRecent(selected: ProjectSummary) {
+    return open(() => native.recent(selected.id), undefined, selected)
+  }
+  function open(action:()=>Promise<Project | null>, after?:()=>void, selected?: ProjectSummary) {
     return run('正在打开项目', async () => {
       let next:Project|null
       try { next = await action() }
       catch (error) {
         const required = parseUpgradeRequirement(error)
         if (!required) throw error
+        // A stale list must not request a plan for a different registration.
+        if (selected && required.projectId !== selected.id) throw new Error(upgradeMismatch)
         const info = await native.upgradeInfo(required.projectId)
         const token = info?.token
-        if (!matchesUpgradePlan(required, info)) {
+        if (!matchesUpgradePlan(required, info, selected)) {
           if (isUpgradeId(token)) await native.cancelUpgrade(token).catch(() => {})
-          throw new Error('升级信息与选中的项目或版本不符。请重新诊断项目后再打开。')
+          throw new Error(upgradeMismatch)
         }
         offerUpgrade(info)
         return false
@@ -693,7 +699,7 @@ export function useWriter() {
     checkpoint, historyRefresh, resolveCreative, nameVersion, starVersion, restoreVersion, resolveDraft, undoStructure,
     undo: saving.status === 'clean' && reversible?.view===view && reversible.revision===work?.revision ? reversible.action : undefined,
     markHistoryDialog: (open:boolean) => { pendingHistory.current = open },
-    open, run, select, navigateDocument, selectChapter, selectLinkedChapter, editChapter, replaceChapters, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary, openPlanning,
+    open, openRecent, run, select, navigateDocument, selectChapter, selectLinkedChapter, editChapter, replaceChapters, createWork, change, composition, saveNow, exportDraft, leave, refreshLibrary, openPlanning,
     markPlanningDialog: (open:boolean) => { pendingPlanning.current = open },
     markChapterName: (pending:boolean) => { pendingChapterName.current = pending },
     clearError: () => setError(''), fail: setError, notice: setMessage,

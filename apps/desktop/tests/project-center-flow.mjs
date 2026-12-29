@@ -68,11 +68,12 @@ try {
         if (command === 'diagnose_project') {
           return new Promise(resolve => { window.respond = report => resolve({ ...report, projectId: args.projectId }) })
         }
+        if (command === 'open_project') throw 'VSS_UPGRADE_REQUIRED:' + projects[1].id + ':27'
         if (command === 'open_recent') {
           if (window.openMode === 'fail') throw Error('原目录不可访问。')
           if (window.openMode === 'upgrade') {
-            const { from, wire = String(from) } = window.upgradeOptions
-            throw 'VSS_UPGRADE_REQUIRED:' + args.id + ':' + wire
+            const { from, wire = String(from), requestedId = args.id } = window.upgradeOptions
+            throw 'VSS_UPGRADE_REQUIRED:' + requestedId + ':' + wire
           }
           return { ...projects.find(item => item.id === args.id), works: [], drafts: [] }
         }
@@ -175,6 +176,7 @@ try {
     assert.equal(await btn('已固定').getAttribute('aria-pressed'), 'true')
     assert.equal(await pick(26).getAttribute('aria-selected'), 'true')
     assert.equal(await hasFocus(openSelected), true)
+    assert.equal(await center.getByRole('alert').count(), 0, 'Cancelling should not revive unrelated open errors')
   }
   const cancelled = await upgradeCalls()
   assert.deepEqual(cancelled.map(([command]) => command), Array.from({ length: 4 }, () =>
@@ -186,15 +188,21 @@ try {
   await offer({ from: 4, wire: '04' })
   await center.getByRole('alert').filter({ hasText: '无法连接到桌面服务' }).waitFor()
   assert.deepEqual(await upgradeCalls(), cancelled)
+  await offer({ from: 27, requestedId: projectId(25) })
+  await center.getByRole('alert').filter({ hasText: '升级信息与选中的项目或版本不符' }).waitFor()
+  assert.deepEqual(await upgradeCalls(), cancelled, 'A different project ID must not request a plan')
   for (const options of [
     { from: 27, echo: { from: 26 } },
     { from: 27, echo: { projectId: projectId(25) } },
+    { from: 27, echo: { path: projects[25].path } },
+    { from: 27, echo: { title: '登记已更名' } },
     { from: 27, to: 27 },
   ]) {
+    const before = (await upgradeCalls()).length
     await offer(options)
     await center.getByRole('alert').filter({ hasText: '升级信息与选中的项目或版本不符' }).waitFor()
     assert.equal(await upgrade.count(), 0)
-    assert.equal((await upgradeCalls()).at(-1)[0], 'cancel_upgrade')
+    assert.deepEqual((await upgradeCalls()).slice(before).map(([command]) => command), ['prepare_upgrade', 'cancel_upgrade'])
   }
   await offer({ from: 29 })
   await center.getByRole('alert').filter({ hasText: '高于此程序支持的版本' }).waitFor()
@@ -231,7 +239,8 @@ try {
   assert.equal(await search.inputValue(), '渡口')
   assert.equal(await pick(1).getAttribute('aria-selected'), 'true')
   assert.equal(await center.getByRole('region', { name: '诊断报告' }).count(), 0)
-  assert.match(await interrupted.innerText(), /渡口手记.*database\.sqlite/u)
+  const recovery = await interrupted.innerText()
+  assert.match(recovery, /渡口手记.*database\.sqlite/u)
   await snap('02-interrupted')
   assert.ok(await interrupted.evaluate(element => {
     for (let item = element; item && item.tagName !== 'DIALOG'; item = item.parentElement) {
@@ -243,6 +252,13 @@ try {
     }
     return false
   }), 'The complete backup location can be reached and selected in a compact window')
+  await openSelected.click()
+  await review(27)
+  await upgrade.getByRole('checkbox').check()
+  await upgrade.getByRole('button', { name: '暂不升级' }).click()
+  await upgrade.waitFor({ state: 'hidden' })
+  assert.equal(await hasFocus(openSelected), true)
+  assert.equal(await interrupted.innerText(), recovery, 'The prior backup must still be locatable after a cancelled retry')
   await pick(0).click()
   assert.equal(await interrupted.count(), 0)
   await page.evaluate(() => { window.openMode = 'fail' })
@@ -284,6 +300,7 @@ try {
   await open()
   await btn('最近打开').click()
   await visible(1)
+  assert.equal(await center.getByRole('alert').count(), 0, 'A new center session must not remember the previous warning')
   const previousScans = [['diagnose_project', { projectId: projectId(1) }]]
   assert.deepEqual(await scans(), previousScans)
   assert.doesNotMatch(await page.evaluate(() => localStorage.getItem('vss.writer.project-center.v1')), /Synthetic|远山|草稿/)
@@ -312,6 +329,31 @@ try {
     assert.equal(await center.locator('[data-project-id]').count(), Math.min(projectCount, 50))
   }
   assert.deepEqual(await scans(), [...previousScans, ...previousScans])
+  await page.keyboard.press('Escape')
+  await center.waitFor({ state: 'hidden' })
+  // The library also binds the visible item. A native folder choice has no
+  // cached list item and can confirm a newly verified registration.
+  await page.evaluate(path => {
+    window.openMode = 'upgrade'
+    window.upgradeOptions = { from: 27, echo: { path } }
+  }, projects[0].path)
+  const beforeLibrary = (await upgradeCalls()).length
+  await page.getByTitle(projects[1].path, { exact: true }).click()
+  await page.getByRole('alert').filter({ hasText: '升级信息与选中的项目或版本不符' }).waitFor()
+  assert.equal(await upgrade.count(), 0)
+  assert.deepEqual((await upgradeCalls()).slice(beforeLibrary).map(([command]) => command), ['prepare_upgrade', 'cancel_upgrade'])
+  await page.evaluate(() => { window.upgradeOptions = { from: 27, echo: { title: '新登记的合成项目' } } })
+  await page.keyboard.press('Control+o')
+  await review(27)
+  await upgrade.getByText('新登记的合成项目', { exact: false }).waitFor()
+  await upgrade.getByRole('button', { name: '暂不升级' }).click()
+  await upgrade.waitFor({ state: 'hidden' })
+  assert.equal((await upgradeCalls()).filter(([command]) => command === 'apply_upgrade').length, applied.length)
+  await page.evaluate(() => { window.openMode = 'success' })
+  const beforeRegularOpen = await upgradeCalls()
+  await page.getByTitle(projects[1].path, { exact: true }).click()
+  await page.getByRole('heading', { name: projects[1].title }).waitFor()
+  assert.deepEqual(await upgradeCalls(), beforeRegularOpen, 'An ordinary open must not enter the upgrade flow')
   assert.deepEqual(errors, [])
   console.log('PROJECT_CENTER_RENDERER', JSON.stringify({ projectCount, reopenMs, registryReadsPerReopen: 1 }))
   console.log('Project center · synthetic IPC · guarded upgrade, interrupted resume, project reopen, work restoration and diagnostics passed', browser.version(), built ? '(dist)' : '(source)')

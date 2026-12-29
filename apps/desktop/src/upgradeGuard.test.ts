@@ -41,6 +41,15 @@ describe('desktop upgrade handshake', () => {
     }
   })
 
+  it('ties upgrade consent to the selected list entry while preserving the native picker', () => {
+    const required = { projectId, from: 27 }
+    const selected = { id: projectId, path, title: plan.title }
+    expect(matchesUpgradePlan(required, plan, selected)).toBe(true)
+    for (const change of [{ id: otherId }, { title: '旧标题' }, { path: 'D:\\Other' }])
+      expect(matchesUpgradePlan(required, plan, { ...selected, ...change })).toBe(false)
+    expect(matchesUpgradePlan(required, { ...plan, title: '更名后的项目' })).toBe(true)
+  })
+
   it('does not bind an editor on a receipt for another project, path or migration', () => {
     expect(matchesUpgradeReceipt(plan, receipt)).toBe(true)
     expect(matchesUpgradeReceipt(plan, { ...receipt, from: 26 })).toBe(false)

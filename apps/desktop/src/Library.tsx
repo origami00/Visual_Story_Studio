@@ -38,7 +38,7 @@ export function Library({ writer, create, help, openCenter }:
           </div>
           <div className="recent-scroll">
             {visible.length ? visible.map(item => <button key={item.id}
-              className="recent" disabled={disabled} onClick={() => void writer.open(() => native.recent(item.id))}
+              className="recent" disabled={disabled} onClick={() => void writer.openRecent(item)}
               title={item.path}>
               <Icon name="book" size={18}/>
               <span><strong>{item.title}</strong><small>{item.path}</small></span>
