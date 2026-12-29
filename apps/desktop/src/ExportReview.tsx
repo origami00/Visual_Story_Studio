@@ -146,7 +146,9 @@ export function ExportReview({ catalog, preview, folder, request, position, page
         <p className="export-review-file" data-testid="export-review-file" dir="ltr" title={path}>{path}</p>
         {expanded && <p className="export-review-destination">目标目录 · {folder || '尚未选择文件夹'}</p>}
         {!item.characters && <p className="export-review-empty">本章没有非空白正文，仍会按设置导出。</p>}
-        <small>{format === 'txt' || format === 'markdown'
+        <small>{request.options.separation === 'verbatim'
+          ? '原样拼接正文 · 按所选顺序合成一个 TXT，章间不加字符。'
+          : format === 'txt' || format === 'markdown'
           ? '按输出文本分段核对。' + (request.options.bom ? '导出的 TXT 文件含 UTF-8 BOM，此处不显示该标记。' : '')
           : '此处仅核对正文，字体、分页和版式请查看导出文件。'}</small>
       </div>

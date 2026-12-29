@@ -1,3 +1,18 @@
+.export-mode {
+  display: flex; gap: 5px 14px; justify-content: space-between; align-items: center;
+  flex-wrap: wrap; margin-bottom: 10px;
+}
+.export-dialog .export-mode h3 { margin: 0 }
+.export-mode label {
+  display: inline-flex; align-items: center; gap: 7px; color: var(--strong); cursor: pointer;
+}
+.export-mode input {
+  appearance: auto; width: 15px; height: 15px; margin: 0; accent-color: var(--blue);
+}
+.export-mode-hint { color: var(--soft); font-size: 12px; line-height: 1.65; margin: -3px 0 12px }
+.export-mode:has(input:checked) + .export-mode-hint {
+  border-left: 2px solid var(--orange); padding: 5px 10px; background: var(--top); color: var(--ink);
+}
 .export-settings {
   width: 100%; min-width: 0; display: grid; gap: 10px; align-content: start;
 }

@@ -4,7 +4,7 @@ import { ExportSelection } from './ChapterPicker'
 import { ExportSettings } from './ExportFields'
 import { ExportReview, useExportReview } from './ExportReview'
 import { checkedFolder, checkedPreview, checkedReceipt, reviewCatalog } from './exportProof'
-import { loadExportOptions, saveExportOptions } from './exportSettings'
+import { loadExportOptions, saveExportOptions, verbatimText } from './exportSettings'
 import type { Work } from './native'
 import './export-dialog.css'
 
@@ -56,7 +56,11 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   const cancelPending = useRef<string | null>(null)
   const selectedFolder = useRef<ExportFolder | null>(null)
   const [ids, setIds] = useState(() => work.chapters.filter(ch => !ch.archived).map(ch => ch.id))
-  const [options, setOptions] = useState(loadExportOptions)
+  // Keep the author's normal settings intact while the one-off TXT mode
+  // supplies the effective request. Renaming the file works in either mode.
+  const [settings, setSettings] = useState(loadExportOptions)
+  const [verbatim, setVerbatim] = useState(false)
+  const options = useMemo(() => verbatim ? verbatimText(settings) : settings, [settings, verbatim])
   const [folder, setFolder] = useState<ExportFolder | null>(null)
   const [attempt, setAttempt] = useState(0)
   const request = useMemo(() => ({ projectId, workId: work.id, documentId: work.documentId, revision: work.revision, chapterIds: ids, options, ...(assemblySourceHash ? {assemblySourceHash} : {}) }),
@@ -248,6 +252,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
     {result ? <section className="export-receipt" aria-live="polite">
       <h3 ref={receiptHeading} tabIndex={-1}>导出完成</h3>
       <p>已写入 {result.count} 个文件，共 {result.bytes.toLocaleString()} 字节。</p>
+      {verbatim && <p>原样拼接正文 · UTF-8 TXT，章间未添加字符。</p>}
       <p className="export-path">{result.path}</p>
       {result.recoveryPath && <p className="export-backup">替换前的文件保存在<br/>{result.recoveryPath}</p>}
       <button type="button" onClick={() => { void exportApi.reveal(result.jobId).catch(cause => {
@@ -259,7 +264,10 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
           <ExportSelection chapters={work.chapters} currentId={currentId} ids={ids} onChange={setIds} />
         </section>
         <div className="export-config">
-          <section><h3>文件设置</h3><ExportSettings options={options} onChange={setOptions} /></section>
+          <section>
+            <ExportSettings options={options} onVerbatim={setVerbatim}
+              onChange={patch => setSettings(current => ({ ...current, ...patch }))} />
+          </section>
           <section className="export-proof"><h3>导出预览</h3>
             <p ref={summary} tabIndex={-1} data-testid="export-summary" data-source-hash={preview?.sourceHash} data-group={preview?.group}
               role={previewError ? 'alert' : 'status'}>{!ids.length ? '请选择章节。' : previewError ||
