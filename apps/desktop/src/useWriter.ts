@@ -3,6 +3,7 @@ import { Autosave, type SaveState, type RecoveryState } from './autosave'
 import { historyApi, type HistoryEntry, type StructuralChange } from './historyApi'
 import { DraftRecovery, UnconfirmedDraft, type RecoveryAction } from './draftRecovery'
 import { cleanExportSource, navigateExport, type ExportSource } from './exportNavigation'
+import { prepareAdoption, reverseAdoption, type AdoptionEdit, type AdoptionResult, type AdoptionStep } from './adoptionEdit'
 import type { ReaderLocation } from './readerEdit'
 import { editorText, type EditorRange } from './lineEndings'
 import { ManuscriptEdits } from './manuscriptEdits'
@@ -26,6 +27,7 @@ type Session = {
   opening: boolean
   recovery?: DraftRecovery
   edits?: ManuscriptEdits
+  adoption?: AdoptionStep
 }
 type ExportSession = ExportSource & { session: Session; origin: HTMLElement | null; mode: 'export' | 'compare' }
 function active(s: Session) {
@@ -214,6 +216,7 @@ export function useWriter() {
     if (!item || item.text === value) return
     const text = (current.edits ??= new ManuscriptEdits()).apply(item.text, value, range, kind)
     if (item.text === text) return
+    current.adoption = undefined
     updateWork(current, { ...current.work, chapters:current.work.chapters.map(c=>c.id===item.id ? {...c,text} : c) })
     setMessage('')
     current.saver?.change(text)
@@ -686,8 +689,8 @@ export function useWriter() {
     })
   }
   function finishExport() { closeExport(true) }
-  async function editExport(selected: Work, target: ReaderLocation, current: () => boolean,
-    after: () => void): Promise<boolean> {
+  async function verifiedTarget(selected: Work, target: ReaderLocation, current: () => boolean,
+    activate: (dialog: ExportSession, chapterId: string) => void): Promise<boolean> {
     const dialog = exportDialog
     if (!dialog || exportOpen.current !== dialog || selected !== dialog.work || blockedExit ||
         composing.current || transition.current || quitConfirmed.current) return false
@@ -696,12 +699,59 @@ export function useWriter() {
       source.project === dialog.project && source.work === selected && source.chapterId === dialog.chapterId &&
       source.view === dialog.view && !source.recovery?.unconfirmed && !composing.current &&
       !queuedExit.current && !quitConfirmed.current && current() && cleanExportSource(dialog, source.saver, field.current)
-    return run('正在核对已保存正文', () => navigateExport(dialog, target, valid, native.refreshProject, id => {
+    return run('正在核对已保存正文', () => navigateExport(dialog, target, valid, native.refreshProject, id => activate(dialog, id)))
+  }
+  function editExport(selected: Work, target: ReaderLocation, current: () => boolean, after: () => void) {
+    return verifiedTarget(selected, target, current, (dialog, id) => {
       // Keep the existing editor and its undo history on a same-chapter hit.
-      if (id !== source.chapterId) choose(dialog.project, selected, id)
+      if (id !== dialog.chapterId) choose(dialog.project, selected, id)
       closeExport(false)
       after()
-    }))
+    })
+  }
+  type Reveal = (updated: Work, target: ReaderLocation) => void
+  const adoption = session.current?.view === view ? session.current.adoption : undefined
+  function applyAdoption(s: Session, result: AdoptionResult, after: Reveal) {
+    s.adoption = result.step
+    updateWork(s, result.work)
+    // Keep CR, LF and CRLF exact even if the LF-only textarea looks identical.
+    s.saver!.change(result.target.chapter.text)
+    setMessage('')
+    after(result.work, result.target)
+  }
+  async function adoptExternal(selected: Work, edit: AdoptionEdit, current: () => boolean, after: Reveal) {
+    if (exportDialog?.mode !== 'compare' || selected !== exportDialog.work) return false
+    const result = prepareAdoption(selected, edit)
+    if (!result) return false
+    const { target, rawStart, removed, inserted } = edit
+    const original = target.chapter.text
+    const valid = () => current() && edit.target === target && target.chapter.id === result.step.chapterId &&
+      target.chapter.text === original && edit.rawStart === rawStart && edit.removed === removed && edit.inserted === inserted
+    return verifiedTarget(selected, target, valid, (dialog, id) => {
+      // A programmatic raw edit must start with no native or linked undo
+      // entries pointing to the pre-adoption text, even in the same chapter.
+      choose(dialog.project, selected, id)
+      closeExport(false)
+      applyAdoption(session.current!, result, after)
+    })
+  }
+  function stepAdoption(redo: boolean, after: Reveal) {
+    const s = session.current, area = field.current
+    if (!adoption || adoption.kind !== (redo ? 'redo' : 'undo') || !s?.work || !s.saver ||
+        s.adoption !== adoption || s.chapterId !== adoption.chapterId || s.view !== view ||
+        s.saver.state.revision !== s.work.revision || s.saver.awaitingExitDecision || s.recovery?.unconfirmed ||
+        s.project.drafts?.length || s.project.creativeDrafts?.length || composing.current || transition.current ||
+        queuedExit.current || quitConfirmed.current || blockedExit || exportOpen.current || document.querySelector('dialog[open]') ||
+        !area?.isConnected || area.readOnly || area.dataset.document !== s.chapterId || area.dataset.view !== String(view)) return false
+    const chapter = active(s)
+    if (!chapter || area.value !== editorText(chapter.text)) return false
+    const result = reverseAdoption(s.work, adoption)
+    if (!result) return false
+    // Until the linked views repaint, a native close must not flush the
+    // previous textarea value back over the new raw draft.
+    field.current = null
+    applyAdoption(s, result, after)
+    return true
   }
   function exportDraft() {
     return run('正在另存副本', async () => {
@@ -787,7 +837,8 @@ export function useWriter() {
     resumeEnabled, setResume,
     storyTool, enterStory, closeStory,
     enterOverview, openAuxiliary, selectWorkspaceTarget, prepareBackups, closeBackups, backups, applyUpgrade, dismissUpgrade, upgrade, reloadProject,
-    prepareExport, finishExport, editExport, exporting: !!exportDialog, comparing: exportDialog?.mode === 'compare',
+    prepareExport, finishExport, editExport, adoptExternal, adoptionStep: adoption?.kind, stepAdoption,
+    exporting: !!exportDialog, comparing: exportDialog?.mode === 'compare',
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, failedUpgrade, message, blockedExit, externalClose,
     currentDocument: () => { const s=session.current; return s?.work ? {projectId:s.project.id,work:s.work,chapterId:s.chapterId,view:s.view} : undefined },
     acceptMergeWork: (updated:Work,chapterId:string) => {
