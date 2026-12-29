@@ -255,7 +255,8 @@ await runStudio(async ({page, request, open, commands}) => {
   assert.equal(refreshes(), prior)
   await call('test_save_fault', {enabled:false})
   fault = false
-  await reference.edit.click()
+  // Retry from the returned focus, without a pointer or a locator refocus.
+  await page.keyboard.press('Control+Enter')
   const otherAt = lf(original).indexOf('\n') + 1
   await expectPosition(extra.chapterId, original, otherAt, otherAt + 2)
   assert.equal((await read()).chapters[2].text, long + '续笔🌊')
@@ -265,7 +266,7 @@ await runStudio(async ({page, request, open, commands}) => {
   assert.equal((await extraBook()).chapters[0].text, changed)
   await open()
   assert.equal(await area.inputValue(), lf(changed))
-  console.log('PASS reference document switch, IME, failed save, exact retry and cross-document reopen')
+  console.log('PASS reference document switch, IME, failed save, keyboard retry and cross-document reopen')
 
   await pick.selectOption(documentId)
   await reference.change(first)

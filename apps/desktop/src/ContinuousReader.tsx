@@ -90,9 +90,22 @@ function ReaderPane({ work, chapters, currentId, storageKey, legacyKey, name, fo
   const [editing, setEditing] = useState(false)
   const [problem, report] = useState('')
   const editingNow = useRef(false)
+  const failedEdit = useRef<HTMLDivElement | null>(null)
   // Explicit jumps may leave the original chapter mounted in continuous mode.
   // Ordinary scroll and resize callbacks do not invalidate a pending edit.
   const navigation = useRef(0)
+
+  // A frame can run after the save rejects but before React unlocks the
+  // stage. Restore keyboard access when the failure is actually on screen.
+  useLayoutEffect(() => {
+    const element = failedEdit.current
+    if (!element || editing) return
+    failedEdit.current = null
+    if (problem && view.current === element && document.activeElement === document.body &&
+        !element.closest('[hidden],[inert]') && !document.querySelector('dialog[open]')) {
+      element.focus({preventScroll:true})
+    }
+  }, [editing, problem])
 
   function clearSelection() {
     report('')
@@ -169,6 +182,7 @@ function ReaderPane({ work, chapters, currentId, storageKey, legacyKey, name, fo
     const element = view.current
     if (!element || !element.clientHeight || moving || editingNow.current) return
     const focused = element.parentElement?.contains(document.activeElement)
+    const origin = navigation.current
     editingNow.current = true
     report('')
     try {
@@ -176,7 +190,6 @@ function ReaderPane({ work, chapters, currentId, storageKey, legacyKey, name, fo
       const article = Array.from(element.children).find(el => (el as HTMLElement).dataset.readerId === target.chapter.id)
       // The writer makes the entire stage inert while it saves and refreshes.
       // The selected article must stay mounted in this same visible pane.
-      const origin = navigation.current
       const current = () => navigation.current === origin && view.current === element && article?.parentElement === element &&
         element.isConnected && !!element.clientWidth && !!element.clientHeight && !element.closest('[hidden]')
       mark.current = visibleMark(element, entry.mode) ?? mark.current
@@ -184,11 +197,8 @@ function ReaderPane({ work, chapters, currentId, storageKey, legacyKey, name, fo
       await onEdit(work, target, current)
       clearSelection()
     } catch (error) {
+      if (focused && navigation.current === origin) failedEdit.current = element
       report(error instanceof Error ? error.message : '无法回到正文，请重新选择。')
-      if (focused) requestAnimationFrame(() => {
-        if (view.current === element && document.activeElement === document.body &&
-            !document.querySelector('dialog[open]')) element.focus({preventScroll:true})
-      })
     } finally {
       editingNow.current = false
       setEditing(false)
