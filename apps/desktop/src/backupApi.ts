@@ -8,6 +8,7 @@ export interface BackupReport {
   files: number
   bytes: number
   path: string
+  manifestSha256?: string // Absent on catalog records created before manifest pinning.
 }
 
 export interface BackupEntry extends BackupReport {
@@ -19,11 +20,12 @@ export interface BackupSettings {
   folder: string | null
 }
 export interface BackupFolder { token: string; path: string }
+export type BackupView = { entries: BackupEntry[]; settings: BackupSettings; lastError?: string | null }
 export type BackupPurpose = 'backup' | 'restore' | 'verify'
 
 export const backupApi = {
   state: (projectId: string) =>
-    invoke<{ entries: BackupEntry[]; settings: BackupSettings; lastError?: string | null }>('backup_state', { projectId }),
+    invoke<BackupView>('backup_state', { projectId }),
   choose: (projectId: string, purpose: BackupPurpose) =>
     invoke<BackupFolder | null>('backup_choose', { projectId, purpose }),
   release: (token: string) => invoke<void>('backup_release', { token }),

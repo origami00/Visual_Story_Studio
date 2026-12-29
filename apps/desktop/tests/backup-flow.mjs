@@ -100,10 +100,13 @@ async function entry(modal, path) {
   await idle(modal)
   const row = modal.locator('.backup-entries li')
   assert.equal(await row.count(), 1)
-  assert.equal(normal(await row.locator('.backup-path').textContent()), normal(path))
+  assert.equal(await row.getByRole('option').getAttribute('aria-selected'), 'true')
+  assert.equal(normal(await row.locator('.backup-row-path').textContent()), normal(path))
   assert.equal(await row.locator('.backup-verification').textContent(), '校验通过')
-  assert.ok(await button(row, '还原到独立位置').isEnabled())
-  return row
+  const details = modal.getByRole('region', { name: '备份详情' })
+  assert.equal(normal(await details.locator('.backup-path').textContent()), normal(path))
+  assert.ok(await button(details, '还原到独立位置').isEnabled())
+  return details
 }
 
 async function child(parent, prefix, sentinel) {
@@ -301,7 +304,7 @@ async function restore(ctx, modal, bundle) {
   const ask = async path => {
     await ctx.folderDialog(button(modal, '还原到独立位置'), restoreTitle, path)
     const confirm = button(modal, '确认还原完整副本')
-    await confirm.waitFor()
+    await confirm.waitFor({ timeout: 90000 })
     const paths = await modal.locator('.backup-confirm dd').allTextContents()
     assert.deepEqual(paths.map(normal), [bundle, path].map(normal))
     return confirm
@@ -313,9 +316,9 @@ async function restore(ctx, modal, bundle) {
   await back.click()
   await idle(modal)
   assert.deepEqual(await readdir(destination), ['原有说明.txt'])
-  const wrong = await ask(ctx.location)
-  await wrong.click()
+  await ctx.folderDialog(button(modal, '还原到独立位置'), restoreTitle, ctx.location)
   await modal.getByRole('alert').filter({ hasText: /原项目.*之外/ }).waitFor({ timeout: 90000 })
+  assert.equal(await button(modal, '确认还原完整副本').count(), 0)
   await entry(modal, bundle)
   await unchanged(ctx, 'recursive-restore-rejected')
   const confirm = await ask(destination)
