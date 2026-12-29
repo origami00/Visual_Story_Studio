@@ -94,12 +94,16 @@ function commonSuffix(a: Side, b: Side, start: number) {
   const x = a.text.length, y = b.text.length
   let n = 0
   while (x - n > start && y - n > start && a.text.charCodeAt(x - n - 1) === b.text.charCodeAt(y - n - 1)) n++
-  for (let attempt = 0; attempt < 3 && n; attempt++) {
-    const safe = Math.min(x - a.edge(x - n, true), y - b.edge(y - n, true))
-    if (safe === n) return n
-    n = safe
-    if (attempt === 1) {
-      // With opposite pairing there is no common cut inside this run.
+  // Advance to the first shared cut, including past any combining marks
+  // attached to the last flag. Each iteration discards a nonempty span.
+  while (n > 0) {
+    const at = x - n
+    const left = x - a.edge(at, true), right = y - b.edge(y - n, true)
+    if (left === right) return left
+    const skip = n - Math.min(left, right)
+    n -= skip
+    // Advancing one indicator on just one side proves opposite pairing.
+    if (skip === 2 && regional(a.text, at)) {
       while (n >= 2 && regional(a.text, x - n)) n -= 2
     }
   }
