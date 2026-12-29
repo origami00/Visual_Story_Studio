@@ -113,6 +113,18 @@ describe('literal manuscript and reference file differences', () => {
     expect(changes('甲🇳🇯🇨𠮷末', '乙🇯🇳🇯🇨𠮷末')).toEqual([['甲🇳🇯🇨', '乙🇯🇳🇯🇨']])
   })
 
+  it('retains a common suffix after a mark attached to opposite flag pairs', () => {
+    for (const count of [7, 3_000]) {
+      const left = '🇨🇳'.repeat(count), right = '🇯' + left
+      expect(changes('前🇨🇳' + left, '前🇯🇳' + left)).toEqual([['🇨🇳', '🇯🇳']])
+      for (const mark of ['\u0301', '\ufe0f', '\u200d']) {
+        const old = left + mark, next = right + mark
+        expect(changes('前' + old + '尾声', '前' + next + '尾声')).toEqual([[old, next]])
+        expect(changes('前' + next + '尾声', '前' + old + '尾声')).toEqual([[next, old]])
+      }
+    }
+  })
+
   it('keeps 100 separate edits, then combines the remaining changes without discarding the suffix', () => {
     for (const count of [99, 100, 101, 1000]) {
       const left = '旧甲'.repeat(count) + '尾', right = '新甲'.repeat(count) + '尾'
