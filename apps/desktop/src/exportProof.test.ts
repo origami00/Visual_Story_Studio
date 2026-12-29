@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { ExportFolder, ExportPreview, ExportRequest, ExportResult, ReviewPage } from './exportApi'
 import { checkedFolder, checkedPage, checkedPreview, checkedReceipt, reviewCatalog } from './exportProof'
@@ -17,22 +18,34 @@ const folder: ExportFolder = { path: '\\\\?\\D:\\交付', token: '00000000-0000-
 const result: ExportResult = {
   jobId: 'job', sourceHash: preview.sourceHash, count: 2, path: 'D:\\交付\\潮声', recoveryPath: null, bytes: 30,
 }
+const fingerprint = (text: string) => ({
+  bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex'),
+})
 
 describe('one-file verbatim TXT', () => {
   const once = { ...request, options: verbatimText(request.options) }
-  const plan = (sample: string, characters: number, truncated = false): ExportPreview => ({
+  const plan = (sample: string, characters: number, truncated = false, suffix = ''): ExportPreview => ({
     ...preview, files: ['潮声.txt'], group: null, sample, characters, truncated,
+    verbatim: fingerprint(sample + suffix),
     items: [{ ...preview.items[0], characters }, preview.items[1]],
   })
+  const ack = (source: ExportPreview, bytes: number): ExportResult => ({
+    ...result, count: 1, path: result.path + '.txt', bytes,
+    verbatim: source.verbatim && { ...source.verbatim },
+  })
   const check = (source: ExportPreview, bytes: number, req: ExportRequest = once) =>
-    checkedReceipt({ ...result, count: 1, path: result.path + '.txt', bytes }, 'job', folder, source, req)
+    checkedReceipt(ack(source, bytes), 'job', folder, source, req)
 
   it('accepts an empty file for several empty chapters without weakening newline-only or replacement checks', () => {
     const empty = checkedPreview(plan('', 0), once, false)
     expect(check(empty, 0).bytes).toBe(0)
     expect(() => check(empty, 1)).toThrow(/回执/)
-    expect(() => check({ ...empty, conflict: true, existingDigest: 'a'.repeat(64) }, 0)).toThrow(/回执/)
-    expect(() => check(empty, 0, { ...once, options: { ...once.options, separation: 'none' } })).toThrow(/回执/)
+    const replaced = { ...empty, conflict: true, existingDigest: 'a'.repeat(64) }
+    expect(() => check(replaced, 0)).toThrow(/回执/)
+    const recoveryPath = 'D:\\交付\\.vss-export-recovery-' + 'f'.repeat(32) + '.bak'
+    expect(checkedReceipt({ ...ack(replaced, 0), recoveryPath }, 'job', folder, replaced, once).bytes).toBe(0)
+    const plain = { ...once, options: { ...once.options, separation: 'none' as const } }
+    expect(() => check({ ...empty, verbatim: undefined }, 0, plain)).toThrow(/回执/)
     const whitespace = checkedPreview(plan('\t \r\n\u0085　', 0), once, false)
     expect(() => check(whitespace, 0)).toThrow(/回执/)
     expect(check(whitespace, 9).bytes).toBe(9)
@@ -77,16 +90,72 @@ describe('one-file verbatim TXT', () => {
       expect(() => checkedPreview(bad, once, false)).toThrow()
       expect(() => check(bad, bytes)).toThrow(/回执/)
     }
-    const tail = checkedPreview(plan(sample, 4098, true), once, false)
+    expect(() => checkedPreview(plan(sample, 4098, true, 'x'), once, false)).toThrow()
+    expect(() => checkedPreview(plan(sample, 4096, true), once, false)).toThrow()
+    const tail = checkedPreview(plan(sample, 4098, true, 'xy'), once, false)
     expect(() => check(tail, bytes + 1)).toThrow(/回执/)
     expect(check(tail, bytes + 2).bytes).toBe(bytes + 2)
-    const spaces = checkedPreview(plan(sample, 4096, true), once, false)
+    const spaces = checkedPreview(plan(sample, 4096, true, ' '), once, false)
     expect(() => check(spaces, bytes)).toThrow(/回执/)
     expect(check(spaces, bytes + 1).bytes).toBe(bytes + 1)
+  })
+
+  it('requires a well-formed whole-file fingerprint on both responses, including empty or whitespace-only TXT', () => {
+    for (const source of [plan('', 0), plan('\t　\r\n', 0), plan('𠮷海', 2), plan(' '.repeat(4096), 0, true, '\n')]) {
+      const { bytes, sha256 } = source.verbatim!
+      const receipt = ack(source, bytes)
+      for (const bad of [undefined, null, [], {}, { bytes }, { sha256 },
+        ...[-1, 0.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1, String(bytes), null].map(bytes => ({ bytes, sha256 })),
+        ...[1, '', 'a'.repeat(63), 'f'.repeat(65), 'A'.repeat(64), 'z'.repeat(64), sha256 + '\n']
+          .map(sha256 => ({ bytes, sha256 }))]) {
+        const invalid = { ...source, verbatim: bad } as ExportPreview
+        expect(() => checkedPreview(invalid, once, false)).toThrow()
+        expect(() => check(invalid, bytes)).toThrow(/回执/)
+        expect(() => checkedReceipt({ ...receipt, verbatim: bad } as ExportResult, 'job', folder, source, once)).toThrow(/回执/)
+      }
+    }
+  })
+
+  it('checks complete UTF-8 length even if the receipt and preview agree on the same wrong byte count', () => {
+    const source = plan('𠮷\r\n', 1)
+    const bytes = source.sample.length
+    const invalid = { ...source, verbatim: { ...source.verbatim!, bytes } }
+    expect(() => checkedPreview(invalid, once, false)).toThrow()
+    expect(() => check(invalid, bytes)).toThrow(/回执/)
+  })
+
+  it('rejects a same-size change after the last preview scalar and any mismatched receipt length', () => {
+    const prefix = '港'.repeat(4095) + '\r'
+    const source = checkedPreview(plan(prefix, 4096, true, '\n甲'), once, false)
+    const { bytes, sha256 } = source.verbatim!
+    const receipt = ack(source, bytes)
+    const verify = (value: ExportResult) => checkedReceipt(value, 'job', folder, source, once)
+    expect(verify(receipt)).toBe(receipt)
+    const other = fingerprint(prefix + '\n乙')
+    expect(other.bytes).toBe(bytes)
+    expect(other.sha256).not.toBe(sha256)
+    const changed = { bytes: bytes + 1, sha256 }
+    for (const patch of [{ verbatim: other }, { bytes: bytes + 1 }, { verbatim: changed },
+      { bytes: bytes + 1, verbatim: changed }, { verbatim: { bytes, sha256: source.sourceHash } }])
+      expect(() => verify({ ...receipt, ...patch })).toThrow(/回执/)
   })
 })
 
 describe('saved export plan and review', () => {
+  it('accepts existing formats without a verbatim fingerprint and rejects unexpected evidence', () => {
+    for (const format of ['txt', 'markdown', 'docx', 'html', 'epub', 'pdf'] as const) {
+      const ext = format === 'markdown' ? 'md' : format
+      const req = { ...request, options: { ...request.options, format, split: false } }
+      const source = checkedPreview({ ...preview, group: null, files: ['潮声.' + ext] }, req, false)
+      const receipt = { ...result, path: result.path + '.' + ext, count: 1 }
+      expect(checkedReceipt(receipt, 'job', folder, source, req)).toBe(receipt)
+      const verbatim = fingerprint('x'.repeat(receipt.bytes))
+      expect(() => checkedPreview({ ...source, verbatim }, req, false)).toThrow()
+      expect(() => checkedReceipt({ ...receipt, verbatim }, 'job', folder, source, req)).toThrow(/回执/)
+      expect(() => checkedReceipt(receipt, 'job', folder, { ...source, verbatim }, req)).toThrow(/回执/)
+    }
+  })
+
   it('maps duplicate headings and empty chapters to original and output order', () => {
     const catalog = reviewCatalog(checkedPreview(preview, request, false), ['a', 'b', 'c'].map(id =>
       ({ id, title: '组稿标签', text: '', archived: id === 'b', updatedAt: 1 })))

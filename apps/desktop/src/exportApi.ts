@@ -25,12 +25,16 @@ export interface ExportRequest {
   assemblySourceHash?: string
   options: ExportOptions
 }
+// UTF-8 bytes of all selected bodies in output order. The source hash also
+// binds document identity, revision and chapter metadata.
+export interface VerbatimDigest { bytes: number; sha256: string }
 export interface ExportPreview {
   files: string[]
   group: string | null
   sample: string
   truncated: boolean
   sourceHash: string
+  verbatim?: VerbatimDigest
   chapters: number
   items: ExportItem[]
   characters: number
@@ -56,6 +60,7 @@ export interface ExportResult {
   count: number
   bytes: number
   sourceHash: string
+  verbatim?: VerbatimDigest
 }
 
 async function call<T>(name: string, args?: Record<string,unknown>): Promise<T> {
