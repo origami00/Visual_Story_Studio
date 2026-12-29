@@ -428,6 +428,24 @@ fn invoke_with_search(
         // Acknowledge only this synthetic project. The next open_recent
         // drops the connection, checks the on-disk file and reconnects.
         "close_project" => Ok(Value::Null),
+        // Replace only the Windows chooser with a fixed synthetic stream.
+        // Decode, import, project readback and reopen use application code.
+        "choose_manuscript_source" => {
+            let text = "# 河堤上的信箱\r\n　末班船离岸时，灯塔闪了三下。\n\r\n# 回信\r林遥把信装进旧船票，写下明天的潮汐。\r\n";
+            let mut raw = vec![0xff, 0xfe];
+            raw.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+            Ok(json!(crate::manuscript_source::read(
+                Path::new("退潮之前.md"),
+                raw.len() as u64,
+                raw.as_slice()
+            )?))
+        }
+        "import_manuscript" => Ok(json!(save::import_manuscript(
+            db,
+            project,
+            actor,
+            decode!()
+        )?)),
         // Run the real transaction. Only the Windows folder guard is absent.
         "replace_chapters" => Ok(json!(crate::project::replace::transaction(
             db,

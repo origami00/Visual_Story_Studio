@@ -326,6 +326,17 @@ pub async fn create_work(
         .await
 }
 
+#[tauri::command]
+pub async fn import_manuscript(
+    store: State<'_, Desktop>,
+    project_id: String,
+    request: crate::save::ImportManuscript,
+) -> Result<Work, String> {
+    store
+        .run(move |s| s.active(&project_id)?.import_manuscript(&request))
+        .await
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EditRequest {

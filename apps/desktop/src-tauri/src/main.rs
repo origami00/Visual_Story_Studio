@@ -296,6 +296,7 @@ fn run(exercise: Option<String>) -> tauri::Result<()> {
                 host::open_recent,
                 host::close_project,
                 host::create_work,
+                host::import_manuscript,
                 host::management::list_works,
                 host::management::refresh_project,
                 host::management::update_work,
