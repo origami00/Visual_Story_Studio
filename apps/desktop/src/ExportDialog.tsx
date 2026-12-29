@@ -135,20 +135,21 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   useLayoutEffect(() => { visiblePage.current = review.page }, [review.page])
   const reviewing = !!review.position
   const confirmed = !!preview && confirmation === preview
+  // The refs also guard a second event before React paints disabled controls.
+  const blocked = () => composing.current || choosing.current || returning.current || !!activeJob.current
   const canWrite = !!(preview && folder && !locked && !inComposition && (!reviewing || review.page) &&
     (!preview.conflict || (preview.existingDigest && confirmed)))
   const retry = () => { setConfirmation(undefined); setAttempt(n => n + 1) }
   function openReview(index: number) { review.setPosition({ index, page: 1 }) }
   function locateDifference() {
     const target = preview && differencePosition(preview)
-    if (!target || composing.current || choosing.current || activeJob.current || returning.current) return
+    if (!target || blocked()) return
     jumpButton.current?.focus({ preventScroll: true })
     review.setPosition({ ...target, locate: true })
   }
   async function editDifference() {
     const page = review.page
-    if (!onEdit || assemblySourceHash || !preview?.difference || !page || !folder || composing.current ||
-        locked || choosing.current || activeJob.current || returning.current) return
+    if (!onEdit || assemblySourceHash || !preview?.difference || !page || !folder || locked || blocked()) return
     returning.current = true
     setEditing(true)
     setMessage('')
@@ -190,6 +191,22 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   useLayoutEffect(() => {
     if (result) receiptHeading.current?.focus()
   }, [result])
+  // Disabling a fieldset can send focus to body. Repeated Esc may then
+  // produce a non-cancelable native dismiss and strand the inert editor.
+  useLayoutEffect(() => {
+    function escape(event: KeyboardEvent) {
+      const element = dialog.current
+      if (!element?.open || event.key !== 'Escape' || !(event.target instanceof Node) ||
+          (event.target !== document.body && !element.contains(event.target))) return
+      const ignore = event.isComposing || event.keyCode === 229 || event.repeat || blocked()
+      if (!ignore && (result || !reviewing)) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (!ignore) leaveReview()
+    }
+    document.addEventListener('keydown', escape, true)
+    return () => document.removeEventListener('keydown', escape, true)
+  })
   // A new preview also remounts the chapter list. Only entering the review
   // should take focus away from a control the author chose while waiting.
   useLayoutEffect(() => {
@@ -230,7 +247,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   }, [])
 
   async function choose() {
-    if (composing.current || activeJob.current || choosing.current || returning.current) return
+    if (blocked()) return
     choosing.current = true
     setPicking(true)
     setConfirmation(undefined)
@@ -261,7 +278,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   }
 
   async function write() {
-    if (composing.current || !canWrite || !preview || !folder || activeJob.current || choosing.current || returning.current) return
+    if (!canWrite || !preview || !folder || blocked()) return
     const jobId = crypto.randomUUID()
     activeJob.current = jobId
     setJob(jobId)
@@ -308,7 +325,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
     }
   }
 
-  const close = () => { if (!composing.current && !activeJob.current && !choosing.current && !returning.current) onClose() }
+  const close = () => { if (!blocked()) onClose() }
   return <dialog ref={dialog} className="export-dialog" aria-labelledby={titleId}
     onCompositionStartCapture={() => { composing.current = true; setComposition(true) }}
     onCompositionEndCapture={() => { composing.current = false; setComposition(false) }}
@@ -326,20 +343,9 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
     }}
     onCancel={event => {
       event.preventDefault()
-      if (composing.current || activeJob.current || choosing.current || returning.current) return
+      if (blocked()) return
       if (!result && reviewing) leaveReview()
       else close()
-    }}
-    onKeyDownCapture={event => {
-      if (event.key !== 'Escape') return
-      const ignore = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 ||
-        composing.current || event.repeat || activeJob.current || choosing.current || returning.current
-      if (!ignore && (result || !reviewing)) return
-      // After several Esc presses Chromium may send a non-cancelable
-      // dialog cancel event. Handle review navigation before that default.
-      event.preventDefault()
-      event.stopPropagation()
-      if (!ignore) leaveReview()
     }}>
     <header className="export-head">
       <div><h2 ref={heading} tabIndex={-1} id={titleId}>导出作品</h2><p title={work.title}>{work.title}</p></div>

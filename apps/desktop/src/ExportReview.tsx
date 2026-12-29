@@ -91,6 +91,7 @@ export function ExportReview({ list, jumpButton, catalog, preview, folder, reque
   const item = rows[index]
   const { format, split } = request.options
   const text = useRef<HTMLPreElement>(null)
+  const retryEdit = useRef<HTMLButtonElement | null>(null)
   const listId = useId()
   const infoId = useId()
   const range = useMemo(() => page && differenceRange(preview, page), [page, preview])
@@ -129,6 +130,17 @@ export function ExportReview({ list, jumpButton, catalog, preview, folder, reque
       body.scrollTop = position.page === null ? body.scrollHeight : 0
     }
   }, [page, position, jumpButton])
+  // A successful return unmounts this view. On failure the alert can shrink
+  // the preview, so keep the marked letter visible and Enter ready to retry.
+  useLayoutEffect(() => {
+    const button = retryEdit.current
+    if (!button || locked) return
+    retryEdit.current = null
+    if (!button.isConnected || (document.activeElement !== document.body &&
+        document.activeElement !== button && document.activeElement !== button.closest('dialog'))) return
+    button.focus({ preventScroll: true })
+    text.current?.querySelector('mark')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })
 
   function select(next: number) {
     if (locked || composing || next < 0 || next >= rows.length) return
@@ -231,7 +243,8 @@ export function ExportReview({ list, jumpButton, catalog, preview, folder, reque
               : differenceHint(page.text.slice(range.start, range.end))}</span>
           </div>
           {edit && <button type="button" data-testid="export-edit-difference" disabled={composing}
-            title="关闭导出，回到差异所在位置。不会替换同名文件。" onClick={edit}>回正文修改</button>}
+            title="关闭导出，回到差异所在位置。不会替换同名文件。"
+            onClick={event => { retryEdit.current = event.currentTarget; edit() }}>回正文修改</button>}
         </div>}
         <pre ref={text} tabIndex={0} aria-label="核对正文" aria-describedby={difference ? infoId : undefined}
           data-testid="export-review-text">

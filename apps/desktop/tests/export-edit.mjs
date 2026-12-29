@@ -208,7 +208,9 @@ await runStudio(async ({ page, request, commands, open }) => {
     await edit.press('Enter')
     await page.waitForFunction(() => !!window.finishRefresh)
     assert.ok(await edit.isDisabled() && await start.isDisabled() && !await consent.isChecked())
-    await page.keyboard.press('Escape')
+    await settle()
+    for (let i = 0; i < 5; i++) await page.keyboard.press('Escape')
+    assert.ok(await modal.isVisible(), 'Repeated Escape during refresh must not dismiss a disabled dialog')
     await button('关闭').evaluate(el => el.click())
     await edit.evaluate(el => el.click())
     await settle()
@@ -223,6 +225,13 @@ await runStudio(async ({ page, request, commands, open }) => {
       assert.equal(await mark.textContent(), '𠮷')
       assert.ok(await edit.isEnabled() && !await consent.isChecked() && await start.isDisabled())
       assert.equal(await area.getAttribute('data-document'), work.chapters[0].id)
+      await settle()
+      assert.ok(await mark.evaluate(el => {
+        const box = el.closest('pre').getBoundingClientRect()
+        const glyph = el.getBoundingClientRect()
+        return glyph.top >= box.top && glyph.bottom <= box.bottom
+      }), 'The retry message must not hide the difference')
+      assert.ok(await edit.evaluate(el => document.activeElement === el), 'Enter should retry the failed return')
       await snap('01-retry')
     }
   }
