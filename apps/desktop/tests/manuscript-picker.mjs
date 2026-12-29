@@ -1,0 +1,188 @@
+// P0-06-MANUSCRIPT-PICKER. writing-smoke owns both Windows processes.
+// Only fixed synthetic basenames reach the picker helper. The application
+// receives a selection through its own modal dialog, never a scripted path.
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { lstat, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises'
+import { basename, extname, join } from 'node:path'
+import { readDisk } from './history-flow.mjs'
+
+const title = '选择 TXT 或 Markdown 稿件'
+const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+const lf = text => text.replace(/\r\n?/g, '\n')
+const role = (scope,kind,name) => scope.getByRole(kind,{name,exact:true})
+const button = (scope,name) => role(scope,'button',name)
+
+function fixtures() {
+  const valid = (name,encoding,parts) => {
+    const text = (encoding==='UTF-8' ? '' : '\ufeff') + parts.join('')
+    const data = Buffer.from(text,encoding.startsWith('UTF-16') ? 'utf16le' : 'utf8')
+    if (encoding==='UTF-16 BE') data.swap16()
+    return {name,encoding,parts,data}
+  }
+  return [
+    {name:'截断.txt',data:Buffer.from([0xff,0xfe,0x41]),error:'无法完整解码稿件'},
+    {name:'控制字符.md',data:Buffer.from('# 来信\n甲\0乙'),error:'稿件含有空字符'},
+    {name:'超限.txt',data:Buffer.alloc(8*1024*1024+1,0x61),error:'文件或解码后的正文超过 8 MiB'},
+    {name:'错误格式.csv',data:Buffer.from('甲,乙'),error:'请选择扩展名'},
+    valid('初稿.txt','UTF-8',['第一章 初见\r\n　𠮷 e\u0301  \r\n','第二章 晨雾\n上岸。\n']),
+    valid('雪夜.TXT','UTF-8 BOM',['第一章 初雪\n  等雪。  \n\n','第二章 灯下\r\n等灯。\r\n']),
+    valid('春分.markdown','UTF-16 BE',['# 渡口\r\n一只小船。𠮷\r\n','# 来信\n　开门。\n']),
+    valid('退潮之前.md','UTF-16 LE',['# 河堤上的信箱\r\n　末班船离岸时，灯塔闪了三下。\n\r\n',
+      '# 回信\r林遥把信装进旧船票，写下明天的潮汐。\r\n']),
+  ]
+}
+
+// No existing directory, link or replacement file can become a fixture.
+async function prepare(ctx,files) {
+  assert.equal(ctx.evidence.mode,'manuscript-picker')
+  assert.equal(basename(ctx.root),'vss-writing-'+ctx.evidence.exercise)
+  await ctx.verifyFixture()
+  const dir=join(ctx.root,'合成稿件')
+  await mkdir(dir)
+  const ids=new Map()
+  async function check(path,directory) {
+    const stat=await lstat(path,{bigint:true})
+    assert.ok(directory ? stat.isDirectory() : stat.isFile() && stat.nlink===1n)
+    assert.equal((await realpath(path)).toLowerCase(),path.toLowerCase())
+    const id=String(stat.dev)+'/'+stat.ino
+    if (!ids.has(path)) ids.set(path,id)
+    assert.equal(ids.get(path),id)
+  }
+  await check(dir,true)
+  for (const {name,data} of files) {
+    assert.equal(basename(name),name)
+    const path=join(dir,name)
+    await writeFile(path,data,{flag:'wx'})
+    await check(path,false)
+  }
+  return async ({name,data})=>{
+    await ctx.verifyFixture()
+    await check(dir,true)
+    assert.deepEqual((await readdir(dir)).sort(),files.map(file=>file.name).sort())
+    const path=join(dir,name)
+    await check(path,false)
+    assert.equal(hash(await readFile(path)),hash(data))
+  }
+}
+
+async function review(page,dialog,{name,encoding,parts,data}) {
+  const work=role(dialog,'textbox','作品名称')
+  await work.waitFor()
+  assert.equal(await work.inputValue(),basename(name,extname(name)))
+  assert.ok((await dialog.textContent()).includes(name+' · '+encoding+' · '+data.length+' 字节'))
+  const mode=role(dialog,'combobox','分章方式')
+  assert.equal(await mode.inputValue(),/\.txt$/i.test(name)?'chinese':'markdown')
+  assert.ok(await role(dialog,'checkbox','在正文保留标题行').isChecked())
+  const rows=role(dialog,'group','预览目录').getByRole('button')
+  await rows.nth(1).waitFor()
+  assert.equal(await rows.count(),parts.length)
+  for (const [i,part] of parts.entries()) {
+    const row=rows.nth(i)
+    assert.equal(await row.getAttribute('title'),part.split(/[\r\n]/)[0].replace(/^# /,''))
+    await row.click()
+    assert.equal(lf(await role(dialog,'region','本章正文预览').textContent()),lf(part))
+  }
+  await button(dialog,'查看原稿').click()
+  const original=role(page,'dialog','查看原稿')
+  const area=role(original,'textbox','原稿全文')
+  assert.ok(await area.evaluate(el=>el.readOnly))
+  assert.equal(await area.inputValue(),lf(parts.join('')))
+  await button(original,'返回核对').click()
+}
+
+async function verifyImport(ctx,before,parts) {
+  // Textareas use LF, independently verify raw CR, LF and CRLF in SQLite.
+  const disk=await readDisk(ctx)
+  assert.equal(disk.works.length,2)
+  assert.equal(disk.documents.length,2)
+  assert.equal(disk.chapters.length,3)
+  assert.deepEqual(disk.works.find(([id])=>id===before.works[0][0]),before.works[0])
+  assert.deepEqual(disk.documents.find(([id])=>id===before.documents[0][0]),before.documents[0])
+  assert.deepEqual(disk.chapters.find(ch=>ch.id===before.chapters[0].id),before.chapters[0])
+  const [work]=disk.works.find(([,name])=>name==='退潮之前')
+  const [doc]=disk.documents.find(([,owner])=>owner===work)
+  assert.deepEqual(disk.chapters.filter(ch=>ch.document===doc).map(ch=>[ch.title,ch.text,ch.archived]),
+    [['河堤上的信箱',parts[0],false],['回信',parts[1],false]])
+  assert.equal(disk.receipts.filter(r=>r.kind==='work.import').length,1)
+  assert.ok(!JSON.stringify(disk.receipts).includes('合成稿件'))
+  await ctx.page.waitForFunction(text=>document.querySelector('textarea.prose')?.value===text,lf(parts[0]))
+  assert.equal(await ctx.page.getByLabel('当前作品',{exact:true}).inputValue(),doc)
+  assert.equal(await ctx.draft().inputValue(),lf(parts[0]))
+  return disk
+}
+
+export async function run(ctx) {
+  await ctx.launch()
+  await ctx.createProject()
+  const files=fixtures()
+  const verify=await prepare(ctx,files)
+  const before=await readDisk(ctx)
+  assert.equal(before.works.length,1)
+  assert.equal(before.documents.length,1)
+  assert.equal(before.chapters.length,1)
+  assert.equal(before.chapters[0].text,'')
+  const {page}=ctx
+  const dialog=role(page,'dialog','导入文稿')
+  const open=async()=>{
+    await ctx.button('文件').click()
+    await role(page,'menuitem','导入文稿').click()
+    await dialog.waitFor()
+  }
+  const picker=button(dialog,'选择文件')
+  const select=async file=>{
+    if (file) await verify(file)
+    const task=file ? ctx.nativeControl('manuscript',title,undefined,false,['-ManuscriptName',file.name])
+      : ctx.nativeControl('cancel',title)
+    await Promise.all([picker.click({timeout:120000}),task.completed])
+    if (file) await verify(file)
+  }
+  await open()
+  const paste=role(dialog,'textbox','粘贴正文')
+  const draft='保留这段粘贴文本。'
+  await paste.fill(draft)
+  await select()
+  await picker.waitFor()
+  assert.equal(await paste.inputValue(),draft)
+  assert.equal(await dialog.getByRole('alert').count(),0)
+  for (const file of files.filter(file=>file.error)) {
+    await select(file)
+    await picker.waitFor()
+    const alert=await dialog.getByRole('alert').textContent()
+    assert.ok(alert.includes(file.error) && !alert.includes('合成稿件'))
+    assert.equal(await paste.inputValue(),draft)
+    assert.equal(await role(dialog,'textbox','作品名称').count(),0)
+  }
+  assert.deepEqual(await readDisk(ctx),before)
+  await ctx.pass('Cancel and four refused files preserved the paste buffer and project')
+  await paste.fill('')
+  const final=files.at(-1)
+  for (const file of files.filter(file=>file.parts)) {
+    await select(file)
+    await review(page,dialog,file)
+    if (file===final) break
+    await button(dialog,'取消').click()
+    await button(role(page,'dialog','放弃导入'),'放弃导入').click()
+    await dialog.waitFor({state:'hidden'})
+    assert.deepEqual(await readDisk(ctx),before)
+    await open()
+  }
+  await button(dialog,'导入为新作品').click()
+  const confirm=button(role(page,'dialog','确认导入'),'确认导入')
+  await confirm.waitFor()
+  assert.deepEqual(await readDisk(ctx),before)
+  await ctx.pass('Four encodings, every chapter and original text checked before a single write')
+  await confirm.click()
+  await dialog.waitFor({state:'hidden'})
+  const imported=await verifyImport(ctx,before,final.parts)
+  await ctx.closeWindow()
+  await ctx.launch()
+  await ctx.openProject()
+  assert.deepEqual(await verifyImport(ctx,before,final.parts),imported)
+  await ctx.closeWindow()
+  assert.deepEqual(await readDisk(ctx),imported)
+  for (const file of files) await verify(file)
+  ctx.evidence.manuscriptPicker={files:files.map(({name,data})=>({name,bytes:data.length,sha256:hash(data)})),
+    originalWorkUnchanged:true,importReceipts:1,chapters:2,reopened:true}
+  await ctx.pass('The same first chapter reopened, SQLite preserved raw line endings and every source stayed unchanged')
+}
