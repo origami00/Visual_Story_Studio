@@ -1,5 +1,5 @@
 //! Search the same LF view as the editor, but splice the original UTF-8 bytes.
-use super::{CONFLICT, ReplaceRequest};
+use super::{CONFLICT, ReplaceRequest, ReplaceTarget};
 use std::borrow::Cow;
 
 pub(super) const MAX_GROWTH: usize = 64 * 1024 * 1024;
@@ -57,9 +57,10 @@ impl<'a> Literal<'a> {
     pub(super) fn apply(
         &self,
         raw: &str,
-        expected: usize,
+        target: &ReplaceTarget,
         remaining: &mut usize,
     ) -> Result<String, String> {
+        let expected_total = target.selection.total(target.count).ok_or(CONFLICT)?;
         let normalized = editor_text(raw);
         let mut pos = 0;
         let mut end = 0;
@@ -70,15 +71,23 @@ impl<'a> Literal<'a> {
                 pos = advance(raw.as_bytes(), start, needle.len());
                 end = at + needle.len();
                 start..pos
-            });
+            })
+            .enumerate()
+            .map(|(index, span)| (target.selection.includes(index + 1), span));
         // Calculate exact growth before allocating a result, including when a
         // short query occurs millions of times. Never allocate one item per hit.
-        let (count, removed) = spans
-            .clone()
-            .fold((0, 0), |(n, bytes), span| (n + 1, bytes + span.len()));
-        if count == 0 || count != expected {
+        let (mut total, mut count, mut removed) = (0, 0, 0);
+        for (selected, span) in spans.clone() {
+            total += 1;
+            if selected {
+                count += 1;
+                removed += span.len();
+            }
+        }
+        if count != target.count || total != expected_total {
             return Err(CONFLICT.into());
         }
+        let spans = spans.filter_map(|(selected, span)| selected.then_some(span));
         let ending = first_ending(raw);
         let insert: Cow<'_, str> = if ending != "\n" && self.replacement.contains('\n') {
             Cow::Owned(self.replacement.replace('\n', ending))

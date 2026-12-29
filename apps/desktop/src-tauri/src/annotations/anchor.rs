@@ -140,6 +140,7 @@ impl Anchor {
         after: &Chapter,
         query: &str,
         replacement: &str,
+        selected: &dyn Fn(usize) -> bool,
     ) -> Result<Option<Self>, String> {
         self.verify(&before.block_id, before)?;
         let text = view(&before.text);
@@ -154,7 +155,7 @@ impl Anchor {
         let mut shift: i64 = 0;
         let mut previous = 0;
         let mut position = 0;
-        for (byte, hit) in text.match_indices(query.as_ref()) {
+        for (index, (byte, hit)) in text.match_indices(query.as_ref()).enumerate() {
             position += units(&text[previous..byte]);
             let start = position;
             let until = start + hit_units;
@@ -162,6 +163,11 @@ impl Anchor {
             position = until;
             if start >= end {
                 break;
+            }
+            // Unselected matches consume source coordinates, never shift or
+            // detach an anchor, even when all occurrences look identical.
+            if !selected(index + 1) {
+                continue;
             }
             if until > self.start {
                 return Ok(None);
@@ -265,7 +271,11 @@ fn prior(after: &Chapter, forward: &Value, inverse: &Value) -> Result<Chapter, S
 /// textual diff and may point to a different occurrence on repeated text.
 #[derive(Clone, Copy)]
 pub(crate) enum Mapping<'a> {
-    All(&'a str, &'a str),
+    Literal {
+        query: &'a str,
+        replacement: &'a str,
+        selected: &'a dyn Fn(usize) -> bool,
+    },
     One(Span),
 }
 
@@ -382,9 +392,13 @@ pub(crate) fn on_record(
             next.anchor_status = "orphaned".into();
         } else if let Some(before) = &before {
             let adjusted = match mapping {
-                Some(Mapping::All(query, replacement)) => {
-                    old.anchor.literal(before, live, query, replacement)?
-                }
+                Some(Mapping::Literal {
+                    query,
+                    replacement,
+                    selected,
+                }) => old
+                    .anchor
+                    .literal(before, live, query, replacement, selected)?,
                 Some(Mapping::One(span)) => {
                     old.anchor.verify(&before.block_id, before)?;
                     span.relocate(old.anchor.start, units(&old.anchor.quote))

@@ -27,7 +27,62 @@ const KIND: &str = "work.replace";
 pub(crate) struct ReplaceTarget {
     pub chapter_id: String,
     pub sha256: String,
+    // The actual number to replace. A partial target stripped of its
+    // selector must fail the original whole-chapter count check.
     pub count: usize,
+    #[serde(default, skip_serializing_if = "HitSelection::is_all")]
+    pub selection: HitSelection,
+}
+
+// Omission alone means the legacy whole chapter. Never treat null, a missing
+// mode or a malformed exception list as permission to replace every match.
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(tag = "mode", rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) enum HitSelection {
+    #[default]
+    #[serde(skip)]
+    All,
+    Include {
+        total: usize,
+        ordinals: Vec<usize>,
+    },
+    Exclude {
+        total: usize,
+        ordinals: Vec<usize>,
+    },
+}
+
+impl HitSelection {
+    fn is_all(&self) -> bool {
+        matches!(self, Self::All)
+    }
+
+    // One-based non-overlapping ordinals in this exact chapter's LF view.
+    fn total(&self, selected: usize) -> Option<usize> {
+        if selected == 0 || selected > serde_jcs::MAX_SAFE_INTEGER as usize {
+            return None;
+        }
+        let (total, ordinals, expected) = match self {
+            Self::All => return Some(selected),
+            Self::Include { total, ordinals } => (*total, ordinals, selected),
+            Self::Exclude { total, ordinals } => (*total, ordinals, total.checked_sub(selected)?),
+        };
+        (selected < total
+            && total <= serde_jcs::MAX_SAFE_INTEGER as usize
+            && ordinals.len() == expected
+            && *ordinals.first()? > 0
+            && *ordinals.last()? <= total
+            && ordinals.windows(2).all(|pair| pair[0] < pair[1]))
+        .then_some(total)
+    }
+
+    fn includes(&self, ordinal: usize) -> bool {
+        match self {
+            Self::All => true,
+            Self::Include { ordinals, .. } => ordinals.binary_search(&ordinal).is_ok(),
+            Self::Exclude { ordinals, .. } => ordinals.binary_search(&ordinal).is_err(),
+        }
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -56,7 +111,7 @@ impl ReplaceRequest {
                 > serde_jcs::MAX_SAFE_INTEGER as i64 - self.targets.len() as i64
             || self.targets.iter().any(|target| {
                 !ids::valid_id(&target.chapter_id)
-                    || target.count == 0
+                    || target.selection.total(target.count).is_none()
                     || target.sha256.len() != 64
                     || !target
                         .sha256
@@ -213,15 +268,13 @@ impl Batch<'_> {
                 return Err(CONFLICT.into());
             }
             now = now.max(chapter.updated_at);
-            let text = self
-                .literal
-                .apply(&chapter.text, target.count, &mut remaining)?;
-            edits.push((at, text));
+            let text = self.literal.apply(&chapter.text, target, &mut remaining)?;
+            edits.push((at, text, &target.selection));
         }
 
         let mut children = Vec::with_capacity(edits.len());
-        for (at, text) in edits {
-            children.push(self.save_one(tx, &mut work, at, text, now)?);
+        for (at, text, selection) in edits {
+            children.push(self.save_one(tx, &mut work, at, text, selection, now)?);
         }
         let receipt = Receipt {
             work_id: work.id.clone(),
@@ -264,6 +317,7 @@ impl Batch<'_> {
         work: &mut Work,
         at: usize,
         text: String,
+        selection: &HitSelection,
         now: i64,
     ) -> Result<Child, String> {
         let chapter = &work.chapters[at];
@@ -311,10 +365,11 @@ impl Batch<'_> {
                 inverse,
                 result: child.result(self.request),
             },
-            Some(crate::annotations::Mapping::All(
-                &self.request.query,
-                &self.request.replacement,
-            )),
+            Some(crate::annotations::Mapping::Literal {
+                query: &self.request.query,
+                replacement: &self.request.replacement,
+                selected: &|ordinal| selection.includes(ordinal),
+            }),
         )?;
         // Mirror set_text's postconditions for the next snapshot. Reload the
         // entire work only once at the end, not for each chapter of a novel.
