@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { captureViewport, restoreViewport, type Viewport } from '../Manuscript'
 import { deferredDialog } from '../deferredDialog'
 import { editorText } from '../lineEndings'
 import { revealOffsets } from '../revealOffsets'
@@ -11,6 +12,7 @@ const ProofDialog = deferredDialog('文稿校对', () => import('./ProofDialog')
 // Only keep offsets and filters while working on this document. Closing the
 // project or ending review drops the session. No local storage or body cache.
 export function useProofreading(writer: Writer, enterChapter: () => void, openSuggestion: (body: string) => void) {
+  const origin = useRef<{area: HTMLTextAreaElement; viewport: Viewport; view: number} | undefined>(undefined)
   const suggestion = useRef(openSuggestion)
   suggestion.current = openSuggestion
   const [visible, show] = useState(false)
@@ -24,9 +26,26 @@ export function useProofreading(writer: Writer, enterChapter: () => void, openSu
     if (resume && !current) remember(undefined)
   },[current,resume])
 
+  useLayoutEffect(() => {
+    if (visible || !origin.current) return
+    // Closing a native dialog can collapse a previously selected range.
+    // Restore only on dismissal, including after a missing tool chunk.
+    const {area,viewport,view} = origin.current
+    origin.current = undefined
+    if (writer.busy || writer.composing.current || writer.field.current !== area || !chapter ||
+        !area.isConnected || !area.clientWidth || area.readOnly || area.closest('[hidden],[inert]') ||
+        document.querySelector('dialog[open]') || writer.view !== view || area.dataset.document !== chapter.id ||
+        area.dataset.view !== String(view) || area.value !== editorText(chapter.text)) return
+    if (document.activeElement === document.body) area.focus({preventScroll:true})
+    restoreViewport(area,viewport)
+  },[visible])
+
   function open() {
     if (!work || !project || !chapter || visible || writer.busy || writer.blockedExit || writer.composing.current) return
+    const area = writer.field.current
+    const from = area?.clientWidth ? {area, viewport:captureViewport(area), view:writer.view} : undefined
     void writer.enterOverview(() => {
+      origin.current = from
       writer.markHistoryDialog(true)
       show(true)
     })
@@ -41,6 +60,7 @@ export function useProofreading(writer: Writer, enterChapter: () => void, openSu
   function locate(session: Session, target: Passage, text: string, note?: string) {
     writer.markHistoryDialog(false)
     show(false)
+    origin.current = undefined
     remember(session)
     enterChapter()
     queue({target, text, note})
