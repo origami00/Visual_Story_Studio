@@ -20,8 +20,6 @@ import { useWritingStats } from './writingStats/useWritingStats'
 import {useReviewLocation} from './extensions/useReviewLocation'
 import { readWritingActivity } from './writingStats/activity'
 import { deferredDialog } from './deferredDialog'
-import { CreativeRecoveryDialog } from './CreativeRecoveryDialog'
-import { RecoveryDialog } from './RecoveryDialog'
 import type { StructuralChange } from './historyApi'
 import type { ScriptSnapshot } from './screenplay'
 import { openScreenplay, createScreenplay } from './screenplay/native'
@@ -39,13 +37,22 @@ import { restoreViewport } from './Manuscript'
 import { editorText } from './lineEndings'
 import { sameSearchHit } from './search/navigation'
 import { selectProse,selectEntity } from './search/locate'
-import {prepareLocation,type PreparedLocation} from './search/prepareLocation'
+import type { PreparedLocation } from './search/prepareLocation'
 import './studio.css'
 import {CommandBar,useBindings} from './commandSettings/CommandBar'
 import {actionsFor,bindingFor,withBindings} from './commandSettings/registry'
 
 const WorkspacePanel = deferredDialog('辅助窗口', () => import('./workspaceWindows/WorkspacePanel').then(m => m.WorkspacePanel))
 const ProjectCenter = deferredDialog('本机项目中心', () => import('./projectCenter').then(m => m.ProjectCenter))
+
+// Never dismiss into an editable manuscript when a recovery module is
+// loading or unavailable. Only the existing leave-project path is safe.
+const PendingDrafts = deferredDialog('待恢复草稿', () => import('./PendingDrafts').then(m => m.PendingDrafts),
+  ({ writer, onClose }, failed) => <Dialog title="待恢复草稿" close={onClose} busy={!!writer.busy} error={writer.error}>
+    {failed ? <p role="alert">无法加载草稿对照。草稿仍保留在项目中，请返回项目库，重启应用后再打开。</p>
+      : <p role="status">正在加载草稿对照…</p>}
+    <div className="actions"><button data-initial disabled={!!writer.busy} onClick={onClose}>稍后处理并返回项目库</button></div>
+  </Dialog>)
 
 const CommandSettings=deferredDialog('自定义常用命令',()=>import('./commandSettings/CommandSettings').then(m=>m.CommandSettings))
 
@@ -164,9 +171,8 @@ function Studio() {
     }else{const {NativeScreenplay}=await import('./screenplay/NativeScreenplay');setScript({snapshot:destination.snapshot,Editor:NativeScreenplay})}
     quitFromScript.current=false;closeStory()
   },(source,archived)=>{targetNode(source.nodeId);setNodeLocation({kind:source.scene&&!archived?'scene':'node',id:source.nodeId,nodeId:source.nodeId,documentId:source.documentId,archived});showStory(true);writer.markPlanningDialog(true)})
-  const hasDrafts = !!project?.drafts?.length
-  const creativeDraft = !hasDrafts ? project?.creativeDrafts?.[0] : undefined
-  const modal = lineJump.visible || bindings.customizing || !!documentUtility || !!creativeDraft || annotations.visible || promptTasks.visible || writingStats.visible || workSearch || !!projectSearch || searchDestination?.kind==='story' || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || hasDrafts || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
+  const hasDrafts = !!project?.drafts?.length || !!project?.creativeDrafts?.length
+  const modal = lineJump.visible || bindings.customizing || !!documentUtility || annotations.visible || promptTasks.visible || writingStats.visible || workSearch || !!projectSearch || searchDestination?.kind==='story' || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || hasDrafts || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
   useWorkspaceLocation(async request=>{
     if (request.projectId!==project?.id || modal || busy || script || variantPanel || assembly || advanced || inspection || writer.composing.current) return false
     const {workId,documentId,chapterId}=request.target
@@ -219,6 +225,9 @@ function Studio() {
     let returning: SearchViewport | null | undefined
     const ok=await writer.navigateDocument(async()=>{
       try{
+        const { prepareLocation } = await import('./search/prepareLocation').catch(() => {
+          throw new Error('无法加载搜索定位工具。请关闭搜索，保存正文后重启应用再试。')
+        })
         const current=await confirm()
         const next=await native.refreshProject(project.id)
         const location=await prepareLocation(next,current,work.documentId)
@@ -767,7 +776,7 @@ function Studio() {
       <button className="tool" aria-label="搜索命令" title="搜索命令　F3" onClick={()=>open('commands')}><Icon name="search"/></button>
       <button className="tool" aria-label="操作与快捷键" title="操作与快捷键　F1" onClick={()=>open('help')}><Icon name="keyboard"/></button>
     </header>}
-    <div className="stage" inert={!!busy || writer.exporting}>
+    <div className="stage" inert={!!busy || writer.exporting || hasDrafts}>
       {!project && <Library writer={writer} create={create} help={()=>open('help')} openCenter={openProjectCenter}/>}
       {project && (overview || !work) && <WorkCenter key={project.id+':'+(searchDestination?.kind==='work'?searchDestination.target.id:'')} project={project} initialRows={searchDestination?.rows} initialWorkId={searchDestination?.kind==='work'?searchDestination.target.id:undefined} onOpen={visit} onRelations={work?()=>void writer.enterStory('relations'):undefined}
         onCreate={create} onChanged={() => { browse(true); return writer.reloadProject() }} onBackup={()=>void writer.prepareBackups()}/>}
@@ -851,10 +860,7 @@ function Studio() {
     {writingStats.dialog}
     {workSearch && work && <WorkSearchDialog work={work} onClose={closeWorkSearch}
       onLocate={locateWorkHit} onReplace={writer.replaceChapters}/>}
-    {creativeDraft && project && <CreativeRecoveryDialog key={creativeDraft.id+creativeDraft.hash} draft={creativeDraft} projectId={project.id}
-      busy={!!busy} error={error} resolve={writer.resolveCreative} later={()=>void writer.leave('library')}/>}
-    {hasDrafts && project && <RecoveryDialog key={project.id} project={project}
-      busy={!!busy} error={error} onResolve={writer.resolveDraft} onLater={leaveProject}/>}
+    {hasDrafts && project && <PendingDrafts key={project.id} project={project} writer={writer} onClose={leaveProject}/>}
     {structure && work && <Dialog title={(structure.redo?'重做':'撤销')+structure.name} busy={!!busy}
       error={error} close={dismissStructure}>
       <p>将在《{work.title}》中{structure.redo?'重做':'撤销'}上次的「{structure.name}」。</p>
