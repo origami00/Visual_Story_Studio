@@ -146,7 +146,7 @@ function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: numb
 
 export function Manuscript({ id, view, value, onChange, onComposition, onCursor, field, fontSize, layoutKey, label='正文', control }: ManuscriptProps) {
   const mirror = useRef<HTMLDivElement>(null)
-  const remeasure = useRef<((restore?:boolean) => void) | null>(null)
+  const remeasure = useRef<(() => void) | null>(null)
   // A ref can be reattached to the same textarea while the IME still owns it.
   const composing = useRef<HTMLTextAreaElement | null>(null)
   const callbacks = useRef({ onCursor, onComposition, control })
@@ -185,17 +185,25 @@ export function Manuscript({ id, view, value, onChange, onComposition, onCursor,
         anchor: event?.type !== 'input' && last?.top === area.scrollTop ? last.anchor : undefined,
       })
     }
-    function resize(restore = false) {
+    function resize(reason: 'mount' | 'style' | 'resize' = 'resize') {
       syncComposition()
       const width = area.clientWidth
       const nextHeight = area.clientHeight
       if (!width || !nextHeight || composing.current) return
       const last = views.get(id)
       if (last) {
-        if (!restore && width === last.width && height === nextHeight && last.fontSize === getComputedStyle(area).fontSize) return
+        if (reason === 'resize' && width === last.width && height === nextHeight && last.fontSize === getComputedStyle(area).fontSize) return
         const caret = height && last.start === last.end && last.start > 0
           ? { from: height, to: nextHeight } : undefined
-        const next = reflow(ruler, area.value, last, width, caret)
+        // A font change can commit before a queued scroll event. Use the
+        // author's live offset with the previous metrics, unless the browser
+        // merely clamped it to the shorter document. A remount starts at zero
+        // and must always restore the saved position instead.
+        const top = area.scrollTop
+        const scrolled = reason === 'style' && width === last.width && top !== last.top &&
+          !(last.top > top && top + nextHeight >= area.scrollHeight - 1)
+        const origin = scrolled ? { ...last, top, anchor: undefined } : last
+        const next = reflow(ruler, area.value, origin, width, caret)
         area.scrollTop = next.top
         next.top = area.scrollTop
         views.set(id, next)
@@ -224,9 +232,9 @@ export function Manuscript({ id, view, value, onChange, onComposition, onCursor,
     function beforeInput(event:InputEvent){if(callbacks.current.control&&!callbacks.current.control.beforeInput(area,event.inputType))event.preventDefault()}
     const last = views.get(id)
     if (last) area.setSelectionRange(last.start, last.end, last.direction)
-    resize(true)
+    resize('mount')
     reportCursor()
-    remeasure.current = resize
+    remeasure.current = () => resize('style')
     const observer = new ResizeObserver(() => resize())
     observer.observe(area)
     // Blur and raw DOM cleanup only record the viewport. The shared session
@@ -259,7 +267,7 @@ export function Manuscript({ id, view, value, onChange, onComposition, onCursor,
 
   // Changing the font can rewrap the text without resizing the element.
   useLayoutEffect(() => {
-    remeasure.current?.(true)
+    remeasure.current?.()
   }, [fontSize, layoutKey])
 
   return <div className="manuscript" lang="zh-CN" style={{ fontSize }}>

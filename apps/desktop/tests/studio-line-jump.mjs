@@ -195,8 +195,15 @@ await runStudio(async ({ page, commands, open, request }) => {
   await page.waitForFunction(() => document.activeElement?.classList.contains('prose'))
   assert.equal(await area.inputValue(), wrapped)
   assert.ok(await visible())
-  await area.evaluate(a => { a.scrollTop = 0 })
-  await font.selectOption('18')
+  // Force a font change before the native scroll event, in the same DOM
+  // turn. A cached caret must not override an intentional scroll to the top.
+  await font.evaluate(select => {
+    const area = document.querySelector('textarea.prose')
+    area.scrollTop = 0
+    select.value = '18'
+    select.dispatchEvent(new Event('change', { bubbles:true }))
+  })
+  assert.equal(await font.inputValue(), '18')
   assert.equal(await visible(), false, 'do not pull the reader away from a deliberate scroll')
   assert.equal((await position(area))[2], 0)
   console.log('Passed repeated live font changes, reopening and preserving an intentional scroll')
