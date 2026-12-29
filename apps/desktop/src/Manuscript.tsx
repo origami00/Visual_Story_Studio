@@ -24,7 +24,7 @@ type ManuscriptProps = {
   control?:ManuscriptControl
 }
 
-type Viewport = {
+export type Viewport = {
   start: number
   end: number
   direction: 'forward' | 'backward' | 'none'
@@ -38,6 +38,25 @@ type Viewport = {
 
 // Each panel retains its own positions across remounts. Never cache draft text.
 const positions = new WeakMap<ManuscriptProps['field'], Map<string, Viewport>>()
+
+// A search can visit the same chapter twice. Its return point is independent
+// of the pane's live position, which follows the newly selected hit.
+export function captureViewport(area: HTMLTextAreaElement, last?: Viewport): Viewport {
+  const style = last ?? getComputedStyle(area)
+  return {
+    start: area.selectionStart, end: area.selectionEnd, direction: area.selectionDirection,
+    top: area.scrollTop, width: area.clientWidth, fontFamily: style.fontFamily,
+    fontSize: style.fontSize, lineHeight: typeof style.lineHeight === 'number' ? style.lineHeight : parseFloat(style.lineHeight),
+  }
+}
+
+export function restoreViewport(area: HTMLTextAreaElement, saved: Viewport | null) {
+  const ruler = area.parentElement?.querySelector<HTMLDivElement>('.prose.mirror')
+  const view = ruler && saved ? reflow(ruler, area.value, saved, area.clientWidth) : saved
+  area.setSelectionRange(view?.start ?? 0, view?.end ?? 0, view?.direction)
+  area.scrollTop = view?.top ?? 0
+  area.dispatchEvent(new Event('select', { bubbles: true }))
+}
 
 // DOM ranges use UTF-16 offsets. Count supplementary Chinese characters once,
 // without allocating an array the size of a long selection.
@@ -145,11 +164,7 @@ export function Manuscript({ id, view, value, onChange, onComposition, onCursor,
       // The browser may scroll to clamp the old offset before ResizeObserver runs.
       if (!width || (last && width !== last.width)) return
       views.set(id, {
-        start: area.selectionStart, end: area.selectionEnd, direction: area.selectionDirection,
-        top: area.scrollTop, width,
-        fontFamily: last?.fontFamily ?? getComputedStyle(area).fontFamily,
-        fontSize: last?.fontSize ?? getComputedStyle(area).fontSize,
-        lineHeight: last?.lineHeight ?? parseFloat(getComputedStyle(area).lineHeight),
+        ...captureViewport(area, last),
         anchor: event?.type !== 'input' && last?.top === area.scrollTop ? last.anchor : undefined,
       })
     }

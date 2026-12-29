@@ -33,6 +33,9 @@ import { useWorkspaceLocation } from './workspaceWindows/useWorkspaceLocation'
 import type { MergeTarget } from './advancedHistory/native'
 import type { SearchMode, SearchNavigationTarget, SearchNavigator } from './search/navigation'
 import type { SearchResume } from './search/resume'
+import { captureSearchOrigin, verifySearchOrigin, type SearchOrigin } from './searchOrigin'
+import { restoreViewport, type Viewport } from './Manuscript'
+import { editorText } from './lineEndings'
 import { sameSearchHit } from './search/navigation'
 import { selectProse,selectEntity } from './search/locate'
 import {prepareLocation,type PreparedLocation} from './search/prepareLocation'
@@ -55,7 +58,6 @@ const Extensions = lazy(() => import('./extensions/ExtensionsWorkspace').then(mo
 const Interchange = lazy(() => import('./interchange/InterchangeWorkspace').then(module => ({default: module.InterchangeWorkspace})))
 type ScreenplayEditor = typeof import('./screenplay/NativeScreenplay').NativeScreenplay
 type DocumentUtility = {kind: 'extensions'} | {kind: 'exchange'; Editor: ScreenplayEditor}
-type SearchOrigin = {projectId: string; workId: string; documentId: string; chapterId: string}
 type SearchSession = {mode: SearchMode; origin: SearchOrigin; resume?: SearchResume}
 
 type Popup = 'project' | 'work' | 'commands' | 'help' | 'reset'
@@ -75,6 +77,7 @@ function Studio() {
   const [located,setLocated]=useState<SearchNavigationTarget>()
   const [searchDestination,setSearchDestination]=useState<PreparedLocation>()
   const [searchOrigin,setSearchOrigin]=useState<SearchOrigin>()
+  const returnPoint = useRef<{view: number; viewport: Viewport | null} | undefined>(undefined)
   const [workSearch, showWorkSearch] = useState(false)
   const [reset, resetKey] = useState(0)
   const [activation, activate] = useState({ sequence: 0, find: false })
@@ -191,9 +194,7 @@ function Studio() {
   }
   function openProjectSearch(mode:SearchMode, resume?:SearchResume){
     if(!project||!work||!chapter||busy||writer.composing.current||(popup!=='commands'&&modal))return
-    const origin = resume ? searchOrigin : {
-      projectId: project.id, workId: work.id, documentId: work.documentId, chapterId: chapter.id,
-    }
+    const origin = resume ? searchOrigin : captureSearchOrigin(project.id, work, chapter, writer.view, writer.field.current)
     if (!origin || origin.projectId !== project.id || resume && (resume.projectId !== origin.projectId ||
         resume.documentId !== origin.documentId || resume.workId !== origin.workId || resume.mode !== mode)) return
     void writer.openPlanning(()=>{
@@ -204,9 +205,18 @@ function Studio() {
     })
   }
   function closeProjectSearch(){searchEpoch.current++;showProjectSearch(undefined);writer.markHistoryDialog(false);writer.clearError()}
+  function finishSearchReturn(viewport: Viewport | null | undefined) {
+    const current = writer.currentDocument()
+    if (current && viewport !== undefined) returnPoint.current = {view: current.view, viewport}
+    setLocated(undefined)
+    setSearchDestination(undefined)
+    search(false)
+    activateEditor()
+  }
   const navigateSearch:SearchNavigator=async(target,confirm,intent)=>{
     if(!projectSearch||!project||!work||!confirm)throw new Error('请从当前搜索结果重新定位。')
     const epoch=searchEpoch.current;let failure:unknown;let checked:SearchNavigationTarget|undefined;let prepared:PreparedLocation|undefined
+    let returning: Viewport | null | undefined
     const ok=await writer.navigateDocument(async()=>{
       try{
         const current=await confirm()
@@ -217,6 +227,7 @@ function Studio() {
           if (current.kind !== 'document' || current.id !== origin.documentId || current.selection ||
               location.kind !== 'prose' || current.context.workId !== origin.workId)
             throw new Error('无法核对搜索前的文档，请重新搜索。')
+          returning = await verifySearchOrigin(next, origin)
           location.chapterId = origin.chapterId
         }
         const final=await confirm()
@@ -228,7 +239,12 @@ function Studio() {
       }catch(error){failure=error;throw error}
     },()=>{
       if (!prepared || !checked) return
-      if (intent !== 'origin') setSearchOrigin(projectSearch.origin)
+      if (intent === 'origin') {
+        closeProjectSearch()
+        finishSearchReturn(returning)
+        return
+      }
+      setSearchOrigin(projectSearch.origin)
       browse(prepared.kind === 'work')
       if (prepared.kind === 'prose' || prepared.annotation) activateEditor()
       search(false)
@@ -276,10 +292,19 @@ function Studio() {
     setSearchDestination(undefined)
     setSearchOrigin(undefined)
     rememberSearch(undefined)
+    returnPoint.current = undefined
     writer.markHistoryDialog(false)
   },[project?.id])
   function closeSearchStory(){setSearchDestination(undefined);writer.markPlanningDialog(false);activateEditor()}
-  function returnSearchOrigin(){if(!project||!searchOrigin||project.id!==searchOrigin.projectId||busy||modal&&popup!=='commands'||writer.composing.current)return;void writer.navigateDocument(async()=>({project:await native.refreshProject(project.id),documentId:searchOrigin.documentId,chapterId:searchOrigin.chapterId}),()=>{setSearchDestination(undefined);browse(false);activateEditor()})}
+  function returnSearchOrigin(){
+    if(!project||!searchOrigin||project.id!==searchOrigin.projectId||busy||modal&&popup!=='commands'||writer.composing.current)return
+    let returning: Viewport | null | undefined
+    void writer.navigateDocument(async () => {
+      const next = await native.refreshProject(project.id)
+      returning = await verifySearchOrigin(next, searchOrigin)
+      return {project: next, documentId: searchOrigin.documentId, chapterId: searchOrigin.chapterId}
+    }, () => finishSearchReturn(returning))
+  }
   function openStory() {
     if (!work || busy || writer.composing.current || (popup !== 'commands' && modal)) return
     void writer.openPlanning(() => {
@@ -364,6 +389,19 @@ function Studio() {
     // An exact search destination owns its own focus and selection.
     if (!work || overview || located) return
     const frame = requestAnimationFrame(() => {
+      const point = returnPoint.current
+      returnPoint.current = undefined
+      if (point && writer.currentDocument()?.view === point.view) {
+        const area = writer.field.current
+        if (!area || !chapter || area.dataset.document !== chapter.id || area.dataset.view !== String(point.view) ||
+            !area.clientWidth || writer.composing.current || document.querySelector('dialog[open]') ||
+            area.value !== editorText(chapter.text)) return
+        area.focus({preventScroll:true})
+        if (document.activeElement !== area) return
+        restoreViewport(area, point.viewport)
+        if (!point.viewport) writer.notice('原章正文已变化或无法核对，已回到章首。')
+        return
+      }
       const box = activation.find && document.querySelector<HTMLInputElement>('.find-bar input')
       if (box) { box.focus(); box.select() }
       else writer.field.current?.focus({preventScroll:true})
