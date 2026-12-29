@@ -22,19 +22,23 @@ export function cleanExportSource({ project, work, chapterId, view }: ExportSour
       area.value === editorText(chapter.text))
 }
 
-function matchesSource({ project, work, chapterId }: ExportSource, fresh: Project, target: ReaderLocation) {
-  if (fresh.title !== project.title || !Array.isArray(fresh.drafts) || !Array.isArray(fresh.creativeDrafts) ||
+export function matchesSavedManuscript(project: Project, work: Work, fresh: Project) {
+  if (fresh?.id !== project.id || fresh.path !== project.path || fresh.title !== project.title ||
+      !Array.isArray(fresh.works) || !Array.isArray(fresh.drafts) || fresh.drafts.length ||
+      !Array.isArray(fresh.creativeDrafts) || fresh.creativeDrafts.length ||
       !Array.isArray(fresh.manuscriptDocuments) || !Array.isArray(fresh.scripts) ||
       fresh.scripts.some(doc => doc.documentId === work.documentId)) return false
   // Work titles and document titles are independent. An archived document
   // can remain in works but is absent from the active manuscript catalog.
   const docs = fresh.manuscriptDocuments.filter(doc => doc.documentId === work.documentId)
   if (docs.length !== 1 || docs[0].kind !== 'novel' || docs[0].workId !== work.id) return false
-  verifyReaderLocation(project, fresh, work, target, { projectId: project.id, work, chapterId })
   // A change in an earlier chapter can move the byte offset even when both
   // the current and destination chapters still match. Compare raw EOLs too.
-  const disk = fresh.works.find(w => w.documentId === work.documentId)!
-  if (disk.sectioned !== work.sectioned || disk.chapters.length !== work.chapters.length) return false
+  const matches = fresh.works.filter(w => w.documentId === work.documentId)
+  const disk = matches[0]
+  if (matches.length !== 1 || disk.id !== work.id || disk.revision !== work.revision ||
+      disk.title !== work.title || disk.sectioned !== work.sectioned ||
+      !Array.isArray(disk.chapters) || disk.chapters.length !== work.chapters.length) return false
   return work.chapters.every((chapter, i) => {
     const other = disk.chapters[i]
     return chapter.id === other.id && chapter.archived === other.archived &&
@@ -49,7 +53,9 @@ export async function navigateExport(source: ExportSource, target: ReaderLocatio
     if (!current()) return false
     const fresh = await refresh(source.project.id)
     if (!current() || target.chapter !== chapter || target.start !== start || target.end !== end ||
-        !matchesSource(source, fresh, target)) return false
+        !matchesSavedManuscript(source.project, source.work, fresh)) return false
+    const { project, work, chapterId } = source
+    verifyReaderLocation(project, fresh, work, target, { projectId: project.id, work, chapterId })
   } catch {
     // The dialog owns errors and retries. Never install an unverified reply.
     return false
