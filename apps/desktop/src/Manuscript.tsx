@@ -104,7 +104,9 @@ function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: numb
     return range.getBoundingClientRect().top
   }
   let caretWasVisible = false
-  if (!result.anchor) {
+  // Even a cached first-line anchor needs a fresh caret measurement on
+  // successive resizes. The author may have scrolled away in between.
+  if (!result.anchor || resume) {
     ruler.style.width = view.width + 'px'
     ruler.style.fontFamily = view.fontFamily
     ruler.style.fontSize = view.fontSize
@@ -114,15 +116,17 @@ function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: numb
       const y = charTop(view.start) - first - view.top
       caretWasVisible = y + view.lineHeight > 0 && y < resume.from
     }
-    const target = Math.floor(view.top / view.lineHeight)
-    let low = 0
-    let high = text.length
-    while (low < high) {
-      const mid = Math.floor((low + high) / 2)
-      if (Math.round((charTop(mid) - first) / view.lineHeight) < target) low = mid + 1
-      else high = mid
+    if (!result.anchor) {
+      const target = Math.floor(view.top / view.lineHeight)
+      let low = 0
+      let high = text.length
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2)
+        if (Math.round((charTop(mid) - first) / view.lineHeight) < target) low = mid + 1
+        else high = mid
+      }
+      result.anchor = { offset: low, inset: view.top % view.lineHeight }
     }
-    result.anchor = { offset: low, inset: view.top % view.lineHeight }
   }
   ruler.style.fontFamily = ''
   ruler.style.fontSize = ''
@@ -159,6 +163,7 @@ export function Manuscript({ id, view, value, onChange, onComposition, onCursor,
     positions.set(field, views)
     if (composing.current !== area) composing.current = null
     let cursor: Cursor | undefined
+    let height = area.clientHeight
 
     function reportCursor() {
       const next = cursorOf(area)
@@ -183,15 +188,19 @@ export function Manuscript({ id, view, value, onChange, onComposition, onCursor,
     function resize(restore = false) {
       syncComposition()
       const width = area.clientWidth
-      if (!width || composing.current) return
+      const nextHeight = area.clientHeight
+      if (!width || !nextHeight || composing.current) return
       const last = views.get(id)
       if (last) {
-        if (!restore && width === last.width && last.fontSize === getComputedStyle(area).fontSize) return
-        const next = reflow(ruler, area.value, last, width)
+        if (!restore && width === last.width && height === nextHeight && last.fontSize === getComputedStyle(area).fontSize) return
+        const caret = height && last.start === last.end && last.start > 0
+          ? { from: height, to: nextHeight } : undefined
+        const next = reflow(ruler, area.value, last, width, caret)
         area.scrollTop = next.top
         next.top = area.scrollTop
         views.set(id, next)
       }
+      height = nextHeight
       remember()
     }
     function beginComposition() {

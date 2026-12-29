@@ -80,6 +80,18 @@ it('switching off clears the mark immediately and survives the next save without
   expect(lastWritingPosition('project', work, chapter)).toBeUndefined()
 })
 
+it('ignores an incomplete grapheme both when recording and when reading a saved position', () => {
+  const data = storage()
+  const item = { ...chapter, text: '甲👩‍💻乙。' }
+  rememberWritingPosition('project', work, item, { ...view, start: 3 }, 360)
+  expect(data.size).toBe(0)
+  rememberWritingPosition('project', work, item, { ...view, start: 6 }, 360)
+  const [[key, raw]] = data
+  expect(lastWritingPosition('project', work, item)?.view.start).toBe(6)
+  data.set(key, JSON.stringify({ ...JSON.parse(raw), caret: 3 }))
+  expect(lastWritingPosition('project', work, item)).toBeUndefined()
+})
+
 it('ignores hidden panes, unrepresentable offsets and storage failures', () => {
   const data = storage()
   rememberWritingPosition('project', work, chapter, { ...view, start: 3 }, 360)

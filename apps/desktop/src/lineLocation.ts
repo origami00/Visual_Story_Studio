@@ -1,5 +1,23 @@
 // Line numbers follow the editor's LF view, including empty and trailing
 // lines. Columns follow the same Unicode scalar convention as the status bar.
+const graphemes = typeof Intl.Segmenter === 'function'
+  ? new Intl.Segmenter('zh', { granularity: 'grapheme' })
+  : undefined
+
+// A DOM Range inside a grapheme can report a different offset from the
+// insertion/deletion point used by the browser's native editor.
+export function isCaretBoundary(text: string, offset: number) {
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > text.length) return false
+  if (!offset || offset === text.length || text[offset] === '\n' || text[offset - 1] === '\n') return true
+  return graphemes?.segment(text).containing(offset)?.index === offset
+}
+
+function scalarCount(text: string, start: number, end: number) {
+  let count = 0
+  for (let i = start; i < end; count++) i += text.codePointAt(i)! > 0xffff ? 2 : 1
+  return count
+}
+
 export function lineCount(text: string) {
   let count = 1
   for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) count++
@@ -25,12 +43,31 @@ export function locateLine(text: string, input: string) {
     if (offset >= end) return { error: '第 ' + line + ' 行最多可定位到第 ' + c + ' 列。' }
     offset += text.codePointAt(offset)! > 0xffff ? 2 : 1
   }
-  // Bound the preview without splitting a supplementary character or
-  // materializing a long unwrapped paragraph as a character array.
-  let from = Math.max(start, offset - 18)
-  let to = Math.min(end, offset + 24)
-  if (from > start && /[\uDC00-\uDFFF]/u.test(text[from])) from--
-  if (to < end && /[\uDC00-\uDFFF]/u.test(text[to])) to++
+  const segments = graphemes?.segment(text.slice(start, end))
+  const here = offset - start
+  if (offset > start && offset < end) {
+    const glyph = segments?.containing(here)
+    if (!glyph) return { error: '当前环境无法核对组合字符，请转到行首或行尾。' }
+    if (glyph.index !== here) {
+      const left = column - scalarCount(text, start + glyph.index, offset)
+      const right = column + scalarCount(text, offset, start + glyph.index + glyph.segment.length)
+      return { error: '该列在组合字符中间，请转到第 ' + left + ' 列或第 ' + right + ' 列。' }
+    }
+  }
+  // Show whole graphemes only. Omit a cluster crossing a preview edge if
+  // including it would unbound the preview (e.g. a long run of combining marks).
+  const edge = (index: number, left: boolean) => {
+    if (index <= 0) return start
+    if (index >= end - start) return end
+    const glyph = segments?.containing(index)
+    if (!glyph) return offset
+    const last = glyph.index + glyph.segment.length
+    if (glyph.index === index) return start + index
+    if (left) return start + (index - glyph.index <= 2 ? glyph.index : last)
+    return start + (last - index <= 2 ? last : glyph.index)
+  }
+  const from = edge(here - 18, true)
+  const to = edge(here + 24, false)
   return {
     line, column, offset,
     before: (from > start ? '…' : '') + text.slice(from, offset),
