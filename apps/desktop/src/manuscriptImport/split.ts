@@ -19,6 +19,9 @@ export function sourceError(text: string) {
   if (text.length > sourceLimit || new TextEncoder().encode(text).length > sourceLimit)
     return '原稿超过 8 MiB，请分批导入。'
   if (/[\u0000\p{Cs}]/u.test(text)) return '原稿含空字符或不完整的 Unicode 字符，请先检查原稿。'
+  // Match the native file decoder. Tab, CR and LF are the only allowed Cc.
+  if (/[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ufffe\uffff]/u.test(text))
+    return '原稿含不支持的控制字符或无效文字，请先检查原稿。'
   if (!/[^\p{White_Space}\ufeff]/u.test(text)) return '原稿只有空白，请先添加正文。'
   return ''
 }
@@ -114,7 +117,8 @@ export function planChapters(parts: Part[], names: ReadonlyMap<number,string>, k
   const rows = parts.map(part => {
     const input = names.get(part.key) ?? part.title
     const title = trimChapterTitle(input)
-    const error = part.overlong && !input ? '原标题过长，请改名或并回正文。' : chapterTitleError(input)
+    const error = part.overlong && !input ? '原标题过长，请改名或并回正文。'
+      : /[\ufffe\uffff]/u.test(input) ? '章节名称不能包含无效字符。' : chapterTitleError(input)
     counts.set(title,(counts.get(title) ?? 0) + 1)
     return {...part,input,title,error}
   })
@@ -122,7 +126,7 @@ export function planChapters(parts: Part[], names: ReadonlyMap<number,string>, k
   const headings = rows.filter(row => row.key >= 0).length
   const empty = rows.filter(row => row.empty).length
   const duplicates = rows.filter(row => row.title && counts.get(row.title)! > 1).length
-  const problem = rows.length > chapterLimit ? '最多 2,000 章，请将多余的标题并回正文。'
+  const problem = rows.length > chapterLimit ? '最多 2,000 章，请将后续章节并回前文。'
     : !keep && empty === rows.length ? '移除标题行后整篇为空，请保留标题行。'
     : invalid >= 0 ? '第 ' + (invalid+1) + ' 章的名称需要修改。' : ''
   const chapters: ImportChapter[] | null = problem ? null : rows.map(({title,text}) => ({title,text}))

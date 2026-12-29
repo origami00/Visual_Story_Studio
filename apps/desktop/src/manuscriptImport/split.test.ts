@@ -73,7 +73,7 @@ describe('分章预览校正', () => {
     expect(preview().chapters).toBeNull()
     names.set(parts[0].key,'夜行')
     expect(preview().invalid).toBe(1)
-    for (const name of ['夜\t行','𠮷'.repeat(101),'　','\ud800']) {
+    for (const name of ['夜\t行','𠮷'.repeat(101),'　','\ud800','夜\ufffe行','夜\uffff行']) {
       names.set(parts[1].key,name)
       expect(preview().chapters).toBeNull()
     }
@@ -99,6 +99,26 @@ describe('分章预览校正', () => {
     expect(sourceError(full)).toBe('')
     expect(sourceError(full+' ')).toMatch(/8 MiB/)
     expect(scan(full)).toEqual([])
+  })
+
+  it('与文件读取校验一致，控制字符只允许制表符和换行', () => {
+    for (let i = 0; i <= 0x9f; i++) {
+      const text = '甲' + String.fromCharCode(i) + '乙'
+      const allowed = i >= 0x20 && i < 0x7f || [9,10,13].includes(i)
+      expect(sourceError(text) === '').toBe(allowed)
+    }
+    for (const c of ['\ufffe','\uffff','\ud800','\udfff']) expect(sourceError('甲'+c+'乙')).not.toBe('')
+    expect(sourceError('甲\r\n\t\r𠮷🌊\u200d乙')).toBe('')
+  })
+
+  it('扫描 8 MiB 单行 Markdown，成串尾井号有分隔才移除，原文始终保留', () => {
+    const marker = '# 开始 '
+    const source = marker + '#'.repeat(sourceLimit - new TextEncoder().encode(marker).length)
+    expect(sourceError(source)).toBe('')
+    const headings = scan(source,'markdown')
+    expect(headings.map(h => h.title)).toEqual(['开始'])
+    expect(partition(source,headings,[],true)[0].text).toBe(source)
+    expect(scan('# C'+'#'.repeat(1 << 20),'markdown')[0].title).toBeNull()
   })
 
   it('连续预览页精确还原原值，跨页不拆 UTF-16 代理对或 CRLF', () => {
