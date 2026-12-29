@@ -1,34 +1,55 @@
 .modal:has(.work-search) { width: min(900px, calc(100vw - 32px)); max-height: calc(100dvh - 32px) }
-.modal:has(.work-search) .modal-content { overflow: auto; max-height: calc(100dvh - 110px) }
-.work-search { display: flex; flex-direction: column; gap: 12px; min-width: 0; color: var(--ink) }
+.modal:has(.work-search) .modal-content { overflow: auto; max-height: calc(100dvh - 76px); padding: 14px 16px }
+.work-search { display: flex; flex-direction: column; gap: 9px; min-width: 0; color: var(--ink) }
+.work-search input[type=checkbox] { margin: 0; flex: none; width: 15px; height: 15px; accent-color: var(--blue) }
+.work-search :is(label:has(input),.actions) { display: flex; gap: 8px; align-items: center }
+.work-search label:has(input) { cursor: pointer }
+.work-search .actions { margin: 0 }
+.work-search .actions span { margin-right: auto; color: var(--ring) }
+.work-search .form-hint, .work-search-range > span { margin-right: auto }
+.work-search :is(.work-search-toolbar,article) button:not(.primary) { background: var(--raised); padding: 4px 9px }
+.work-search :is(.work-search-toolbar,article) button:not(.primary):enabled:hover { background: var(--select); color: var(--on-blue) }
+.work-search :is(button,input,textarea):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px }
 .work-search-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
 .work-search-fields label { display: grid; gap: 6px; min-width: 0; font-size: 13px }
-.work-search textarea { width: 100%; box-sizing: border-box; min-height: 60px; max-height: 150px; resize: vertical; padding: 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--ink); font: inherit }
+.work-search textarea { width: 100%; box-sizing: border-box; min-height: 54px; max-height: 150px; resize: vertical; padding: 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--input); color: var(--ink); font: inherit }
 .work-search-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px }
 .work-search-status { color: var(--soft); font-size: 12px; margin: 0 }
-.work-search-scope { min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 6px }
+.work-search-scope { min-width: 0; padding: 6px 10px 9px; border: 1px solid var(--rule); border-radius: 6px; margin: 0 }
 .work-search-scope legend { font-size: 12px; color: var(--soft); padding-inline: 5px }
-.work-search-chapters { max-height: 125px; overflow: auto; display: grid; gap: 6px; margin-top: 8px }
+.work-search-chapters { max-height: 92px; overflow: auto; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px 20px; margin-top: 7px; padding: 3px }
 .work-search-chapters label { display: flex; align-items: center; gap: 8px; font-size: 12px }
 .work-search-chapters span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .work-search-chapters small { color: var(--soft) }
-.work-search-results { min-height: 100px; max-height: 38dvh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 10px }
-.work-search-results article + article { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px }
+.work-search-range { font-size: 12px; color: var(--soft) }
+.work-search-results { min-height: 100px; max-height: clamp(132px, calc(100dvh - 522px), 43dvh); overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--canvas) }
+.work-search-results article { padding: 9px 12px; border-left: 3px solid transparent }
+.work-search-results article[data-selected=true] { border-left-color: var(--ring); background: color-mix(in srgb, var(--blue) 12%, transparent) }
+.work-search-results article + article { border-top: 1px solid var(--rule) }
+.work-search-results > p { padding: 10px }
 .work-search-results header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; margin-bottom: 6px }
 .work-search-results header strong { overflow-wrap: anywhere; color: var(--strong); flex: 1 }
 .work-search-results header span { color: var(--soft) }
-.work-search-results p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; margin: 4px 0 }
+.work-search-results p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; margin: 4px 0; user-select: text }
 .work-search-results p small { display: inline-block; min-width: 4em; color: var(--soft); margin-right: 8px }
 .work-search-results mark { background: color-mix(in srgb, var(--orange) 28%, transparent); color: var(--strong) }
 .work-search-results ins { text-decoration: none; background: color-mix(in srgb, var(--blue) 20%, transparent); color: var(--strong) }
 .work-search-results em { font-size: 12px; color: var(--soft); font-style: normal }
 .work-search-confirm { border: 1px solid var(--orange); background: color-mix(in srgb, var(--orange) 6%, var(--panel)); border-radius: 6px; padding: 12px; font-size: 13px; line-height: 1.7 }
 .work-search-confirm p { margin: 0 0 8px }
-.work-search-confirm label { display: flex; align-items: flex-start; gap: 8px }
-.work-search-confirm input { margin-top: 5px; flex: none }
-.work-search-confirm .actions { margin-top: 12px }
+.work-search-confirm p:last-child { margin-bottom: 0; color: var(--soft) }
+.work-search-confirm ~ .work-search-results { max-height: clamp(120px, calc(100dvh - 356px), 55dvh) }
+.work-search-consent { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
+.work-search-consent .actions { margin-left: auto }
+@media (max-height: 660px) {
+  .work-search { gap: 6px }
+  .work-search-chapters { max-height: 53px }
+  .work-search textarea { min-height: 40px; height: 40px }
+}
 @media (max-width: 600px) {
   .work-search-fields { grid-template-columns: 1fr }
-  .work-search-results { max-height: 35dvh }
+  .work-search-chapters { grid-template-columns: 1fr }
+  .work-search-results header strong { min-width: 7em }
+  .work-search .actions span { flex-basis: 100% }
   .modal:has(.work-search) { width: calc(100vw - 16px) }
 }

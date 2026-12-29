@@ -7,7 +7,7 @@ import { captureViewport, restoreViewport } from './Manuscript'
 import { lastWritingPosition, rememberWritingPosition, setWritingPositionEnabled, writingPositionEnabled } from './writingPosition'
 import { explain, native, type UpgradeInfo, type Project, type ProjectSummary, type Work, type ChapterAction } from './native'
 
-import { isWorkSearchCurrent, type WorkSearchSnapshot, type WorkSearchCount } from './workSearch'
+import { isWorkSearchCurrent, type WorkSearchSnapshot, type WorkReplacementTarget } from './workSearch'
 import { creativeNative, type ResolveCreative } from './creativeRecovery'
 import { lastChapter, lastWork, rememberChapter } from './readingPosition'
 import type { StoryTool } from './StoryWorkspace'
@@ -538,11 +538,12 @@ export function useWriter() {
     choose({ ...current.project, works:current.project.works.map(w=>w.documentId===previous.documentId?updated:w) }, updated, selectedId)
   }
 
-  function replaceChapters(snapshot: WorkSearchSnapshot, replacement: string, confirmed: WorkSearchCount['chapters']) {
+  function replaceChapters(snapshot: WorkSearchSnapshot, replacement: string, confirmed: WorkReplacementTarget[]) {
     return mutateHistory('正在保留原稿并批量替换', async (s, previous) => {
       if (!isWorkSearchCurrent(previous, snapshot)) throw new Error('正文或章节已变化，请重新查找并预览。')
+      const chapters = new Map(snapshot.chapters.map(chapter => [chapter.id, chapter]))
       const targets = await Promise.all(confirmed.map(async target => {
-        const chapter = snapshot.chapters.find(c => c.id === target.chapterId)
+        const chapter = chapters.get(target.chapterId)
         if (!chapter) throw new Error('替换章节已变化，请重新查找。')
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(chapter.text))
         const sha256 = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
