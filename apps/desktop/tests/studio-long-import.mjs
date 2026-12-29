@@ -87,6 +87,63 @@ const options={
   },
 }
 
+// The synthetic earlier copy differs only in the penultimate character.
+// Both versions stay in the test process. The webview receives just the same
+// bounded preview and coordinates that it would get from a folder check.
+async function locateLastEdit({page,request,delivery,req,last,chapterBytes}) {
+  const existing=text.replace(ending,'旧船票上还有一行潮汐刻印')
+  const saved=Buffer.from(text),old=Buffer.from(existing)
+  assert.equal(old.length,saved.length)
+  const byteOffset=bytes-6
+  assert.ok(saved.subarray(0,byteOffset).equals(old.subarray(0,byteOffset)))
+  assert.notEqual(saved[byteOffset],old[byteOffset])
+  const line=saved.subarray(chapterBytes,byteOffset-1).toString().split(/\r\n?|\n/u).length
+  const wanted={kind:'changed',chapterId:last.chapterId,page:last.page,byteOffset,
+    pageStartByte:bytes-Buffer.byteLength(last.text),line,column:[...ending].length}
+  const fileStem='潮痕旧稿'
+  const selected={...req,options:{...req.options,fileStem}}
+  const {error,value}=await request('test_verbatim_compare',{request:selected,token:null,existing})
+  assert.equal(error,undefined)
+  assert.deepEqual(value.files,[fileStem+'.txt'])
+  assert.equal(value.existingDigest,sha(existing))
+  assert.deepEqual(value.verbatim,{bytes,sha256:digest})
+  assert.deepEqual(value.difference,wanted)
+  assert.ok(!value.sample.includes(ending))
+  const button=name=>delivery.getByRole('button',{name,exact:true})
+  await button('返回设置').click()
+  await delivery.getByLabel('文件名',{exact:true}).fill(fileStem)
+  await button('核对文件 '+fileStem+'.txt').waitFor()
+  await page.evaluate(value=>{
+    const token=crypto.randomUUID()
+    const call=window.testCommand
+    window.testCommand=async(cmd,args)=>{
+      if(cmd==='choose_export_directory') return {value:{token,path:'D:\\试写\\上次交稿'}}
+      if(cmd==='release_export_directory' && args.token===token) return {}
+      if(cmd==='preview_export' && args.token===token) {
+        window.comparedLongRequest=args.request
+        return {value}
+      }
+      return call(cmd,args)
+    }
+  },value)
+  await button('选择文件夹').click()
+  await button('定位首处差异').click()
+  assert.deepEqual(await page.evaluate(()=>window.comparedLongRequest),selected)
+  const mark=delivery.getByTestId('export-difference-mark')
+  await mark.waitFor()
+  assert.equal(await mark.textContent(),'度')
+  const info=await delivery.getByTestId('export-difference-info').textContent()
+  assert.ok(info.includes('第 '+(byteOffset+1)+' 字节') && info.includes('第 '+line+' 行第 '+wanted.column+' 列'))
+  assert.ok(await mark.evaluate(el=>{
+    const box=el.closest('pre').getBoundingClientRect(),glyph=el.getBoundingClientRect()
+    return glyph.top>=box.top && glyph.bottom<=box.bottom && document.activeElement===el.closest('pre')
+  }))
+  assert.equal(await delivery.getByLabel('确认替换现有文件').isChecked(),false)
+  assert.ok(await button('开始导出').isDisabled())
+  const {chapterId,...location}=wanted
+  return {...location,chapter:2,existingSha256:value.existingDigest}
+}
+
 try {
   await runStudio(async({page,request,open,commands,schema})=>{
     await page.setViewportSize({width:1280,height:800})
@@ -338,6 +395,8 @@ try {
       return y(at)>y(at-2)
     },ending),'A standalone CR before the last sentence must display as a line break')
     await snap('08-review')
+    const difference=await locateLastEdit({page,request,delivery,req,last,chapterBytes:first.sizes[0]})
+    await snap('09-difference')
     await button('关闭',delivery).click()
     await delivery.waitFor({state:'hidden'})
     const writes=commands.filter(cmd=>cmd==='write_export'||cmd==='choose_export_directory')
@@ -349,12 +408,13 @@ try {
       chapters:['第一章',second].map((title,i)=>({title,bytes:first.sizes[i],sha256:first.disk.bodySha256[i]})),
       warning:true,undo:true,reopens:1,importReceipts:1,originalWorkUnchanged:true,
       search:{text:ending,skipped:searchPage.skipped,hits:searchPage.hits.length,selectedChapter:2},
+      difference,
       verbatim:{...rendered.value,preview,truncated,file:files[0],sections:req.chapterIds.length,reviewedChapter:2,
         options:req.options,exportWrites:writes.length},
     },null,2)+'\n',{flag:'wx'})
     console.log('PASS long import, split, reopen, search and byte-identical in-memory TXT rendering',{
       bytes,sha256:digest,chapterBytes:first.sizes,skipped:searchPage.skipped,hits:searchPage.hits.length,
-      preview,truncated,rendered:rendered.value,exportWrites:writes.length,
+      preview,truncated,rendered:rendered.value,difference,exportWrites:writes.length,
     })
   },options)
 } finally {
