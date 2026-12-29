@@ -464,6 +464,64 @@ try {
     assert.notEqual(disk.bodySha256[1],first.disk.bodySha256[1])
     const editResult={from:'度',to:'印',revision:updated.revision,bodySha256:disk.bodySha256,
       rechecked:fresh.preview,folders:2,replaced:false}
+
+    // P0-06-FILE-COMPARE. Pick the original again through the Rust decoder.
+    // Reverse the edit from a different chapter, then check the SQLite bodies
+    // after another independent open. No export command is needed here.
+    const comparison=role('dialog','对照外部稿')
+    const choose=button('选择对照稿',comparison)
+    const compare=button('继续对照')
+    const startAt=commands.length
+    await button('文件').click()
+    await role('menuitem','对照外部稿').click()
+    await choose.click()
+    await comparison.locator('[data-testid=file-comparison][data-state=different]').waitFor()
+    assert.equal(await comparison.getByTestId('file-current-mark').textContent(),'印')
+    assert.equal(await comparison.getByTestId('file-other-mark').textContent(),'度')
+    assert.equal(await comparison.getByRole('button',{name:'下一处'}).isDisabled(),true)
+    assert.ok(await comparison.evaluate(box=>box.innerText.length<1600))
+    await snap('12-file-difference')
+    await button('回正文修改',comparison).click()
+    await compare.waitFor()
+    await page.waitForFunction(id=>{
+      const el=document.activeElement
+      return el?.dataset.document===id && !el.readOnly &&
+        el.value.slice(el.selectionStart,el.selectionEnd)==='印' &&
+        el.selectionEnd===el.value.length-2 && el.scrollTop>0 &&
+        Math.abs(el.scrollHeight-el.clientHeight-el.scrollTop)<=1
+    },first.chapters[1])
+    assert.equal(await resume.count(),0)
+    await snap('13-file-selected')
+    await page.keyboard.insertText('度')
+    await compare.click()
+    await choose.waitFor()
+    assert.equal(await comparison.getByTestId('file-comparison').count(),0)
+    assert.equal(commands.slice(startAt).filter(cmd=>cmd==='choose_manuscript_source').length,1)
+    await choose.click()
+    await comparison.locator('[data-testid=file-comparison][data-state=match]').waitFor()
+    assert.match(await comparison.innerText(),/正文一致/u)
+    assert.equal(await button('回正文修改',comparison).count(),0)
+    await snap('14-file-match')
+    await button('关闭',comparison).click()
+    await comparison.waitFor({state:'hidden'})
+    assert.equal(await compare.count(),0)
+    const reviewCalls=commands.slice(startAt)
+    assert.equal(reviewCalls.filter(cmd=>cmd==='choose_manuscript_source').length,2)
+    assert.equal(reviewCalls.filter(cmd=>cmd==='save_document').length,1)
+    assert.deepEqual(reviewCalls.filter(cmd=>cmd.includes('export')||cmd==='import_manuscript'),[])
+    await page.evaluate(()=>window.synthetic.close())
+    await page.waitForFunction(()=>window.synthetic.closed)
+    await open()
+    const restored=await read()
+    assert.equal(sha(JSON.stringify(restored.find(w=>w.id===original.id))),originalDigest)
+    const checked=restored.find(w=>w.id===first.work)
+    assert.equal(checked.revision,updated.revision+1)
+    assert.deepEqual(checked.chapters.map(c=>c.id),first.chapters)
+    assert.ok(checked.chapters.map(c=>c.text).join('')===text)
+    const recovered=verifyImportDisk(inspect,checked,ids[0])
+    assert.deepEqual(recovered.bodySha256,first.disk.bodySha256)
+    const externalResult={from:'印',to:'度',revision:checked.revision,bodySha256:recovered.bodySha256,
+      picks:2,recheckedSha256:sha(checked.chapters.map(c=>c.text).join('')),exportCalls:0}
     const writes=commands.filter(cmd=>cmd==='write_export'||cmd==='choose_export_directory')
     assert.deepEqual(writes,[])
     assert.equal(commands.filter(cmd=>cmd==='import_manuscript').length,1)
@@ -471,7 +529,7 @@ try {
       schema,client:process.env.VSS_STUDIO_DIST==='1'?'dist':'source',picker:'synthetic',decoder:'Rust UTF-8',
       source:{name,bytes,sha256:digest,unsplitJsonBytes:Buffer.byteLength(JSON.stringify({text}))},
       chapters:['第一章',second].map((title,i)=>({title,bytes:first.sizes[i],sha256:first.disk.bodySha256[i]})),
-      warning:true,undo:true,reopens:2,importReceipts:1,originalWorkUnchanged:true,editResult,
+      warning:true,undo:true,reopens:3,importReceipts:1,originalWorkUnchanged:true,editResult,externalResult,
       search:{text:ending,skipped:searchPage.skipped,hits:searchPage.hits.length,selectedChapter:2},
       difference,
       verbatim:{...rendered.value,preview,truncated,file:files[0],sections:req.chapterIds.length,reviewedChapter:2,
@@ -479,7 +537,7 @@ try {
     },null,2)+'\n',{flag:'wx'})
     console.log('PASS long import, split, reopen, search and byte-identical in-memory TXT rendering',{
       bytes,sha256:digest,chapterBytes:first.sizes,skipped:searchPage.skipped,hits:searchPage.hits.length,
-      preview,truncated,rendered:rendered.value,difference,editResult,exportWrites:writes.length,
+      preview,truncated,rendered:rendered.value,difference,editResult,externalResult,exportWrites:writes.length,
     })
   },options)
 } finally {

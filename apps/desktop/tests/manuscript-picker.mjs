@@ -264,6 +264,48 @@ async function verifyDelivery(ctx,parts) {
     editorCaret:caret,resumedWithoutFolder:true}
 }
 
+// Reuse the UTF-16 original, not the previously exported UTF-8 copy. A
+// project-level match and a chapter-only insertion must leave both intact.
+async function compareOriginal(ctx,file,select) {
+  const {page}=ctx
+  const dialog=role(page,'dialog','对照外部稿')
+  const choose=button(dialog,'选择对照稿')
+  const chapterId=await ctx.draft().getAttribute('data-document')
+  await ctx.button('文件').click()
+  await role(page,'menuitem','对照外部稿').click()
+  await choose.waitFor()
+  await select(file,choose)
+  await dialog.locator('[data-testid=file-comparison][data-state=match]').waitFor()
+  assert.match(await dialog.innerText(),/UTF-16 LE/)
+  assert.equal(await button(dialog,'回正文修改').count(),0)
+  await button(dialog,'当前章节').click()
+  assert.equal(await dialog.getByTestId('file-comparison').count(),0)
+  await select(file,choose)
+  await dialog.locator('[data-testid=file-comparison][data-state=different]').waitFor()
+  assert.equal(await dialog.getByTestId('file-current-mark').textContent(),'')
+  assert.equal(await dialog.getByTestId('file-other-mark').textContent(),file.parts[1])
+  await button(dialog,'回正文修改').click()
+  await button(page,'继续对照').waitFor()
+  await page.waitForFunction(id=>{
+    const el=document.activeElement
+    return el?.matches('textarea.prose') && !el.readOnly && el.dataset.document===id &&
+      el.selectionStart===el.value.length && el.selectionStart===el.selectionEnd
+  },chapterId)
+  const caret=await ctx.draft().evaluate(el=>el.selectionStart)
+  assert.equal(caret,26)
+  assert.equal(await ctx.draft().inputValue(),lf(file.parts[0]))
+  await button(page,'继续对照').click()
+  await choose.waitFor()
+  assert.equal(await dialog.getByTestId('file-comparison').count(),0)
+  await select(file,choose)
+  await dialog.locator('[data-testid=file-comparison][data-state=different]').waitFor()
+  assert.equal(await dialog.getByTestId('file-other-mark').textContent(),file.parts[1])
+  await button(dialog,'关闭').click()
+  await dialog.waitFor({state:'hidden'})
+  assert.equal(await button(page,'继续对照').count(),0)
+  return {file:file.name,wholeMatch:true,editorCaret:caret,explicitPicks:3}
+}
+
 export async function run(ctx) {
   await ctx.launch()
   await ctx.createProject()
@@ -282,11 +324,11 @@ export async function run(ctx) {
     await dialog.waitFor()
   }
   const picker=button(dialog,'选择文件')
-  const select=async file=>{
+  const select=async (file,control=picker)=>{
     if (file) await verify(file)
     const task=file ? ctx.nativeControl('manuscript',title,undefined,false,['-ManuscriptName',file.name])
       : ctx.nativeControl('cancel',title)
-    await Promise.all([picker.click({timeout:120000}),task.completed])
+    await Promise.all([control.click({timeout:120000}),task.completed])
     if (file) await verify(file)
   }
   await open()
@@ -335,10 +377,14 @@ export async function run(ctx) {
   await ctx.pass('Reopened chapters published as one UTF-8 file with no inserted separators, BOM or headings')
   await ctx.pass('Located the end of the 70-byte chapter at byte 71, then matched the unchanged 135-byte TXT again')
   await ctx.pass('Returned to the chapter end in the editor and resumed a 70-byte preview without a folder')
+  const external=await compareOriginal(ctx,final,select)
+  assert.deepEqual(await readdir(ctx.exportsDir),[verbatim.name])
+  assert.equal(hash(await readFile(join(ctx.exportsDir,verbatim.name))),verbatim.sha256)
+  await ctx.pass('Matched the UTF-16 original, located the missing second chapter and rechecked without a write')
   await ctx.closeWindow()
   assert.deepEqual(await readDisk(ctx),imported)
   for (const file of files) await verify(file)
   ctx.evidence.manuscriptPicker={files:files.map(({name,data})=>({name,bytes:data.length,sha256:hash(data)})),
-    originalWorkUnchanged:true,importReceipts:1,chapters:2,reopened:true,verbatim}
+    originalWorkUnchanged:true,importReceipts:1,chapters:2,reopened:true,verbatim,external}
   await ctx.pass('The same first chapter reopened, SQLite preserved raw line endings and every source stayed unchanged')
 }

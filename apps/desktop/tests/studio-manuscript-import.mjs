@@ -1,5 +1,5 @@
 // Drive the real client, Unicode decoder, save service, history and SQLite.
-// Only the chooser itself is replaced by a fixed UTF-16 LE stream.
+// Replace the chooser with a fixed UTF-16 LE draft and a UTF-8 revision.
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { mkdtempSync, readdirSync, realpathSync, rmdirSync } from 'node:fs'
@@ -173,6 +173,56 @@ try {
     await reopen()
     await verify('final',3,original)
     assert.equal(await area.inputValue(),display(original[0]))
+    // Compare a short revision from the writing view. Leave both chapters
+    // untouched so the import and recovery evidence stays independently useful.
+    const revision=original.join('').replace('三下','四下').replace('明天','明早')
+    const fileName='退潮之前校订.txt'
+    let picks=0
+    await page.exposeFunction('readRevision',async args=>{
+      assert.deepEqual(args,{projectId})
+      const decoded=await request('choose_manuscript_source',{projectId,testManuscriptUtf8:revision})
+      assert.equal(decoded.error,undefined)
+      assert.equal(decoded.value.encoding,'UTF-8')
+      assert.equal(decoded.value.text,revision)
+      assert.equal(decoded.value.bytes,135)
+      picks++
+      return {value:{...decoded.value,fileName}}
+    })
+    await page.evaluate(()=>{
+      const call=window.testCommand
+      window.testCommand=(cmd,args)=>cmd==='choose_manuscript_source'?window.readRevision(args):call(cmd,args)
+    })
+    const panel=role('dialog','对照外部稿')
+    const compare=async (a,b)=>{
+      await panel.locator('[data-testid=file-comparison][data-state=different]').waitFor()
+      assert.equal(await panel.getByTestId('file-current-mark').textContent(),a)
+      assert.equal(await panel.getByTestId('file-other-mark').textContent(),b)
+    }
+    await btn('文件').click()
+    await role('menuitem','对照外部稿').click()
+    await btn('选择对照稿',panel).waitFor()
+    await snap('13-short-choose')
+    await btn('选择对照稿',panel).click()
+    await compare('三','四')
+    await snap('14-short-first')
+    await btn('下一处',panel).click()
+    await compare('天','早')
+    assert.ok(await btn('下一处',panel).isDisabled())
+    await snap('15-short-second')
+    await btn('回正文修改',panel).click()
+    await focus(second)
+    await page.waitForFunction(()=>document.activeElement.value.slice(
+      document.activeElement.selectionStart,document.activeElement.selectionEnd)==='天')
+    await snap('16-short-edit')
+    await btn('继续对照').click()
+    await btn('选择对照稿',panel).waitFor()
+    assert.equal(picks,1)
+    await btn('选择对照稿',panel).click()
+    await compare('三','四')
+    await btn('关闭',panel).click()
+    await panel.waitFor({state:'hidden'})
+    assert.equal(picks,2)
+    await verify('compared',3,original)
     await btn('总览').click()
     await page.locator('.work-list li').nth(1).waitFor()
     await snap('12-overview')
@@ -183,9 +233,9 @@ try {
     assert.ok(!counts.create_work && !counts.edit_chapters && !counts.write_export)
     assert.equal(await page.evaluate(()=>/末班船|潮汐/.test(JSON.stringify([localStorage,sessionStorage]))),false)
     if(out) await writeFile(join(out,'trial.json'),JSON.stringify({schema,client:process.env.VSS_STUDIO_DIST==='1'?'dist':'source',
-      original,titles,reopens:2,counts,disk},null,2)+'\n',{flag:'wx'})
-    console.log('PASS UTF-16 file, review, atomic import, immediate close, initial history, restore, two reopens and five independent SQLite reads')
-  },{timeoutMs:24000,serviceTemp:root})
+      original,titles,reopens:2,counts,disk,reference:{fileName,revision,picks}},null,2)+'\n',{flag:'wx'})
+    console.log('PASS UTF-16 import, initial history, restore, two reopens, read-only UTF-8 comparison and six independent SQLite reads')
+  },{timeoutMs:30000,serviceTemp:root})
 } finally {
   if (!readdirSync(root).length) rmdirSync(root)
 }
