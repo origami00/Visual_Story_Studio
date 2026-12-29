@@ -121,6 +121,7 @@ $env:VSS_STUDIO_DIST = '1'
 node tests/studio-save-retry.mjs
 node tests/studio-search-panel.mjs
 node tests/studio-search-resume.mjs
+node tests/studio-search-resume-ime.mjs
 node tests/studio-search-return.mjs
 node tests/project-center-flow.mjs
 node tests/studio-search-chapters.mjs
@@ -131,6 +132,13 @@ node tests/studio-search-variants.mjs
 三条章节窗口命令分别检查章节结构与重开、写锁及重试、拖动与键盘排序及跨作品切换。另可用 `node tests/writing-smoke.mjs $exe $env:TEMP --chapter-legacy $oldExe` 检查跨版行为。`$oldExe` 是已留存的首批写作版原文件，测试前校验其 SHA-256。测试使用独立 UUID 的合成项目，旧版和新版均须保持可用。
 
 ### 第五批 Windows 验证
+
+迁移前后可先用以下两条命令核对合成数据库。第一条检查升级预检和中断处理，第二条以每个支持的旧版为起点，单独升级到当前版、重开、拒绝旧确认，并从这次升级的备份离线还原原版。它们不会打开本机登记的作品。
+
+```powershell
+cargo test --locked --manifest-path ../../crates/migration-runner/Cargo.toml --features desktop-development-story -- desktop_development::
+cargo test --locked --manifest-path ../../crates/migration-runner/Cargo.toml --features desktop-development-story -- --ignored --exact desktop_development::tests006::source_to_current_upgrade_and_offline_restore_matrix --nocapture
+```
 
 在 Windows x64 的交互式桌面会话运行以下命令。选择本机固定 NTFS 磁盘上的证据父目录。每个脚本启动独立进程和随机 UUID 的 Development 测试登记，仅使用合成项目。先按前面的步骤运行构建和原生测试，保留应用 SHA-256 及测试结果。
 

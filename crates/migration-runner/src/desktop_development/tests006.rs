@@ -56,24 +56,77 @@ fn failure_after_005_commit_retries_from_verified_005_with_a_distinct_backup() {
     );
 }
 
+fn advance_to(fixture: &Fixture, version: i64) {
+    if version > 4 {
+        let locked = paths::LockedProject::open(&fixture.ctx, false).unwrap();
+        MigrationRunner::default()
+            .migrate_at(
+                &fixture.ctx,
+                &locked.root,
+                &locked.database,
+                version,
+                || Ok(()),
+                None,
+            )
+            .unwrap();
+    }
+}
+
+// The ordinary matrix walks one database forward by one version at a time.
+// Each explicit run below uses a new source and exercises the entire remaining
+// migration chain under one confirmation, including the actual backup it took.
+#[test]
+#[ignore = "explicit all-source Development upgrade and offline restore rehearsal"]
+fn source_to_current_upgrade_and_offline_restore_matrix() {
+    for version in 4..MAXIMUM_SCHEMA {
+        let fixture = Fixture::new();
+        advance_to(&fixture, version);
+        let ctx = &fixture.ctx;
+        let backups = ctx.project_root.join("backups/pre-migration");
+        let count = || fs::read_dir(&backups).unwrap().count();
+        let initial = count();
+        let before = fixture.bytes();
+        let source = prepare_upgrade(ctx, "原始项目", || Ok(())).unwrap();
+        assert_eq!(source.version, version);
+        assert_eq!(source.sha256, lineage::sha256(&before));
+        assert_eq!(source.bytes, before.len() as u64);
+        assert_eq!(count(), initial);
+
+        let upgraded = migrate_confirmed(ctx, version, &source.sha256, || Ok(())).unwrap();
+        assert_eq!(upgraded.from_version, version);
+        assert_eq!(upgraded.to_version, MAXIMUM_SCHEMA);
+        assert_eq!(upgraded.applied.len(), (MAXIMUM_SCHEMA - version) as usize);
+        assert_eq!(count(), initial + 1);
+        assert_eq!(verify(ctx, || Ok(())).unwrap().version, MAXIMUM_SCHEMA);
+        let after = fixture.bytes();
+        assert!(prepare_upgrade(ctx, "原始项目", || Ok(())).is_err());
+        assert!(migrate_confirmed(ctx, version, &source.sha256, || Ok(())).is_err());
+        assert_eq!(fixture.bytes(), after);
+        assert_eq!(count(), initial + 1);
+
+        let pair = upgraded.backup.unwrap();
+        let offline = tempfile::tempdir().unwrap();
+        let target = offline.path().join("restored.sqlite3");
+        restore_backup(ctx, &pair, &target, || Ok(())).unwrap();
+        let db = Connection::open_with_flags(&target, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        verify_snapshot(&db, ctx, version).unwrap();
+        assert_eq!(
+            fs::read(&target).unwrap(),
+            fs::read(&pair.backup_path).unwrap()
+        );
+        assert_eq!(fixture.bytes(), after);
+        eprintln!(
+            "Verified {version:03} to {MAXIMUM_SCHEMA:03} and offline restore to {version:03}"
+        );
+    }
+}
+
 #[test]
 fn candidate_backup_restore_matrix_preserves_each_source_and_stable_restore_ceiling() {
     let fixture = Fixture::new();
     let scratch = tempfile::tempdir().unwrap();
     for version in 4..=MAXIMUM_SCHEMA {
-        if version > 4 {
-            let locked = paths::LockedProject::open(&fixture.ctx, false).unwrap();
-            MigrationRunner::default()
-                .migrate_at(
-                    &fixture.ctx,
-                    &locked.root,
-                    &locked.database,
-                    version,
-                    || Ok(()),
-                    None,
-                )
-                .unwrap();
-        }
+        advance_to(&fixture, version);
         let original = fixture.bytes();
         let source = prepare_upgrade(&fixture.ctx, "原始项目", || Ok(()));
         if version < MAXIMUM_SCHEMA {
