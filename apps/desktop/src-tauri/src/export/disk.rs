@@ -801,7 +801,7 @@ mod native {
             let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();
             let target = dir.path().join("book.txt");
             std::fs::write(&target, b"original").unwrap();
-            let hash = existing(&folder, "book.txt").unwrap().unwrap();
+            let hash = existing_digest(&folder, "book.txt").unwrap().unwrap();
             let cancelled = AtomicBool::new(false);
             assert!(
                 publish_with_hook(
@@ -825,7 +825,7 @@ mod native {
             let folder = crate::folder::FolderGuard::open(dir.path()).unwrap();
             let target = dir.path().join("book.txt");
             std::fs::write(&target, b"original").unwrap();
-            let hash = existing(&folder, "book.txt").unwrap().unwrap();
+            let hash = existing_digest(&folder, "book.txt").unwrap().unwrap();
             let error = publish_with_hook(
                 &folder,
                 &[("book.txt".into(), b"export".to_vec())],
