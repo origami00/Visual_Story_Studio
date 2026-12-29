@@ -72,9 +72,19 @@ await runStudio(async ({ page, request, commands, open }) => {
     results.push({ key, stored: saved.chapters[0].text, comparison: await comparison.getAttribute('data-state') })
     await button('关闭').click()
     await modal.waitFor({ state: 'hidden' })
+    // Undo and redo through the editor, with a real save between them.
+    for (const [shortcut, raw] of [['z', before + remove + keep + after], ['y', expected]]) {
+      await area.press('Control+' + shortcut)
+      assert.equal(await area.inputValue(), lf(raw))
+      await area.press('Control+s')
+      await page.locator('.save-state.clean').waitFor()
+      const reply = await request('refresh_project', { projectId })
+      const fresh = reply.value.works.find(item => item.documentId === work.documentId)
+      assert.equal(fresh.chapters[0].text, raw, key + ' then Ctrl+' + shortcut)
+    }
   }
   assert.equal(commands.filter(name => name === 'test_verbatim_compare').length, 2 * cases.length)
   assert.ok(!commands.includes('write_export'))
   assert.deepEqual(results, cases.map(({ key, keep }) => ({ key, stored: before + keep + after, comparison: 'match' })))
-  console.log('PASS Backspace and Delete preserve the unselected line break on disk and match the reference TXT')
+  console.log('PASS Backspace, Delete, undo and redo preserve mixed line breaks on disk and match the reference TXT')
 })

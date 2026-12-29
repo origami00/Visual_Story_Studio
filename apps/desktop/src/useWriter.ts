@@ -4,7 +4,8 @@ import { historyApi, type HistoryEntry, type StructuralChange } from './historyA
 import { DraftRecovery, UnconfirmedDraft, type RecoveryAction } from './draftRecovery'
 import { cleanExportSource, navigateExport, type ExportSource } from './exportNavigation'
 import type { ReaderLocation } from './readerEdit'
-import { applyEditorChange, editorText, type EditorRange } from './lineEndings'
+import { editorText, type EditorRange } from './lineEndings'
+import { ManuscriptEdits } from './manuscriptEdits'
 import { captureViewport, restoreViewport } from './Manuscript'
 import { lastWritingPosition, rememberWritingPosition, setWritingPositionEnabled, writingPositionEnabled } from './writingPosition'
 import { explain, native, type UpgradeInfo, type Project, type ProjectSummary, type Work, type ChapterAction } from './native'
@@ -24,6 +25,7 @@ type Session = {
   saver: Autosave | null
   opening: boolean
   recovery?: DraftRecovery
+  edits?: ManuscriptEdits
 }
 type ExportSession = ExportSource & { session: Session; origin: HTMLElement | null }
 function active(s: Session) {
@@ -205,12 +207,12 @@ export function useWriter() {
     setWork(updated)
     setProject(current.project)
   }
-  function change(value: string, range?: EditorRange) {
+  function change(value: string, range?: EditorRange, kind?: string) {
     const current = session.current
     if (!current?.work) return
     const item = active(current)
     if (!item || item.text === value) return
-    const text = applyEditorChange(item.text, value, range)
+    const text = (current.edits ??= new ManuscriptEdits()).apply(item.text, value, range, kind)
     if (item.text === text) return
     updateWork(current, { ...current.work, chapters:current.work.chapters.map(c=>c.id===item.id ? {...c,text} : c) })
     setMessage('')

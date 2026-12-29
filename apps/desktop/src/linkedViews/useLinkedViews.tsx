@@ -10,7 +10,7 @@ export function useLinkedViews(writer:Writer){
   field:writer.field,
   current:()=>{const w=latest.current,current=w.currentDocument();if(!current)return;const chapter=current.work.chapters.find(c=>c.id===current.chapterId&&!c.archived);if(!chapter)return;return {projectId:current.projectId,workId:current.work.id,documentId:current.work.documentId,chapterId:chapter.id,view:current.view,revision:current.work.revision,text:editorText(chapter.text)}},
   blocked:()=>!!latest.current.busy||!!latest.current.blockedExit||!!document.querySelector('dialog[open]'),
-  change:(text,range)=>latest.current.change(text,range),composition:active=>latest.current.composition(active),notice:message=>latest.current.notice(message),changed:()=>render(n=>n+1),
+  change:(text,range,kind)=>latest.current.change(text,range,kind),composition:active=>latest.current.composition(active),notice:message=>latest.current.notice(message),changed:()=>render(n=>n+1),
   restore:(area,text,selection)=>{const top=area.scrollTop;requestAnimationFrame(()=>{if(area.isConnected&&area.value===text&&latest.current.field.current===area&&!latest.current.composing.current){area.focus({preventScroll:true});area.setSelectionRange(selection.start,selection.end,selection.direction);area.scrollTop=top}})},
  }))
  const primary=useRef<HTMLTextAreaElement>(null)

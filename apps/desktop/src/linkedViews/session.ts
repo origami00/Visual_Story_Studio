@@ -3,7 +3,7 @@ export interface Source {projectId:string;workId:string;documentId:string;chapte
 interface Binding {pane:string;area:HTMLTextAreaElement;source:Source;selection?:Selection;kind:string}
 interface Host {
  field:{current:HTMLTextAreaElement|null};current:()=>Source|undefined;blocked:()=>boolean
- change:(text:string,range?:Selection)=>void;composition:(active:boolean)=>void;notice:(text:string)=>void;changed:()=>void
+ change:(text:string,range?:Selection,kind?:string)=>void;composition:(active:boolean)=>void;notice:(text:string)=>void;changed:()=>void
  restore:(area:HTMLTextAreaElement,text:string,selection:Selection)=>void
 }
 const sameTarget=(a:Source,b:Source)=>a.projectId===b.projectId&&a.workId===b.workId&&a.documentId===b.documentId&&a.chapterId===b.chapterId&&a.view===b.view
@@ -91,11 +91,16 @@ export class LinkedSession {
   if(this.enabled&&!this.owner)this.history.record(before,text,binding.pane,kind||binding.kind,binding.selection??selection(area),selection(area))
   // Only a matching beforeinput/input pair can describe a replacement.
   // History operations and a later IME update can change other ranges.
-  const range = binding.selection
+  let range = binding.selection
+  if (range && range.start === range.end && before.length === text.length + 1 &&
+      (kind === 'deleteContentBackward' || kind === 'deleteContentForward')) {
+   const start = range.start - (kind === 'deleteContentBackward' ? 1 : 0)
+   if (before[start] === '\n') range = {start,end:start + 1}
+  }
   const exact = range && range.start < range.end && kind === binding.kind &&
    /^(delete|insert)/.test(kind) && area.selectionStart === area.selectionEnd &&
    area.selectionEnd === range.end + text.length - before.length
-  this.host.change(text,exact ? range : undefined)
+  this.host.change(text,exact ? range : undefined,kind)
   const current=this.host.current();if(current){this.source=current;binding.source=current}
   binding.selection=undefined;binding.kind='';return true
  }
@@ -134,7 +139,7 @@ export class LinkedSession {
   if(!this.activate(area)||this.owner)return
   const result=this.history.step(this.source!.text,redo)
   if(!result){this.host.notice(redo?'本次联动会话没有可重做的修改。':'本次联动会话没有可撤销的修改。');return}
-  this.host.change(result.text)
+  this.host.change(result.text,undefined,redo?'historyRedo':'historyUndo')
   const current=this.host.current();if(current){this.source=current;this.bindings.get(area)!.source=current}
   this.host.field.current=null;area.readOnly=true
   this.host.restore(area,result.text,result.selection)
