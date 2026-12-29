@@ -91,6 +91,7 @@ function Panel({ projectId, work: currentWork, chapterId, selection, initial, su
     suggestion ? { op: 'create', kind: 'revision_request', body: suggestion } : undefined)
   const [discard,askDiscard] = useState<'close'|'cancel'>()
   const writingNote = useRef<HTMLTextAreaElement>(null)
+  const safeAction = useRef<HTMLButtonElement>(null)
   const composing = useRef(false)
   const dirty = draft?.op==='create' ? !!draft.body : draft?.op==='edit' && draft.body!==draft.row.body
   const [filter,filterBy] = useState(allMarks)
@@ -128,7 +129,9 @@ function Panel({ projectId, work: currentWork, chapterId, selection, initial, su
   useLayoutEffect(() => { guard.current(busy || !!draft || unconfirmed) }, [busy,!!draft,unconfirmed])
   useLayoutEffect(() => { if (stale) latest.current++ }, [stale])
   useLayoutEffect(() => {
-    if (draft && !discard) writingNote.current?.focus()
+    if (!draft) return
+    if (discard || draft.op === 'reattach') safeAction.current?.focus()
+    else writingNote.current?.focus()
   }, [draft?.op,discard])
   useLayoutEffect(() => {
     const detail = dialog.current?.querySelector('.an-detail')
@@ -259,7 +262,7 @@ function Panel({ projectId, work: currentWork, chapterId, selection, initial, su
     if (discard) { askDiscard(undefined); return }
     if (dirty) { askDiscard(mode); return }
     if (mode==='close' || unconfirmed) onClose()
-    else { compose(undefined); fail('') }
+    else { focusSelection.current = true; compose(undefined); fail('') }
   }
   function status(next: Annotation['status']) {
     if (row && !locked) void save({op:'setStatus', ...refFor(row), status:next},
@@ -314,7 +317,7 @@ function Panel({ projectId, work: currentWork, chapterId, selection, initial, su
             <p>新位置 · {chapters.get(chapterId)?.label}</p><blockquote>{source.target?.quote}</blockquote>
             <div className="an-line">
               <button type="submit" className="an-primary" disabled={blocked || !source.target}>确认关联</button>
-              <button type="button" disabled={busy} onClick={()=>close('cancel')}>取消</button>
+              <button type="button" ref={safeAction} disabled={busy} onClick={()=>close('cancel')}>取消</button>
             </div>
           </> : <>
             {draft.op==='create' ? <label>批注类别<select aria-label="批注类别" disabled={blocked || unconfirmed || !!discard} value={draft.kind}
@@ -330,8 +333,9 @@ function Panel({ projectId, work: currentWork, chapterId, selection, initial, su
             </label>
             {discard ? <div className="an-line" role="alert">
               <span>{unconfirmed ? '上次写入结果尚未确认。放弃本次输入并退出核对？' : '放弃尚未保存的修改？'}</span>
-              <button type="button" onClick={()=>askDiscard(undefined)}>继续编辑</button>
+              <button type="button" ref={safeAction} onClick={()=>askDiscard(undefined)}>{stale || unconfirmed ? '返回核对' : '继续编辑'}</button>
               <button type="button" onClick={()=>{
+                focusSelection.current = true
                 compose(undefined); fail(''); askDiscard(undefined)
                 if (discard==='close' || unconfirmed) onClose()
               }}>放弃修改</button>
@@ -391,10 +395,7 @@ function Panel({ projectId, work: currentWork, chapterId, selection, initial, su
         </> : <>
           <span role="status">{busy?'保存中…':message || (rows ? visible.length+' 条标记' : '')}</span>
           {notice && <span>{notice}</span>}
-          {previous && !busy && !draft && <>
-            <span>已显示刚保存的标记。</span>
-            <button onClick={() => change(previous)}>恢复原筛选</button>
-          </>}
+          {previous && !busy && !draft && <button onClick={() => change(previous)}>恢复原筛选</button>}
         </>}
       </div>
       <form onSubmit={e=>{

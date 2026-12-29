@@ -86,7 +86,8 @@ export function afterReview(action: Action, saved: Annotation, filter: ReviewFil
   // Show the actual result and offer to return to the author's filter.
   const group = saved.status === 'dismissed' ? 'dismissed' : 'active'
   const next: ReviewFilter = { ...allMarks, group }
-  return { selected: saved.id, filter: next, previous: browsing ? undefined : filter }
+  const previous = action.op === 'setStatus' && browsing ? undefined : filter
+  return { selected: saved.id, filter: next, previous, notice: previous && '已显示刚保存的标记。' }
 }
 
 export const statusLabel: Record<Status, string> = { open: '未处理', resolved: '已解决', dismissed: '已收起' }

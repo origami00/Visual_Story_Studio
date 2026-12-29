@@ -25,7 +25,8 @@ const fixture = String.raw`
   const root = createRoot(document.querySelector('#root'))
   const chapter = { id:'first',title:'同名章',archived:false,text:'🌊甲\r\n回声\r退潮\n\n暮色',updatedAt:1 }
   const second = { ...chapter, id:'second',text:'远方' }
-  const work = { id:'book',documentId:'doc',title:'蓝潮',revision:2,chapters:[chapter,second] }
+  const archive = { ...chapter,id:'archive',archived:true }
+  const work = { id:'book',documentId:'doc',title:'蓝潮',revision:2,chapters:[chapter,archive,second] }
   const area = document.querySelector('textarea')
   area.value = chapter.text
   let rows = []
@@ -57,13 +58,28 @@ const fixture = String.raw`
       }
       last = {commandId,result:{id:row.id,version:++row.version}}
       if (window.failWrite) {window.failWrite=false;throw '上次保存结果未知'}
-      return last.result
+      const result=last.result
+      if (window.holdChange) {
+        window.holdChange=false
+        await new Promise(resolve=>{window.releaseChange=resolve})
+      }
+      return result
     }
   }
   window.orphan = () => { rows[0].start = null }
-  window.show = (start=4,end=6) => {
+  window.seed = (count,title='校阅') => {
+    last=undefined
+    rows=Array.from({length:count},(_,i)=>{
+      const ch=i<count-3 ? chapter : i===count-1 ? archive : second
+      const code=String(i).padStart(5,'0')
+      return {id:'row-'+code,version:1,kind:i===count-2?'bookmark':'logic_issue',status:'open',
+        body:title+' '+code,updatedAt:i+1,readOnly:ch.archived,archived:ch.archived,chapterId:ch.id,
+        start:ch===second?0:4,quote:ch===second?'远方':'回声'}
+    }).reverse()
+  }
+  window.show = (start=4,end=6,patch={}) => {
     const close=()=>root.render(null)
-    root.render(<React.StrictMode><AnnotationPanel projectId="project" work={work}
+    root.render(<React.StrictMode><AnnotationPanel projectId="project" work={{...work,...patch}}
       chapterId={chapter.id} selection={{start,end}} onGuard={busy=>{window.guard=busy}}
       onClose={close} onLocate={target=>{
         close()
@@ -234,6 +250,127 @@ try {
   await button('关闭书签与批注').click()
   await dialog.waitFor({state:'detached'})
   assert.equal(await page.evaluate(()=>window.guard),false)
+
+  // Deliberately reverse recency order. Only a single page of the 10,000
+  // records can be mounted, and all remain reachable with the keyboard.
+  const list=dialog.getByRole('group',{name:'标记列表'})
+  const selected=()=>dialog.locator('.an-detail').getAttribute('data-entity-id')
+  const search=dialog.getByLabel('搜索标记',{exact:true})
+  const category=dialog.getByLabel('筛选批注类别',{exact:true})
+  await page.setViewportSize({width:750,height:520})
+  await page.evaluate(()=>{window.seed(10000);window.show()})
+  await button('全部 10000').waitFor()
+  assert.equal(await selected(),'row-00000')
+  assert.ok(await button('添加批注').isDisabled())
+  assert.ok(await button('添加书签').isDisabled())
+  assert.ok(await list.getByRole('button').count()<=60)
+  await list.getByRole('button').first().focus()
+  await page.keyboard.press('PageDown')
+  assert.equal(await selected(),'row-00060')
+  await page.keyboard.press('ArrowUp')
+  assert.equal(await selected(),'row-00059')
+  await button('下一页').click()
+  assert.equal(await selected(),'row-00060')
+  await button('上一页').click()
+  assert.equal(await selected(),'row-00000')
+  await list.getByRole('button').first().focus()
+  await page.keyboard.press('End')
+  assert.equal(await selected(),'row-09999')
+  assert.ok(await button('定位原文').isDisabled())
+  assert.equal(await button('标为解决').count(),0)
+  await dialog.getByText('章节已归档，请先恢复章节。',{exact:true}).waitFor()
+  await page.keyboard.press('Alt+ArrowUp')
+  assert.equal(await selected(),'row-09998')
+  await page.keyboard.press('Home')
+  assert.equal(await selected(),'row-00000')
+  await page.keyboard.press('Control+f')
+  assert.ok(await search.evaluate(el=>document.activeElement===el))
+  await search.fill('校阅 09997')
+  assert.equal(await selected(),'row-09997')
+  await button('本章').click()
+  assert.equal(await selected(),null)
+  await button('全书').click()
+  assert.equal(await selected(),'row-09997')
+  await button('重置筛选').click()
+  await button('本章').click()
+  await button('未处理 9997').click()
+  await checkFooter()
+  assert.ok(await dialog.locator('.an-actions').evaluate(el=>{
+    const bounds=el.closest('.an-detail').getBoundingClientRect(), actions=el.getBoundingClientRect()
+    return actions.top>=bounds.top && actions.bottom<=bounds.bottom
+  }),'a short note should expose the action row without scrolling')
+  if (output) await page.screenshot({path:resolve(output,'annotation-review-large.png')})
+  await list.getByRole('button').first().focus()
+  await page.keyboard.press('End')
+  assert.equal(await selected(),'row-09996')
+  await button('标为解决').click()
+  await dialog.getByText('已回到首条。',{exact:true}).waitFor()
+  assert.equal(await selected(),'row-00000')
+  await dialog.getByText('批注已解决 1 / 9997',{exact:true}).waitFor()
+  await page.setViewportSize({width:540,height:640})
+  await checkFooter()
+  await button('关闭书签与批注').click()
+  await dialog.waitFor({state:'detached'})
+
+  // The creation result is outside every filter. Show that exact row, then
+  // restore the original search and its empty selection.
+  await page.evaluate(()=>{window.seed(6);window.show()})
+  await button('全部 6').waitFor()
+  await button('本章').click()
+  await category.selectOption('logic_issue')
+  await button('未处理 3').click()
+  await search.fill('无此项')
+  assert.equal(await selected(),null)
+  await button('添加批注').click()
+  await field.fill('新建校阅记录')
+  const beforeIme=await page.evaluate(()=>window.requests.length)
+  await field.dispatchEvent('compositionstart')
+  await button('保存批注').click()
+  assert.equal(await page.evaluate(()=>window.requests.length),beforeIme)
+  await field.dispatchEvent('compositionend')
+  await button('保存批注').click()
+  await dialog.getByText('已添加批注',{exact:true}).waitFor()
+  assert.equal(await selected(),'mark-6')
+  assert.equal(await dialog.locator('.an-body').innerText(),'新建校阅记录')
+  await button('恢复原筛选').click()
+  assert.equal(await selected(),null)
+  assert.equal(await category.inputValue(),'logic_issue')
+  assert.equal(await search.inputValue(),'无此项')
+  assert.equal(await button('本章').getAttribute('aria-pressed'),'true')
+  assert.equal(await button('未处理 0').getAttribute('aria-pressed'),'true')
+  await button('重置筛选').click()
+  await button('编辑').click()
+  await field.fill('尚未提交')
+  await page.evaluate(()=>window.show(4,6,{revision:3}))
+  await dialog.getByRole('alert').filter({hasText:'正文版本已变化'}).waitFor()
+  assert.equal(await field.inputValue(),'尚未提交')
+  assert.ok(await button('保存批注').isDisabled())
+  await button('关闭书签与批注').click()
+  await button('放弃修改').click()
+  await dialog.waitFor({state:'detached'})
+
+  // An old response may arrive after a new binding reuses the exact same
+  // chapter and mark IDs. It must never unlock, refresh or mutate that document.
+  await page.evaluate(()=>{window.seed(6,'原稿');window.holdChange=true;window.show()})
+  await button('标为解决').click()
+  await page.waitForFunction(()=>!!window.releaseChange)
+  assert.equal(await page.evaluate(()=>window.guard),true)
+  await page.evaluate(()=>{window.seed(6,'另一文稿');window.show(4,6,{documentId:'doc-b'})})
+  await dialog.locator('.an-body').filter({hasText:'另一文稿 00000'}).waitFor()
+  await page.evaluate(async()=>{window.releaseChange();await new Promise(requestAnimationFrame)})
+  assert.equal(await page.evaluate(()=>window.scope.documentId),'doc-b')
+  assert.equal(await dialog.getByText('已标为解决',{exact:true}).count(),0)
+  assert.equal(await selected(),'row-00000')
+  await button('标为解决').click()
+  await dialog.getByText('已标为解决',{exact:true}).waitFor()
+  const [oldCall,newCall]=await page.evaluate(()=>window.requests.slice(-2).map(call=>call.request))
+  assert.equal(oldCall.documentId,'doc')
+  assert.equal(newCall.documentId,'doc-b')
+  assert.notEqual(oldCall.commandId,newCall.commandId)
+  await button('关闭书签与批注').click()
+  await dialog.waitFor({state:'detached'})
+  console.log('Review passed: 10,000 marks, bounded list, keyboard, archive, equal titles, hidden creation, changed revision and late response')
+
   await page.evaluate(()=>window.startWriter())
   const manuscript = page.getByRole('textbox',{name:'正文',exact:true})
   const open = page.locator('#launch')
