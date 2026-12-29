@@ -124,7 +124,13 @@ await runStudio(async ({ page, request, open, commands }) => {
   await quit()
   await open()
   assert.equal((await check(changed, 9)).top, scrolled.top)
-  console.log('Passed same-length revision change, opt-out, separate scroll and closing from overview')
+  await select(200, 211, 570)
+  await button('阅读作品').click()
+  await page.getByRole('region', { name: '主阅读区正文', exact: true }).waitFor()
+  await quit()
+  await open()
+  assert.equal((await check(changed, 200)).top, 570)
+  console.log('Passed same-length revision change, opt-out, separate scroll and closing from overview and reading')
 
   // Close after a real SQLite save fault, then explicitly discard. The old
   // position still belongs to the old disk draft, never to failed input.

@@ -161,8 +161,12 @@ export function Writing(props:Props) {
         <span className="spacer"/>
         <button className="tool" aria-label={reading?'返回写作':'阅读作品'} aria-pressed={reading} onClick={()=>{
           if (writer.composing.current || writer.busy) return
-          read(!reading)
-          if (reading) requestAnimationFrame(()=>writer.field.current?.focus())
+          if (!reading) {
+            void writer.enterOverview(() => read(true))
+          } else {
+            read(false)
+            requestAnimationFrame(()=>writer.field.current?.focus({ preventScroll: true }))
+          }
         }}><Icon name={reading?'pen':'book'} size={15}/></button>
         <button className="tool" aria-label="书签与批注" title="标记当前正文选区或段落" disabled={reading}
           onClick={props.onAnnotations}><Icon name="tag" size={15}/></button>
