@@ -101,10 +101,19 @@ export function fileCompareLocation(source: FileCompareSource, start: number, en
   const crossChapter = first !== last
   const to = crossChapter ? from + width : end - offset
 
-  // Coordinates count Unicode scalars, whereas the textarea counts UTF-16
-  // units and folds each CRLF into one LF. A lone CR keeps its width.
+  const { line, column, folded } = filePosition(text, from)
+  let domEnd = to - folded
+  for (let i = from; i < to; i++) {
+    if (text.charCodeAt(i) === 13 && text.charCodeAt(i + 1) === 10) { i++; domEnd-- }
+  }
+  return { target: { chapter, start: from - folded, end: domEnd }, line, column, crossChapter }
+}
+
+// Both sides count Unicode scalars. The textarea additionally folds each
+// CRLF into one LF, while a lone CR keeps its width.
+export function filePosition(text: string, from: number) {
   if (!/[\r\n\udc00-\udfff]/.test(text))
-    return { target: { chapter, start: from, end: to }, line: 1, column: from + 1, crossChapter }
+    return { line: 1, column: from + 1, folded: 0 }
   let line = 1, column = 1, folded = 0
   for (let i = 0; i < from; i++) {
     const code = text.charCodeAt(i)
@@ -114,9 +123,5 @@ export function fileCompareLocation(source: FileCompareSource, start: number, en
       if (code === 13 && text.charCodeAt(i + 1) === 10) { i++; folded++ }
     } else if (code < 0xdc00 || code > 0xdfff) column++
   }
-  const domStart = from - folded
-  for (let i = from; i < to; i++) {
-    if (text.charCodeAt(i) === 13 && text.charCodeAt(i + 1) === 10) { i++; folded++ }
-  }
-  return { target: { chapter, start: domStart, end: to - folded }, line, column, crossChapter }
+  return { line, column, folded }
 }

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { useWriter } from './useWriter'
 import { useEditorReveal } from './useReaderEdit'
 import type { TxtRecheck } from './ExportDialog'
+import type { ReaderLocation } from './readerEdit'
 import { useProofreading } from './proofreading/useProofreading'
 import { useLineJump } from './useLineJump'
 import { explain, native, type ChapterDialogKind } from './native'
@@ -66,6 +67,7 @@ const Help = deferredPanel(() => import('./Help').then(m => m.Help), (_,failed) 
   failed ? <p role="alert">未能加载帮助，请关闭后重试。</p> : <p role="status">正在加载帮助…</p>)
 const ImportDialog = deferredDialog('导入文稿', () => import('./manuscriptImport/ImportDialog').then(m => m.ImportDialog))
 const ExportDialog = deferredDialog('导出作品', () => import('./ExportDialog').then(m => m.ExportDialog))
+const FileCompareDialog = deferredDialog('对照外部稿', () => import('./FileCompareDialog').then(m => m.FileCompareDialog))
 const BackupDialog = deferredDialog('项目备份与恢复', () => import('./BackupDialog').then(m => m.BackupDialog))
 const WorkSearchDialog = deferredDialog('跨章节查找与替换', () => import('./WorkSearchDialog').then(m => m.WorkSearchDialog))
 const Extensions = lazy(() => import('./extensions/ExtensionsWorkspace').then(module => ({default: module.ExtensionsWorkspace})))
@@ -96,13 +98,14 @@ function Studio() {
   const returnPoint = useRef<{view: number; viewport: SearchViewport | null} | undefined>(undefined)
   const [workSearch, showWorkSearch] = useState(false)
   const revealEdit = useEditorReveal(writer, writer.field)
-  const [txt, setTxt] = useState<{ view: number; settings: TxtRecheck; resume: boolean }>()
-  const canRecheck = txt && work && writer.view === txt.view
+  type Recheck = { mode: 'export'; settings: TxtRecheck } | { mode: 'compare'; chapterIds: string[] }
+  const [recheck, setRecheck] = useState<Recheck & { view: number; resume: boolean }>()
+  const canRecheck = recheck && work && writer.view === recheck.view
   // A view belongs to one editing session. Changing chapters, switching
   // documents or closing the project retires even the in-memory file name.
   useLayoutEffect(() => {
-    if (txt && !canRecheck) setTxt(undefined)
-  }, [txt, canRecheck])
+    if (recheck && !canRecheck) setRecheck(undefined)
+  }, [recheck, canRecheck])
   const [reset, resetKey] = useState(0)
   const [activation, activate] = useState({ sequence: 0, find: false })
   const [overview, browse] = useState(false)
@@ -404,9 +407,26 @@ function Studio() {
     writer.notice('已导入新作品，共 ' + count + ' 章。')
   }
   function showExport() {
+    openReview('export')
+  }
+  function openReview(mode: Recheck['mode']) {
     if (!work || busy || (modal && popup !== 'commands')) return
-    if (txt?.resume) setTxt({ ...txt, resume: false })
-    void writer.prepareExport()
+    if (recheck?.resume) setRecheck({ ...recheck, resume: false })
+    void writer.prepareExport(mode)
+  }
+  function closeReview() {
+    setRecheck(undefined)
+    writer.finishExport()
+  }
+  function editReview(target: ReaderLocation, plan: Recheck, current: () => boolean) {
+    if (!work) return Promise.resolve(false)
+    return writer.editExport(work, target, current, () => {
+      setRecheck({ ...plan, view: writer.currentDocument()!.view, resume: false })
+      returnPoint.current = undefined
+      setLocated(undefined)
+      revealEdit(work, target)
+      enterChapter()
+    })
   }
   function historyAction(intent:'toggle'|'name') {
     if (!work || busy || writer.composing.current ||
@@ -583,6 +603,7 @@ function Studio() {
       {label:'保存正文',icon:'save' as const,key:'Ctrl S',execute:()=>void writer.saveNow(), separate:true},
       {command:'writing.nameVersion' as const,label:'创建命名版本',icon:'tag' as const,key:'Ctrl Alt S',execute:()=>historyAction('name')},
       {command:'writing.export' as const,label:'导出作品',icon:'download' as const,key:'Ctrl Shift E',execute:showExport},
+      {command:'writing.compareFile' as const,label:'对照外部稿',icon:'splitY' as const,execute:()=>openReview('compare')},
       {label:'另存本章副本',icon:'download' as const,key:'Ctrl Shift S',execute:()=>void writer.exportDraft()},
     ] : []),
     ...(project ? [
@@ -850,9 +871,10 @@ function Studio() {
       {focus && <button onClick={focusWriting} aria-label="退出专注模式"><Icon name="unfocus" size={14}/>退出专注</button>}
       {proof.canResume && !overview && <button disabled={modal || !!busy} title="保存当前输入并复查文稿" onClick={reviewManuscript}>
         <Icon name="checkCircle" size={14}/>继续校对</button>}
-      {canRecheck && !overview && <button disabled={modal || !!busy} title="保存正文并沿用上次的文件名和选章顺序，需重新选择文件夹"
-        onClick={() => { setTxt({ ...txt, resume: true }); void writer.prepareExport() }}>
-        <Icon name="search" size={14}/>继续核对 TXT</button>}
+      {canRecheck && !overview && <button disabled={modal || !!busy} title={recheck.mode === 'compare' ?
+        '保存正文并沿用选章顺序，需重新选择对照稿' : '保存正文并沿用上次的文件名和选章顺序，需重新选择文件夹'}
+        onClick={() => { setRecheck({ ...recheck, resume: true }); void writer.prepareExport(recheck.mode) }}>
+        <Icon name="search" size={14}/>{recheck.mode === 'compare' ? '继续对照' : '继续核对 TXT'}</button>}
       {busy || writer.message ? <span className="foot-message" role="status" title={busy||writer.message}>{busy || writer.message}</span> :
         work ? <div className="hints"><Icon name="mouse" size={14}/><kbd>Ctrl Shift N</kbd>新建章节<span>·</span><kbd>F2</kbd>重命名<span>·</span>右键 区域菜单</div> :
         <span className="hints"><Icon name="keyboard" size={14}/>Ctrl N　新建{project?'作品':'项目'}{!project&&'　　 Ctrl O　打开项目'}</span>}
@@ -903,18 +925,16 @@ function Studio() {
     {intake && project && project.id===intake.projectId && <ImportDialog writer={writer} project={project}
       initialName={intake.initialName} closeRequest={intake.closeRequest} onImported={finishImport}
       onClose={()=>{setIntake(undefined);writer.clearError()}}/>}
-    {writer.exporting && project && work && chapter && <ExportDialog projectId={project.id}
+    {writer.exporting && project && work && chapter && (writer.comparing ? <FileCompareDialog
+      project={project} work={work} currentId={chapter.id} closeNotice={writer.message}
+      recheck={canRecheck && recheck.resume && recheck.mode === 'compare' ? recheck.chapterIds : undefined}
+      onClose={closeReview}
+      onEdit={(target, chapterIds, current) => editReview(target, { mode: 'compare', chapterIds }, current)}/> :
+      <ExportDialog projectId={project.id}
       work={work} currentId={chapter.id} closeNotice={writer.message}
-      recheck={canRecheck && txt.resume ? txt.settings : undefined}
-      onClose={() => { setTxt(undefined); writer.finishExport() }}
-      onEdit={(target, settings, current) => writer.editExport(work, target, current, () => {
-        const doc = writer.currentDocument()!
-        setTxt({ view: doc.view, settings, resume: false })
-        returnPoint.current = undefined
-        setLocated(undefined)
-        revealEdit(work, target)
-        enterChapter()
-      })}/>}
+      recheck={canRecheck && recheck.resume && recheck.mode === 'export' ? recheck.settings : undefined}
+      onClose={closeReview}
+      onEdit={(target, settings, current) => editReview(target, { mode: 'export', settings }, current)}/>)}
     {bindings.customizing&&<CommandSettings onClose={finishCustomizing} profile={bindings.profile} install={bindings.install}/>}
     {promptTasks.dialog}
     {annotations.dialog}

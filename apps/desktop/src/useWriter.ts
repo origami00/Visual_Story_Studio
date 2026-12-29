@@ -27,7 +27,7 @@ type Session = {
   recovery?: DraftRecovery
   edits?: ManuscriptEdits
 }
-type ExportSession = ExportSource & { session: Session; origin: HTMLElement | null }
+type ExportSession = ExportSource & { session: Session; origin: HTMLElement | null; mode: 'export' | 'compare' }
 function active(s: Session) {
   return s.work?.chapters.find(c => c.id === s.chapterId && !c.archived)
 }
@@ -657,15 +657,15 @@ export function useWriter() {
     }
     return saved
   }
-  function prepareExport(): Promise<boolean> {
+  function prepareExport(mode: ExportSession['mode'] = 'export'): Promise<boolean> {
     const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null
     return run('正在确认正文已保存', async () => {
       const current = session.current
       if (!current?.work || !active(current) || exportOpen.current) return false
       if (!await flush(true) || current !== session.current || composing.current) return false
       if (current.saver?.state.status !== 'clean' || current.work.revision !== current.saver.state.revision)
-        throw new Error('正文尚未保存，请保存成功后再导出。')
-      const dialog = { origin, session: current, project: current.project, work: current.work,
+        throw new Error(mode === 'compare' ? '正文尚未保存，请保存成功后再对照。' : '正文尚未保存，请保存成功后再导出。')
+      const dialog = { mode, origin, session: current, project: current.project, work: current.work,
         chapterId: current.chapterId, view: current.view }
       exportOpen.current = dialog
       showExport(dialog)
@@ -767,7 +767,7 @@ export function useWriter() {
       return
     }
     if (exportOpen.current) {
-      setMessage('请先完成或取消导出，关闭导出面板后再退出。')
+      setMessage(exportOpen.current.mode === 'compare' ? '请先关闭对照面板，再退出。' : '请先完成或取消导出，关闭导出面板后再退出。')
       return
     }
     if (pendingHistory.current) {
@@ -787,7 +787,7 @@ export function useWriter() {
     resumeEnabled, setResume,
     storyTool, enterStory, closeStory,
     enterOverview, openAuxiliary, selectWorkspaceTarget, prepareBackups, closeBackups, backups, applyUpgrade, dismissUpgrade, upgrade, reloadProject,
-    prepareExport, finishExport, editExport, exporting: !!exportDialog,
+    prepareExport, finishExport, editExport, exporting: !!exportDialog, comparing: exportDialog?.mode === 'compare',
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, failedUpgrade, message, blockedExit, externalClose,
     currentDocument: () => { const s=session.current; return s?.work ? {projectId:s.project.id,work:s.work,chapterId:s.chapterId,view:s.view} : undefined },
     acceptMergeWork: (updated:Work,chapterId:string) => {

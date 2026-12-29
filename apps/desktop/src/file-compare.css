@@ -1,0 +1,150 @@
+.file-compare {
+  width: min(1080px, calc(100vw - 32px));
+  height: min(690px, calc(100dvh - 32px));
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 16px 60px var(--shadow);
+}
+.file-compare[open] { display: flex; flex-direction: column }
+.file-compare::backdrop { background: rgb(10 10 12 / .56) }
+.file-compare button {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  min-height: 30px;
+  padding: 4px 12px;
+}
+.file-compare button.primary { color: var(--on-blue); background: var(--select); border-color: var(--blue) }
+.file-compare button.primary:enabled:hover { color: var(--on-blue); background: var(--blue) }
+.compare-head, .compare-file, .compare-navigator, .compare-caption, .compare-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.compare-head, .compare-foot { flex: none; background: var(--top); padding: 12px 20px }
+.compare-head { border-bottom: 1px solid var(--line) }
+.compare-head > div, .compare-file > div, .compare-navigator strong { flex: 1; min-width: 0 }
+.compare-head h2 { color: var(--strong); font-size: 18px; outline: 0 }
+.compare-head p, .compare-file bdi, .compare-caption bdi {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compare-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: clamp(254px, 34%, 360px) minmax(0, 1fr);
+}
+.compare-selection, .compare-detail, .compare-result, .compare-passage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.compare-selection {
+  padding: 16px;
+  overflow: auto;
+  margin: 0;
+  border: none;
+  border-right: 1px solid var(--line);
+}
+.compare-selection .export-selection { flex: 1; min-height: min-content; gap: 12px }
+.compare-selection .export-selection-list { min-height: 76px; max-height: none; flex: 1 1 0 }
+.compare-selection .export-selection-modes { display: grid; grid-template-columns: 1fr 1fr }
+.compare-selection .export-selection-tools button { padding: 3px 6px }
+.compare-selection .export-selection-order button { padding: 0; min-height: 24px; border: none }
+.compare-selection .export-selection-modes button[aria-pressed=true],
+.compare-selection .export-selection-tools button[aria-pressed=true] { background: var(--select) }
+.compare-selection > p { margin-top: 12px; font-size: 12px }
+.compare-head p, .compare-selection > p, .compare-foot, .compare-center p, .compare-action span { color: var(--soft) }
+.compare-detail { padding: 16px 20px; background: var(--canvas); overflow: auto; gap: 14px }
+.compare-file { flex: none; border-bottom: 1px solid var(--rule); padding-bottom: 12px }
+.compare-file bdi { color: var(--strong); font-size: 14px; font-weight: 600 }
+.compare-file > svg { color: var(--ring) }
+.compare-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1.9;
+  padding: 12px 0;
+}
+.compare-center > svg { color: var(--ring) }
+.compare-result .compare-center > svg { color: var(--green) }
+.compare-center h3 { margin: 12px 0 4px; color: var(--strong); font-size: 17px; font-weight: 600 }
+.compare-center button { margin: 20px 0 10px; padding: 7px 17px; font-size: 14px }
+.compare-result { flex: 1; gap: 12px }
+.compare-navigator { gap: 6px }
+.compare-navigator strong { font-size: 14px; color: var(--strong) }
+.compare-passage {
+  --accent: var(--orange);
+  border: 1px solid var(--rule);
+  background: var(--panel);
+  border-radius: 5px;
+  flex: 1 0 98px;
+}
+.compare-passage.other { --accent: var(--ring) }
+.compare-caption { flex: none; padding: 9px 14px 0; font-size: 12px }
+.compare-caption bdi { flex: 1; color: var(--soft) }
+.compare-caption strong { color: var(--accent) }
+.compare-excerpt {
+  position: relative;
+  padding: 7px 14px 12px;
+  color: var(--copy);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  font-size: 15px;
+  line-height: 1.9;
+  tab-size: 4;
+  overflow: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+}
+.compare-excerpt mark {
+  color: var(--strong);
+  background: color-mix(in srgb, var(--accent) 23%, transparent);
+  border-bottom: 2px solid var(--accent);
+  padding: 2px 1px;
+  box-decoration-break: clone;
+}
+.compare-excerpt mark[data-empty]::before, .compare-space::before {
+  display: inline-block;
+  content: attr(data-empty);
+  font: 600 12px/1.6 var(--mono);
+  vertical-align: baseline;
+  color: var(--accent);
+  padding: 0 4px;
+}
+.compare-space { font-size: 0; white-space: normal }
+.compare-space::before { content: attr(data-symbol) }
+.compare-action { justify-content: space-between; font-size: 12px }
+.compare-action button { min-height: 34px; font-size: 13px }
+.compare-foot { font-size: 12px; border-top: 1px solid var(--line) }
+.compare-foot [role=alert] { color: var(--negative) }
+@media (max-height: 610px), (max-width: 810px) {
+  .file-compare { width: calc(100vw - 18px); height: calc(100dvh - 18px) }
+  .compare-head, .compare-foot { padding: 7px 12px }
+  .compare-detail, .compare-selection { padding: 10px 12px }
+  .compare-selection .export-selection, .compare-detail, .compare-result { gap: 7px }
+  .compare-file { padding-bottom: 6px }
+  .compare-passage { flex-basis: 86px }
+  .compare-caption { padding: 6px 10px 0; gap: 6px }
+  .compare-excerpt { padding: 5px 10px 8px; font-size: 14px; line-height: 1.7 }
+}
+@media (max-width: 625px) {
+  .compare-body { display: block; overflow-y: auto }
+  .compare-selection { border: 0; border-bottom: 1px solid var(--line) }
+  .compare-selection .export-selection-list { max-height: 140px; flex-basis: auto }
+  .compare-passage { max-height: 210px; flex-basis: auto }
+}

@@ -25,6 +25,7 @@ export const catalog={
   'writing.history':['版本历史','作品'],
   'writing.nameVersion':['创建命名版本','作品'],
   'writing.export':['导出作品','作品'],
+  'writing.compareFile':['对照外部稿','作品'],
   'writing.prompt':['生成提示任务','正文'],
   'writing.promptHistory':['提示任务记录','正文'],
   'writing.extensions':['本章扩展','作品'],

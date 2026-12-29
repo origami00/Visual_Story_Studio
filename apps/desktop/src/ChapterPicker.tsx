@@ -7,8 +7,9 @@ const modes = { whole: '整部作品', current: '当前章节', range: '连续�
 type Mode = keyof typeof modes
 const pageSize = 40
 
-export function ExportSelection({ chapters, currentId, ids, onChange }: {
+export function ExportSelection({ chapters, currentId, ids, onChange, orderLabel = '导出顺序' }: {
   chapters: Chapter[]; currentId: string; ids: string[]; onChange: (ids: string[]) => void
+  orderLabel?: string
 }) {
   const catalog = useMemo(() => exportChapters(chapters), [chapters])
   const all = useMemo(() => catalog.map(chapter => chapter.id), [catalog])
@@ -61,13 +62,13 @@ export function ExportSelection({ chapters, currentId, ids, onChange }: {
       {!range.length && <small>请输入 1 至 {all.length} 之间的连续章序，起始章序应小于或等于结束章序。</small>}
     </div>}
     {mode === 'custom' && <div className="export-selection-tools">
-      <button type="button" aria-pressed={ordered} onClick={() => { setOrdered(!ordered); setPage(0) }}>仅看导出顺序</button>
+      <button type="button" aria-pressed={ordered} onClick={() => { setOrdered(!ordered); setPage(0) }}>仅看{orderLabel}</button>
       <button type="button" disabled={!ids.length} onClick={() => { onChange([]); setOrdered(false); setPage(0) }}>清空选择</button>
     </div>}
     {(catalog.length > pageSize || mode === 'custom') && <input className="export-selection-search" type="search"
       aria-label="查找章节" placeholder="按章名或原章序查找" value={query}
       onChange={e => { setQuery(e.target.value); setPage(0) }}/>}
-    <div className="export-selection-list" tabIndex={0} role="region" aria-label={inOrder ? '导出顺序' : '作品目录'}>
+    <div className="export-selection-list" tabIndex={0} role="region" aria-label={inOrder ? orderLabel : '作品目录'}>
       {rows.map(row => {
         const position = order.get(row.id)
         const name = '第 ' + row.number + ' 章 · ' + row.title
@@ -77,7 +78,7 @@ export function ExportSelection({ chapters, currentId, ids, onChange }: {
             <span className="export-selection-num">{row.number}</span><span className="export-selection-title">{row.title}</span>
           </label>
           {mode === 'custom' && position !== undefined && <div className="export-selection-order">
-            <small title={'导出顺序 ' + position}>{position}</small>
+            <small title={orderLabel + ' ' + position}>{position}</small>
             {([-1, 1] as const).map(step => <button type="button" key={step} data-chapter-id={row.id}
               data-move={step < 0 ? 'up' : 'down'} aria-label={(step < 0 ? '上移' : '下移') + name}
               title={step < 0 ? '上移' : '下移'} disabled={position + step < 1 || position + step > ids.length}

@@ -15,14 +15,14 @@ export interface Heading {
 export type Scan = { headings: Heading[] } | { error: string }
 export type ScanRequest = { text: string; mode: SplitMode; level: number }
 
-export function sourceError(text: string) {
+export function sourceError(text: string, mode: 'import' | 'compare' = 'import') {
   if (text.length > sourceLimit || new TextEncoder().encode(text).length > sourceLimit)
-    return '原稿超过 8 MiB，请分批导入。'
+    return mode === 'compare' ? '对照稿超过 8 MiB，请选择较小的稿件。' : '原稿超过 8 MiB，请分批导入。'
   if (/[\u0000\p{Cs}]/u.test(text)) return '原稿含空字符或不完整的 Unicode 字符，请先检查原稿。'
   // Match the native file decoder. Tab, CR and LF are the only allowed Cc.
   if (/[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ufffe\uffff]/u.test(text))
     return '原稿含不支持的控制字符或无效文字，请先检查原稿。'
-  if (!/[^\p{White_Space}\ufeff]/u.test(text)) return '原稿只有空白，请先添加正文。'
+  if (mode === 'import' && !/[^\p{White_Space}\ufeff]/u.test(text)) return '原稿只有空白，请先添加正文。'
   return ''
 }
 

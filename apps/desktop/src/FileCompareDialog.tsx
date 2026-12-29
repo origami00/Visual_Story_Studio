@@ -1,0 +1,211 @@
+import { invoke } from '@tauri-apps/api/core'
+import { useId, useLayoutEffect, useRef, useState, type SyntheticEvent } from 'react'
+import { ExportSelection } from './ChapterPicker'
+import { exportChapters } from './exportSelection'
+import { FileComparePreview, type ComparisonResult } from './FileComparePreview'
+import { checkedComparison } from './fileCompareModel'
+import { fileCompareSource, verifyFileCompare } from './fileCompareSource'
+import { Icon } from './Icons'
+import { checkedSource } from './manuscriptImport/model'
+import { explain, native, type Project, type Work } from './native'
+import type { ReaderLocation } from './readerEdit'
+import './file-compare.css'
+
+interface Props {
+  project: Project
+  work: Work
+  currentId: string
+  closeNotice: string
+  recheck?: string[]
+  onClose: () => void
+  onEdit: (target: ReaderLocation, chapterIds: string[], current: () => boolean) => Promise<boolean>
+}
+
+const stages = { picking: '正在读取对照稿…', comparing: '正在逐字对照…', editing: '正在核对已保存正文…' }
+type Stage = keyof typeof stages
+type Job = { stage: Stage; worker?: Worker }
+const inactive = '未能确认最新正文。请重试，若稿件已变化，请重新打开项目后核对。'
+const unavailable = '暂时无法计算差异，请重新选择稿件。'
+
+export function FileCompareDialog({ project, work, currentId, closeNotice, recheck, onClose, onEdit }: Props) {
+  const titleId = useId()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const picker = useRef<HTMLButtonElement>(null)
+  const retryEdit = useRef<HTMLButtonElement | null>(null)
+  const composing = useRef(false)
+  const active = useRef<Job | null>(null)
+  const [pending, setPending] = useState<Stage>()
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [ids, setIds] = useState(() => recheck ?? exportChapters(work.chapters).map(c => c.id))
+  const [result, setResult] = useState<ComparisonResult>()
+  const blocked = () => composing.current || !!active.current
+  const current = (job: Job) => active.current === job && !!dialog.current?.open
+  function start(stage: Stage): Job {
+    const job = { stage }
+    active.current = job
+    setPending(stage)
+    setError('')
+    setMessage('')
+    return job
+  }
+  function finish(job: Job, problem = '') {
+    if (!current(job)) return
+    job.worker?.terminate()
+    active.current = null
+    setPending(undefined)
+    setError(problem)
+  }
+  function stop() {
+    const job = active.current
+    if (job?.stage !== 'comparing' || composing.current) return
+    finish(job)
+    setMessage('已取消对照。')
+  }
+  function close() {
+    if (!blocked()) onClose()
+  }
+
+  useLayoutEffect(() => {
+    const node = dialog.current!
+    node.showModal()
+    heading.current?.focus()
+    function escape(event: KeyboardEvent) {
+      if (!node.open || event.key !== 'Escape' || !(event.target instanceof Node) ||
+          (event.target !== document.body && !node.contains(event.target))) return
+      if (!blocked() && !event.repeat && !event.isComposing && event.keyCode !== 229) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (!event.repeat && !event.isComposing && event.keyCode !== 229) stop()
+    }
+    document.addEventListener('keydown', escape, true)
+    return () => {
+      document.removeEventListener('keydown', escape, true)
+      active.current?.worker?.terminate()
+      active.current = null
+      node.close()
+    }
+  }, [])
+  useLayoutEffect(() => {
+    if (pending) return
+    if (document.activeElement === document.body) {
+      const button = retryEdit.current
+      const target = button?.isConnected ? button : picker.current
+      target?.focus({ preventScroll: true })
+    }
+    retryEdit.current = null
+  }, [pending])
+
+  function change(next: string[]) {
+    if (blocked()) return
+    setResult(undefined)
+    setError('')
+    setMessage('')
+    setIds(next)
+  }
+
+  async function choose() {
+    if (!ids.length || blocked()) return
+    const job = start('picking')
+    try {
+      const source = fileCompareSource(work, ids)
+      const reply = await invoke<unknown>('choose_manuscript_source', { projectId: project.id })
+      if (!current(job)) return
+      if (reply === null) {
+        setMessage(result ? '已取消选择，仍显示上次对照的结果。' : '已取消选择。')
+        return finish(job)
+      }
+      setResult(undefined)
+      const reference = checkedSource(reply, 'compare')
+      job.stage = 'comparing'
+      setPending(job.stage)
+      const worker = job.worker = new Worker(new URL('./fileCompare.worker.ts', import.meta.url), { type: 'module' })
+      worker.onerror = event => { event.preventDefault(); finish(job, unavailable) }
+      worker.addEventListener('messageerror', () => finish(job, unavailable))
+      worker.onmessage = async ({ data }: MessageEvent<unknown>) => {
+        if (!current(job)) return
+        worker.terminate()
+        try {
+          const checked = checkedComparison(data, source.text, reference.text)
+          const fresh = await native.refreshProject(project.id)
+          if (!current(job)) return
+          verifyFileCompare(project, work, currentId, fresh)
+          setResult({ ...checked, source, reference })
+          finish(job)
+        } catch (cause) {
+          finish(job, explain(cause))
+        }
+      }
+      worker.postMessage([source.text, reference.text])
+    } catch (cause) {
+      if (!current(job)) return
+      setResult(undefined)
+      finish(job, job.stage === 'picking' ? explain(cause) : unavailable)
+    }
+  }
+
+  async function edit(target: ReaderLocation, button: HTMLButtonElement) {
+    if (!result || blocked()) return
+    retryEdit.current = button
+    const job = start('editing')
+    const valid = () => current(job) && !composing.current
+    try {
+      const ok = await onEdit(target, result.source.chapterIds, valid)
+      finish(job, ok ? '' : inactive)
+    } catch {
+      finish(job, inactive)
+    }
+  }
+
+  function guardInput(event: SyntheticEvent) {
+    if (composing.current && (event.target as HTMLElement).closest('button,input[type=checkbox]')) {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+  }
+  const disabled = !!pending
+  const info = closeNotice || (pending && stages[pending]) || message
+  return <dialog ref={dialog} aria-labelledby={titleId} className="file-compare"
+    onCancel={event => { event.preventDefault(); close() }}
+    onCompositionStartCapture={() => { composing.current = true }}
+    onCompositionEndCapture={() => { composing.current = false }}
+    onPointerDownCapture={guardInput} onClickCapture={guardInput}>
+    <header className="compare-head">
+      <div><h2 ref={heading} tabIndex={-1} id={titleId}>对照外部稿</h2>
+        <p title={work.title}>{work.title}</p></div>
+      <button type="button" disabled={disabled} onClick={close}>关闭</button>
+    </header>
+    <div className="compare-body">
+      <fieldset className="compare-selection" disabled={disabled}>
+        <ExportSelection chapters={work.chapters} currentId={currentId} ids={ids}
+          onChange={change} orderLabel="对照顺序"/>
+        <p>按所选顺序拼接正文，不另加章名或换行。</p>
+      </fieldset>
+      <div className="compare-detail">
+        {result ? <>
+          <div className="compare-file">
+            <Icon name="document" size={19}/>
+            <div><bdi title={result.reference.fileName}>{result.reference.fileName}</bdi>
+              <small>{result.reference.encoding} · {result.reference.bytes.toLocaleString('zh-CN')} 字节</small></div>
+            <button type="button" ref={picker} disabled={disabled} onClick={choose}>重新选择</button>
+          </div>
+          <FileComparePreview result={result} work={work} disabled={disabled} onEdit={edit}/>
+        </> : <div className="compare-center">
+          <Icon name="splitY" size={34}/>
+          <h3>{!ids.length ? '请先选择章节' : recheck ? '重新选择对照稿' : '与哪份稿件对照？'}</h3>
+          <p>选择 TXT 或 Markdown 文件，文件名可以不同。</p>
+          <p>保留标记、空格和换行，忽略文件编码和开头的 BOM。</p>
+          {pending === 'comparing'
+            ? <button type="button" onClick={stop}>取消对照</button>
+            : <button type="button" ref={picker} disabled={disabled || !ids.length} className="primary" onClick={choose}>
+                <Icon name="folderOpen"/>选择对照稿</button>}
+          <small>UTF-8 或带 BOM 的 UTF-16<br/>文件与两边的 UTF-8 正文各不超过 8 MiB</small>
+        </div>}
+      </div>
+    </div>
+    <div className="compare-foot">
+      {error ? <p role="alert">{error}</p> : <p role="status">{info || '只读对照。外部稿不会写入项目，回正文后需重新选稿。'}</p>}
+    </div>
+  </dialog>
+}

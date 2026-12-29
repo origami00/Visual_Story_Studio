@@ -26,16 +26,17 @@ const badText = '稿件含有空字符或无效文字，请核对文件编码或
 
 // The native picker returns a single read-only snapshot. No path, grant or
 // other fields from this reply are forwarded to the write command.
-export function checkedSource(input: unknown): Snapshot {
+export function checkedSource(input: unknown, mode: 'import' | 'compare' = 'import'): Snapshot {
   const fail = '无法核对这份稿件的名称、编码或大小，请重新选择文件。'
   if (!input || typeof input !== 'object') throw Error(fail)
   const { fileName, text, encoding, bytes } = input as Partial<Snapshot>
-  if (typeof fileName !== 'string' || /[\\/:\p{Cc}\p{Cs}]/u.test(fileName) ||
+  if (typeof fileName !== 'string' || /[\\/:<>|"*?\p{Cc}\p{Cs}]/u.test(fileName) ||
+      !fileName.slice(0, fileName.lastIndexOf('.')).trim() ||
       !/\.(?:txt|md|markdown)$/i.test(fileName) || typeof text !== 'string' ||
       typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0 || !encoding ||
       !['UTF-8', 'UTF-8 BOM', 'UTF-16 LE', 'UTF-16 BE'].includes(encoding)) throw Error(fail)
-  const error = sourceError(text)
-  if (error || bytes > byteLimit) throw Error(error || tooLarge)
+  const error = sourceError(text, mode)
+  if (error || bytes > byteLimit) throw Error(error || (mode === 'compare' ? '请选择不超过 8 MiB 的稿件。' : tooLarge))
   const size = encoding === 'UTF-8' || encoding === 'UTF-8 BOM'
     ? encoder.encode(text).byteLength + (encoding === 'UTF-8 BOM' ? 3 : 0)
     : text.length * 2 + 2
