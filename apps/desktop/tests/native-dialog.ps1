@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][ValidateRange(1,2147483647)][int]$AppPid,
     [Parameter(Mandatory)][guid]$Exercise,
-    [Parameter(Mandatory)][ValidateSet('folder','cancel','close','identify')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('folder','cancel','close','identify','manuscript')][string]$Action,
+    [string]$ManuscriptName,
     [switch]$AwaitInput,
     [string]$Folder,
     [string]$Title,
@@ -92,7 +93,30 @@ try {
         (($DebugPort -or $WebviewProcess) -and $Action -ne 'identify') -or ($DebugPort -and $WebviewProcess)) {
         Stop-DialogTest 'unexpected native identity arguments'
     }
-    if ($Action -eq 'folder') {
+    if (($Action -eq 'manuscript') -ne $PSBoundParameters.ContainsKey('ManuscriptName')) {
+        Stop-DialogTest 'unexpected manuscript argument'
+    }
+    if ($Action -eq 'manuscript') {
+        # Accept only named synthetic files in this particular exercise. No
+        # path or wildcards are supplied to this mode, even by the test driver.
+        $stage = 'synthetic manuscript validation'
+        if ($Folder -or $AwaitInput -or $Title -cne '选择 TXT 或 Markdown 稿件' -or
+            $ManuscriptName -cnotin @('初稿.txt','雪夜.TXT','春分.markdown','截断.txt',
+                '控制字符.md','超限.txt','错误格式.csv','退潮之前.md')) {
+            Stop-DialogTest 'unknown manuscript fixture'
+        }
+        $root = Get-TestFolder $env:VSS_NATIVE_TEST_ROOT
+        if ([IO.Path]::GetFileName($root) -ne ('vss-writing-' + $Exercise.ToString('D'))) {
+            Stop-DialogTest 'exercise folder mismatch'
+        }
+        $dir = Get-TestFolder (Join-Path $root '合成稿件')
+        $file = Get-Item -LiteralPath (Join-Path $dir $ManuscriptName) -Force
+        if ($file -isnot [IO.FileInfo] -or $file.LinkType -or $file.Name -cne $ManuscriptName -or
+            $file.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline -bor [IO.FileAttributes]::Device)) {
+            Stop-DialogTest 'invalid manuscript fixture'
+        }
+        $Folder = $file.FullName
+    } elseif ($Action -eq 'folder') {
         $stage = 'synthetic folder validation'
         $root = Get-TestFolder $env:VSS_NATIVE_TEST_ROOT
         $Folder = Get-TestFolder $Folder
@@ -110,7 +134,7 @@ try {
     if (!$target -or $target.CommandLine -notmatch ('(?:^|\s)"?--exercise=' + $Exercise.ToString('D') + '"?(?:\s|$)')) {
         Stop-DialogTest 'not the isolated exercise process'
     }
-    if ($Action -eq 'identify' -or $expectedClose) {
+    if ($Action -in 'identify','manuscript' -or $expectedClose) {
         $root = Get-TestFolder $env:VSS_NATIVE_TEST_ROOT
         if ([IO.Path]::GetFileName($root) -ne ('vss-writing-' + $Exercise.ToString('D')) -or
             $app.Path -ne $env:VSS_TEST_EXE -or $target.ExecutablePath -ne $app.Path -or
@@ -309,8 +333,8 @@ public static class VssDialog {
         Start-Sleep -Milliseconds 150
     } while ($true)
 
-    if (!$direct -and $Action -eq 'folder') {
-        $stage = 'folder input'
+    if (!$direct -and $Action -in 'folder','manuscript') {
+        $stage = 'path input'
         $value = $fields[0].GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
         $value.SetValue($Folder)
         if ($value.Current.Value -cne $Folder) { Stop-DialogTest 'readback mismatch' }
