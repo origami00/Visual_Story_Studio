@@ -52,12 +52,17 @@ await runStudio(async ({ page, request, commands, open }) => {
   await open()
   await page.getByLabel('当前作品', { exact: true }).selectOption(work.documentId)
   await page.waitForFunction(id => document.querySelector('textarea.prose')?.dataset.document === id, work.chapters[0].id)
-  const token = randomUUID()
+  let token, chooser = 'pick'
   const path = 'D:\\合成项目试用\\独立交稿目录'
   let destination = 'match', plan, invalid
   let writes = 0, releases = 0
   await page.exposeFunction('comparisonFolder', async (command, args) => {
-    if (command === 'choose_export_directory') return { token, path }
+    if (command === 'choose_export_directory') {
+      if (chooser === 'cancel') return null
+      if (chooser === 'reject') throw Error('请选择项目目录之外的文件夹。')
+      token = randomUUID()
+      return { token, path }
+    }
     assert.equal((args.input ?? args).token, token)
     if (command === 'release_export_directory') { releases++; return }
     if (command === 'preview_export') {
@@ -201,6 +206,25 @@ await runStudio(async ({ page, request, commands, open }) => {
   await snap('01-match')
   await consent.check()
   assert.ok(await start.isEnabled())
+  // Cancelling keeps the visible destination. A rejection drops it. Neither
+  // may carry a previous replacement decision into a later attempt.
+  chooser = 'cancel'
+  await button('选择文件夹').click()
+  await button('选择文件夹').and(modal.locator(':enabled')).waitFor()
+  assert.ok(await compare('match').isVisible() && !await consent.isChecked() && await start.isDisabled())
+  await consent.check()
+  chooser = 'reject'
+  await button('选择文件夹').click()
+  await modal.getByRole('alert').filter({ hasText: '请选择项目目录之外' }).waitFor()
+  assert.equal(await modal.locator('.export-comparison').count(), 0)
+  assert.equal(await consent.count(), 0)
+  assert.ok(await start.isDisabled())
+  assert.equal(releases, 1)
+  chooser = 'pick'
+  await button('选择文件夹').click()
+  await compare('match').waitFor()
+  assert.ok(await start.isDisabled() && !await consent.isChecked())
+  await consent.check()
   destination = 'different'
   await pause()
   await resume()
@@ -232,6 +256,8 @@ await runStudio(async ({ page, request, commands, open }) => {
     await recheck.click()
     await compare('different').waitFor()
     await jump(key)
+    await review.dispatchEvent('keydown', { key: 'Escape', repeat: true, cancelable: true })
+    assert.ok(await review.isVisible())
     await review.press('Escape')
     await file.waitFor()
     assert.ok(await locate.evaluate(el => el === document.activeElement))
@@ -292,7 +318,7 @@ await runStudio(async ({ page, request, commands, open }) => {
   await snap('04-receipt')
   await button('关闭').click()
   assert.equal(writes, 3)
-  assert.equal(releases, 1)
+  assert.equal(releases, 2)
   assert.ok(!commands.includes('write_export') && !commands.includes('choose_export_directory'))
   assert.ok(!await page.evaluate(hash => JSON.stringify([localStorage, sessionStorage]).includes(hash), expected.sha256))
   console.log('PASS synthetic destination, real TXT first differences across pages, CRLF, emoji and EOF, stale comparison, reset consent, two bad receipts and verified digest')

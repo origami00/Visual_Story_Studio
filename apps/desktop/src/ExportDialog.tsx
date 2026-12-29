@@ -200,6 +200,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
     if (composing.current || activeJob.current || choosing.current) return
     choosing.current = true
     setPicking(true)
+    setConfirmation(undefined)
     setMessage('')
     try {
       const next = await exportApi.choose()
@@ -207,17 +208,22 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
       if (next) {
         try { checkedFolder(next) }
         catch (cause) {
-          release(next)
-          if (selectedFolder.current?.token !== next.token) release(selectedFolder.current)
-          selectedFolder.current = null
-          setFolder(null)
+          if (selectedFolder.current?.token !== next.token) release(next)
           throw cause
         }
         if (selectedFolder.current?.token !== next.token) release(selectedFolder.current)
         selectedFolder.current = next
         setFolder(next)
       }
-    } catch (cause) { if (mounted.current) setMessage(problem(cause)) }
+    } catch (cause) {
+      // A rejected destination must not leave a previous write plan active.
+      if (mounted.current) {
+        release(selectedFolder.current)
+        selectedFolder.current = null
+        setFolder(null)
+        setMessage(problem(cause))
+      }
+    }
     finally { choosing.current = false; if (mounted.current) setPicking(false) }
   }
 
