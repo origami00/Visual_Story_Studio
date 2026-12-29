@@ -1,8 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { exportApi, type ExportFolder, type ExportPreview, type ExportProgress, type ExportResult } from './exportApi'
 import { ExportSelection } from './ChapterPicker'
 import { ExportSettings } from './ExportFields'
 import { ExportReview, ExportText, useExportReview } from './ExportReview'
+import { differencePosition } from './exportDifference'
 import { checkedFolder, checkedPreview, checkedReceipt, reviewCatalog, verifyCompleteSample } from './exportProof'
 import { loadExportOptions, saveExportOptions, verbatimText } from './exportSettings'
 import type { Work } from './native'
@@ -34,10 +35,12 @@ function TextChecksum({ sha256 }: { sha256: string }) {
 
 // Comparing the last preview does not authorize replacement. Even when the
 // bytes match, rely on the existing explicit consent and native plan checks.
-function TextComparison({ preview, disabled, refresh }: {
+function TextComparison({ preview, disabled, refresh, jumpButton, jump }: {
   preview?: ExportPreview
   disabled: boolean
   refresh: () => void
+  jumpButton: RefObject<HTMLButtonElement | null>
+  jump: () => void
 }) {
   const state = !preview?.verbatim ? 'pending' : !preview.conflict ? 'absent' :
     !preview.existingDigest ? 'occupied' :
@@ -54,6 +57,8 @@ function TextComparison({ preview, disabled, refresh }: {
       {preview && <bdi title={preview.files[0]}>{preview.files[0]}</bdi>}
       <span>{message}</span>
     </p>
+    {preview?.difference && <button ref={jumpButton} type="button" className="export-locate"
+      disabled={disabled} onClick={jump}>定位首处差异</button>}
     <button type="button" disabled={disabled} aria-disabled={!preview || disabled}
       onClick={preview && !disabled ? refresh : undefined}>重新核对</button>
   </div>
@@ -80,6 +85,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   const heading = useRef<HTMLHeadingElement>(null)
   const receiptHeading = useRef<HTMLHeadingElement>(null)
   const reviewButton = useRef<HTMLButtonElement>(null)
+  const jumpButton = useRef<HTMLButtonElement>(null)
   const reviewList = useRef<HTMLDivElement>(null)
   const summary = useRef<HTMLParagraphElement>(null)
   const focusWarning = useRef(false)
@@ -121,10 +127,17 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
     (!preview.conflict || (preview.existingDigest && confirmed)))
   const retry = () => { setConfirmation(undefined); setAttempt(n => n + 1) }
   function openReview(index: number) { review.setPosition({ index, page: 1 }) }
+  function locateDifference() {
+    const target = preview && differencePosition(preview)
+    if (!target || composing.current || choosing.current || activeJob.current) return
+    jumpButton.current?.focus({ preventScroll: true })
+    review.setPosition({ ...target, locate: true })
+  }
   function leaveReview() {
     if (review.error) retry()
+    const back = review.position?.locate && !review.error && jumpButton.current ? jumpButton.current : reviewButton.current
     review.setPosition(undefined)
-    reviewButton.current?.focus()
+    back?.focus()
   }
 
   useLayoutEffect(() => {
@@ -147,7 +160,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   // A new preview also remounts the chapter list. Only entering the review
   // should take focus away from a control the author chose while waiting.
   useLayoutEffect(() => {
-    if (reviewing) reviewList.current?.focus()
+    if (reviewing && document.activeElement !== jumpButton.current) reviewList.current?.focus()
   }, [reviewing])
   useLayoutEffect(() => {
     if (review.error) setConfirmation(undefined)
@@ -279,10 +292,15 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
       else close()
     }}
     onKeyDownCapture={event => {
-      if ((event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) && event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-      }
+      if (event.key !== 'Escape') return
+      const ignore = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 ||
+        composing.current || event.repeat || activeJob.current || choosing.current
+      if (!ignore && (result || !reviewing)) return
+      // After several Esc presses Chromium may send a non-cancelable
+      // dialog cancel event. Handle review navigation before that default.
+      event.preventDefault()
+      event.stopPropagation()
+      if (!ignore) leaveReview()
     }}>
     <header className="export-head">
       <div><h2 ref={heading} tabIndex={-1} id={titleId}>导出作品</h2><p title={work.title}>{work.title}</p></div>
@@ -337,7 +355,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
         </div>
       </fieldset>
       {review.position && (preview && catalog && catalog.rows[review.position.index] ?
-        <ExportReview list={reviewList} catalog={catalog} preview={preview} request={request} folder={folder?.path}
+        <ExportReview list={reviewList} jumpButton={jumpButton} catalog={catalog} preview={preview} request={request} folder={folder?.path}
           position={review.position} page={review.page} error={review.error} locked={locked} composing={inComposition}
           change={review.setPosition} retry={retry} /> :
         <section className="export-proof export-review-wait">
@@ -351,10 +369,11 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
           <button disabled={locked} onClick={choose}>选择文件夹</button>
         </div>
         {verbatim && folder && ids.length > 0 && !job && !previewError &&
-          <TextComparison preview={preview} disabled={locked || inComposition} refresh={() => {
-            setMessage('')
-            retry()
-          }} />}
+          <TextComparison preview={preview} jumpButton={jumpButton} jump={locateDifference}
+            disabled={locked || inComposition} refresh={() => {
+              setMessage('')
+              retry()
+            }} />}
         {preview?.conflict && (preview.existingDigest ? <label className="export-conflict">
           <input type="checkbox" checked={confirmed} disabled={locked}
             onChange={e => setConfirmation(e.target.checked ? preview : undefined)} />确认替换现有文件

@@ -1,9 +1,11 @@
 import { Fragment, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { exportApi, type ExportPreview, type ExportRequest, type ReviewPage } from './exportApi'
+import { differenceRange } from './exportDifference'
 import { checkedPage, type reviewCatalog, type ReviewPosition } from './exportProof'
 import './export-review.css'
 
 type Catalog = ReturnType<typeof reviewCatalog>
+type Target = ReviewPosition & { locate?: boolean }
 const rowsPerPage = 30
 
 // A lone CR in a DOM text node does not start a new visual line in
@@ -14,8 +16,36 @@ export function ExportText({ text }: { text: string }) {
   </Fragment>)}</>
 }
 
+// Preserve the review's copyable text. Even a byte inside a scalar (or the
+// LF of a CRLF) highlights the entire character in the author's own draft.
+const invisible = /^[\p{White_Space}\p{Cc}\p{Cf}\p{Mark}]+$/u
+function MarkedText({ text, start, end }: { text: string; start: number; end: number }) {
+  const part = text.slice(start, end)
+  return <>
+    <ExportText text={text.slice(0, start)} />
+    <mark data-testid="export-difference-mark" className="export-difference-mark"
+      data-point={!part ? 'end' : invisible.test(part) ? 'space' : undefined}><ExportText text={part} /></mark>
+    <ExportText text={text.slice(end)} />
+  </>
+}
+
+function differenceHint(part: string) {
+  switch (part) {
+    case '\r\n': return '换行 CRLF'
+    case '\r': return '换行 CR'
+    case '\n': return '换行 LF'
+    case '\f': return '分页符'
+    case '\t': return '制表符'
+    case ' ': return '半角空格'
+    case '　': return '全角空格'
+    default: return invisible.test(part)
+      ? '特殊字符 U+' + part.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')
+      : <>本次正文此处为「<bdi>{part}</bdi>」。</>
+  }
+}
+
 export function useExportReview(request: ExportRequest, preview: ExportPreview | undefined) {
-  const [position, setPosition] = useState<ReviewPosition>()
+  const [position, setPosition] = useState<Target>()
   const query = useMemo(() => position && preview && preview.items[position.index] ? { request, preview, position } : null,
     [position, request, preview])
   const [answer, setAnswer] = useState<{ query: typeof query; page?: ReviewPage; error?: string }>()
@@ -40,11 +70,12 @@ export function useExportReview(request: ExportRequest, preview: ExportPreview |
 
 interface Props {
   list: RefObject<HTMLDivElement | null>
+  jumpButton: RefObject<HTMLButtonElement | null>
   catalog: Catalog
   preview: ExportPreview
   folder?: string
   request: ExportRequest
-  position: ReviewPosition
+  position: Target
   page?: ReviewPage
   error?: string
   locked: boolean
@@ -53,13 +84,16 @@ interface Props {
   retry: () => void
 }
 
-export function ExportReview({ list, catalog, preview, folder, request, position, page, error, locked, composing, change, retry }: Props) {
+export function ExportReview({ list, jumpButton, catalog, preview, folder, request, position, page, error, locked, composing, change, retry }: Props) {
   const { rows, empty, duplicates } = catalog
   const { index } = position
   const item = rows[index]
   const { format, split } = request.options
   const text = useRef<HTMLPreElement>(null)
   const listId = useId()
+  const infoId = useId()
+  const range = useMemo(() => page && differenceRange(preview, page), [page, preview])
+  const difference = range && preview.difference
   const [number, setNumber] = useState(String(index + 1))
   const [expanded, setExpanded] = useState(false)
   const order = number.trim().normalize('NFKC')
@@ -77,8 +111,23 @@ export function ExportReview({ list, catalog, preview, folder, request, position
     }
   }, [index, list])
   useLayoutEffect(() => {
-    if (page && text.current) text.current.scrollTop = position.page === null ? text.current.scrollHeight : 0
-  }, [page, position])
+    if (position.locate) {
+      setNumber(String(position.index + 1))
+      setExpanded(false)
+    }
+  }, [position])
+  useLayoutEffect(() => {
+    const body = text.current
+    if (!page || !body) return
+    const mark = body.querySelector('mark')
+    // Don't steal focus from someone who moved on while the page loaded.
+    if (position.locate && mark && document.activeElement === jumpButton.current) {
+      body.focus({ preventScroll: true })
+      mark.scrollIntoView({ block: 'center', inline: 'nearest' })
+    } else {
+      body.scrollTop = position.page === null ? body.scrollHeight : 0
+    }
+  }, [page, position, jumpButton])
 
   function select(next: number) {
     if (locked || composing || next < 0 || next >= rows.length) return
@@ -162,9 +211,19 @@ export function ExportReview({ list, catalog, preview, folder, request, position
       </div>
       {error ? <div className="export-review-failure">
         <p role="alert">{error}</p><button type="button" onClick={retry}>重新预览</button>
-      </div> : page ? <pre ref={text} tabIndex={0} aria-label="核对正文" data-testid="export-review-text">
-        <ExportText text={page.text} />
-      </pre>
+      </div> : page ? <>
+        {range && difference && <div id={infoId} role="status" className="export-difference-info"
+          data-testid="export-difference-info" data-kind={difference.kind}>
+          <strong>首处差异</strong> · 第 {difference.byteOffset + 1} 字节 · 本章第 {difference.line} 行第 {difference.column} 列
+          <span>{difference.kind === 'existingLonger' ? '本次正文到此结束，同名文件还有内容。'
+            : difference.kind === 'existingShorter' ? '同名文件到此结束，本次正文还有内容。'
+            : differenceHint(page.text.slice(range.start, range.end))}</span>
+        </div>}
+        <pre ref={text} tabIndex={0} aria-label="核对正文" aria-describedby={difference ? infoId : undefined}
+          data-testid="export-review-text">
+          {range ? <MarkedText text={page.text} {...range} /> : <ExportText text={page.text} />}
+        </pre>
+      </>
         : <p role="status">正在核对已保存的正文…</p>}
       <nav aria-label="本章片段">
         <button type="button" onClick={() => go(1)} disabled={!!error}>章首</button>

@@ -83,6 +83,7 @@
   min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink);
 }
 .export-comparison button, .export-comparison span { flex: none }
+.export-comparison .export-locate { border-color: var(--orange); color: var(--strong) }
 .export-comparison button[aria-disabled=true] { opacity: .55; cursor: default }
 .export-comparison[data-state=match] span { color: var(--green) }
 .export-comparison[data-state=different] span { color: var(--orange) }
@@ -119,6 +120,10 @@
   .export-config { padding: 12px; overflow: visible }
   .export-comparison p { flex-direction: column; align-items: flex-start; gap: 2px }
   .export-comparison bdi { max-width: 100% }
+}
+@media (max-width: 520px) {
+  .export-comparison { flex-wrap: wrap; gap: 5px 8px }
+  .export-comparison p { flex-basis: 100% }
 }
 @media (max-width: 945px) {
   .version-actions .work-export span { display: none }
