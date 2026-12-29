@@ -173,9 +173,26 @@ await runStudio(async ({ page, request, commands, open }) => {
   await click('返回作品')
   console.log('PASS a saved assembly can locate its difference without offering a main-editor jump')
 
+  // The editor remains hidden while reading or browsing the overview. Its
+  // real width may not return until after the first animation frame.
+  await select(work)
+  const whole = bodies.join('')
+  for (const mode of ['总览', '阅读作品']) {
+    await area.evaluate(el => el.setSelectionRange(0, 0))
+    await click(mode)
+    await area.waitFor({ state: 'hidden' })
+    await settle()
+    await page.getByTestId('open-export').click()
+    await exact.check()
+    await compare(whole.replace('钟还走着', '灯还亮着'), '钟')
+    await edit.press('Enter')
+    await selection(0, '钟')
+    assert.equal(await page.getByRole('alert').count(), 0)
+  }
+  console.log('PASS returning to a previously hidden editor from overview and reading')
+
   // Select original chapters 4,3 in that order. They share a name and the
   // target scalar also occurs at the start of two different chapters.
-  await select(work)
   await page.getByTestId('open-export').click()
   await exact.check()
   await file.fill(stem)
@@ -248,7 +265,6 @@ await runStudio(async ({ page, request, commands, open }) => {
   assert.equal(await resume.count(), 0)
   console.log('PASS delayed refresh, retry without consent, reordered namesakes and explicit continuation without a folder')
 
-  const whole = bodies.join('')
   const ordinary = async () => {
     await area.press('Control+Shift+e')
     const request = await unbound()
