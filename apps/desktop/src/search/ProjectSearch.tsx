@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent, KeyboardEvent } from 'react'
+import type { FormEvent, KeyboardEvent, SyntheticEvent } from 'react'
 import { Icon } from '../Icons'
 import type { Project, Work } from '../native'
 import { fieldLabel } from './fieldLabel'
@@ -9,6 +9,7 @@ import type { SearchApi, SearchCatalog, SearchPage, SearchResolution, SearchScop
 import type { SearchKind, SearchMode, SearchNavigationTarget, SearchNavigator } from './navigation'
 import { available, hitIdentity, pageSize, resumeResults, type SearchResume, type SearchTerms } from './resume'
 import { SearchDetail, Snippet } from './SearchDetail'
+import { useSearchComposition } from './useSearchComposition'
 import './search.css'
 
 export interface ProjectSearchProps extends SearchScope {
@@ -78,6 +79,7 @@ export function ProjectSearch({ projectId, documentId: currentDocument, workId: 
   const request = useRef<string | null>(null)
   const snapshot = useRef<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
+  const ime = useSearchComposition()
   const list = useRef<HTMLOListElement>(null)
   const focusAction = useRef(false)
   const focusResult = useRef<number | null>(null)
@@ -131,6 +133,7 @@ export function ProjectSearch({ projectId, documentId: currentDocument, workId: 
     if (focusResult.current !== null && !opening && !busy) {
       const row = list.current?.querySelectorAll('button')[focusResult.current]
       focusResult.current = null
+      if (ime.active()) return
       row?.focus({ preventScroll: true })
       row?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
@@ -166,7 +169,7 @@ export function ProjectSearch({ projectId, documentId: currentDocument, workId: 
   }
   function start(event: FormEvent) {
     event.preventDefault()
-    if (!catalog || busy || !available(terms, catalog)) return
+    if (ime.active(event.nativeEvent) || !catalog || busy || !available(terms, catalog)) return
     const normalized = text.replace(/\r\n?/g, '\n')
     if (!normalized.trim() || normalized.length > 256) {
       setInvalid(true)
@@ -222,6 +225,7 @@ export function ProjectSearch({ projectId, documentId: currentDocument, workId: 
   async function act<T>(operation: () => Promise<T>, done: (value: T) => void | Promise<void>) {
     const run = epoch.current
     if (opening || busy) return
+    const previousFocus = document.activeElement
     setOpening(true)
     setInvalid(false)
     setError('')
@@ -229,7 +233,13 @@ export function ProjectSearch({ projectId, documentId: currentDocument, workId: 
       const value = await operation()
       if (run === epoch.current) await done(value)
     } catch (e) {
-      if (run === epoch.current) setError(message(e))
+      if (run !== epoch.current) return
+      setError(message(e))
+      // The disabled button can blur just before or after the reply. Leave
+      // any new focus alone and recover only a lost or pending blur.
+      const focused = document.activeElement
+      if (!ime.active() && (focused === document.body ||
+          focused === previousFocus && focused instanceof HTMLButtonElement && focused.disabled)) input.current?.focus()
     } finally { if (run === epoch.current) setOpening(false) }
   }
   function go(load: () => Promise<SearchNavigationTarget>, intent?: 'origin') {
@@ -260,8 +270,7 @@ export function ProjectSearch({ projectId, documentId: currentDocument, workId: 
     })
   }
   function resultKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    if (!page || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey ||
-        event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+    if (!page || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
     const buttons = list.current?.querySelectorAll('button')
     if (!buttons?.length) return
     const last = buttons.length - 1
@@ -274,10 +283,24 @@ export function ProjectSearch({ projectId, documentId: currentDocument, workId: 
     if (event.key === 'ArrowUp' && index === 0 && page.offset > 0) return move(page.offset - pageSize, true)
     buttons[next].focus()
   }
+  function guardControl(event: SyntheticEvent) {
+    if (!ime.active(event.nativeEvent) || !(event.target instanceof Element && event.target.closest('button,select'))) return
+    event.preventDefault()
+    event.stopPropagation()
+  }
   function close() { ++epoch.current; drop(); onClose() }
   const hasHits = !!page?.hits.length
 
-  return <section className={'project-search' + (hasHits ? ' has-results' : '')} aria-labelledby={heading}>
+  return <section className={'project-search' + (hasHits ? ' has-results' : '')} aria-labelledby={heading}
+    {...ime.capture} onPointerDownCapture={guardControl} onClickCapture={guardControl}
+    onKeyDownCapture={event => {
+      if (!ime.active(event.nativeEvent)) return
+      // Candidate arrows stay with the input. Prevent browser defaults that
+      // would submit the form, dismiss the dialog or activate a result.
+      event.stopPropagation()
+      if (event.key === 'Enter' || event.key === 'Escape' || event.target !== input.current ||
+          event.code === 'Enter' || event.code === 'NumpadEnter' || event.code === 'Escape') event.preventDefault()
+    }}>
     <header>
       <div>
         <h2 id={heading}><Icon name={semantic ? 'graph' : 'search'} size={19}/>
@@ -290,8 +313,7 @@ export function ProjectSearch({ projectId, documentId: currentDocument, workId: 
       <label className="search-query">查找文字
         <input ref={input} value={text} maxLength={256} placeholder="输入名称或原文" aria-invalid={invalid || undefined}
           onKeyDown={e => {
-            if (e.key !== 'ArrowDown' || e.altKey || e.ctrlKey || e.shiftKey || e.metaKey ||
-                e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || !hasHits || opening) return
+            if (e.key !== 'ArrowDown' || e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || !hasHits || opening) return
             e.preventDefault()
             list.current?.querySelector('button')?.focus()
           }}
@@ -357,7 +379,7 @@ export function ProjectSearch({ projectId, documentId: currentDocument, workId: 
         {detail && <SearchDetail key={detail.hit.id} detail={detail} catalog={page.catalog} opening={opening}
           resolve={() => api.resolve(projectId, page.snapshotId, detail.hit.id)}
           follow={id => api.follow(projectId, page.snapshotId, detail.hit.id, id)}
-          go={go} focusAction={focusAction.current}
+          go={go} focusAction={focusAction.current && !ime.active()}
           back={() => list.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus()}/>}
         {!detail && hasHits && <div className="search-placeholder">
           <Icon name="link" size={24}/><p>命中上下文与引用</p>
