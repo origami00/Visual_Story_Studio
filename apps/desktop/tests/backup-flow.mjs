@@ -96,16 +96,17 @@ async function completed(modal, prefix, path) {
   assert.equal(await modal.getByRole('alert').count(), 0)
 }
 
-async function entry(modal, path) {
+async function entry(modal, path, { verified = true } = {}) {
   await idle(modal)
   const row = modal.locator('.backup-entries li')
   assert.equal(await row.count(), 1)
   assert.equal(await row.getByRole('option').getAttribute('aria-selected'), 'true')
   assert.equal(normal(await row.locator('.backup-row-path').textContent()), normal(path))
-  assert.equal(await row.locator('.backup-verification').textContent(), '校验通过')
+  assert.equal(await row.locator('.backup-verification').textContent(), verified ? '校验通过' : '尚未校验')
   const details = modal.getByRole('region', { name: '备份详情' })
   assert.equal(normal(await details.locator('.backup-path').textContent()), normal(path))
-  assert.ok(await button(details, '还原到独立位置').isEnabled())
+  assert.equal(await button(details, '还原到独立位置').isEnabled(), verified)
+  assert.ok(await button(details, '校验').isEnabled())
   return details
 }
 
@@ -237,16 +238,29 @@ async function cancelVerification(modal) {
     observer.observe(panel, { childList: true, subtree: true })
     start.click()
   }))
-  await modal.getByRole('alert').filter({ hasText: '取消' }).waitFor({ timeout: 90000 })
   await idle(modal)
+  const alert = modal.getByRole('alert')
+  if (!await alert.count()) return false
+  assert.match(await alert.textContent(), /备份(?:任务|操作)已取消/)
+  return true
 }
 
 async function verifyAgain(ctx, modal, bundle) {
   await entry(modal, bundle)
   await ctx.snap('backup-03-reopened')
-  await cancelVerification(modal)
-  assert.equal(hash(await bytes(join(bundle, 'backup.json'))), ctx.evidence.backup.manifestSha256)
-  assert.equal(await modal.locator('.backup-entries li').count(), 1)
+  // The verifier can finish before a cancellation arrives. Check the actual
+  // receipt in that case and retry once, keeping native cancellation mandatory.
+  const attempts = []
+  ctx.evidence.backup.verificationCancellation = attempts
+  for (let i = 0; i < 2; i++) {
+    const cancelled = await cancelVerification(modal)
+    if (!cancelled) await completed(modal, '校验通过', bundle)
+    await entry(modal, bundle, { verified: !cancelled })
+    assert.equal(hash(await bytes(join(bundle, 'backup.json'))), ctx.evidence.backup.manifestSha256)
+    attempts.push(cancelled ? 'cancelled' : 'completed')
+    if (cancelled) break
+  }
+  assert.equal(attempts.at(-1), 'cancelled', 'Both verifications completed before cancellation. Native cancellation was not exercised')
   await ctx.snap('backup-04-cancelled')
   await button(modal, '校验').click()
   await completed(modal, '校验通过', bundle)

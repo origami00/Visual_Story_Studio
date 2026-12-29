@@ -62,7 +62,7 @@ function mock({ project, count, destination }) {
         if (!tokens.delete(args.token)) problems.push('Unknown release')
         return
       }
-      if (command === 'backup_cancel') return true
+      if (command === 'backup_cancel') return options.acceptCancel ?? true
       const folder = tokens.get(args.token)
       if (args.token && !folder) problems.push('Unheld token')
       if (args.token && options.expired) throw Error('目录授权已失效，请重新选择。')
@@ -309,7 +309,44 @@ try {
   assert.equal(await tokens(), 0)
   await resume('backup_cancel')
   await status('已停止还原流程')
-  await configure({ pause: [] })
+
+  // An interrupted check may leave an old verified record in the native
+  // catalog. Only a new successful verification can re-enable restore.
+  const cancelRecheck = async (accepted, rejectVerify) => {
+    await configure({ pause: ['backup_verify'], acceptCancel: accepted, rejectVerify })
+    await click('校验')
+    await click('取消任务')
+    await status(accepted ? '已请求取消' : '任务即将结束')
+    const check = (await calls('backup_verify')).at(-1)[1]
+    assert.equal(check.backupId, uuid(77))
+    assert.ok(check.jobId)
+    assert.equal((await calls('backup_cancel')).at(-1)[1].jobId, check.jobId)
+    const before = (await calls('backup_state')).length
+    await resume('backup_verify')
+    await idle()
+    assert.ok((await calls('backup_state')).length > before)
+    assert.equal(await identity(), uuid(77))
+  }
+  await cancelRecheck(true, '备份任务已取消。')
+  await alert('备份任务已取消')
+  assert.ok((await modal.getByRole('alert').textContent()).includes(sourcePath))
+  assert.equal(await page.evaluate(id => window.fixture.catalog.entries.find(row => row.id === id).verification, uuid(77)), 'verified')
+  assert.equal(await selected.locator('.backup-verification').textContent(), '尚未校验')
+  assert.ok(await button(restore).isDisabled())
+  await click('刷新')
+  await idle()
+  assert.equal(await identity(), uuid(77))
+  assert.ok(await button(restore).isDisabled())
+  assert.ok(await button('校验').isEnabled())
+
+  // A late cancellation cannot override the completed check and fresh catalog.
+  await cancelRecheck(false, null)
+  await status('校验通过 · ' + sourcePath)
+  assert.equal(await modal.getByRole('alert').count(), 0)
+  assert.equal(await selected.locator('.backup-verification').textContent(), '校验通过')
+  assert.ok(await button(restore).isEnabled())
+  assert.equal((await calls('backup_restore')).length, 0)
+  await configure({ pause: [], acceptCancel: true })
   const ask = async () => {
     await click(restore)
     await button(confirm).waitFor()
