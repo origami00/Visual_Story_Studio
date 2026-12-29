@@ -6,6 +6,14 @@ import './export-review.css'
 type Catalog = ReturnType<typeof reviewCatalog>
 const rowsPerPage = 30
 
+// A lone CR in a DOM text node does not start a new visual line in
+// Chromium. Leave the original bytes in the native preview and receipt.
+export function ExportText({ text }: { text: string }) {
+  return <>{text.replace(/\r(?!\n)/gu, '\n').split('\f').map((part, i) => <Fragment key={i}>
+    {i > 0 && <span className="export-review-break" aria-label="分页符">{'\f'}</span>}{part}
+  </Fragment>)}</>
+}
+
 export function useExportReview(request: ExportRequest, preview: ExportPreview | undefined) {
   const [position, setPosition] = useState<ReviewPosition>()
   const query = useMemo(() => position && preview && preview.items[position.index] ? { request, preview, position } : null,
@@ -155,9 +163,7 @@ export function ExportReview({ catalog, preview, folder, request, position, page
       {error ? <div className="export-review-failure">
         <p role="alert">{error}</p><button type="button" onClick={retry}>重新预览</button>
       </div> : page ? <pre ref={text} tabIndex={0} aria-label="核对正文" data-testid="export-review-text">
-        {page.text.split('\f').map((part, i) => <Fragment key={i}>
-          {i > 0 && <span className="export-review-break" aria-label="分页符">{'\f'}</span>}{part}
-        </Fragment>)}
+        <ExportText text={page.text} />
       </pre>
         : <p role="status">正在核对已保存的正文…</p>}
       <nav aria-label="本章片段">

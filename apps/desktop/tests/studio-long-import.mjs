@@ -204,7 +204,7 @@ try {
       const disk=verifyImportDisk(inspect,work,ids[0])
       await page.waitForFunction(id=>document.querySelector('textarea.prose')?.dataset.document===id,a.id)
       return {work:work.id,document:work.documentId,chapters:[a.id,b.id],
-        sizes:[Buffer.byteLength(a.text),Buffer.byteLength(b.text)],disk}
+        sizes:[Buffer.byteLength(a.text),Buffer.byteLength(b.text)],opening:b.text.slice(0,64),disk}
     }
     const first=await verify()
     await page.evaluate(()=>window.synthetic.close())
@@ -254,8 +254,10 @@ try {
         if(cmd==='preview_export' && args.review==null) {
           window.verbatimPreview={req:args.request,token:args.token,error:reply.error,
             hash:reply.value?.sourceHash,files:reply.value?.files,sample:reply.value?.sample}
-        } else if(cmd==='preview_export' && args.review?.page===null) {
-          window.verbatimEnd=reply.value
+        } else if(cmd==='preview_export' && args.review) {
+          const page={req:args.request,token:args.token,value:reply.value}
+          if(args.review.page===null) window.verbatimEnd=page
+          else if(args.review.page===1) (window.verbatimStart??={})[args.review.chapterId]=page
         }
         return reply
       }
@@ -288,16 +290,38 @@ try {
     const continuation=role('listbox','按交稿顺序核对',delivery).getByRole('option').nth(1)
     assert.ok((await continuation.textContent()).includes(second))
     await continuation.click()
+    await page.waitForFunction(id=>window.verbatimStart?.[id],first.chapters[1])
+    const start=await page.evaluate(id=>window.verbatimStart[id],first.chapters[1])
+    assert.deepEqual(start.req,req)
+    assert.equal(start.token,null)
+    assert.equal(start.value.chapterId,first.chapters[1])
+    assert.equal(start.value.page,1)
+    assert.ok(start.value.text.startsWith(first.opening),'A continuation cannot acquire a leading newline')
     await button('章末',delivery).click()
     const tail=delivery.getByTestId('export-review-text').filter({hasText:ending})
     await tail.waitFor()
     assert.equal(await continuation.getAttribute('aria-selected'),'true')
-    const last=await page.evaluate(()=>window.verbatimEnd)
+    const end=await page.evaluate(()=>window.verbatimEnd)
+    assert.deepEqual(end.req,req)
+    assert.equal(end.token,null)
+    const last=end.value
     assert.equal(last.sourceHash,hash)
     assert.equal(last.chapterId,first.chapters[1])
     assert.equal(last.page,last.pages)
     assert.ok(last.text && text.endsWith(last.text),'The continuation must end with the original text')
     assert.ok(display(await tail.textContent())===display(last.text))
+    assert.ok(await tail.evaluate((el,ending)=>{
+      const node=el.firstChild
+      const at=node.textContent.lastIndexOf(ending)
+      if(at<2) return false
+      const range=document.createRange()
+      const y=offset=>{
+        range.setStart(node,offset)
+        range.setEnd(node,offset+1)
+        return range.getBoundingClientRect().top
+      }
+      return y(at)>y(at-2)
+    },ending),'A standalone CR before the last sentence must display as a line break')
     await snap('08-review')
     await button('关闭',delivery).click()
     await delivery.waitFor({state:'hidden'})

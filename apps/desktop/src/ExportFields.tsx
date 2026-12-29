@@ -32,7 +32,7 @@ export function ExportSettings({ options, onChange: change, onVerbatim }: {
       </label>}
     </div>
     {options.format === 'txt' && <p id={noteId} className="export-mode-hint">
-      {exact ? '仅本次生效。按所选顺序合成一个 TXT，保留正文中的换行和缩进，章间不加字符。取消勾选可恢复文件设置。'
+      {exact ? '按所选顺序拼成一个 TXT，保留换行和缩进，章间不加字符。仅本次生效。'
         : '原样拼接只输出已保存的正文，适合把拆分的长章接回去。'}
     </p>}
     <div className="export-settings">

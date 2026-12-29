@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { exportApi, type ExportFolder, type ExportPreview, type ExportProgress, type ExportResult } from './exportApi'
 import { ExportSelection } from './ChapterPicker'
 import { ExportSettings } from './ExportFields'
-import { ExportReview, useExportReview } from './ExportReview'
+import { ExportReview, ExportText, useExportReview } from './ExportReview'
 import { checkedFolder, checkedPreview, checkedReceipt, reviewCatalog } from './exportProof'
 import { loadExportOptions, saveExportOptions, verbatimText } from './exportSettings'
 import type { Work } from './native'
@@ -274,12 +274,15 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
               (preview ? `${preview.chapters} 章 · ${preview.characters.toLocaleString()} 字符 · ${preview.files.length} 个文件` : '正在生成预览…')}</p>
             {previewError && <button onClick={retry}>重新预览</button>}
             {preview && catalog && <>
+              {verbatim && !preview.truncated && !preview.sample && <p className="export-review-hint">
+                所选章节的正文都为空，将导出 0 字节的 TXT 文件。
+              </p>}
               {(!!catalog.empty.length || !!catalog.duplicates.length) && <p className="export-review-hint">
                 {[catalog.empty.length ? catalog.empty.length + ' 个空章' : '', catalog.duplicates.length ?
                   catalog.duplicates.length + ' 个同名章节' : ''].filter(Boolean).join(' · ')}，仍按所选顺序导出。
               </p>}
               <FileList files={preview.files} group={preview.group} open={openReview} />
-              <pre tabIndex={0} aria-label="正文预览" data-testid="export-sample">{preview.sample}</pre>
+              <pre tabIndex={0} aria-label="正文预览" data-testid="export-sample"><ExportText text={preview.sample} /></pre>
               {options.bom && <small>导出的 TXT 文件含 UTF-8 BOM，预览中不显示该标记。</small>}
               {preview.truncated && <small>{preview.group ? '此处展示第一份文件的开头。' : '此处展示正文开头。'}可在「交稿核对」逐章查看。</small>}
             </>}
