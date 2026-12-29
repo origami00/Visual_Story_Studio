@@ -193,9 +193,14 @@ await runStudio(async ({page, request, commands, open}) => {
   await snapshot('sibling')
   console.log('PASS backup without retirement, confirmation scope, rollback, missing receipt and same-command replay')
 
+  await set({busy: true})
+  await button('copy').click()
+  await dialog.getByRole('alert').filter({hasText: /项目正被占用.*合成目录\/草稿-3\.txt.*草稿仍待处理.*重新选择目录/}).waitFor()
+  assert.deepEqual(await disk(), after)
   await set({cancelExport: true})
   await button('copy').click()
   await dialog.getByRole('alert').filter({hasText: '已取消另存'}).waitFor()
+  assert.equal((await proof()).requests.length, 5, 'cancelling a new pick must not retire the draft using the old path')
   assert.deepEqual(await disk(), after)
   await set({loseDirectory: true})
   await button('copy').click()
@@ -203,10 +208,12 @@ await runStudio(async ({page, request, commands, open}) => {
   assert.equal(await row(primary).isDisabled(), true)
   await button('retry').click()
   await progress(2)
+  await dialog.getByText(/草稿副本已保存到 合成目录\/草稿-5\.txt/).waitFor()
   const copied = await proof()
-  assert.deepEqual(copied.exports.map(e => e.text), Array(4).fill(sibling.text))
-  assert.equal(copied.requests.length, 6)
+  assert.deepEqual(copied.exports.map(e => e.text), Array(5).fill(sibling.text))
+  assert.equal(copied.requests.length, 7)
   assert.deepEqual(copied.requests[4], copied.requests[5])
+  assert.deepEqual(copied.requests[5], copied.requests[6])
   assert.equal(copied.requests[4].request.expectedRevision, target.revision + 1)
   assert.equal(copied.requests[4].request.checkpointId, sibling.id)
   assert.equal(copied.requests[4].request.action, 'copy')
@@ -234,7 +241,7 @@ await runStudio(async ({page, request, commands, open}) => {
   await open()
   assert.equal(await dialog.count(), 0)
   assert.deepEqual(await disk(), final)
-  console.log('PASS stale sibling TXT, lost directory, explicit disk, final restore and verified clean reopen')
+  console.log('PASS stale sibling TXT, reselect after refusal, cancelled picker, lost directory, disk, restore and clean reopen')
 }, {
   startupTimeoutMs: 900000,
   timeoutMs: 25000,
