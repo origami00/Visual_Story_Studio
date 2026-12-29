@@ -83,6 +83,7 @@
   min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink);
 }
 .export-comparison button, .export-comparison span { flex: none }
+.export-comparison button[aria-disabled=true] { opacity: .55; cursor: default }
 .export-comparison[data-state=match] span { color: var(--green) }
 .export-comparison[data-state=different] span { color: var(--orange) }
 .export-conflict { display: block; color: var(--orange) }

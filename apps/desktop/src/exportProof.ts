@@ -45,6 +45,18 @@ export function checkedPreview(preview: ExportPreview, request: ExportRequest, h
   return preview
 }
 
+// When the complete payload is available, verify it locally as well. A
+// truncated sample must never be substituted for the full native digest.
+export async function verifyCompleteSample(preview: ExportPreview) {
+  if (!preview.verbatim || preview.truncated) return
+  const message = '无法核对原样 TXT 预览的 SHA-256，请重新预览。'
+  if (!globalThis.crypto?.subtle) throw Error(message)
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(preview.sample))
+    .catch(() => { throw Error(message) })
+  const actual = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')
+  if (actual !== preview.verbatim.sha256) throw Error(message)
+}
+
 // Assembly labels may include a variant name, while the published heading may
 // even be omitted. Use saved native headings for the delivery directory.
 export function reviewCatalog(preview: ExportPreview, chapters: Chapter[]) {

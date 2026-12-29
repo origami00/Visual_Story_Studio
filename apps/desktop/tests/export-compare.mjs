@@ -33,7 +33,7 @@ await runStudio(async ({ page, request, commands, open }) => {
   await page.waitForFunction(id => document.querySelector('textarea.prose')?.dataset.document === id, work.chapters[0].id)
   const token = randomUUID()
   const path = 'D:\\合成项目试用\\独立交稿目录'
-  let destination = 'match', plan, invalid, delay
+  let destination = 'match', plan, invalid
   let writes = 0, releases = 0
   await page.exposeFunction('comparisonFolder', async (command, args) => {
     if (command === 'choose_export_directory') return { token, path }
@@ -49,7 +49,6 @@ await runStudio(async ({ page, request, commands, open }) => {
       const existingDigest = destination === 'match' ? digest(text) : destination === 'different' ? digest(different) : null
       const result = { ...preview, existingDigest, conflict: destination !== 'absent' }
       plan = { request: args.request, result }
-      if (delay) { const hold = delay; delay = null; hold.started(); await hold.release }
       return result
     }
     assert.equal(command, 'write_export')
@@ -70,9 +69,19 @@ await runStudio(async ({ page, request, commands, open }) => {
   })
   await page.evaluate(() => {
     const invoke = window.__TAURI_INTERNALS__.invoke
-    window.__TAURI_INTERNALS__.invoke = (cmd, args) =>
-      cmd === 'choose_export_directory' || cmd === 'release_export_directory' || cmd === 'write_export' ||
-      (cmd === 'preview_export' && args.token != null) ? window.comparisonFolder(cmd, args) : invoke(cmd, args)
+    window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+      const plan = cmd === 'preview_export' && args.token != null
+      if (!plan && !['choose_export_directory', 'release_export_directory', 'write_export'].includes(cmd))
+        return invoke(cmd, args)
+      const result = await window.comparisonFolder(cmd, args)
+      if (plan && window.pauseComparison) {
+        window.pauseComparison = false
+        await new Promise(resolve => { window.resumeComparison = resolve })
+        window.resumeComparison = undefined
+        requestAnimationFrame(() => { window.comparisonDelivered = true })
+      }
+      return result
+    }
   })
   await page.getByTestId('open-export').click()
   const modal = page.getByRole('dialog', { name: '导出作品', exact: true })
@@ -83,6 +92,18 @@ await runStudio(async ({ page, request, commands, open }) => {
   const consent = role('checkbox', '确认替换现有文件')
   const file = role('textbox', '文件名')
   const compare = state => modal.locator('.export-comparison[data-state="' + state + '"]')
+  const pause = async () => {
+    await page.evaluate(() => { window.pauseComparison = true; window.comparisonDelivered = false })
+    await recheck.press('Enter')
+    await compare('pending').waitFor()
+    await page.waitForFunction(() => !!window.resumeComparison)
+    assert.ok(await start.isDisabled() && await recheck.isDisabled())
+    assert.ok(await recheck.evaluate(node => node === document.activeElement), 'rechecking must retain keyboard focus')
+  }
+  const resume = async () => {
+    await page.evaluate(() => window.resumeComparison())
+    await page.waitForFunction(() => window.comparisonDelivered)
+  }
   const snap = async name => {
     if (evidence) await page.screenshot({ path: join(evidence, name + '.png'), animations: 'disabled' })
   }
@@ -103,33 +124,38 @@ await runStudio(async ({ page, request, commands, open }) => {
   await consent.check()
   assert.ok(await start.isEnabled())
   destination = 'different'
-  await recheck.click()
+  await pause()
+  await resume()
   await compare('different').getByText(/同名文件内容不同/).waitFor()
   assert.ok(await start.isDisabled() && !await consent.isChecked())
+  assert.ok(await recheck.evaluate(node => node === document.activeElement))
   await snap('02-different')
   await button('交稿核对').click()
   await modal.getByTestId('export-review-text').waitFor()
   await consent.check()
   destination = 'match'
-  await recheck.click()
+  await pause()
+  await button('返回设置').focus()
+  await resume()
   await compare('match').waitFor()
   await modal.getByTestId('export-review-text').waitFor()
+  assert.ok(await button('返回设置').evaluate(node => node === document.activeElement), 'refresh must respect focus moves')
   assert.ok(await start.isDisabled() && !await consent.isChecked())
   await button('返回设置').click()
   // A change in filename during a slow refresh must discard its old result.
-  const started = Promise.withResolvers(), release = Promise.withResolvers()
-  delay = { started: started.resolve, release: release.promise }
-  await recheck.click()
-  await compare('pending').waitFor()
-  await started.promise
-  assert.ok(await start.isDisabled() && await recheck.isDisabled())
+  await pause()
   destination = 'absent'
   await file.fill('渡口的钟声副本')
   await compare('absent').waitFor()
-  release.resolve()
-  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await resume()
   assert.ok(await compare('absent').isVisible() && await start.isEnabled())
   assert.equal(await consent.count(), 0)
+  assert.equal(writes, 0)
+  await file.dispatchEvent('compositionstart')
+  assert.ok(await recheck.isDisabled() && await start.isDisabled())
+  await recheck.evaluate(node => node.click())
+  await start.evaluate(node => node.click())
+  await file.dispatchEvent('compositionend')
   assert.equal(writes, 0)
   destination = 'occupied'
   await recheck.click()

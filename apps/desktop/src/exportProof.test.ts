@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { ExportFolder, ExportPreview, ExportRequest, ExportResult, ReviewPage } from './exportApi'
-import { checkedFolder, checkedPage, checkedPreview, checkedReceipt, reviewCatalog } from './exportProof'
+import { checkedFolder, checkedPage, checkedPreview, checkedReceipt, reviewCatalog, verifyCompleteSample } from './exportProof'
 import { loadExportOptions, verbatimText } from './exportSettings'
 
 const request: ExportRequest = {
@@ -35,6 +35,18 @@ describe('one-file verbatim TXT', () => {
   })
   const check = (source: ExportPreview, bytes: number, req: ExportRequest = once) =>
     checkedReceipt(ack(source, bytes), 'job', folder, source, req)
+
+  it('checks the actual complete sample before displaying a matching destination, even for zero bytes', async () => {
+    for (const source of [plan('', 0), plan('甲\r\n𠮷\r乙\t', 3), plan('𠮷'.repeat(4096), 4096)]) {
+      await verifyCompleteSample(checkedPreview(source, once, false))
+      const wrong = 'a'.repeat(64)
+      const mismatch = { ...source, conflict: true, existingDigest: wrong,
+        verbatim: { ...source.verbatim!, sha256: wrong } }
+      await expect(verifyCompleteSample(checkedPreview(mismatch, once, true))).rejects.toThrow(/SHA-256/)
+    }
+    // A prefix alone cannot be used to recalculate the whole file.
+    await verifyCompleteSample(checkedPreview(plan('甲'.repeat(4096), 4097, true, '乙'), once, false))
+  })
 
   it('accepts an empty file for several empty chapters without weakening newline-only or replacement checks', () => {
     const empty = checkedPreview(plan('', 0), once, false)

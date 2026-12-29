@@ -3,7 +3,7 @@ import { exportApi, type ExportFolder, type ExportPreview, type ExportProgress, 
 import { ExportSelection } from './ChapterPicker'
 import { ExportSettings } from './ExportFields'
 import { ExportReview, ExportText, useExportReview } from './ExportReview'
-import { checkedFolder, checkedPreview, checkedReceipt, reviewCatalog } from './exportProof'
+import { checkedFolder, checkedPreview, checkedReceipt, reviewCatalog, verifyCompleteSample } from './exportProof'
 import { loadExportOptions, saveExportOptions, verbatimText } from './exportSettings'
 import type { Work } from './native'
 import './export-dialog.css'
@@ -54,7 +54,8 @@ function TextComparison({ preview, disabled, refresh }: {
       {preview && <bdi title={preview.files[0]}>{preview.files[0]}</bdi>}
       <span>{message}</span>
     </p>
-    <button type="button" disabled={disabled || !preview} onClick={refresh}>重新核对</button>
+    <button type="button" disabled={disabled} aria-disabled={!preview || disabled}
+      onClick={preview && !disabled ? refresh : undefined}>重新核对</button>
   </div>
 }
 
@@ -79,6 +80,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   const heading = useRef<HTMLHeadingElement>(null)
   const receiptHeading = useRef<HTMLHeadingElement>(null)
   const reviewButton = useRef<HTMLButtonElement>(null)
+  const reviewList = useRef<HTMLDivElement>(null)
   const summary = useRef<HTMLParagraphElement>(null)
   const focusWarning = useRef(false)
   const titleId = useId()
@@ -142,6 +144,11 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
   useLayoutEffect(() => {
     if (result) receiptHeading.current?.focus()
   }, [result])
+  // A new preview also remounts the chapter list. Only entering the review
+  // should take focus away from a control the author chose while waiting.
+  useLayoutEffect(() => {
+    if (reviewing) reviewList.current?.focus()
+  }, [reviewing])
   useLayoutEffect(() => {
     if (review.error) setConfirmation(undefined)
     if (previewError && focusWarning.current) {
@@ -155,8 +162,11 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
     if (!ids.length || result || inComposition || answer?.query === query) return
     let current = true
     const timer = window.setTimeout(() => {
-      void exportApi.preview(query.request, query.folder?.token ?? null).then(value => {
-        if (current) setAnswer({ query, value: checkedPreview(value, query.request, !!query.folder) })
+      void exportApi.preview(query.request, query.folder?.token ?? null).then(async value => {
+        if (!current) return
+        const plan = checkedPreview(value, query.request, !!query.folder)
+        await verifyCompleteSample(plan)
+        if (current) setAnswer({ query, value: plan })
       }).catch(cause => { if (current) setAnswer({ query, error: problem(cause) }) })
     }, 170)
     return () => { current = false; window.clearTimeout(timer) }
@@ -327,7 +337,7 @@ export function ExportDialog({ projectId, work, currentId, closeNotice, onClose,
         </div>
       </fieldset>
       {review.position && (preview && catalog && catalog.rows[review.position.index] ?
-        <ExportReview catalog={catalog} preview={preview} request={request} folder={folder?.path}
+        <ExportReview list={reviewList} catalog={catalog} preview={preview} request={request} folder={folder?.path}
           position={review.position} page={review.page} error={review.error} locked={locked} composing={inComposition}
           change={review.setPosition} retry={retry} /> :
         <section className="export-proof export-review-wait">

@@ -172,16 +172,18 @@ async function verifyDelivery(ctx,parts) {
   assert.deepEqual(bytes,original)
   // Compare the existing file in place. Do not consent to replacement.
   await setup()
-  const verify=async state=>{
+  const verify=async (state,expected)=>{
     await compare(state).waitFor()
+    assert.equal(await modal.getByTestId('verbatim-bytes').textContent(),expected.length+' 字节')
+    assert.equal(await modal.locator('.export-checksum code').textContent(),hash(expected))
     assert.ok(!await role(modal,'checkbox','确认替换现有文件').isChecked())
     assert.ok(await button(modal,'开始导出').isDisabled())
   }
-  await verify('match')
+  await verify('match',original)
   await button(modal,'当前章节').click()
-  await verify('different')
+  await verify('different',Buffer.from(parts[0],'utf8'))
   await button(modal,'整部作品').click()
-  await verify('match')
+  await verify('match',original)
   await button(modal,'关闭').click()
   await modal.waitFor({state:'hidden'})
   await folder()

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { exportApi, type ExportPreview, type ExportRequest, type ReviewPage } from './exportApi'
 import { checkedPage, type reviewCatalog, type ReviewPosition } from './exportProof'
 import './export-review.css'
@@ -39,6 +39,7 @@ export function useExportReview(request: ExportRequest, preview: ExportPreview |
 }
 
 interface Props {
+  list: RefObject<HTMLDivElement | null>
   catalog: Catalog
   preview: ExportPreview
   folder?: string
@@ -52,12 +53,11 @@ interface Props {
   retry: () => void
 }
 
-export function ExportReview({ catalog, preview, folder, request, position, page, error, locked, composing, change, retry }: Props) {
+export function ExportReview({ list, catalog, preview, folder, request, position, page, error, locked, composing, change, retry }: Props) {
   const { rows, empty, duplicates } = catalog
   const { index } = position
   const item = rows[index]
   const { format, split } = request.options
-  const list = useRef<HTMLDivElement>(null)
   const text = useRef<HTMLPreElement>(null)
   const listId = useId()
   const [number, setNumber] = useState(String(index + 1))
@@ -66,16 +66,16 @@ export function ExportReview({ catalog, preview, folder, request, position, page
   const valid = /^\d+$/.test(order) && Number(order) > 0 && Number(order) <= rows.length
   const first = Math.floor(index / rowsPerPage) * rowsPerPage
 
-  useLayoutEffect(() => { list.current?.focus() }, [])
   useLayoutEffect(() => {
     const box = list.current
     const row = box?.querySelector<HTMLElement>('[aria-selected=true]')
+    if (box && document.activeElement === document.body) box.focus()
     if (box && row) {
       if (row.offsetTop < box.scrollTop) box.scrollTop = row.offsetTop
       else if (row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight)
         box.scrollTop = row.offsetTop + row.offsetHeight - box.clientHeight
     }
-  }, [index])
+  }, [index, list])
   useLayoutEffect(() => {
     if (page && text.current) text.current.scrollTop = position.page === null ? text.current.scrollHeight : 0
   }, [page, position])
