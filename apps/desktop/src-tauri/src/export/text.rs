@@ -24,18 +24,27 @@ pub(crate) fn lines(text: &str) -> Vec<&str> {
 /// Apply only explicitly selected transformations; default is byte-for-byte UTF-8.
 pub(crate) fn prose(text: &str, options: &Options) -> String {
     let mut result = String::with_capacity(text.len());
+    write_prose(text, options, &mut |piece| result.push_str(piece));
+    result
+}
+
+fn write_prose(text: &str, options: &Options, send: &mut impl FnMut(&str)) {
+    if !options.indent && options.line_ending == LineEnding::Original {
+        send(text);
+        return;
+    }
     let mut start = 0;
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
         if matches!(bytes[i], b'\r' | b'\n') {
-            append_line(&mut result, &text[start..i], options.indent);
+            append_line(send, &text[start..i], options.indent);
             let end = if bytes[i] == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
                 i + 2
             } else {
                 i + 1
             };
-            result.push_str(match options.line_ending {
+            send(match options.line_ending {
                 LineEnding::Original => &text[i..end],
                 LineEnding::Lf => "\n",
                 LineEnding::Crlf => "\r\n",
@@ -46,15 +55,14 @@ pub(crate) fn prose(text: &str, options: &Options) -> String {
             i += 1;
         }
     }
-    append_line(&mut result, &text[start..], options.indent);
-    result
+    append_line(send, &text[start..], options.indent);
 }
 
-fn append_line(out: &mut String, line: &str, indent: bool) {
+fn append_line(send: &mut impl FnMut(&str), line: &str, indent: bool) {
     if indent && line.chars().next().is_some_and(|c| !c.is_whitespace()) {
-        out.push_str("　　");
+        send("　　");
     }
-    out.push_str(line);
+    send(line);
 }
 
 fn heading(title: &str) -> String {
@@ -70,93 +78,101 @@ fn heading(title: &str) -> String {
     result
 }
 
-fn literal(text: &str, newline: &str) -> String {
-    let mut longest = 0;
+// Indentation and newline conversion cannot change a run of backticks.
+// Borrow the longest run to avoid allocating an unbounded fence for a preview.
+fn fence_prefix(text: &str) -> &str {
+    let mut longest = "``";
     let mut run = 0;
-    for c in text.chars() {
-        if c == '`' {
+    for (i, byte) in text.bytes().enumerate() {
+        if byte == b'`' {
             run += 1;
-            longest = longest.max(run);
+            if run > longest.len() {
+                longest = &text[i + 1 - run..=i];
+            }
         } else {
             run = 0;
         }
     }
-    let fence = "`".repeat((longest + 1).max(3));
-    // Always append one wrapper newline, including when the source already has one.
-    format!("{fence}{newline}{text}{newline}{fence}")
+    longest
 }
 
-pub(crate) fn render(book: &Manuscript<'_>, options: &Options) -> Result<Vec<u8>, String> {
-    let markdown = match options.format {
-        Format::Txt => false,
-        Format::Markdown => true,
-        _ => return Err("此文本导出器不支持所选格式。".into()),
-    };
+/// Emit one chapter, including the applicable heading or preceding separator.
+/// The review viewport and the published text share this exact output order.
+pub(super) fn write_section(
+    work: &str,
+    chapter: super::Section<'_>,
+    first: bool,
+    options: &Options,
+    send: &mut impl FnMut(&str),
+) {
+    let markdown = options.format == Format::Markdown;
     let nl = match options.line_ending {
         LineEnding::Crlf => "\r\n",
         _ => "\n",
     };
-    let mut out = String::new();
-    if options.include_work {
+    if first && options.include_work {
         if markdown {
-            out.push_str("# ");
-            out.push_str(&heading(book.title));
+            send("# ");
+            send(&heading(work));
         } else {
-            out.push_str(book.title);
+            send(work);
         }
-        out.push_str(nl);
-        out.push_str(nl);
+        send(nl);
+        send(nl);
     }
-    for (index, chapter) in book.chapters.iter().enumerate() {
-        if index > 0 {
-            match options.separation {
-                Separation::None => out.push_str(nl),
-                Separation::Blank => {
-                    out.push_str(nl);
-                    out.push_str(nl);
-                }
-                Separation::Rule => {
-                    out.push_str(nl);
-                    out.push_str(nl);
-                    out.push_str("---");
-                    out.push_str(nl);
-                    out.push_str(nl);
-                }
-                Separation::Page => {
-                    out.push_str(nl);
-                    out.push_str(nl);
-                    out.push_str(if markdown {
-                        "<!-- vss-page-break -->"
-                    } else {
-                        "\u{c}"
-                    });
-                    out.push_str(nl);
-                    out.push_str(nl);
-                }
-            }
+    if !first {
+        send(nl);
+        if options.separation != Separation::None {
+            send(nl);
         }
-        if options.include_chapter && !chapter.title.is_empty() {
-            if markdown {
-                out.push_str("## ");
-                out.push_str(&heading(chapter.title));
-            } else {
-                out.push_str(chapter.title);
-            }
-            out.push_str(nl);
-            out.push_str(nl);
-        }
-        let text = prose(chapter.text, options);
-        if markdown {
-            out.push_str(&literal(&text, nl));
-        } else {
-            out.push_str(&text);
+        if matches!(options.separation, Separation::Rule | Separation::Page) {
+            send(match options.separation {
+                Separation::Rule => "---",
+                _ if markdown => "<!-- vss-page-break -->",
+                _ => "\u{c}",
+            });
+            send(nl);
+            send(nl);
         }
     }
-    let mut bytes = Vec::with_capacity(out.len() + 3);
-    if !markdown && options.bom {
+    if options.include_chapter && !chapter.title.is_empty() {
+        if markdown {
+            send("## ");
+            send(&heading(chapter.title));
+        } else {
+            send(chapter.title);
+        }
+        send(nl);
+        send(nl);
+    }
+    if markdown {
+        let prefix = fence_prefix(chapter.text);
+        send(prefix);
+        send("`");
+        send(nl);
+        write_prose(chapter.text, options, send);
+        // Keep the wrapper newline even when the body has a final line break.
+        send(nl);
+        send(prefix);
+        send("`");
+    } else {
+        write_prose(chapter.text, options, send);
+    }
+}
+
+pub(crate) fn render(book: &Manuscript<'_>, options: &Options) -> Result<Vec<u8>, String> {
+    if !matches!(options.format, Format::Txt | Format::Markdown) {
+        return Err("此文本导出器不支持所选格式。".into());
+    }
+    let mut bytes = Vec::new();
+    if options.format == Format::Txt && options.bom {
         bytes.extend_from_slice(&[0xef, 0xbb, 0xbf]);
     }
-    bytes.extend_from_slice(out.as_bytes());
+    for (index, chapter) in book.chapters.iter().enumerate() {
+        write_section(book.title, *chapter, index == 0, options, &mut |piece| {
+            bytes.extend_from_slice(piece.as_bytes());
+        });
+    }
     Ok(bytes)
 }
 

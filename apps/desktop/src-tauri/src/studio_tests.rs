@@ -551,6 +551,15 @@ fn invoke_with_search(
             let req: crate::export::Request =
                 serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
             let work = crate::assembly::export::project(db, project, &req)?;
+            if !args["review"].is_null() {
+                let cursor = serde_json::from_value(args["review"].clone())
+                    .map_err(|_| "COMMAND_INVALID")?;
+                return Ok(json!(crate::export::review::read(
+                    &work,
+                    &req.options,
+                    cursor
+                )?));
+            }
             Ok(json!(crate::export::preview(&work, &req.options, None)?))
         }
         "list_assemblies" => Ok(json!(crate::assembly::list(db, project, work_id)?)),

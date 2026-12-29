@@ -4,6 +4,7 @@ pub(crate) mod disk;
 mod docx;
 mod pdf;
 mod reading;
+pub(crate) mod review;
 mod text;
 
 use crate::{copy_text::file_stem, folder::FolderGuard, manuscripts::Work};
@@ -101,6 +102,7 @@ pub(crate) struct Preview {
     truncated: bool,
     pub source_hash: String,
     chapters: usize,
+    items: Vec<review::Item>,
     characters: usize,
     pub existing_digest: Option<String>,
     pub conflict: bool,
@@ -239,6 +241,7 @@ pub(crate) fn preview(
             Err(_) => return Err("无法核对同名文件，请检查文件夹权限或路径长度。".into()),
         }
     }
+    let items: Vec<_> = work.chapters.iter().map(review::Item::from).collect();
     Ok(Preview {
         files,
         group,
@@ -248,11 +251,8 @@ pub(crate) fn preview(
         conflict,
         source_hash: source_hash(work),
         chapters: book.chapters.len(),
-        characters: book
-            .chapters
-            .iter()
-            .map(|c| c.text.chars().filter(|x| !x.is_whitespace()).count())
-            .sum(),
+        characters: items.iter().map(|item| item.characters).sum(),
+        items,
     })
 }
 
