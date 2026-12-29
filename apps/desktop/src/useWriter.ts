@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Autosave, type SaveState, type RecoveryState } from './autosave'
-import { historyApi, type DraftAction, type HistoryEntry, type StructuralChange } from './historyApi'
+import { historyApi, type HistoryEntry, type StructuralChange } from './historyApi'
+import { DraftRecovery, UnconfirmedDraft, type RecoveryAction } from './draftRecovery'
 import { applyEditorChange } from './lineEndings'
 import { explain, native, type UpgradeInfo, type Project, type ProjectSummary, type Work, type ChapterAction } from './native'
 
@@ -11,7 +12,7 @@ import type { StoryTool } from './StoryWorkspace'
 import { recordProjectOpened } from './projectCenter/catalog'
 import { isUpgradeId, matchesUpgradePlan, matchesUpgradeReceipt, parseUpgradeRequirement } from './upgradeGuard'
 
-type Session = { project: Project; work: Work | null; chapterId: string; view: number; saver: Autosave | null }
+type Session = { project: Project; work: Work | null; chapterId: string; view: number; saver: Autosave | null; recovery?: DraftRecovery }
 function active(s: Session) {
   return s.work?.chapters.find(c => c.id === s.chapterId && !c.archived)
 }
@@ -46,7 +47,6 @@ export function useWriter() {
   const [exporting, showExport] = useState(false)
   const exportOpen = useRef(false)
   const exportOrigin = useRef<HTMLElement | null>(null)
-  const exported = useRef<{ hash:string; path:string } | undefined>(undefined)
   const [busy, setBusy] = useState('')
   const [problem, setError] = useState<string | SaveState | UpgradeFailure>('')
   const [message, setMessage] = useState('')
@@ -545,32 +545,30 @@ export function useWriter() {
       setMessage((change.redo ? '已重做' : '已撤销') + change.name + '。')
     })
   }
-  function resolveDraft(action: DraftAction) {
-    return mutateHistory('正在处理未保存草稿', async (s) => {
-      const draft = s.project.drafts?.[0]
-      const previous = s.project.works.find(w => w.documentId === draft?.documentId)
-      const item = previous?.chapters.find(c => c.id === draft?.chapterId)
-      if (!draft || !previous || !item) throw new Error('未找到对应的恢复草稿。请保留项目目录。')
-      if (action === 'copy' && exported.current?.hash !== draft.hash) {
-        const path = await native.export(previous.title+' - '+item.title+' - 恢复草稿',draft.text)
-        if (!path) throw new Error('已取消另存。草稿仍在，请重新选择。')
-        exported.current = {hash:draft.hash,path}
-      }
-      const commandId = keyFor(['draft',s.project.id,draft.id,draft.hash,action])
-      const updated = await historyApi.resolve(s.project.id,draft,previous.revision,action,commandId)
-      const recovered = action === 'recover'
-      if (updated.id!==previous.id || updated.documentId!==previous.documentId ||
-          updated.revision!==previous.revision+(recovered?1:0) ||
-          updated.chapters.find(c=>c.id===item.id)?.text!==(recovered?draft.text:item.text))
-        throw new Error('磁盘状态已发生变化，请重新打开项目核对。')
-      const remaining = s.project.drafts!.slice(1)
-      const next = { ...s.project, drafts:remaining, works:s.project.works.map(w=>w.documentId===updated.documentId?updated:w) }
-      choose(next, next.works.find(w=>w.documentId===remaining[0]?.documentId) ?? updated,
-        remaining[0]?.chapterId ?? item.id)
-      setMessage(recovered ? '已找回草稿。原稿可从版本历史中恢复。' :
-        action==='copy' ? '草稿副本已保存到 ' + exported.current?.path : '已保留磁盘正文。')
-      exported.current = undefined
-    })
+  async function resolveDraft(key: string, action: RecoveryAction) {
+    const current = session.current
+    let message = ''
+    try {
+      await mutateHistory(action === 'backup' ? '正在备份草稿' : '正在处理未保存草稿', async s => {
+        const recovery = s.recovery ??= new DraftRecovery({
+          export: native.export, resolve: historyApi.resolve, refresh: native.refreshProject,
+        })
+        const result = await recovery.perform(s.project, key, action)
+        if (s !== session.current) throw new Error('项目已变化，请重新打开项目核对草稿。')
+        message = result.message
+        if (!result.project) return
+        const next = result.project
+        const pending = next.drafts[0]
+        const selected = next.works.find(w => w.documentId === (pending?.documentId ?? result.documentId))
+        if (!selected) throw new Error('未找到对应的文稿，请重新打开项目核对。')
+        choose(next, selected, pending?.chapterId ?? result.chapterId)
+        setMessage(message)
+      })
+    } catch (cause) {
+      if (current?.recovery?.unconfirmed) throw new UnconfirmedDraft(explain(cause))
+      throw cause
+    }
+    return message
   }
   function resolveCreative(request:ResolveCreative){
     return run('正在处理恢复草稿',async()=>{

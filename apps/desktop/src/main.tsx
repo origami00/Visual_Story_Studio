@@ -162,11 +162,9 @@ function Studio() {
     }else{const {NativeScreenplay}=await import('./screenplay/NativeScreenplay');setScript({snapshot:destination.snapshot,Editor:NativeScreenplay})}
     quitFromScript.current=false;closeStory()
   },(source,archived)=>{targetNode(source.nodeId);setNodeLocation({kind:source.scene&&!archived?'scene':'node',id:source.nodeId,nodeId:source.nodeId,documentId:source.documentId,archived});showStory(true);writer.markPlanningDialog(true)})
-  const draft = project?.drafts?.[0]
-  const creativeDraft = !draft ? project?.creativeDrafts?.[0] : undefined
-  const recoveryWork = draft && project?.works.find(item=>item.documentId===draft.documentId)
-  const recoveryChapter = recoveryWork?.chapters.find(item=>item.id===draft?.chapterId)
-  const modal = bindings.customizing || !!documentUtility || !!creativeDraft || annotations.visible || promptTasks.visible || writingStats.visible || workSearch || !!projectSearch || searchDestination?.kind==='story' || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || !!draft || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
+  const hasDrafts = !!project?.drafts?.length
+  const creativeDraft = !hasDrafts ? project?.creativeDrafts?.[0] : undefined
+  const modal = bindings.customizing || !!documentUtility || !!creativeDraft || annotations.visible || promptTasks.visible || writingStats.visible || workSearch || !!projectSearch || searchDestination?.kind==='story' || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || hasDrafts || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
   useWorkspaceLocation(async request=>{
     if (request.projectId!==project?.id || modal || busy || script || variantPanel || assembly || advanced || inspection || writer.composing.current) return false
     const {workId,documentId,chapterId}=request.target
@@ -848,8 +846,8 @@ function Studio() {
       onLocate={locateWorkHit} onReplace={writer.replaceChapters}/>}
     {creativeDraft && project && <CreativeRecoveryDialog key={creativeDraft.id+creativeDraft.hash} draft={creativeDraft} projectId={project.id}
       busy={!!busy} error={error} resolve={writer.resolveCreative} later={()=>void writer.leave('library')}/>}
-    {draft && recoveryWork && recoveryChapter && <RecoveryDialog draft={draft} work={recoveryWork}
-      chapter={recoveryChapter} busy={!!busy} onResolve={writer.resolveDraft} onLater={leaveProject}/>}
+    {hasDrafts && project && <RecoveryDialog key={project.id} project={project}
+      busy={!!busy} error={error} onResolve={writer.resolveDraft} onLater={leaveProject}/>}
     {structure && work && <Dialog title={(structure.redo?'重做':'撤销')+structure.name} busy={!!busy}
       error={error} close={dismissStructure}>
       <p>将在《{work.title}》中{structure.redo?'重做':'撤销'}上次的「{structure.name}」。</p>
