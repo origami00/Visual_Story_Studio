@@ -1,7 +1,10 @@
 //! Publication never uses a path-based overwrite or recursive cleanup.
 //! A confirmed replacement moves the locked original to a recovery name first.
 //! There is a short absent-target window; a racing creator wins, never loses data.
+use super::{Work, difference};
+use sha2::{Digest, Sha256};
 use std::{
+    io::Read,
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -48,16 +51,47 @@ pub(crate) fn existing_digest(
     folder: &crate::folder::FolderGuard,
     filename: &str,
 ) -> Result<Option<String>, String> {
+    Ok(existing_content(folder, filename, None)?.map(|existing| existing.sha256))
+}
+
+pub(super) fn existing_content(
+    folder: &crate::folder::FolderGuard,
+    filename: &str,
+    selected: Option<&Work>,
+) -> Result<Option<difference::Existing>, String> {
     name(filename)?;
     folder.verify()?;
     #[cfg(windows)]
     {
-        native::existing(folder, filename)
+        native::existing(folder, filename, selected)
     }
     #[cfg(not(windows))]
     {
+        let _ = selected;
         Err(IO.into())
     }
+}
+
+// Hash every byte even after a difference. A later read failure invalidates
+// both the location and the digest used for replacement confirmation.
+pub(super) fn stream_digest(
+    mut reader: impl Read,
+    mut inspect_chunk: impl FnMut(&[u8]),
+) -> Result<String, String> {
+    let mut hasher = Sha256::new();
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => {
+                hasher.update(&buffer[..n]);
+                inspect_chunk(&buffer[..n]);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(IO.into()),
+        }
+    }
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 #[cfg(test)]
@@ -128,11 +162,10 @@ pub(crate) fn publish_rendered(
 #[cfg(windows)]
 mod native {
     use super::*;
-    use sha2::{Digest, Sha256};
     use std::{
         ffi::c_void,
         fs::{File, OpenOptions},
-        io::{Read, Seek, SeekFrom, Write},
+        io::{Seek, SeekFrom, Write},
         mem,
         os::windows::{
             fs::OpenOptionsExt,
@@ -211,16 +244,7 @@ mod native {
     }
     fn digest(file: &mut File) -> Result<String, String> {
         file.seek(SeekFrom::Start(0)).map_err(|_| IO)?;
-        let mut hasher = Sha256::new();
-        let mut buffer = [0; 64 * 1024];
-        loop {
-            let n = file.read(&mut buffer).map_err(|_| IO)?;
-            if n == 0 {
-                break;
-            }
-            hasher.update(&buffer[..n]);
-        }
-        Ok(format!("{:x}", hasher.finalize()))
+        stream_digest(file, |_| {})
     }
     fn open_existing(path: &Path) -> Result<Option<File>, String> {
         match OpenOptions::new()
@@ -241,9 +265,10 @@ mod native {
     pub(super) fn existing(
         folder: &crate::folder::FolderGuard,
         filename: &str,
-    ) -> Result<Option<String>, String> {
+        selected: Option<&Work>,
+    ) -> Result<Option<difference::Existing>, String> {
         open_existing(&folder.path().join(filename))?
-            .map(|mut f| digest(&mut f))
+            .map(|file| difference::read(file, selected))
             .transpose()
     }
     fn io_message(error: std::io::Error) -> String {

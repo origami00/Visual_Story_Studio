@@ -43,6 +43,26 @@ pub(crate) struct Page {
 
 const PAGE_SIZE: usize = 2048;
 
+// Both the viewport and a located difference start a new page only when
+// there is another scalar to display. Never split a CRLF across pages.
+#[derive(Default)]
+pub(super) struct Pagination {
+    size: usize,
+    after_cr: bool,
+}
+
+impl Pagination {
+    pub(super) fn starts_new_page(&mut self, c: char) -> bool {
+        let start = self.size >= PAGE_SIZE && !(self.after_cr && c == '\n');
+        if start {
+            self.size = 0;
+        }
+        self.size += 1;
+        self.after_cr = c == '\r';
+        start
+    }
+}
+
 pub(crate) fn read(work: &Work, options: &Options, cursor: Cursor) -> Result<Page, String> {
     options.validate()?;
     let (index, chapter) = work
@@ -55,9 +75,8 @@ pub(crate) fn read(work: &Work, options: &Options, cursor: Cursor) -> Result<Pag
         return Err("预览后正文发生了变化，请重新核对。".into());
     }
     let mut pages = 1;
-    let mut size = 0;
+    let mut pagination = Pagination::default();
     let mut text = String::new();
-    let mut after_cr = false;
     // Format only the chosen chapter. Count all its pages, retaining one
     // bounded viewport. Keep CRLF together, including across emitted pieces.
     text::write_section(
@@ -70,9 +89,8 @@ pub(crate) fn read(work: &Work, options: &Options, cursor: Cursor) -> Result<Pag
         options,
         &mut |piece| {
             for c in piece.chars() {
-                if size >= PAGE_SIZE && !(after_cr && c == '\n') {
+                if pagination.starts_new_page(c) {
                     pages += 1;
-                    size = 0;
                     if cursor.page.is_none() {
                         text.clear();
                     }
@@ -80,8 +98,6 @@ pub(crate) fn read(work: &Work, options: &Options, cursor: Cursor) -> Result<Pag
                 if cursor.page.is_none_or(|n| n == pages) {
                     text.push(c);
                 }
-                size += 1;
-                after_cr = c == '\r';
             }
         },
     );

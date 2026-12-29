@@ -1,5 +1,6 @@
 //! Render a verified snapshot. Only host::export may publish it outside the project.
 mod archive;
+mod difference;
 pub(crate) mod disk;
 mod docx;
 #[cfg(test)]
@@ -173,6 +174,24 @@ pub(crate) struct Preview {
     pub conflict: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     verbatim: Option<Verbatim>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    difference: Option<difference::Difference>,
+}
+
+impl Preview {
+    fn attach_existing(&mut self, existing: difference::Existing) -> Result<(), String> {
+        let differs = self
+            .verbatim
+            .as_ref()
+            .is_some_and(|v| v.sha256 != existing.sha256);
+        if differs != existing.difference.is_some() {
+            return Err("无法核对同名文件的差异，请重新预览。".into());
+        }
+        self.conflict = true;
+        self.existing_digest = Some(existing.sha256);
+        self.difference = existing.difference;
+        Ok(())
+    }
 }
 
 #[derive(Serialize)]
@@ -213,6 +232,20 @@ pub(crate) fn fixture_verbatim_digest(
     let bytes = text::render(&manuscript(work), options)?;
     let result = Verbatim::verified(work, &bytes)?;
     Ok((result.bytes, result.sha256))
+}
+
+#[cfg(test)]
+pub(crate) fn fixture_verbatim_compare(
+    work: &Work,
+    options: &Options,
+    existing: &str,
+) -> Result<Preview, String> {
+    if options.separation != Separation::Verbatim {
+        return Err("仅可核对选择了「原样拼接正文」的 TXT。".into());
+    }
+    let mut result = preview(work, options, None)?;
+    result.attach_existing(difference::read(existing.as_bytes(), Some(work))?)?;
+    Ok(result)
 }
 
 // Length-prefixed original UTF-8 bytes. The order and identity are signed too,
@@ -312,7 +345,7 @@ pub(crate) fn preview(
     let book = manuscript(work);
     let (group, files) = filenames(&book, options);
     let (sample, truncated) = sample(&book, options)?;
-    let mut existing_digest = None;
+    let mut existing = None;
     let mut conflict = false;
     if let Some(folder) = folder {
         folder.verify()?;
@@ -324,7 +357,11 @@ pub(crate) fn preview(
             Ok(meta) => {
                 conflict = true;
                 if group.is_none() && meta.is_file() && !meta.is_symlink() {
-                    existing_digest = disk::existing_digest(folder, &files[0])?;
+                    existing = disk::existing_content(
+                        folder,
+                        &files[0],
+                        (options.separation == Separation::Verbatim).then_some(work),
+                    )?;
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -332,12 +369,13 @@ pub(crate) fn preview(
         }
     }
     let items: Vec<_> = work.chapters.iter().map(review::Item::from).collect();
-    Ok(Preview {
+    let mut result = Preview {
         files,
         group,
         sample,
         truncated,
-        existing_digest,
+        existing_digest: None,
+        difference: None,
         conflict,
         source_hash: source_hash(work),
         chapters: book.chapters.len(),
@@ -346,7 +384,11 @@ pub(crate) fn preview(
         verbatim: (options.separation == Separation::Verbatim)
             .then(|| Verbatim::selected(work))
             .transpose()?,
-    })
+    };
+    if let Some(existing) = existing {
+        result.attach_existing(existing)?;
+    }
+    Ok(result)
 }
 
 #[cfg(windows)]
