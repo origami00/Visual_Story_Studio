@@ -41,6 +41,47 @@ fn command() -> String {
 }
 
 #[test]
+fn importing_survives_failed_post_commit_confirmation_and_reopen() {
+    let f = Fixture::new();
+    let mut project = f.create();
+    // Make only the confirmation read disagree with the bound schema after
+    // the import. This connection-local view leaves the actual file intact.
+    project
+        .db
+        .execute_batch(&format!(
+            "CREATE TEMP VIEW pragma_user_version AS SELECT CASE WHEN EXISTS(
+            SELECT 1 FROM edit_operations WHERE operation_type='work.import'
+         ) THEN -1 ELSE {} END AS user_version",
+            vss_migration_runner::DESKTOP_MAXIMUM_SCHEMA,
+        ))
+        .unwrap();
+    project.verify().unwrap();
+    let request = save::ImportManuscript {
+        name: "合成导入".into(),
+        chapters: vec![save::ImportChapter {
+            title: "序".into(),
+            text: "甲\r\n乙\r丙\n".into(),
+        }],
+        command_id: command(),
+    };
+    assert_eq!(
+        project.import_manuscript(&request).unwrap_err(),
+        "MIGRATION_COMMIT_UNKNOWN"
+    );
+    drop(project);
+    let mut reopened = f.reopen();
+    let works = reopened.view().unwrap().works;
+    assert_eq!(works.len(), 1);
+    assert!(works[0].chapters[0].text == request.chapters[0].text);
+    let before = reopened.db.total_changes();
+    assert_eq!(
+        reopened.import_manuscript(&request).unwrap().id,
+        works[0].id
+    );
+    assert_eq!(reopened.db.total_changes(), before);
+}
+
+#[test]
 fn archive_and_restore_keep_manuscript_and_named_history_across_reopen() {
     let fixture = Fixture::new();
     let mut project = fixture.create();

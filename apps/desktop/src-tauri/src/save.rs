@@ -602,14 +602,20 @@ fn create_once(
     if !active {
         return Err("TARGET_NOT_FOUND".into());
     }
-    if let Some(reply) = command.replay(&tx)? {
-        let document = reply["document_id"].as_str().ok_or(SQL_FAILED)?;
-        let work = manuscripts::get(&tx, project, document)?;
-        if reply["work_id"].as_str() != Some(work.id.as_str()) {
-            return Err(SQL_FAILED.into());
-        }
-        tx.commit().map_err(sql_error)?;
-        return Ok(work);
+    // An invalid or unreadable import receipt cannot prove rollback. Once
+    // found, a failed refresh cannot undo that earlier commit either.
+    let importing = command.kind == "work.import";
+    let replay = match command.replay(&tx) {
+        Err(error) if importing && error == SQL_FAILED => return Err("HISTORY_INVALID".into()),
+        outcome => outcome?,
+    };
+    if let Some(reply) = replay {
+        let current = read_created_work(tx, project, &reply);
+        return if importing {
+            current.map_err(|_| "MIGRATION_COMMIT_UNKNOWN".into())
+        } else {
+            current
+        };
     }
     let now = ids::now_ms();
     let (work, forward) = create(&tx, now)?;
@@ -620,6 +626,16 @@ fn create_once(
         inverse: json!({"work_id": work.id, "deleted": true}),
     };
     command.commit(tx, &work, now, effect)?;
+    Ok(work)
+}
+
+fn read_created_work(tx: Transaction<'_>, project: &str, reply: &Value) -> Result<Work, String> {
+    let document = reply["document_id"].as_str().ok_or(SQL_FAILED)?;
+    let work = manuscripts::get(&tx, project, document)?;
+    if reply["work_id"].as_str() != Some(work.id.as_str()) {
+        return Err(SQL_FAILED.into());
+    }
+    tx.commit().map_err(sql_error)?;
     Ok(work)
 }
 

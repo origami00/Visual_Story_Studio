@@ -14,26 +14,36 @@ mod tests;
 
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 
+fn valid_title(value: &str) -> bool {
+    !value.contains(['\u{fffe}', '\u{ffff}']) && ids::title(value).is_ok()
+}
+
 impl ImportManuscript {
     fn validate(&self) -> Result<(), String> {
         if !(1..=2000).contains(&self.chapters.len()) {
             return Err("IMPORT_INVALID_CHAPTER_COUNT".into());
         }
-        ids::title(&self.name).map_err(|_| "IMPORT_INVALID_NAME")?;
+        if !valid_title(&self.name) {
+            return Err("IMPORT_INVALID_NAME".into());
+        }
         let mut remaining = MAX_BYTES;
         let mut has_text = false;
         for chapter in &self.chapters {
-            ids::title(&chapter.title).map_err(|_| "IMPORT_INVALID_CHAPTER_TITLE")?;
+            if !valid_title(&chapter.title) {
+                return Err("IMPORT_INVALID_CHAPTER_TITLE".into());
+            }
             remaining = remaining
                 .checked_sub(chapter.text.len())
                 .ok_or("IMPORT_TEXT_TOO_LARGE")?;
-            if chapter.text.contains('\0') {
-                return Err("IMPORT_TEXT_NUL".into());
+            for c in chapter.text.chars() {
+                match c {
+                    '\0' => return Err("IMPORT_TEXT_NUL".into()),
+                    '\r' | '\n' | '\t' => continue,
+                    '\u{fffe}' | '\u{ffff}' => return Err("IMPORT_TEXT_INVALID".into()),
+                    _ if c.is_control() => return Err("IMPORT_TEXT_INVALID".into()),
+                    _ => has_text |= !c.is_whitespace() && c != '\u{feff}',
+                }
             }
-            has_text |= chapter
-                .text
-                .chars()
-                .any(|c| !c.is_whitespace() && !c.is_control() && c != '\u{feff}');
         }
         if !has_text {
             return Err("IMPORT_TEXT_EMPTY".into());
