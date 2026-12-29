@@ -70,7 +70,7 @@ function countCharacters(text: string, start: number, end: number) {
   return count
 }
 
-function cursorOf(area: HTMLTextAreaElement): Cursor {
+export function cursorOf(area: HTMLTextAreaElement): Cursor {
   const { value, selectionStart: start, selectionEnd: end, selectionDirection } = area
   const caret = selectionDirection === 'backward' ? start : end
   let line = 1

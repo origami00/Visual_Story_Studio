@@ -33,6 +33,7 @@ type Props = {
   onFocus: () => void
   choose: (id:string) => void
   onAnnotations: () => void
+  onLineJump: (area: HTMLTextAreaElement | null) => void
   chapterAction: (kind:ChapterDialogKind,id:string)=>void
   visitChapter:(id:string)=>void
   moveChapter:(id:string,index:number)=>void
@@ -181,7 +182,7 @@ export function Writing(props:Props) {
       disabled={!!writer.busy} modified={writer.saving.status!=='clean'} onSelect={props.visitChapter}
       onAction={props.chapterAction} onMove={props.moveChapter} onSwitchWork={choose} onNewWork={create}/>
     if (kind==='properties') return <Stats writer={writer} prefs={prefs} set={set} prose={prose} setProse={setProse}/>
-    if (kind==='preview') return <LinkedPane key={id} pane={id} linked={linkedViews.linked.has(id)} session={linkedViews.session} source={linkedViews.source} workTitle={work.title} title={chapter.title} fontSize={prefs.font} style={prose} findBar={find&&linkedViews.activePane===id?<FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>:undefined}><Reference projectId={project.id} works={project.works} initial={chapter.id} style={prose} transfer={item=>transfer(item,retireReference)}/></LinkedPane>
+    if (kind==='preview') return <LinkedPane key={id} pane={id} linked={linkedViews.linked.has(id)} session={linkedViews.session} source={linkedViews.source} workTitle={work.title} title={chapter.title} fontSize={prefs.font} style={prose} onLineJump={props.onLineJump} findBar={find&&linkedViews.activePane===id?<FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>:undefined}><Reference projectId={project.id} works={project.works} initial={chapter.id} style={prose} transfer={item=>transfer(item,retireReference)}/></LinkedPane>
     if (kind==='history') return <HistoryPane projectId={project.id} works={project.works}
       work={work} chapter={chapter} text={chapter.text} busy={!!writer.busy}
       refresh={writer.historyRefresh} openName={openName} onName={writer.nameVersion}
@@ -221,7 +222,9 @@ export function Writing(props:Props) {
         <span>{amount.toLocaleString('zh-CN')} 字符</span>
         {cursor.selected>0 && <span>已选 {cursor.selected}</span>}
         <span className="spacer"/>
-        <span>行 {cursor.line}　列 {cursor.column}</span>
+        <button className="jump-position" title="转到行列　Ctrl+G" onClick={() => props.onLineJump(linkedViews.primary.current)}>
+          行 {cursor.line}　列 {cursor.column}
+        </button>
       </div>}
       </div>
     </div>

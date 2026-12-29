@@ -1,0 +1,24 @@
+.writing-foot .jump-position {
+  padding: 1px 4px;
+  margin: -1px -4px;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  border-radius: 3px;
+}
+.writing-foot .jump-position:hover, .writing-foot .jump-position:focus-visible {
+  color: var(--strong);
+  background: var(--input);
+}
+.line-preview {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--canvas);
+  padding: 10px 12px;
+  min-height: 76px;
+  font-size: 12px;
+  color: var(--soft);
+}
+.line-preview p { margin-top: 4px; font-size: 14px; color: var(--copy); white-space: pre-wrap; tab-size: 4 }
+.line-preview i { display: inline-block; vertical-align: text-bottom; height: 1.2em; border-left: 2px solid var(--ring) }
+.line-preview p span { color: var(--soft); margin-left: 5px; font-size: 12px }

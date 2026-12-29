@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useWriter } from './useWriter'
+import { useLineJump } from './useLineJump'
 import { explain, native, type ChapterDialogKind } from './native'
 import { ChapterDialog } from './ChapterDialog'
 import { defaultPreferences, limit, stamp, usePreferences } from './settings'
@@ -71,6 +72,7 @@ function Studio() {
   const [popup,show] = useState<Popup>()
   const [focus, solo] = useState(false)
   const [find, search] = useState(false)
+  const lineJump = useLineJump(writer, () => search(false))
   const [projectSearch,showProjectSearch]=useState<SearchSession>()
   const [lastSearch,rememberSearch]=useState<SearchResume>()
   const searchEpoch=useRef(0)
@@ -164,7 +166,7 @@ function Studio() {
   },(source,archived)=>{targetNode(source.nodeId);setNodeLocation({kind:source.scene&&!archived?'scene':'node',id:source.nodeId,nodeId:source.nodeId,documentId:source.documentId,archived});showStory(true);writer.markPlanningDialog(true)})
   const hasDrafts = !!project?.drafts?.length
   const creativeDraft = !hasDrafts ? project?.creativeDrafts?.[0] : undefined
-  const modal = bindings.customizing || !!documentUtility || !!creativeDraft || annotations.visible || promptTasks.visible || writingStats.visible || workSearch || !!projectSearch || searchDestination?.kind==='story' || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || hasDrafts || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
+  const modal = lineJump.visible || bindings.customizing || !!documentUtility || !!creativeDraft || annotations.visible || promptTasks.visible || writingStats.visible || workSearch || !!projectSearch || searchDestination?.kind==='story' || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || hasDrafts || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
   useWorkspaceLocation(async request=>{
     if (request.projectId!==project?.id || modal || busy || script || variantPanel || assembly || advanced || inspection || writer.composing.current) return false
     const {workId,documentId,chapterId}=request.target
@@ -548,6 +550,7 @@ function Studio() {
     {label:'合并到上一章',icon:'merge',execute:()=>chapterAction('merge'),disabled:index<1},
     {label:'上一章',icon:'chevronLeft',key:'Alt PgUp',execute:()=>jump(-1),disabled:index<1,separate:true},
     {label:'下一章',icon:'chevronRight',key:'Alt PgDn',execute:()=>jump(1),disabled:index===active.length-1},
+    {command:'writing.goToLine',label:'转到行列',icon:'pinView',key:'Ctrl G',execute:()=>lineJump.open(),disabled:overview},
     {label:'本章上移',icon:'up',execute:()=>chapter && moveChapter(chapter.id,index-1),disabled:index<1,separate:true},
     {label:'本章下移',icon:'down',execute:()=>chapter && moveChapter(chapter.id,index+1),disabled:index===active.length-1},
     {label:'移入回收站',icon:'trash',execute:()=>chapterAction('archive'),disabled:active.length<2,separate:true},
@@ -647,6 +650,9 @@ function Studio() {
         if (e.ctrlKey && e.altKey && code==='KeyZ') execute=confirmStructure
         if (e.ctrlKey && e.shiftKey && !e.altKey && code==='KeyE') execute=showExport
         if (e.ctrlKey && code==='KeyF') execute=()=>findInText(true)
+        if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && !overview && code==='KeyG' &&
+            !(e.target as HTMLElement)?.closest?.('input,select,textarea:not(.prose),[contenteditable]'))
+          execute=()=>lineJump.open()
         if (e.ctrlKey && ['Equal','NumpadAdd'].includes(code)) execute=()=>set({font:limit(prefs.font+1,14,30)})
         if (e.ctrlKey && ['Minus','NumpadSubtract'].includes(code)) execute=()=>set({font:limit(prefs.font-1,14,30)})
         if (e.altKey && e.shiftKey && code==='KeyF') execute=focusWriting
@@ -769,10 +775,11 @@ function Studio() {
         <EditorActivation.Provider value={activation.sequence}>
           <Writing chapterAction={chapterAction} visitChapter={visitChapter} moveChapter={moveChapter} writer={writer} prefs={prefs} set={set} create={create} focus={focus} blocked={modal||!!busy||find}
             history={{intent:historyIntent, handled:()=>requestHistory(undefined), reportVisible:showHistory}}
-            onAnnotations={annotations.open} reset={reset} find={find} search={findInText} onFocus={focusWriting} choose={visit}/>
+            onAnnotations={annotations.open} onLineJump={lineJump.open} reset={reset} find={find} search={findInText} onFocus={focusWriting} choose={visit}/>
         </EditorActivation.Provider>
       </div>}
     </div>
+    {lineJump.dialog}
     {projectSearch&&project&&work&&<StudioSearchDialog mode={projectSearch.mode} projectId={project.id}
       documentId={work.documentId} workId={work.id} manuscripts={project.works} documents={project.manuscriptDocuments}
       resume={projectSearch.resume} onResumeChange={rememberSearch} onClose={closeProjectSearch} onNavigate={navigateSearch}/>}
