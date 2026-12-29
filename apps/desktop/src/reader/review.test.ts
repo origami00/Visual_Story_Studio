@@ -69,6 +69,13 @@ describe('review in manuscript order', () => {
     expect(result).toMatchObject({ selected: 'orphan', filter: allMarks, previous: filter })
   })
 
+  it('restores even an unqualified dismissed-items filter after creating a mark', () => {
+    const filter: ReviewFilter = { ...allMarks, group: 'dismissed' }
+    const result = afterReview({ op: 'create', kind: 'logic_issue', body: '潮位？',
+      target: { chapterId: 'one', quote: '灯', start: 0 } }, mark('new'), filter, 0, [mark('old')])
+    expect(result).toMatchObject({ selected: 'new', filter: allMarks, previous: filter })
+  })
+
   it('can address all ten thousand distinct marks, independent of service ordering', () => {
     const many = Array.from({ length: 10_000 }, (_, i) => mark(String(i).padStart(5, '0')))
     expect(review({}, orderedMarks(checkedMarks(many.slice().reverse(), chapters), chapters)).visible).toEqual(many)
