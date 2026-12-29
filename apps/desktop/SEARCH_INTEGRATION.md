@@ -1,9 +1,48 @@
 # Studio search integration (#21 / #29)
 
-Base: `3e28eb1`; merges `697dc8f` with `--no-ff`. No migration, dependency,
-workflow, export, backup, or close-policy import is included.
+## Resume a search after visiting a result
 
-## Entry and identity
+P0-06-SEARCH-RETURN extends the Development build at `6208499`. After
+opening a result, following a reference or inspecting a relationship step,
+use **视图 → 继续上次搜索**. The window rechecks the original source, filters
+and mode, runs a new search and focuses the previously selected row. Press
+↑ or ↓ to continue across pages, Enter to inspect the next result and Enter
+again to open it. **返回搜索前的文档** refers to the original manuscript
+even after visiting several results.
+
+The window retains one in-memory `SearchResume` for the open project. It
+contains the search text, filter IDs, source IDs, mode, page offset and row
+identity. Closing the dialog releases the native request and snapshot.
+**取消并释放** also clears the bookmark. If the original scope is unavailable,
+choose **清除上次搜索** to discard the bookmark. A new search dialog starts blank.
+Closing the project or reloading the application discards the bookmark.
+There is no new file, database table or browser storage key.
+
+A fresh capture can assign a different UUID or move a row. Check the old page
+first, then the rest of the bounded capture when necessary. Match on placement,
+revision, projection digest, field and span. Relationship hits also bind the
+seed and ordered edge IDs. Only a fresh native resolution can show a preview.
+If the match changed or disappeared, the user chooses from the current results.
+An unavailable filter blocks replay until the user explicitly selects a new
+scope. Editing the query or filters discards visible results and interrupts any
+pending replay. Returning to the source passes `'origin'` as the optional third
+navigator argument after requesting the same native verification as before.
+
+Run `pnpm test --maxWorkers=2 src/search` and `node tests/studio-search-resume.mjs`
+from `apps/desktop`. For the built frontend, run `pnpm build` first and set
+`VSS_STUDIO_DIST=1` when running the browser test.
+
+## Integration history
+
+The sections below describe earlier integrations and their test results.
+The [2026-12-27 integration report](../../docs/development/reports/cloud-20261227.md)
+records later support for document and chapter titles, script and variant
+placements, annotations, scene fields and event functions.
+
+The initial integration at `3e28eb1` merged `697dc8f` with `--no-ff` and
+left migrations, dependencies, workflows, export, backup and close policy unchanged.
+
+### Entry and identity
 
 Studio View menu and command palette expose **项目搜索与引用** and
 **跨作品与世界关系检索**. Both mount `search/StudioSearchDialog.tsx` and the
@@ -26,7 +65,7 @@ selecting a same-name or first-list item while lazy views mount. The UI only
 focuses and selects existing DOM text or the editor's LF UTF-16 span; it never
 assigns creative body text to a DOM field.
 
-## Exact destinations
+### Exact destinations
 
 Supported destinations in this integration:
 
@@ -53,7 +92,7 @@ Return-to-source uses saved project/document/item IDs and a fresh native project
 read. Archived/deleted works and hidden chapters cannot be chosen through this
 path. Search data and snippets are released on cancellation and dialog unmount.
 
-## Current Studio merge and exact D02 documents
+### Studio merge and exact D02 documents
 
 The initial `405827f` delivery was based on `3e28eb1` and did not import the D02
 commit separately. This integration now starts at `cb4bc4c`, retaining its actual
@@ -85,7 +124,7 @@ reopens the database, checks the exact document-scoped structure read, and opens
 semantic search through the command palette. Both search regressions are included
 in `tests/windows-candidate.mjs`; the shared default fixture timeout is unchanged.
 
-## Validation
+### Validation
 
 Linux, synthetic projects only. `pnpm typecheck`, 414 Vitest tests, and the
 production build passed. The first actual Studio → Rust/SQLite → exact LF UTF-16
@@ -133,7 +172,7 @@ to a separate owner; this integration deliberately does not alter that function.
 Current merge validation is recorded with the final delivery. Windows runtime
 checks belong to the Windows candidate pipeline, not this Linux service harness.
 
-## Current combination validation (`cb4bc4c` + search)
+### Combination validation (`cb4bc4c` + search)
 
 Linux, synthetic data, Rust 1.100; actual migration lineage is schema 23.
 

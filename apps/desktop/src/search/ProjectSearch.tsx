@@ -67,7 +67,8 @@ export function ProjectSearch({ projectId, documentId: currentDocument, workId: 
   const [catalog, setCatalog] = useState<SearchCatalog | null>(null)
   const [page, setPage] = useState<SearchPage | null>(null)
   const [detail, setDetail] = useState<SearchResolution | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(!!previous)
+  const [canForget, setCanForget] = useState(!!previous)
   const [opening, setOpening] = useState(false)
   const [error, setError] = useState('')
   const [invalid, setInvalid] = useState(false)
@@ -102,6 +103,7 @@ export function ProjectSearch({ projectId, documentId: currentDocument, workId: 
     setError('')
     setInvalid(false)
     setBusy(!!previous)
+    setCanForget(!!previous)
     setOpening(false)
     setStatus(previous ? '正在核对上次搜索的范围…' : '输入要查找的文字。')
     input.current?.focus()
@@ -147,15 +149,19 @@ export function ProjectSearch({ projectId, documentId: currentDocument, workId: 
   function cancel() {
     clearResults()
     onResumeChange?.(undefined)
-    setStatus('搜索已取消，结果已释放。')
+    setCanForget(false)
+    setStatus(busy || page ? '搜索已取消，结果已释放。' : '已清除上次搜索。')
     input.current?.focus()
   }
   function edit(change: Partial<SearchTerms>) {
+    const next = { ...terms, ...change }
     if (busy || opening || page) {
       clearResults()
       setStatus('搜索条件已修改，请重新搜索。')
+    } else if (catalog && !available(terms, catalog) && available(next, catalog)) {
+      setStatus('已选择新的范围，请重新搜索。')
     }
-    setTerms({ ...terms, ...change })
+    setTerms(next)
     if (invalid) { setInvalid(false); setError('') }
   }
   function start(event: FormEvent) {
@@ -315,7 +321,9 @@ export function ProjectSearch({ projectId, documentId: currentDocument, workId: 
       <p role="status">{page && <>已捕获 {page.capturedCount} 条结果{page.limited ? '，已达扫描或结果上限' : ''}
         {page.skipped ? '，' + page.skipped + ' 条记录超限或类型暂不支持' : ''}。
         {(page.limited || page.skipped > 0) && '结果不完整，可缩小范围再查找。'}</>}{status}</p>
-      {(busy || page) && <button type="button" onClick={cancel}>取消并释放</button>}
+      {(busy || page || canForget) && <button type="button" onClick={cancel}>
+        {busy || page ? '取消并释放' : '清除上次搜索'}
+      </button>}
     </div>
     {error && <p id={alert} role="alert">{error}</p>}
     {page && <>
