@@ -62,6 +62,8 @@ mod interchange;
 #[cfg(test)]
 mod large_project_tests;
 mod layout_exchange;
+#[cfg(any(windows, test))]
+mod manuscript_source;
 mod manuscripts;
 mod maps;
 mod merge_engine;
