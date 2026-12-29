@@ -7,12 +7,15 @@ import { mediaTitle } from './MediaIdentity'
 import { searchApi } from './native'
 import type { SearchApi, SearchCatalog, SearchPage, SearchResolution, SearchScope } from './native'
 import type { SearchKind, SearchMode, SearchNavigationTarget, SearchNavigator } from './navigation'
+import { available, hitIdentity, pageSize, resumeResults, type SearchResume, type SearchTerms } from './resume'
 import { SearchDetail, Snippet } from './SearchDetail'
 import './search.css'
 
 export interface ProjectSearchProps extends SearchScope {
   onClose: () => void
   onNavigate: SearchNavigator
+  resume?: SearchResume
+  onResumeChange?: (value: SearchResume | undefined) => void
   api?: SearchApi
   mode?: SearchMode
   manuscripts?: readonly Work[]
@@ -51,13 +54,16 @@ function chapterLabels(page: SearchPage | null, manuscripts?: readonly Work[], d
   return labels
 }
 
-export function ProjectSearch({ projectId, documentId, workId, onClose, onNavigate,
-  api = searchApi, mode = 'literal', manuscripts, documents }: ProjectSearchProps) {
+const empty: SearchTerms = { text: '', work: '', world: '', kind: '' }
+
+export function ProjectSearch({ projectId, documentId: currentDocument, workId: currentWork, onClose, onNavigate,
+  api = searchApi, mode = 'literal', manuscripts, documents, resume, onResumeChange }: ProjectSearchProps) {
+  const previous = resume?.projectId === projectId && resume.mode === mode ? resume : undefined
+  const documentId = previous?.documentId ?? currentDocument
+  const workId = previous?.workId ?? currentWork
   const semantic = mode === 'semantic'
-  const [text, setText] = useState('')
-  const [work, setWork] = useState('')
-  const [world, setWorld] = useState('')
-  const [kind, setKind] = useState<SearchKind | ''>('')
+  const [terms, setTerms] = useState(previous?.terms ?? empty)
+  const { text, work, world, kind } = terms
   const [catalog, setCatalog] = useState<SearchCatalog | null>(null)
   const [page, setPage] = useState<SearchPage | null>(null)
   const [detail, setDetail] = useState<SearchResolution | null>(null)
@@ -73,11 +79,13 @@ export function ProjectSearch({ projectId, documentId, workId, onClose, onNaviga
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLOListElement>(null)
   const focusAction = useRef(false)
-  const focusResults = useRef(false)
+  const focusResult = useRef<number | null>(null)
   const heading = useId()
   const alert = useId()
 
   function drop() {
+    focusResult.current = null
+    focusAction.current = false
     const requestId = request.current
     const snapshotId = snapshot.current
     request.current = snapshot.current = null
@@ -85,33 +93,48 @@ export function ProjectSearch({ projectId, documentId, workId, onClose, onNaviga
     if (snapshotId) void api.release(projectId, snapshotId).catch(() => {})
   }
   useEffect(() => {
+    let mounted = true
     const run = ++epoch.current
     setPage(null)
     setDetail(null)
     setCatalog(null)
-    setText('')
-    setWork('')
-    setWorld('')
-    setKind('')
+    setTerms(previous?.terms ?? empty)
     setError('')
     setInvalid(false)
-    setBusy(false)
+    setBusy(!!previous)
     setOpening(false)
-    setStatus('输入要查找的文字。')
+    setStatus(previous ? '正在核对上次搜索的范围…' : '输入要查找的文字。')
     input.current?.focus()
     void api.catalog({ projectId, documentId, workId }).then(data => {
-      if (run === epoch.current) setCatalog(data)
-    }).catch(e => { if (run === epoch.current) setError(message(e)) })
-    return () => { ++epoch.current; drop() }
-  }, [projectId, documentId, workId, api, mode])
+      if (!mounted) return
+      setCatalog(data)
+      // Changing a filter or cancelling during this read must stop the replay
+      // but still allow a new search once its catalog is ready.
+      if (!previous || run !== epoch.current) return
+      if (!available(previous.terms, data)) {
+        setBusy(false)
+        setStatus('上次的范围已变化，请重新选择搜索条件。')
+        return
+      }
+      void find(previous.terms, previous)
+    }).catch(e => {
+      if (!mounted) return
+      setBusy(false)
+      setError(message(e))
+      setStatus('无法核对搜索范围，请关闭后重新打开搜索。')
+    })
+    return () => { mounted = false; ++epoch.current; drop() }
+  }, [projectId, documentId, workId, api, mode, previous])
   useLayoutEffect(() => {
-    if (focusResults.current && !opening && !busy) {
-      focusResults.current = false
-      list.current?.querySelector('button')?.focus()
+    if (focusResult.current !== null && !opening && !busy) {
+      const row = list.current?.querySelectorAll('button')[focusResult.current]
+      focusResult.current = null
+      row?.focus({ preventScroll: true })
+      row?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
   }, [page, opening, busy])
 
-  function cancel() {
+  function clearResults() {
     ++epoch.current
     drop()
     setBusy(false)
@@ -120,12 +143,24 @@ export function ProjectSearch({ projectId, documentId, workId, onClose, onNaviga
     setDetail(null)
     setInvalid(false)
     setError('')
+  }
+  function cancel() {
+    clearResults()
+    onResumeChange?.(undefined)
     setStatus('搜索已取消，结果已释放。')
     input.current?.focus()
   }
-  async function start(event: FormEvent) {
+  function edit(change: Partial<SearchTerms>) {
+    if (busy || opening || page) {
+      clearResults()
+      setStatus('搜索条件已修改，请重新搜索。')
+    }
+    setTerms({ ...terms, ...change })
+    if (invalid) { setInvalid(false); setError('') }
+  }
+  function start(event: FormEvent) {
     event.preventDefault()
-    if (!catalog || busy) return
+    if (!catalog || busy || !available(terms, catalog)) return
     const normalized = text.replace(/\r\n?/g, '\n')
     if (!normalized.trim() || normalized.length > 256) {
       setInvalid(true)
@@ -133,6 +168,9 @@ export function ProjectSearch({ projectId, documentId, workId, onClose, onNaviga
       input.current?.focus()
       return
     }
+    void find({ ...terms, text: normalized })
+  }
+  async function find(query: SearchTerms, restore?: SearchResume) {
     drop()
     const run = ++epoch.current
     const requestId = crypto.randomUUID()
@@ -143,21 +181,35 @@ export function ProjectSearch({ projectId, documentId, workId, onClose, onNaviga
     setDetail(null)
     setInvalid(false)
     setError('')
-    setStatus('正在项目中查找…')
+    setStatus(restore ? '正在重新搜索并核对上次的命中…' : '正在项目中查找…')
     try {
-      const data = await api.search({ mode, projectId, documentId, workId, requestId, text: normalized,
-        filterWorkId: work || null, worldId: world || null, kinds: kind ? [kind] : [] })
+      const data = await api.search({ mode, projectId, documentId, workId, requestId, text: query.text,
+        filterWorkId: query.work || null, worldId: query.world || null, kinds: query.kind ? [query.kind] : [] })
       if (run !== epoch.current) {
         void api.release(projectId, data.snapshotId).catch(() => {})
         return
       }
       snapshot.current = data.snapshotId
-      setPage(data)
       setCatalog(data.catalog)
+      if (restore && data.hits.length) {
+        const result = await resumeResults(data, restore, api, () => run === epoch.current)
+        if (!result || run !== epoch.current) return
+        setPage(result.page)
+        setDetail(result.detail)
+        if (result.detail) {
+          focusResult.current = result.index
+          setStatus('已核对上次的命中。按 ↑、↓ 继续选择，按 Enter 查看。')
+        } else {
+          setStatus('上次的命中已变化或不在当前结果中，请重新选择。')
+          input.current?.focus()
+        }
+        return
+      }
+      setPage(data)
       setStatus(data.hits.length ? '选择结果查看上下文与引用。'
         : data.limited || data.skipped ? '已检查的范围内没有命中，部分内容未能检查。' : '没有找到匹配文字。')
     } catch (e) {
-      if (run === epoch.current) { setError(message(e)); setStatus('搜索未完成。') }
+      if (run === epoch.current) { drop(); setError(message(e)); setStatus('搜索未完成。') }
     } finally { if (run === epoch.current) setBusy(false) }
   }
 
@@ -174,7 +226,7 @@ export function ProjectSearch({ projectId, documentId, workId, onClose, onNaviga
       if (run === epoch.current) setError(message(e))
     } finally { if (run === epoch.current) setOpening(false) }
   }
-  function go(load: () => Promise<SearchNavigationTarget>) {
+  function go(load: () => Promise<SearchNavigationTarget>, intent?: 'origin') {
     // Cancellation and a replacement search invalidate even a late second
     // confirmation inside the writer's save boundary.
     const run = epoch.current
@@ -184,18 +236,26 @@ export function ProjectSearch({ projectId, documentId, workId, onClose, onNaviga
       if (run !== epoch.current) throw new Error('搜索已取消。')
       return value
     }
-    void act(confirm, target => onNavigate(target, confirm))
+    void act(confirm, async target => {
+      if (intent === 'origin') return onNavigate(target, confirm, intent)
+      await onNavigate(target, confirm)
+      // The host closes the dialog as part of a successful transition. Keep
+      // only the selected source row, even after following a reference.
+      if (page && detail) onResumeChange?.({ projectId, documentId, workId, mode, terms,
+        offset: page.offset, identity: hitIdentity(detail.hit) })
+    })
   }
-  function move(offset: number) {
+  function move(offset: number, last = false) {
     if (!page) return
     void act(() => api.page(projectId, page.snapshotId, offset), data => {
-      focusResults.current = true
+      focusResult.current = last ? data.hits.length - 1 : 0
       setPage(data)
       setDetail(null)
     })
   }
   function resultKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.nativeEvent.isComposing) return
+    if (!page || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey ||
+        event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
     const buttons = list.current?.querySelectorAll('button')
     if (!buttons?.length) return
     const last = buttons.length - 1
@@ -204,6 +264,8 @@ export function ProjectSearch({ projectId, documentId, workId, onClose, onNaviga
       : event.key === 'ArrowUp' ? Math.max(0, index - 1) : null
     if (next === null) return
     event.preventDefault()
+    if (event.key === 'ArrowDown' && index === last && page.nextOffset !== null) return move(page.nextOffset)
+    if (event.key === 'ArrowUp' && index === 0 && page.offset > 0) return move(page.offset - pageSize, true)
     buttons[next].focus()
   }
   function close() { ++epoch.current; drop(); onClose() }
@@ -227,24 +289,27 @@ export function ProjectSearch({ projectId, documentId, workId, onClose, onNaviga
             e.preventDefault()
             list.current?.querySelector('button')?.focus()
           }}
-          aria-describedby={invalid ? alert : undefined} onChange={e => {
-            setText(e.target.value)
-            if (invalid) { setInvalid(false); setError('') }
-          }}/>
+          aria-describedby={invalid ? alert : undefined} onChange={e => edit({ text: e.target.value })}/>
       </label>
-      <label>作品<select aria-label="作品" value={work} onChange={e => setWork(e.target.value)}>
+      <label>作品<select aria-label="作品" value={work} onChange={e => edit({ work: e.target.value })}>
         <option value="">全部作品</option>
+        {work && !catalog?.works.some(w => w.id === work) &&
+          <option value={work} disabled>{catalog ? '原作品不可用' : '正在核对作品…'}</option>}
         {catalog?.works.map(w => <option key={w.id} value={w.id}>{w.title}</option>)}
       </select></label>
-      <label>类型<select aria-label="类型" value={kind} onChange={e => setKind(e.target.value as SearchKind | '')}>
+      <label>类型<select aria-label="类型" value={kind} onChange={e => edit({ kind: e.target.value as SearchKind | '' })}>
         <option value="">全部类型</option>
+        {kind && !catalog?.kinds.includes(kind) &&
+          <option value={kind} disabled>{catalog ? '原类型不可用' : '正在核对类型…'}</option>}
         {catalog?.kinds.map(k => <option key={k} value={k}>{labels[k]}</option>)}
       </select></label>
-      <label>关联世界<select aria-label="关联世界" value={world} onChange={e => setWorld(e.target.value)}>
+      <label>关联世界<select aria-label="关联世界" value={world} onChange={e => edit({ world: e.target.value })}>
         <option value="">全部世界</option>
+        {world && !catalog?.worlds.some(w => w.id === world) &&
+          <option value={world} disabled>{catalog ? '原世界不可用' : '正在核对世界…'}</option>}
         {catalog?.worlds.map(w => <option key={w.id} value={w.id}>{w.title}</option>)}
       </select></label>
-      <button className="search-primary" type="submit" disabled={!catalog || busy}>搜索</button>
+      <button className="search-primary" type="submit" disabled={!catalog || busy || !available(terms, catalog)}>搜索</button>
     </form>
     <div className="search-status">
       <p role="status">{page && <>已捕获 {page.capturedCount} 条结果{page.limited ? '，已达扫描或结果上限' : ''}
@@ -293,13 +358,13 @@ export function ProjectSearch({ projectId, documentId, workId, onClose, onNaviga
       </div>
       <div className="search-footer">
         <nav aria-label="结果分页">
-          <button type="button" disabled={opening || page.offset === 0} onClick={() => move(Math.max(0, page.offset - 50))}>
+          <button type="button" disabled={opening || page.offset === 0} onClick={() => move(Math.max(0, page.offset - pageSize))}>
             <Icon name="chevronLeft" size={14}/>上一页</button>
-          <span>第 {Math.floor(page.offset / 50) + 1} 页</span>
+          <span>第 {Math.floor(page.offset / pageSize) + 1} 页</span>
           <button type="button" disabled={opening || page.nextOffset === null} onClick={() => page.nextOffset !== null && move(page.nextOffset)}>
             下一页<Icon name="chevronRight" size={14}/></button>
         </nav>
-        <button type="button" disabled={opening} onClick={() => go(() => api.origin(projectId, page.snapshotId))}>
+        <button type="button" disabled={opening} onClick={() => go(() => api.origin(projectId, page.snapshotId), 'origin')}>
           返回搜索前的文档</button>
       </div>
     </>}

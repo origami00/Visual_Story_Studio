@@ -35,7 +35,8 @@ export interface SearchReference {
  * reference supplies the corresponding body span. Host code must never infer
  * a paragraph or chapter from a matching title.
  */
-export type SearchNavigator = (target:SearchNavigationTarget,confirm?:()=>Promise<SearchNavigationTarget>)=>void|Promise<void>
+export type SearchNavigator = (target:SearchNavigationTarget,confirm?:()=>Promise<SearchNavigationTarget>,
+  intent?:'origin')=>void|Promise<void>
 
 // The projection digest covers the record, not the selected span within it.
 export function sameSearchHit(a: SearchNavigationTarget, b: SearchNavigationTarget) {
