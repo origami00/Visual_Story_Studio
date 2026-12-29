@@ -4,12 +4,16 @@ const graphemes = typeof Intl.Segmenter === 'function'
   ? new Intl.Segmenter('zh', { granularity: 'grapheme' })
   : undefined
 
+export function graphemeAt(text: string, offset: number) {
+  return graphemes?.segment(text).containing(offset)
+}
+
 // A DOM Range inside a grapheme can report a different offset from the
 // insertion/deletion point used by the browser's native editor.
 export function isCaretBoundary(text: string, offset: number) {
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > text.length) return false
   if (!offset || offset === text.length || text[offset] === '\n' || text[offset - 1] === '\n') return true
-  return graphemes?.segment(text).containing(offset)?.index === offset
+  return graphemeAt(text, offset)?.index === offset
 }
 
 function scalarCount(text: string, start: number, end: number) {
