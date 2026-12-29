@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { findFileDifferences } from './fileDifferences'
+import { fileBoundary, findFileDifferences } from './fileDifferences'
 
 const segmenter = new Intl.Segmenter('zh', { granularity: 'grapheme' })
 
@@ -87,6 +87,14 @@ describe('literal manuscript and reference file differences', () => {
     expect(changes(left, right)).toEqual([['旧', '新'], ['删', ''], ['', '增']])
   })
 
+  it('distinguishes replacements and insertions inside a run of identical characters', () => {
+    const run = '甲'.repeat(4_000)
+    for (const old of ['甲', '']) {
+      expect(changes(run + old + run + '尾', run + '乙' + run + '末')).toEqual([[old, '乙'], ['尾', '末']])
+      expect(changes(run + '乙' + run + '末', run + old + run + '尾')).toEqual([['乙', old], ['末', '尾']])
+    }
+  })
+
   it('finds unchanged passages beyond the local alignment window', () => {
     const passage = '一行完全没有更动的正文，仍应留在两处差异之间。'
     const inserted = '新增段落。\r\n'.repeat(230)
@@ -149,6 +157,61 @@ describe('literal manuscript and reference file differences', () => {
     for (let i = 0; i < 100; i++) {
       const before = sample(), middle = sample(), after = sample()
       checked(before + sample() + middle + sample() + after, before + sample() + middle + sample() + after)
+    }
+  })
+})
+
+describe('shared raw file boundaries', () => {
+  const samples = [
+    '甲\r\n乙\r丙\n',
+    '甲𠮷e\u0301👩🏽‍💻क्‍ष乙',
+    '🇦🇧🇨🇩🇪🇫🇬',
+    '\u0600🇦🇧🇨🇩🇪🇫\u0301甲🇯🇵🇨🇳️',
+    '🇨🇳🇨🇳\r\n🇨🇳🇨🇳🇨🇳🇨🇳\u200d👩',
+  ]
+
+  it('matches native grapheme boundaries in both directions, including attached flag runs', () => {
+    for (const text of samples) {
+      const cut = fileBoundary(text), segments = segmenter.segment(text)
+      for (let i = text.length; i >= 0; i--) {
+        const glyph = segments.containing(i)
+        expect(cut(i, false)).toBe(glyph?.index ?? text.length)
+        expect(cut(i, true)).toBe(glyph && glyph.index < i ? glyph.index + glyph.segment.length : i)
+      }
+    }
+  })
+
+  it('rounds conservatively if native segmentation is missing', () => {
+    vi.stubGlobal('Intl', Object.create(Intl, { Segmenter: { value: undefined } }))
+    try {
+      for (const text of samples) {
+        const cut = fileBoundary(text), segments = segmenter.segment(text)
+        for (let i = 0; i <= text.length; i++) {
+          const lo = cut(i, false), hi = cut(i, true)
+          expect(lo <= i && i <= hi).toBe(true)
+          for (const at of [lo, hi]) {
+            expect(segments.containing(at)?.index ?? text.length).toBe(at)
+            expect(cut(at, false)).toBe(cut(at, true))
+          }
+        }
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('locates 100 edits in one uninterrupted run of over one million flags', () => {
+    const gap = '🇨🇳'.repeat(10_484)
+    const text = (gap + '🇨🇳').repeat(100)
+    const cut = fileBoundary(text)
+    const { ranges, truncated } = findFileDifferences(text, (gap + '🇯🇵').repeat(100))
+    expect(truncated).toBe(false)
+    expect(ranges).toHaveLength(100)
+    for (const [i, range] of ranges.entries()) {
+      const end = (i + 1) * (gap.length + 4)
+      expect(range).toEqual({ start: end - 4, end, otherStart: end - 4, otherEnd: end })
+      expect(cut(end - 1, false)).toBe(end - 4)
+      expect(cut(end - 3, true)).toBe(end)
     }
   })
 })
