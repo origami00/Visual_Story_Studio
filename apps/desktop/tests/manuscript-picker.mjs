@@ -112,6 +112,56 @@ async function verifyImport(ctx,before,parts) {
   return disk
 }
 
+// The second launch exports the re-opened chapters, not the picker buffer.
+// Only the empty, dedicated delivery directory of this exercise is eligible.
+async function verifyDelivery(ctx,parts) {
+  const page=ctx.page
+  const dir=join(ctx.root,'副本')
+  const name='退潮之前合稿.txt'
+  const original=Buffer.from(parts.join(''),'utf8')
+  assert.equal(original.length,135)
+  assert.equal(dir,ctx.exportsDir)
+  let identity
+  const folder=async()=>{
+    await ctx.verifyFixture()
+    const info=await lstat(dir,{bigint:true})
+    assert.ok(info.isDirectory() && !info.isSymbolicLink())
+    assert.equal((await realpath(dir)).toLowerCase(),dir.toLowerCase())
+    identity??=[info.dev,info.ino]
+    assert.deepEqual([info.dev,info.ino],identity)
+  }
+  await folder()
+  assert.deepEqual(await readdir(dir),[])
+  await page.getByTestId('open-export').click()
+  const modal=role(page,'dialog','导出作品')
+  await role(modal,'combobox','导出格式').selectOption('txt')
+  await role(modal,'checkbox','原样拼接正文').check()
+  await role(modal,'textbox','文件名').fill('退潮之前合稿')
+  await modal.locator('[data-testid=export-summary][data-source-hash]').waitFor()
+  assert.equal(await modal.getByTestId('export-files').locator('li').textContent(),name)
+  assert.equal(lf(await modal.getByTestId('export-sample').textContent()),lf(original.toString('utf8')))
+  await ctx.folderDialog(button(modal,'选择文件夹'),'选择作品导出文件夹',dir)
+  const destination=modal.locator('.export-destination .export-path[title]')
+  await destination.waitFor()
+  assert.equal((await destination.textContent()).replace(/^\\\\\?\\/,'').toLowerCase(),dir.toLowerCase())
+  await folder()
+  assert.deepEqual(await readdir(dir),[])
+  await button(modal,'开始导出').click()
+  await role(modal,'heading','导出完成').waitFor({timeout:60000})
+  await modal.getByText(/已写入 1 个文件，共 135 字节/).waitFor()
+  await button(modal,'关闭').click()
+  await modal.waitFor({state:'hidden'})
+  await folder()
+  assert.deepEqual(await readdir(dir),[name])
+  const path=join(dir,name)
+  const stat=await lstat(path,{bigint:true})
+  assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.nlink===1n)
+  assert.equal((await realpath(path)).toLowerCase(),path.toLowerCase())
+  const bytes=await readFile(path)
+  assert.deepEqual(bytes,original)
+  return {name,bytes:bytes.length,sha256:hash(bytes)}
+}
+
 export async function run(ctx) {
   await ctx.launch()
   await ctx.createProject()
@@ -179,10 +229,12 @@ export async function run(ctx) {
   await ctx.launch()
   await ctx.openProject()
   assert.deepEqual(await verifyImport(ctx,before,final.parts),imported)
+  const verbatim=await verifyDelivery(ctx,final.parts)
+  await ctx.pass('Reopened chapters published as one UTF-8 file with no inserted separators, BOM or headings')
   await ctx.closeWindow()
   assert.deepEqual(await readDisk(ctx),imported)
   for (const file of files) await verify(file)
   ctx.evidence.manuscriptPicker={files:files.map(({name,data})=>({name,bytes:data.length,sha256:hash(data)})),
-    originalWorkUnchanged:true,importReceipts:1,chapters:2,reopened:true}
+    originalWorkUnchanged:true,importReceipts:1,chapters:2,reopened:true,verbatim}
   await ctx.pass('The same first chapter reopened, SQLite preserved raw line endings and every source stayed unchanged')
 }
