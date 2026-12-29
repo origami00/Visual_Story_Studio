@@ -78,6 +78,7 @@
 .pc-bottom { justify-content: flex-end; border-top: 1px solid var(--line); background: var(--top); padding: 10px 16px; min-height: 56px }
 .pc-bottom > :first-child { margin-right: auto; color: var(--soft); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere }
 .pc-bottom button { min-height: 32px; flex: none }
+.pc-status { max-height: min(145px, 28dvh); overflow: auto; user-select: text }
 @media (max-width: 710px) {
   .pc { width: calc(100vw - 16px); height: calc(100dvh - 16px) }
   .pc-body { display: flex; flex-direction: column; overflow: auto }

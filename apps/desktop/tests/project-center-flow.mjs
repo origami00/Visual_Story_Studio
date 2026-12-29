@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
-import { createServer } from 'vite'
+import { createServer, preview } from 'vite'
 
 const evidence = process.env.VSS_CENTER_EVIDENCE_DIR
 const edge = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
@@ -16,14 +16,17 @@ const projects = Array.from({ length: projectCount }, (_, i) => ({
   path: 'F:\\Synthetic\\分区' + i + '\\草稿\\' + '北方工作室'.repeat(i === 26 ? 20 : 1),
 }))
 
-const server = await createServer({
-  root: fileURLToPath(new URL('../', import.meta.url)), configFile: false, logLevel: 'error',
-  server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
-})
+const built = process.env.VSS_STUDIO_DIST === '1'
+const root = fileURLToPath(new URL('../', import.meta.url))
+const base = { root, configFile: false, envDir: false, logLevel: 'error' }
+const local = { host: '127.0.0.1', port: 0, cors: false, open: false }
+if (built) assert.ok(existsSync(join(root, 'dist/index.html')), 'VSS_STUDIO_DIST=1 requires pnpm build')
+const server = built ? await preview({ ...base, preview: local })
+  : await createServer({ ...base, server: { ...local, hmr: false, watch: null } })
 let browser
 try {
-  await server.listen()
-  browser = await chromium.launch({ headless: true, executablePath: process.env.VSS_EDGE_PATH || (existsSync(edge) ? edge : undefined) })
+  if (!built) await server.listen()
+  browser = await chromium.launch({ headless: true, executablePath: process.env.VSS_EDGE_PATH || process.env.CHROMIUM_PATH || (existsSync(edge) ? edge : undefined) })
   const page = await browser.newPage({ viewport: { width: 1152, height: 760 } })
   page.setDefaultTimeout(10000)
   const errors = []
@@ -87,7 +90,8 @@ try {
           pendingUpgrade = undefined
           if (outcome === 'partial') {
             window.upgradeOptions = { from: 27 }
-            throw Error('升级中断。最后确认的数据库版本为 027，请保留迁移前备份。')
+            const path = 'F:\\Synthetic' + '\\长路径测试'.repeat(85) + '\\backups\\pre-migration\\backup-001\\database.sqlite'
+            throw Error('升级中断。最后确认的数据库版本为 027。请保留项目及 026 版迁移前备份 ' + path + '。')
           }
           window.openMode = 'success'
           const project = projects.find(item => item.id === projectId)
@@ -212,6 +216,7 @@ try {
   await btn('全部项目').click()
   await search.fill('渡口')
   await pick(1).click()
+  await page.setViewportSize({ width: 750, height: 510 })
   await btn('诊断项目').click()
   await respond({ ...good, schemaVersion: 26 })
   await center.getByText('026', { exact: true }).waitFor()
@@ -226,6 +231,30 @@ try {
   assert.equal(await search.inputValue(), '渡口')
   assert.equal(await pick(1).getAttribute('aria-selected'), 'true')
   assert.equal(await center.getByRole('region', { name: '诊断报告' }).count(), 0)
+  assert.match(await interrupted.innerText(), /渡口手记.*database\.sqlite/u)
+  await snap('02-interrupted')
+  assert.ok(await interrupted.evaluate(element => {
+    for (let item = element; item && item.tagName !== 'DIALOG'; item = item.parentElement) {
+      if (item.scrollHeight > item.clientHeight && ['auto', 'scroll'].includes(getComputedStyle(item).overflowY)) {
+        if (item.scrollTop !== 0) return false
+        item.scrollTop = item.scrollHeight
+        return item.scrollTop > 0 && getComputedStyle(element).userSelect === 'text'
+      }
+    }
+    return false
+  }), 'The complete backup location can be reached and selected in a compact window')
+  await pick(0).click()
+  assert.equal(await interrupted.count(), 0)
+  await page.evaluate(() => { window.openMode = 'fail' })
+  await openSelected.click()
+  const unavailable = center.getByRole('alert').filter({ hasText: '原目录不可访问。' })
+  await unavailable.waitFor()
+  assert.equal(await interrupted.count(), 0)
+  await pick(1).click()
+  await interrupted.waitFor()
+  assert.equal(await unavailable.count(), 0)
+  await page.evaluate(() => { window.openMode = 'upgrade' })
+  await page.setViewportSize({ width: 1152, height: 760 })
   await openSelected.click()
   await review(27)
   assert.deepEqual((await upgradeCalls()).at(-1), ['prepare_upgrade', { projectId: projectId(1) }])
@@ -285,7 +314,7 @@ try {
   assert.deepEqual(await scans(), [...previousScans, ...previousScans])
   assert.deepEqual(errors, [])
   console.log('PROJECT_CENTER_RENDERER', JSON.stringify({ projectCount, reopenMs, registryReadsPerReopen: 1 }))
-  console.log('Project center · synthetic IPC · guarded upgrade, interrupted resume, project reopen, work restoration and diagnostics passed', browser.version())
+  console.log('Project center · synthetic IPC · guarded upgrade, interrupted resume, project reopen, work restoration and diagnostics passed', browser.version(), built ? '(dist)' : '(source)')
 } finally {
   await browser?.close()
   await server.close()

@@ -30,6 +30,8 @@ export function ProjectCenter({ onOpen, onInspect, onClose, opening = false, ope
   const [selected, select] = useState('')
   const [page, turn] = useState(0)
   const [reports, record] = useState<Record<string, Result>>({})
+  const [requested, request] = useState('')
+  const [earlierErrors, remember] = useState<Record<string, string>>({})
   const [checking, check] = useState('')
   const [saving, save] = useState(false)
   const [confirm, ask] = useState(false)
@@ -56,7 +58,7 @@ export function ProjectCenter({ onOpen, onInspect, onClose, opening = false, ope
   useLayoutEffect(() => {
     // Native dialogs can't restore focus to a trigger disabled during preflight.
     if (wasOpening.current && !opening) {
-      if (openError) failureNotice.current?.focus()
+      if (openError) failureNotice.current?.focus({ preventScroll: true })
       else openButton.current?.focus()
     }
     wasOpening.current = opening
@@ -72,12 +74,21 @@ export function ProjectCenter({ onOpen, onInspect, onClose, opening = false, ope
   const hidden = shelf === 'hidden'
   const busy = !!checking || saving || opening
   const loading = !data && !failure
+  const projectError = id && (id === requested ? openError : earlierErrors[id])
+  const warning = (projectError && `《${project?.title}》${projectError}`) || problem || preferences.warning
 
   useLayoutEffect(() => { if (list.current) list.current.scrollTop = 0 }, [shelf, query, current])
   function clear() { notify(''); report(''); ask(false) }
-  function openSelected() {
-    if (busy || hidden || !id) return
+  function access(action: (id: string) => void) {
+    if (busy || !id) return
     clear()
+    // A backup path belongs to the attempted project, not to the highlighted
+    // row. Keep earlier notices only while this project center is open.
+    const previous = { ...earlierErrors }
+    if (requested && openError) previous[requested] = openError
+    delete previous[id]
+    remember(previous)
+    request(id)
     // An interrupted upgrade may have committed one or more steps. The old
     // schema and size must not be presented alongside the new failure report.
     record(current => {
@@ -86,7 +97,7 @@ export function ProjectCenter({ onOpen, onInspect, onClose, opening = false, ope
       delete next[id]
       return next
     })
-    onOpen(id)
+    action(id)
   }
   function choose(next: Shelf) {
     clear()
@@ -218,7 +229,7 @@ export function ProjectCenter({ onOpen, onInspect, onClose, opening = false, ope
         <div className="pc-inspect">
           <div className="pc-line">
             <b>状态与存储</b>
-            {onInspect&&<button disabled={busy||!id} onClick={()=>{if(id)onInspect(id)}}>检查保全副本</button>}
+            {onInspect && <button disabled={busy || !id} onClick={() => access(onInspect)}>检查保全副本</button>}
             <button disabled={busy} onClick={() => void diagnose()}><Icon name="info" size={14}/>
               {checking === id ? '诊断中…' : reports[id] ? '重新诊断' : '诊断项目'}</button>
           </div>
@@ -232,15 +243,15 @@ export function ProjectCenter({ onOpen, onInspect, onClose, opening = false, ope
         <button onClick={() => void update({ type: 'clearRecent' }, '已清空最近打开记录。')}>确认清空</button>
         <button className="pc-cancel" onClick={() => ask(false)}>取消</button>
       </> : <>
-        <div className="pc-status" aria-live="polite">
-          {(openError || problem || preferences.warning) && <p ref={failureNotice} tabIndex={-1} className="pc-warning" role="alert">{openError || problem || preferences.warning}</p>}
+        <div key={id} className="pc-status" aria-live="polite">
+          {warning && <p ref={failureNotice} tabIndex={-1} className="pc-warning" role="alert">{warning}</p>}
           {!!data?.invalidCount && <p className="pc-warning">{data.invalidCount} 条登记无法读取，已跳过。</p>}
-          {!openError && !problem && !preferences.warning && <p>{opening ? '正在打开项目…' : notice || (checking ? '正在诊断项目，切换选择不会中止检查。' :
+          {!warning && <p>{opening ? '正在打开项目…' : notice || (checking ? '正在诊断项目，切换选择不会中止检查。' :
             hidden ? '恢复显示后即可打开项目。' : '隐藏仅影响列表，项目文件会保留。')}</p>}
         </div>
         <button onClick={escape} disabled={saving || opening}>关闭</button>
         <button ref={openButton} className="primary" disabled={!project || hidden || busy || loading}
-          onClick={openSelected}><Icon name="folderOpen" size={15}/>打开项目</button>
+          onClick={() => access(onOpen)}><Icon name="folderOpen" size={15}/>打开项目</button>
       </>}
     </div>
   </dialog>
