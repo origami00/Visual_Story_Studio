@@ -26,6 +26,54 @@ impl Project {
         revision: i64,
         chapter_ids: &[String],
     ) -> Result<Work, String> {
+        // Resolve the work to a document on the same snapshot as the identity
+        // check and the chapter bodies. Never load other novels in this project.
+        let tx = self.db.unchecked_transaction().map_err(|_| UNAVAILABLE)?;
+        self.verify().map_err(|_| UNAVAILABLE)?;
+        Self::saved_selection(
+            tx,
+            self.id(),
+            &self.binding.actor,
+            work_id,
+            document_id,
+            revision,
+            chapter_ids,
+        )
+    }
+
+    // The SQLite fixture has no Windows binding or output-directory capability.
+    // It can only exercise the saved snapshot used for a read-only preview.
+    #[cfg(test)]
+    pub(crate) fn fixture_export_work(
+        db: &rusqlite::Connection,
+        project: &str,
+        actor: &str,
+        req: &crate::export::Request,
+    ) -> Result<Work, String> {
+        if req.project_id != project || req.assembly_source_hash.is_some() {
+            return Err(CHANGED.into());
+        }
+        let tx = db.unchecked_transaction().map_err(|_| UNAVAILABLE)?;
+        Self::saved_selection(
+            tx,
+            project,
+            actor,
+            &req.work_id,
+            &req.document_id,
+            req.revision,
+            &req.chapter_ids,
+        )
+    }
+
+    fn saved_selection(
+        tx: rusqlite::Transaction<'_>,
+        project: &str,
+        actor: &str,
+        work_id: &str,
+        document_id: &str,
+        revision: i64,
+        chapter_ids: &[String],
+    ) -> Result<Work, String> {
         if !ids::valid_id(work_id) || !ids::valid_id(document_id) || revision < 1 {
             return Err(CHANGED.into());
         }
@@ -39,30 +87,26 @@ impl Project {
             }
         }
 
-        // Resolve the work to a document on the same snapshot as the identity
-        // check and the chapter bodies. Never load other novels in this project.
-        let tx = self.db.unchecked_transaction().map_err(|_| UNAVAILABLE)?;
-        self.verify().map_err(|_| UNAVAILABLE)?;
         let document: String = tx
             .query_row(
                 "SELECT d.id FROM works w JOIN documents d ON d.work_id=w.id
                  WHERE w.project_id=?1 AND w.id=?2 AND d.revision=?3
                    AND w.deleted_at IS NULL AND w.archived_at IS NULL AND d.id=?4 AND d.deleted_at IS NULL
                    AND d.document_type IN ('notes','novel') AND d.format='prose' AND d.editor_type='novel' AND d.assembly_mode='custom' ",
-                rusqlite::params![self.id(), work_id, revision, document_id],
+                rusqlite::params![project, work_id, revision, document_id],
                 |row| row.get(0),
             )
             .optional()
             .map_err(|_| UNAVAILABLE)?
             .ok_or(CHANGED)?;
-        let mut work = manuscripts::get(&tx, self.id(), &document)?;
+        let mut work = manuscripts::get(&tx, project, &document)?;
         if work.id != work_id || work.revision != revision {
             return Err(CHANGED.into());
         }
         if chapter_ids.len() > work.chapters.len() {
             return Err(SELECTION.into());
         }
-        let drafts = checkpoints::pending(&tx, self.id(), &self.binding.actor, &work)
+        let drafts = checkpoints::pending(&tx, project, actor, &work)
             .map_err(|_| "无法核对恢复草稿，请先检查当前作品的草稿。")?;
         if drafts
             .iter()

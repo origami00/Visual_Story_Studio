@@ -545,12 +545,14 @@ fn invoke_with_search(
             crate::creative_recovery::resolve(db, project, actor, decode!())?;
             view(db)
         }
-        "preview_export"
-            if args["token"].is_null() && request["assemblySourceHash"].is_string() =>
-        {
+        "preview_export" if args["token"].is_null() => {
             let req: crate::export::Request =
                 serde_json::from_value(request.clone()).map_err(|_| "COMMAND_INVALID")?;
-            let work = crate::assembly::export::project(db, project, &req)?;
+            let work = if req.assembly_source_hash.is_some() {
+                crate::assembly::export::project(db, project, &req)?
+            } else {
+                crate::project::Project::fixture_export_work(db, project, actor, &req)?
+            };
             if !args["review"].is_null() {
                 let cursor = serde_json::from_value(args["review"].clone())
                     .map_err(|_| "COMMAND_INVALID")?;
