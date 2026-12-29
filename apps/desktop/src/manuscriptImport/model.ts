@@ -94,12 +94,30 @@ function preserved(before: Work[], after: Work[]) {
     const saved = byDocument.get(work.documentId)
     return saved && saved.id === work.id && saved.revision === work.revision &&
       saved.title === work.title && saved.sectioned === work.sectioned &&
-      saved.chapters.length === work.chapters.length && work.chapters.every((chapter,i) => {
+      Array.isArray(saved.chapters) && saved.chapters.length === work.chapters.length && work.chapters.every((chapter,i) => {
         const row = saved.chapters[i]
         return chapter.id === row.id && chapter.title === row.title &&
           chapter.archived === row.archived && chapter.text === row.text
       })
   })
+}
+
+// A native refresh always includes both recovery lists and both catalogs.
+function readyForEditing(after: Project, receipt: Work) {
+  if (!Array.isArray(after.drafts) || after.drafts.length ||
+      !Array.isArray(after.creativeDrafts) || after.creativeDrafts.length ||
+      !Array.isArray(after.scripts) || !Array.isArray(after.manuscriptDocuments)) return false
+  const documents = new Map(after.works.map(w => [w.documentId,w.id]))
+  const ids = new Set<string>()
+  for (const [entries,kind] of [[after.scripts,'screenplay'],[after.manuscriptDocuments,'novel']] as const) {
+    for (const doc of entries) {
+      if (doc.kind !== kind || typeof doc.title !== 'string' || !id.test(doc.documentId) ||
+          !id.test(doc.workId) || ids.has(doc.documentId)) return false
+      if (kind === 'novel' ? documents.get(doc.documentId) !== doc.workId : documents.has(doc.documentId)) return false
+      ids.add(doc.documentId)
+    }
+  }
+  return ids.has(receipt.documentId)
 }
 
 // A retry can return a work which someone has since revised. Never attach
@@ -108,7 +126,7 @@ export function confirmImport(before: Project, request: Request, receipt: Work, 
   const fail = '无法核对新作品的保存结果，原稿仍在本窗口。'
   if (before.id !== after.id || before.title !== after.title || before.path !== after.path ||
       !receipt || !Array.isArray(after.works) || !preserved(before.works,after.works) ||
-      after.drafts?.length || after.creativeDrafts?.length) throw Error(fail)
+      !readyForEditing(after,receipt)) throw Error(fail)
   const matches = after.works.filter(item => item.id === receipt.id || item.documentId === receipt.documentId)
   const [work] = matches
   if (matches.length !== 1 || work.id !== receipt.id || work.documentId !== receipt.documentId ||
@@ -132,7 +150,7 @@ export function confirmImport(before: Project, request: Request, receipt: Work, 
   for (const [index, chapter] of work.chapters.entries()) {
     const row = receipt.chapters[index], part = request.chapters[index]
     fresh(chapter.id)
-    if (row.id !== chapter.id || row.updatedAt !== chapter.updatedAt || !Number.isSafeInteger(row.updatedAt) ||
+    if (row.id !== chapter.id || row.updatedAt !== chapter.updatedAt || !Number.isSafeInteger(row.updatedAt) || row.updatedAt < 0 ||
         row.archived !== false || chapter.archived !== false || chapter.title !== part.title ||
         row.title !== part.title || chapter.text !== part.text || row.text !== part.text) throw Error(fail)
   }

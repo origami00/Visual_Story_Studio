@@ -64,6 +64,8 @@ await runStudio(async({page,request,open,commands})=>{
         if (fault==='swapped') works.find(w=>w.title!=='远山').chapters.reverse()
         if (fault==='stale') works.find(w=>w.title==='远山').chapters[0].text='旧稿的过期响应'
         if (fault==='missing') response.value.works=works.filter(w=>w.title!=='远山')
+        if (fault==='badDrafts') response.value.drafts={0:{}}
+        if (fault==='noCatalog') delete response.value.manuscriptDocuments
       }
       return response
     }
@@ -144,7 +146,7 @@ await runStudio(async({page,request,open,commands})=>{
   await button('查看原稿').click()
   assert.equal(await field('原稿全文').inputValue(),text)
   await button('返回核对').click()
-  for (const fault of ['busy','badReceipt','swapped','stale','missing']) {
+  for (const fault of ['busy','badReceipt','swapped','stale','missing','badDrafts','noCatalog']) {
     await mode(fault)
     const n=await page.evaluate(()=>window.attempts.length)
     await retry.click()
@@ -160,7 +162,7 @@ await runStudio(async({page,request,open,commands})=>{
   await retry.click()
   await main.waitFor({state:'detached'})
   const attempts=await page.evaluate(()=>window.attempts)
-  assert.equal(attempts.length,8)
+  assert.equal(attempts.length,10)
   assert.notEqual(attempts[0].request.commandId,attempts[1].request.commandId)
   for(const attempt of attempts.slice(2))assert.deepEqual(attempt,attempts[1])
   assert.deepEqual(await read(),saved)
@@ -175,5 +177,5 @@ await runStudio(async({page,request,open,commands})=>{
   assert.equal(await area.inputValue(),prior)
   assert.deepEqual(await read(),saved)
   assert.ok(!commands.includes('create_work')&&!commands.includes('edit_chapters'))
-  console.log('PASS cancel, IME, exact replay through six faults, same-name chapters, an empty chapter and stale sibling protection')
+  console.log('PASS cancel, IME, exact replay through eight faults, same-name chapters, an empty chapter and stale sibling protection')
 },{timeoutMs:16000})

@@ -17,7 +17,8 @@ function fixture() {
     id: uuid(), title, documentId: uuid(), revision: 1, sectioned: true, updatedAt: 1,
     chapters: request.chapters.map(c => ({ ...c, id: uuid(), archived: false, updatedAt: 1 })),
   }
-  const after = { ...before, works: [structuredClone(work)] }
+  const after: Project = { ...before, works: [structuredClone(work)], drafts:[], creativeDrafts:[], scripts:[],
+    manuscriptDocuments:[{documentId:work.documentId,workId:work.id,title:'正文',kind:'novel'}] }
   return { before, request, work, after }
 }
 
@@ -100,12 +101,25 @@ describe('从独立读回的作品接管编辑器', () => {
     const collision={...work,id:uuid(),documentId:uuid()}
     expect(() => confirmImport({...before,works:[collision]},request,work,after)).toThrow()
   })
+  it('草稿列表和文稿目录缺失或形状错误时不能打开写作区', () => {
+    const {before,request,work,after}=fixture()
+    for (const key of ['drafts','creativeDrafts','scripts','manuscriptDocuments']) {
+      for(const value of [undefined,null,{}, {0:{},length:0},[{}]]) {
+        expect(()=>confirmImport(before,request,work,{...after,[key]:value})).toThrow()
+      }
+    }
+    const [doc]=after.manuscriptDocuments!
+    for(const manuscriptDocuments of [[],[doc,doc],[{...doc,workId:uuid()}]]) {
+      expect(()=>confirmImport(before,request,work,{...after,manuscriptDocuments})).toThrow()
+    }
+  })
   it('整份项目交回编辑器之前核对旧稿，允许前端时间不同和作品列表重排', () => {
     const {before,request,work,after}=fixture()
     const prior=[fixture().work,fixture().work]
     prior[1].id=prior[0].id
     before.works=prior
     after.works.push(...structuredClone(prior).reverse())
+    after.manuscriptDocuments!.push(...prior.map(w=>({documentId:w.documentId,workId:w.id,title:'正文',kind:'novel' as const})))
     after.works[1].updatedAt++
     after.works[2].chapters[0].updatedAt++
     expect(confirmImport(before,request,work,after).documentId).toBe(work.documentId)
