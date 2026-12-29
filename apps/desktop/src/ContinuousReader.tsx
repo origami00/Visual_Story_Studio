@@ -58,12 +58,23 @@ function scrollToMark(view: HTMLElement, mark: ReadingMark) {
   view.scrollTop += offset - view.getBoundingClientRect().top - view.clientTop + rect.height * mark.fraction
 }
 
-function ReaderPane({ work, chapters, currentId, storageKey, name, follow, style, onTransfer, canMove, onEdit }: {
+function ReaderPane({ work, chapters, currentId, storageKey, legacyKey, name, follow, style, onTransfer, canMove, onEdit }: {
   work: Work; onEdit: ReaderEdit
-  chapters: Chapter[]; currentId: string; storageKey: string; name: string; follow: boolean; style: ProsePreferences; onTransfer?:ReadingTransfer; canMove?:boolean
+  chapters: Chapter[]; currentId: string; storageKey: string; legacyKey: string; name: string; follow: boolean; style: ProsePreferences; onTransfer?:ReadingTransfer; canMove?:boolean
 }) {
   const byId = useMemo(() => new Map(chapters.map((ch, i) => [ch.id, i])), [chapters])
-  const [entry, setEntry] = useState(() => loadMark(storageKey, [...byId.keys()], currentId))
+  const [entry, setEntry] = useState(() => {
+    // Older positions belonged to the whole work. Import one only into the
+    // manuscript that still owns that chapter, leaving the old key untouched.
+    let key = storageKey
+    try {
+      if (localStorage.getItem(key) === null) {
+        const old = JSON.parse(localStorage.getItem(legacyKey) ?? 'null')
+        if (typeof old?.id === 'string' && byId.has(old.id)) key = legacyKey
+      }
+    } catch { /* Storage is optional. */ }
+    return loadMark(key, [...byId.keys()], currentId)
+  })
   const [visibleId, setVisibleId] = useState(entry.id)
   const view = useRef<HTMLDivElement>(null)
   const mark = useRef(entry)
@@ -153,6 +164,7 @@ function ReaderPane({ work, chapters, currentId, storageKey, name, follow, style
   async function edit() {
     const element = view.current
     if (!element || !element.clientHeight || moving || editingNow.current) return
+    const focused = element.parentElement?.contains(document.activeElement)
     editingNow.current = true
     report('')
     try {
@@ -168,6 +180,10 @@ function ReaderPane({ work, chapters, currentId, storageKey, name, follow, style
       clearSelection()
     } catch (error) {
       report(error instanceof Error ? error.message : '无法回到正文，请重新选择。')
+      if (focused) requestAnimationFrame(() => {
+        if (view.current === element && document.activeElement === document.body &&
+            !document.querySelector('dialog[open]')) element.focus({preventScroll:true})
+      })
     } finally {
       editingNow.current = false
       setEditing(false)
@@ -204,7 +220,7 @@ function ReaderPane({ work, chapters, currentId, storageKey, name, follow, style
     </div>
     {problem && <div className="reader-problem" role="alert">{problem}</div>}
     <div ref={view} className="reader-scroll" tabIndex={0} role="region" aria-label={name + '正文'} onScroll={scroll}
-      onPointerDown={() => report('')} onKeyDown={event => {
+      onPointerUp={() => report('')} onKeyDown={event => {
         if (event.key !== 'Enter' || !event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return
         event.preventDefault()
         event.stopPropagation()
@@ -218,7 +234,8 @@ function ReaderPane({ work, chapters, currentId, storageKey, name, follow, style
 export function ContinuousReader({ projectId, work, currentId, style, slot = 'main', onTransfer, onEdit }: Props) {
   const active = useMemo(() => work.chapters.filter(ch => !ch.archived), [work.chapters])
   const [compare, setCompare] = useState(false)
-  const key = readingKey(projectId, work.id, slot)
+  const key = readingKey(projectId, work.id, slot + '.' + work.documentId)
+  const legacy = readingKey(projectId, work.id, slot)
   const i = active.findIndex(ch => ch.id === currentId)
   const other = active[i + 1] ?? active[i - 1] ?? active[0]
   if (!active.length) return <p>本作品暂无可阅读章节。</p>
@@ -227,9 +244,11 @@ export function ContinuousReader({ projectId, work, currentId, style, slot = 'ma
       <button type="button" aria-pressed={compare} disabled={active.length < 2}
         onClick={() => setCompare(!compare)}>对照阅读</button></header>
     <div className="reader-panes" data-compare={compare && active.length > 1}>
-      <ReaderPane key={key} name="主阅读区" work={work} onEdit={onEdit} chapters={active} currentId={currentId} storageKey={key} follow={true} style={style} onTransfer={onTransfer} canMove={slot==='reference'&&(!compare||active.length<2)}/>
+      <ReaderPane key={key} name="主阅读区" work={work} onEdit={onEdit} chapters={active} currentId={currentId}
+        storageKey={key} legacyKey={legacy} follow={true} style={style} onTransfer={onTransfer} canMove={slot==='reference'&&(!compare||active.length<2)}/>
       {compare && active.length > 1 && <ReaderPane key={key + '.compare'} name="对照阅读区" chapters={active}
-        work={work} onEdit={onEdit} currentId={other.id} storageKey={key + '.compare'} follow={false} style={style} onTransfer={onTransfer}/>}
+        work={work} onEdit={onEdit} currentId={other.id} storageKey={key + '.compare'} legacyKey={legacy + '.compare'}
+        follow={false} style={style} onTransfer={onTransfer}/>}
     </div>
   </section>
 }

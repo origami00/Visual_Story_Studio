@@ -71,11 +71,12 @@ function selectionLocation(view: HTMLElement, chapters: Chapter[], range: Range)
 
 // Measure a single character at a time. A long paragraph may wrap over many
 // screens and its character widths need not be uniform.
-function visibleColumn(p: Element, top: number) {
+function visibleColumn(p: Element, top: number, bottom: number) {
   const node = p.firstChild
-  if (!(node instanceof Text) || p.getBoundingClientRect().top >= top - 1) return 0
+  const rect = p.getBoundingClientRect()
+  if (!(node instanceof Text)) return rect.top + rect.height / 2 >= top ? 0 : undefined
   const range = document.createRange()
-  let lo = 0, hi = node.length
+  let lo = 0, hi = rect.top >= top - 1 ? 0 : node.length
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2)
     range.setStart(node, mid)
@@ -84,8 +85,14 @@ function visibleColumn(p: Element, top: number) {
     if (box.top + box.height / 2 < top) lo = mid + 1
     else hi = mid
   }
+  // The first paragraph's line box can still be visible below its final
+  // glyph. Continue into the next paragraph instead of selecting its end.
+  if (lo === node.length) return
+  range.setStart(node, lo)
+  range.setEnd(node, lo + 1)
+  if (range.getBoundingClientRect().top >= bottom) return
   // A glyph may cover multiple UTF-16 units, including a ZWJ sequence.
-  if (lo > 0 && lo < node.length && !isCaretBoundary(node.data, lo)) {
+  if (lo > 0 && !isCaretBoundary(node.data, lo)) {
     throw new Error('无法核对可见行的字符边界，请选中要修改的正文。')
   }
   return lo
@@ -93,6 +100,7 @@ function visibleColumn(p: Element, top: number) {
 
 function visibleLocation(view: HTMLElement, chapters: Chapter[]): ReaderLocation {
   const top = view.getBoundingClientRect().top + view.clientTop
+  const bottom = top + view.clientHeight
   for (const article of view.children) {
     if (!(article instanceof HTMLElement) || article.getBoundingClientRect().bottom <= top) continue
     let lo = 1, hi = article.children.length
@@ -101,15 +109,19 @@ function visibleLocation(view: HTMLElement, chapters: Chapter[]): ReaderLocation
       if (article.children[mid].getBoundingClientRect().bottom <= top + 1) lo = mid + 1
       else hi = mid
     }
-    const p = article.children[lo]
-    if (!p) continue
-    const chapter = source(chapters, article)
-    const text = editorText(chapter.text)
-    const offsets = lineOffsets(text, lineNumber(article, p))
-    if (!offsets || text.slice(...offsets) !== p.textContent) throw new Error(changed)
-    const start = offsets[0] + visibleColumn(p, top)
-    if (!isCaretBoundary(text, start)) throw new Error(changed)
-    return {chapter, start, end: start}
+    for (let i = lo; i < article.children.length; i++) {
+      const p = article.children[i]
+      if (p.getBoundingClientRect().top >= bottom) break
+      const column = visibleColumn(p, top, bottom)
+      if (column === undefined) continue
+      const chapter = source(chapters, article)
+      const text = editorText(chapter.text)
+      const offsets = lineOffsets(text, lineNumber(article, p))
+      if (!offsets || text.slice(...offsets) !== p.textContent) throw new Error(changed)
+      const start = offsets[0] + column
+      if (!isCaretBoundary(text, start)) throw new Error(changed)
+      return {chapter, start, end: start}
+    }
   }
   throw new Error('请先滚动到要修改的正文。')
 }
@@ -118,7 +130,8 @@ export function readerLocation(view: HTMLElement, chapters: Chapter[]): ReaderLo
   const selection = window.getSelection()
   if (selection && !selection.isCollapsed && selection.rangeCount) {
     const range = selection.getRangeAt(0)
-    if (range.intersectsNode(view) || range.commonAncestorContainer.parentElement?.closest('.reader-scroll')) {
+    const inReader = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest('.reader-scroll')
+    if (range.intersectsNode(view) || inReader(range.startContainer) || inReader(range.endContainer)) {
       return selectionLocation(view, chapters, range)
     }
   }
