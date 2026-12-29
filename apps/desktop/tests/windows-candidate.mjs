@@ -67,6 +67,7 @@ run('cargo',['test','--manifest-path','../../crates/migration-runner/Cargo.toml'
 // EXE target directory above. Prewarm that exact invocation before its ready timer.
 run('cargo',['test',...manifest,'--locked','--no-run','-j','2'])
 run('node',['tests/studio-sqlite.mjs'])
+run('node',['tests/studio-save-retry.mjs'])
 run('node',['tests/project-center-flow.mjs'])
 run('node',['tests/studio-structure.mjs'])
 run('node',['tests/studio-worlds.mjs'])

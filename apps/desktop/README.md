@@ -57,6 +57,7 @@ P0-06 · Windows x64 · Development
 ## 写作与重开
 
 - 停笔后自动保存。右下角显示「已保存」时，本次修改已经写进项目。按 `Ctrl+S` 可立即保存。
+- 「草稿已暂存」表示有可恢复的副本。若正文保存失败，解除磁盘占用后点「重试」或按 `Ctrl+S`。关窗受阻时，点「继续编辑」可留在当前稿件。详见[保存失败与恢复](DOCUMENT_PERSISTENCE.md#小说正文保存失败后继续写作)。
 - 正常关闭窗口会等待最后一次写入。若中文输入法仍在组词，先完成选字，再关闭窗口。
 - 重新启动后，选择「打开项目」并选中原目录，或从「本机项目」进入。切换作品前先保存当前正文。按 `Ctrl+N` 可新建另一部作品。
 - 切章前会等待当前章保存成功。若写入失败，窗口保留草稿。编辑时按 `Ctrl+Shift+S`，关窗遇阻时点「另存副本」，选择另一个本机 NTFS 固定磁盘上的可写目录保存**当前章**的 UTF-8 TXT。解除占用或解决磁盘问题后再重试。另存副本不会将项目标记为已保存。
@@ -117,6 +118,7 @@ node tests/writing-smoke.mjs $exe $env:TEMP --chapter-layout
 
 ```powershell
 $env:VSS_STUDIO_DIST = '1'
+node tests/studio-save-retry.mjs
 node tests/studio-search-panel.mjs
 node tests/studio-search-resume.mjs
 node tests/studio-search-return.mjs
