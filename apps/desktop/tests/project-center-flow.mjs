@@ -265,16 +265,22 @@ try {
   const recovery = await interrupted.innerText()
   assert.match(recovery, /渡口手记.*database\.sqlite/u)
   await snap('02-interrupted')
-  assert.ok(await interrupted.evaluate(element => {
-    for (let item = element; item && item.tagName !== 'DIALOG'; item = item.parentElement) {
-      if (item.scrollHeight > item.clientHeight && ['auto', 'scroll'].includes(getComputedStyle(item).overflowY)) {
-        if (item.scrollTop !== 0) return false
-        item.scrollTop = item.scrollHeight
-        return item.scrollTop > 0 && getComputedStyle(element).userSelect === 'text'
-      }
-    }
-    return false
-  }), 'The complete backup location can be reached and selected in a compact window')
+  // Keyboard users must be able to reach both ends of a long backup path
+  // without moving to a different project or tabbing out of the warning.
+  const atEdge = edge => page.waitForFunction(edge => {
+    const message = document.activeElement
+    const region = message?.closest('.pc-status')
+    if (!region || region.scrollHeight <= region.clientHeight) return false
+    return edge === 'start' ? region.scrollTop === 0 :
+      region.scrollTop + region.clientHeight >= region.scrollHeight - 2
+  }, edge)
+  assert.equal(await interrupted.evaluate(element => getComputedStyle(element).userSelect), 'text')
+  await atEdge('start')
+  await page.keyboard.press('End')
+  await atEdge('end')
+  await page.keyboard.press('Home')
+  await atEdge('start')
+  assert.equal(await hasFocus(interrupted), true)
   await openSelected.click()
   await review(27)
   await upgrade.getByRole('checkbox').check()
@@ -289,6 +295,7 @@ try {
   const cancellation = center.getByRole('alert').filter({ hasText: '未收到取消升级的确认' })
   await cancellation.waitFor()
   assert.equal(await hasFocus(cancellation), true)
+  await atEdge('start')
   assert.equal(await interrupted.count(), 1, 'a cancellation error must not replace the upgrade backup path')
   assert.equal(await interrupted.innerText(), recovery)
   await pick(0).click()
