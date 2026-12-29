@@ -71,8 +71,10 @@ function fixture(size) {
         listeners.get(progress)?.({ payload: { jobId, completed: 3, total: 3, message: '导出完成' } })
         await wait('write')
         if (flags.cancelled) throw Error('导出已取消。')
+        const text = request.chapterIds.map(chapterId => byId.get(chapterId).text).join('\n\n')
         return {
-          jobId, sourceHash, path: flags.path + '\\' + stem + '.txt', count: flags.badReceipt ? 2 : 1, bytes: 12345,
+          jobId, sourceHash, path: flags.path + '\\' + stem + '.txt', count: flags.badReceipt ? 2 : 1,
+          bytes: new TextEncoder().encode(text).byteLength,
           recoveryPath: existingDigest ? flags.path + '\\.vss-export-recovery-' + '1'.repeat(32) + '.bak' : null,
         }
       }

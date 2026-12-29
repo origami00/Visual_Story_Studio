@@ -7,7 +7,8 @@ const count = (n: number) => Number.isSafeInteger(n) && n >= 0
 const component = (name: unknown): name is string => typeof name === 'string' && name.length > 0 &&
   name.length <= 240 && !/[\u0000-\u001f\\/:*?"<>|]|[. ]$/u.test(name)
 const extension = { txt: 'txt', markdown: 'md', docx: 'docx', html: 'html', epub: 'epub', pdf: 'pdf' }
-const pathKey = (path: string) => path.replaceAll('/', '\\').replace(/^\\\\\?\\/, '').replace(/\\+$/, '')
+const pathKey = (path: string) => path.replaceAll('/', '\\').replace(/^\\\\\?\\/, '')
+const folderKey = (path: string) => pathKey(path).replace(/\\+$/, '')
 
 export function checkedFolder(folder: ExportFolder) {
   if (!validId(folder?.token) || !validFolder(folder.path)) throw Error('无法核对导出位置，请重新选择文件夹。')
@@ -58,27 +59,51 @@ export function reviewCatalog(preview: ExportPreview, chapters: Chapter[]) {
 }
 
 export interface ReviewPosition { index: number; page: number | null }
+function validWindow({ text, page, pages }: ReviewPage, characters: number) {
+  // Match export/review.rs: 2048 Unicode scalars, plus the LF only if
+  // the boundary would split CRLF. Only the final window may be shorter.
+  if (typeof text !== 'string' || text.length > 4096 || /[\uD800-\uDFFF]/u.test(text)) return false
+  const size = [...text].length
+  if (!size) return pages === 1 && characters === 0
+  if (pages === 1 && size < characters) return false
+  if (size > 2048) return size === 2049 && text.endsWith('\r\n')
+  return page === pages || size === 2048
+}
+
 export function checkedPage(value: ReviewPage, preview: ExportPreview, position: ReviewPosition) {
   const item = preview.items[position.index]
   if (!value || !item || value.sourceHash !== preview.sourceHash || value.chapterId !== item.chapterId ||
       value.order !== position.index + 1 || !count(value.pages) || !count(value.page) ||
       !value.page || value.page > value.pages || value.page !== (position.page ?? value.pages) ||
-      typeof value.text !== 'string' || value.text.length > 4098 || [...value.text].length > 2049 ||
-      (!value.text && item.characters)) throw Error('核对片段与预览不符，请重新预览。')
+      !validWindow(value, item.characters)) throw Error('核对片段与预览不符，请重新预览。')
   return value
+}
+
+function validBytes(bytes: number, preview: ExportPreview, { options }: ExportRequest) {
+  if (!count(bytes)) return false
+  if (options.format !== 'txt' && options.format !== 'markdown') return bytes > 0
+  const bom = options.format === 'txt' && options.bom ? 3 * preview.files.length : 0
+  // Text exports retain every non-whitespace body scalar. Each needs at
+  // least one byte, regardless of newline conversion or extra headings.
+  if (bytes < preview.characters + bom) return false
+  if (!bytes && (options.format !== 'txt' || preview.sample || options.includeWork ||
+      (options.includeChapter && preview.items.some(row => row.title)) || (!options.split && preview.chapters > 1)))
+    return false
+  // The native sample suppresses BOM, substitutes visible page separators
+  // for form feeds and, in split mode, contains only the first file.
+  if (preview.truncated || preview.files.length !== 1 || preview.sample.includes('—— 分页 ——')) return true
+  return bytes === new TextEncoder().encode(preview.sample).byteLength + bom
 }
 
 export function checkedReceipt(value: ExportResult, jobId: string, folder: ExportFolder, preview: ExportPreview,
   request: ExportRequest) {
-  const parent = pathKey(folder.path) + '\\'
+  const parent = folderKey(folder.path) + '\\'
   const target = parent + (preview.group ?? preview.files[0])
-  const { options } = request
-  const canBeEmpty = options.format === 'txt' && !preview.characters && !preview.sample && !options.includeWork && !options.bom &&
-    (!options.includeChapter || preview.items.every(row => !row.title)) && (options.split || preview.chapters === 1)
+  const destinationKey = preview.group ? folderKey : pathKey
   const recovery = value?.recoveryPath
   const backup = typeof recovery === 'string' ? pathKey(recovery) : ''
   if (!value || value.jobId !== jobId || value.sourceHash !== preview.sourceHash || value.count !== preview.files.length ||
-      !count(value.bytes) || (!value.bytes && !canBeEmpty) || typeof value.path !== 'string' || pathKey(value.path) !== target ||
+      !validBytes(value.bytes, preview, request) || typeof value.path !== 'string' || destinationKey(value.path) !== target ||
       (preview.existingDigest ? !backup.startsWith(parent) ||
         !/^\.vss-export-recovery-[0-9a-f]{32}\.bak$/u.test(backup.slice(parent.length)) : recovery !== null))
     throw Error('无法核对导出回执，文件可能已写入。请先检查目标目录，再重新预览。')

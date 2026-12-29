@@ -46,6 +46,22 @@ describe('saved export plan and review', () => {
     expect(() => checkedPage(page, preview, { ...tail, page: 1 })).toThrow()
   })
 
+  it('accepts only complete 2048-scalar windows, extending once across a CRLF boundary', () => {
+    const position = { index: 0, page: 1 }
+    const check = (text: string, pages = 2) => checkedPage({ ...page, page: 1, pages, text }, preview, position)
+    const full = '𠮷'.repeat(2048)
+    const joined = '𠮷'.repeat(2047) + '\r\n'
+    expect(check(full).text).toBe(full)
+    expect(check(joined).text).toBe(joined)
+    expect(check(joined, 1).text).toBe(joined)
+    for (const invalid of ['缺段', '𠮷'.repeat(2047), full + '甲', full + '\n', '文'.repeat(2047) + '\uD801'])
+      expect(() => check(invalid)).toThrow(/核对片段/)
+    expect(() => check('字', 1)).toThrow(/核对片段/)
+    expect(() => checkedPage({ ...page, chapterId: 'a', order: 2, text: '' }, preview, { index: 1, page: null })).toThrow()
+    expect(checkedPage({ ...page, chapterId: 'a', order: 2, page: 1, pages: 1, text: '' },
+      preview, { index: 1, page: 1 }).text).toBe('')
+  })
+
   it('requires the actual job, source, count, path, byte count and backup path to agree', () => {
     expect(checkedFolder(folder)).toBe(folder)
     expect(() => checkedFolder({ ...folder, path: 'D:\\交付\\..\\别处' })).toThrow()
@@ -68,6 +84,45 @@ describe('saved export plan and review', () => {
       checkedReceipt({ ...empty, recoveryPath }, 'job', folder, replaced, plain)
     const file = '.vss-export-recovery-' + 'f'.repeat(32) + '.bak'
     expect(check('D:\\交付\\' + file).count).toBe(1)
-    for (const wrong of [null, 'D:\\别处\\' + file, 'D:\\交付\\unknown.bak']) expect(() => check(wrong)).toThrow()
+    for (const wrong of [null, 'D:\\别处\\' + file, 'D:\\交付\\unknown.bak', 'D:\\交付\\' + file + '\\'])
+      expect(() => check(wrong)).toThrow()
+    expect(() => checkedReceipt({ ...empty, path: empty.path + '/' }, 'job', folder, plan, plain)).toThrow()
+  })
+
+  it('binds complete TXT and Markdown receipts to UTF-8, preserving BOM, CRLF and supplementary characters', () => {
+    for (const format of ['txt', 'markdown'] as const) {
+      const sample = format === 'txt' ? '甲𠮷\r\n' : '```\r\n甲𠮷\r\n\r\n```'
+      const file = '潮声.' + (format === 'txt' ? 'txt' : 'md')
+      const plan = { ...preview, group: null, files: [file], truncated: false, sample, chapters: 1, items: [preview.items[0]] }
+      const req = { ...request, chapterIds: ['c'], options: { ...request.options, split: false, format, bom: format === 'txt',
+        includeChapter: false, includeWork: false, lineEnding: 'crlf' as const } }
+      const check = (bytes: number) => checkedReceipt({ ...result, count: 1, path: 'D:\\交付\\' + file, bytes },
+        'job', folder, plan, req)
+      const size = new TextEncoder().encode(sample).length + (req.options.bom ? 3 : 0)
+      expect(check(size).bytes).toBe(size)
+      for (const bad of [1, sample.length, size - 1, size + 1]) expect(() => check(bad)).toThrow(/回执/)
+    }
+  })
+
+  it('uses only defensible size bounds when the display text cannot determine the output bytes', () => {
+    const plain = { ...request, options: { ...request.options, split: false } }
+    const one = { ...preview, files: ['潮声.txt'], group: null, truncated: false, sample: '海—— 分页 ——潮' }
+    const ack = { ...result, count: 1, path: result.path + '.txt' }
+    for (const source of ['海\f潮', one.sample]) {
+      const bytes = new TextEncoder().encode(source).length
+      expect(checkedReceipt({ ...ack, bytes }, 'job', folder, one, plain).bytes).toBe(bytes)
+    }
+    const cut = { ...one, sample: '开头', truncated: true }
+    expect(checkedReceipt({ ...ack, bytes: 30000 }, 'job', folder, cut, plain).bytes).toBe(30000)
+    expect(() => checkedReceipt({ ...ack, bytes: 1 }, 'job', folder, cut, plain)).toThrow(/回执/)
+    const withBOM = { ...request, options: { ...request.options, bom: true } }
+    expect(() => checkedReceipt({ ...result, bytes: 7 }, 'job', folder, preview, withBOM)).toThrow(/回执/)
+    expect(checkedReceipt(result, 'job', folder, preview, withBOM)).toBe(result)
+    for (const format of ['docx', 'html', 'epub', 'pdf'] as const) {
+      const req = { ...plain, options: { ...plain.options, format } }
+      const plan = { ...one, files: ['潮声.' + format], sample: '海'.repeat(5000), characters: 5000 }
+      const value = { ...ack, bytes: 2048, path: result.path + '.' + format }
+      expect(checkedReceipt(value, 'job', folder, plan, req)).toBe(value)
+    }
   })
 })
