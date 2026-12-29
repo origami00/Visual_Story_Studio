@@ -2,6 +2,8 @@
 mod archive;
 pub(crate) mod disk;
 mod docx;
+#[cfg(test)]
+mod manuscript_roundtrip;
 mod pdf;
 mod reading;
 pub(crate) mod review;
