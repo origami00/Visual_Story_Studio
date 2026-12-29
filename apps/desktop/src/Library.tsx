@@ -124,7 +124,9 @@ export function NewProject({ writer, cancel, created }: {writer: Writer; cancel:
   </form>
 }
 
-export function NewWork({ writer, cancel, created }: { writer:Writer;cancel:()=>void;created:()=>void }) {
+export function NewWork({ writer, cancel, created, onImport }: {
+  writer:Writer; cancel:()=>void; created:()=>void; onImport?:(name:string)=>void
+}) {
   const [title,setTitle] = useState('')
   const command = useRef<{name:string; id:string} | undefined>(undefined)
   const busy = !!writer.busy
@@ -140,8 +142,10 @@ export function NewWork({ writer, cancel, created }: { writer:Writer;cancel:()=>
       <input autoFocus autoComplete="off" aria-label="作品名称" placeholder="输入作品名称" maxLength={100} value={title}
         disabled={busy} onChange={e => { setTitle(e.target.value); writer.clearError() }}/>
     </label>
-    <p className="form-hint">创建后会直接打开空白正文。</p>
+    <p className="form-hint">可新建空白正文，也可从 TXT 或 Markdown 文件开始。</p>
     <div className="actions">
+      {onImport && <button type="button" className="from-manuscript" disabled={busy}
+        onClick={()=>onImport(title)}><Icon name="document"/>从文稿导入</button>}
       <button type="button" disabled={busy} onClick={cancel}>取消</button>
       <button className="primary" disabled={busy || !title.trim()}>创建作品</button>
     </div>

@@ -439,17 +439,18 @@ export function useWriter() {
       return true
     }, after)
   }
-  // Search uses a fresh native project and an exact DocumentItem identity.
+  // Search and import use a fresh project and an exact DocumentItem identity.
   // The resolver runs only after the existing save/IME boundary has passed.
-  function navigateDocument(load:()=>Promise<{project:Project;documentId:string;chapterId?:string}>,after:()=>void){
-    return run('正在核对并定位搜索目标',async()=>{
+  function navigateDocument(load:()=>Promise<{project:Project;documentId:string;chapterId?:string}>,after:()=>void,importProjectId?:string){
+    return run(importProjectId ? '正在导入并核对文稿' : '正在核对并定位搜索目标',async()=>{
       const current=session.current
       if(!current||!await flush(true))return false
+      if(importProjectId && current.project.id!==importProjectId)throw new Error('当前项目已切换，请保留原稿。')
       const plan=await load()
-      if(session.current!==current||plan.project.id!==current.project.id)throw new Error('项目已切换，请重新搜索。')
+      if(session.current!==current||plan.project.id!==current.project.id)throw new Error(importProjectId ? '项目已切换，请核对导入结果。' : '项目已切换，请重新搜索。')
       if(composing.current||current.saver&&current.saver.state.status!=='clean')throw new Error('当前输入尚未确认保存，请完成输入后重试。')
       const next=plan.project.works.find(item=>item.documentId===plan.documentId)
-      if(!next||plan.chapterId&&!next.chapters.some(c=>c.id===plan.chapterId&&!c.archived))throw new Error('搜索目标已隐藏或归档。')
+      if(!next||plan.chapterId&&!next.chapters.some(c=>c.id===plan.chapterId&&!c.archived))throw new Error(importProjectId ? '找不到导入的章节，请核对导入结果。' : '搜索目标已隐藏或归档。')
       const chapterId = plan.chapterId ?? lastChapter(plan.project.id, next).id
       if (!retainEditor(current, plan.project, next, chapterId)) choose(plan.project, next, chapterId)
       return true

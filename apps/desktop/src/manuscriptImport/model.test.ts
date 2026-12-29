@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Project, Work } from '../native'
 import {sourceError} from './split'
-import { byteLimit, checkedSource, confirmImport, inspectChapters, refused, workNameError, type Request } from './model'
+import { byteLimit, checkedSource, confirmImport, inspectChapters, oversizedForSearch, refused, workNameError, type Request } from './model'
 
 const title = '纸上来信'
 const sample = '第一章\r\n　纸上的𠮷字。\n\r未完。\r'
@@ -43,17 +43,29 @@ describe('确认作者选择的只读快照', () => {
   })
   it('章名按码点核对，同名章与空章占据各自位置', () => {
     const { request } = fixture()
-    expect(inspectChapters(request.chapters)).toEqual({ parts: request.chapters, repeated: 1, empty: 1, bytes: utf8 + 9 })
+    expect(inspectChapters(request.chapters)).toEqual({ parts: request.chapters, repeated: 2, empty: 1, bytes: utf8 + 9 })
     expect(inspectChapters([{title:'　北岸 ',text:sample}]).parts[0]).toEqual({ title:'北岸',text:sample })
     const part = { title: '续', text: '甲' }
     expect(inspectChapters(Array(2000).fill(part)).parts.length).toBe(2000)
     expect(() => inspectChapters(Array(2001).fill(part))).toThrow()
     expect(() => inspectChapters([])).toThrow()
-    for (const patch of [{title:''}, {title:'甲'.repeat(101)}, {text:'\r　'}, {text:'\0甲'}, {text:'\ud800'}]) {
+    for (const patch of [{title:''}, {title:'\uffff'}, {title:'甲'.repeat(101)}, {text:'\r　'}, {text:'\0甲'}, {text:'\ud800'}]) {
       expect(() => inspectChapters([{...part,...patch}])).toThrow()
     }
     expect(() => inspectChapters([part,{...part,text:'a'.repeat(byteLimit-2)}])).toThrow()
     expect(inspectChapters([part,{...part,text:'a'.repeat(byteLimit-3)}]).bytes).toBe(byteLimit)
+  })
+  it('超出检索上限的判断按单章编码和转义计算，仍可导入', () => {
+    const full = {title:'长稿',text:'a'.repeat(byteLimit - 11)}
+    expect(oversizedForSearch([full])).toBe(false)
+    expect(oversizedForSearch([{...full,text:full.text + 'a'}])).toBe(true)
+    const tabs = '\t'.repeat(byteLimit / 2)
+    const part = {title:'上',text:'行' + tabs}
+    expect(oversizedForSearch(inspectChapters([part]).parts)).toBe(true)
+    expect(oversizedForSearch([0,1].map(() => ({...part,text:tabs.slice(1, byteLimit/4)})))).toBe(false)
+    for (const ch of ['\x0b','\x7f','\ufffe','\uffff']) {
+      expect(() => inspectChapters([{...part,text:'甲'+ch}])).toThrow()
+    }
   })
   it('作品名使用现有名称约束及 SQLite 的 ASCII 大小写规则', () => {
     const { work } = fixture()
@@ -61,7 +73,7 @@ describe('确认作者选择的只读快照', () => {
     expect(workNameError('𠮷'.repeat(101),[])).toBeTruthy()
     expect(workNameError(' A', [{...work,title:'a'}])).toContain('同名')
     expect(workNameError(' É ', [{...work,title:'é'}])).toBe('')
-    for (const name of ['\ufeff', '\r章', ' \t ', '　', '']) expect(workNameError(name,[])).toBeTruthy()
+    for (const name of ['\ufeff', '\ufffe', '\uffff','\r章', ' \t ', '　', '']) expect(workNameError(name,[])).toBeTruthy()
   })
 })
 

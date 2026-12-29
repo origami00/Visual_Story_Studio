@@ -13,6 +13,7 @@ type Props = {
   project: Project
   onOpen: (id: string) => void
   onCreate: () => void
+  onImport?: () => void
   onBackup: () => void
   onRelations?: () => void
   onChanged: () => Promise<void>
@@ -21,7 +22,7 @@ type Operation = 'rename' | 'archive' | 'restore'
 type Edit = { kind: Operation; row: WorkSummary }
 const labels = { rename: '编辑作品', archive: '归档作品', restore: '恢复作品' }
 
-export function WorkCenter({ project, initialRows,initialWorkId,onOpen, onCreate, onBackup, onRelations, onChanged }: Props) {
+export function WorkCenter({ project, initialRows,initialWorkId,onOpen, onCreate, onImport, onBackup, onRelations, onChanged }: Props) {
   const [rows, setRows] = useState<WorkSummary[]>(initialRows??[])
   const [archived, setArchived] = useState(false)
   const [query, setQuery] = useState('')
@@ -69,6 +70,7 @@ export function WorkCenter({ project, initialRows,initialWorkId,onOpen, onCreate
     <div className="overview-content">
       <div className="overview-head"><Icon name="folderOpen" size={24}/><h1 id={heading}>{project.title}</h1>
         <span className="spacer"/><button type="button" className="work-backup" onClick={onBackup}><Icon name="download"/>备份项目</button>
+        {onImport && <button type="button" className="work-backup" onClick={onImport}><Icon name="document"/>导入文稿</button>}
         <button type="button" className="primary" onClick={onCreate}><Icon name="plus"/>新建作品</button>
       </div>
       <div className="project-location" title={project.path}>项目位置　{project.path}</div>

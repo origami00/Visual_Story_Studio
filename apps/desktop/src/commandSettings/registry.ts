@@ -8,6 +8,7 @@ export const catalog={
   'app.commands':['搜索命令','全局'],
   'library.center':['本机项目中心','项目库'],
   'project.works':['作品管理','项目'],
+  'project.import':['导入文稿','项目'],
   'project.backups':['项目备份与恢复','项目'],
   'project.relations':['作品关系','作品'],
   'project.search':['项目搜索与引用','作品'],

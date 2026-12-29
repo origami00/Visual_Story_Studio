@@ -60,6 +60,7 @@ const CommandSettings=deferredDialog('自定义常用命令',()=>import('./comma
 const StudioSearchDialog=deferredDialog('项目搜索',()=>import('./search/StudioSearchDialog').then(m=>m.StudioSearchDialog))
 
 const StructureWorkspace = deferredDialog('故事骨架', () => import('./structure/StructureWorkspace').then(m => m.StructureWorkspace))
+const ImportDialog = deferredDialog('导入文稿', () => import('./manuscriptImport/ImportDialog').then(m => m.ImportDialog))
 const ExportDialog = deferredDialog('导出作品', () => import('./ExportDialog').then(m => m.ExportDialog))
 const BackupDialog = deferredDialog('项目备份与恢复', () => import('./BackupDialog').then(m => m.BackupDialog))
 const WorkSearchDialog = deferredDialog('跨章节查找与替换', () => import('./WorkSearchDialog').then(m => m.WorkSearchDialog))
@@ -78,6 +79,7 @@ function Studio() {
   const bindings=useBindings()
   const [prefs, set] = usePreferences()
   const [popup,show] = useState<Popup>()
+  const [intake, setIntake] = useState<{projectId:string;initialName:string;closeRequest:number}>()
   const [focus, solo] = useState(false)
   const [find, search] = useState(false)
   const lineJump = useLineJump(writer, () => search(false))
@@ -120,7 +122,8 @@ function Studio() {
   const scripts = [...(project?.scripts ?? []),...(createdScripts ?? []).filter(d=>project?.works.some(w=>w.id===d.workId) && !project?.scripts?.some(s=>s.documentId===d.documentId))]
   const workScripts = scripts.filter(item=>item.workId===work?.id)
   const workManuscripts = (project?.manuscriptDocuments ?? []).filter(item=>item.workId===work?.id)
-  writer.externalClose.current = assembly ? ()=>requestScriptClose(n=>n+1) : (script || variantPanel || advanced || inspection) ? () => { quitFromScript.current = true; requestScriptClose(n=>n+1) } : null
+  writer.externalClose.current = intake ? () => setIntake(current => current && {...current, closeRequest:current.closeRequest+1})
+    : assembly ? ()=>requestScriptClose(n=>n+1) : (script || variantPanel || advanced || inspection) ? () => { quitFromScript.current = true; requestScriptClose(n=>n+1) } : null
   function editScript(documentId?:string) {
     if (!project || busy || writer.composing.current) return
     if (!work || (documentId && !workScripts.some(item=>item.documentId===documentId))) return
@@ -174,7 +177,7 @@ function Studio() {
     quitFromScript.current=false;closeStory()
   },(source,archived)=>{targetNode(source.nodeId);setNodeLocation({kind:source.scene&&!archived?'scene':'node',id:source.nodeId,nodeId:source.nodeId,documentId:source.documentId,archived});showStory(true);writer.markPlanningDialog(true)})
   const hasDrafts = !!project?.drafts?.length || !!project?.creativeDrafts?.length
-  const modal = proof.visible || lineJump.visible || bindings.customizing || !!documentUtility || annotations.visible || promptTasks.visible || writingStats.visible || workSearch || !!projectSearch || searchDestination?.kind==='story' || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || hasDrafts || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
+  const modal = !!intake || proof.visible || lineJump.visible || bindings.customizing || !!documentUtility || annotations.visible || promptTasks.visible || writingStats.visible || workSearch || !!projectSearch || searchDestination?.kind==='story' || !!writer.storyTool || !!popup || !!blockedExit || !!chapterForm || !!structure || hasDrafts || writer.backups || !!writer.upgrade || projectCenter || planning || workspaceOpen || writer.exporting
   useWorkspaceLocation(async request=>{
     if (request.projectId!==project?.id || modal || busy || script || variantPanel || assembly || advanced || inspection || writer.composing.current) return false
     const {workId,documentId,chapterId}=request.target
@@ -298,6 +301,7 @@ function Studio() {
   },[located,project?.id,work?.documentId,chapter?.id,writer.view])
   useLayoutEffect(()=>{
     searchEpoch.current++
+    setIntake(undefined)
     showProjectSearch(undefined)
     setLocated(undefined)
     setSearchDestination(undefined)
@@ -369,6 +373,23 @@ function Studio() {
     setNodeLocation(undefined)
     writer.markPlanningDialog(false)
     activateEditor()
+  }
+  function startImport(initialName = '') {
+    if (!project || busy || intake || writer.composing.current ||
+        (modal && popup !== 'commands' && popup !== 'work')) return
+    // Preserve the new-work form, including its command ID, under this dialog.
+    void writer.openDocument(async () => {
+      setIntake({projectId:project.id,initialName,closeRequest:0})
+    })
+  }
+  function finishImport(count:number) {
+    setIntake(undefined)
+    dismiss()
+    setSearchDestination(undefined)
+    setLocated(undefined)
+    search(false)
+    activateEditor()
+    writer.notice('已导入新作品，共 ' + count + ' 章。')
   }
   function showExport() {
     if (work && !busy && (!modal || popup === 'commands')) void writer.prepareExport()
@@ -551,6 +572,7 @@ function Studio() {
       {label:'另存本章副本',icon:'download' as const,key:'Ctrl Shift S',execute:()=>void writer.exportDraft()},
     ] : []),
     ...(project ? [
+      {command:'project.import' as const,label:'导入文稿',icon:'document' as const,execute:()=>startImport()},
       {command:'project.works' as const,label:'作品管理',icon:'layers' as const,execute:showWorkCenter},
       ...(work?[{command:'project.relations' as const,label:storyTools.relations,icon:'graph' as const,execute:()=>void writer.enterStory('relations')}]:[]),
       {command:'project.backups' as const,label:'项目备份与恢复',icon:'download' as const,execute:()=>void writer.prepareBackups()},
@@ -785,7 +807,7 @@ function Studio() {
     <div className="stage" inert={!!busy || writer.exporting || hasDrafts}>
       {!project && <Library writer={writer} create={create} help={()=>open('help')} openCenter={openProjectCenter}/>}
       {project && (overview || !work) && <WorkCenter key={project.id+':'+(searchDestination?.kind==='work'?searchDestination.target.id:'')} project={project} initialRows={searchDestination?.rows} initialWorkId={searchDestination?.kind==='work'?searchDestination.target.id:undefined} onOpen={visit} onRelations={work?()=>void writer.enterStory('relations'):undefined}
-        onCreate={create} onChanged={() => { browse(true); return writer.reloadProject() }} onBackup={()=>void writer.prepareBackups()}/>}
+        onCreate={create} onImport={()=>startImport()} onChanged={() => { browse(true); return writer.reloadProject() }} onBackup={()=>void writer.prepareBackups()}/>}
       {work && <div className="workspace-host" hidden={overview} inert={overview}>
         <EditorActivation.Provider value={activation.sequence}>
           <Writing chapterAction={chapterAction} visitChapter={visitChapter} moveChapter={moveChapter} writer={writer} prefs={prefs} set={set} create={create} focus={focus} blocked={modal||!!busy||find}
@@ -861,6 +883,9 @@ function Studio() {
         } else activateEditor()
       },confirm)}}/>}
     {project && writer.backups && <BackupDialog project={project} onClose={writer.closeBackups} closeNotice={writer.message}/>}
+    {intake && project && project.id===intake.projectId && <ImportDialog writer={writer} project={project}
+      initialName={intake.initialName} closeRequest={intake.closeRequest} onImported={finishImport}
+      onClose={()=>{setIntake(undefined);writer.clearError()}}/>}
     {writer.exporting && project && work && chapter && <ExportDialog projectId={project.id}
       work={work} currentId={chapter.id} closeNotice={writer.message} onClose={writer.finishExport}/>}
     {bindings.customizing&&<CommandSettings onClose={finishCustomizing} profile={bindings.profile} install={bindings.install}/>}
@@ -885,7 +910,7 @@ function Studio() {
     {/* Keep any form beneath the close prompt mounted, including its retry key. */}
     {popup && <Dialog key={popup} title={titles[popup]} close={dismiss} error={blockedExit?'':error} busy={!!busy || !!blockedExit}>
       {popup==='project' && <NewProject writer={writer} cancel={dismiss} created={()=>show('work')}/>}
-      {popup==='work' && <NewWork writer={writer} cancel={dismiss} created={()=>{dismiss();search(false);activateEditor()}}/>}
+      {popup==='work' && <NewWork writer={writer} cancel={dismiss} onImport={startImport} created={()=>{dismiss();search(false);activateEditor()}}/>}
       {popup==='commands' && <CommandList commands={present(commandList)} close={dismiss}/>}
       {popup==='help' && <Help/>}
       {popup==='reset' && <>

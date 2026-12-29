@@ -16,7 +16,7 @@ export type Snapshot = {
 }
 export const byteLimit = sourceLimit
 const encoder = new TextEncoder()
-const invalid = /[\0\p{Cs}]/u
+const invalid = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufffe\uffff\p{Cs}]/u
 const printable = /[^\p{White_Space}\ufeff]/u
 const id = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 const duplicate = '当前项目已有同名作品，请换一个名称。'
@@ -46,19 +46,26 @@ export function checkedSource(input: unknown): Snapshot {
 export function workNameError(name: string, works: Work[]) {
   const title = trimChapterTitle(name)
   if (!title) return '请输入作品名称。'
-  if (chapterTitleError(name) || !printable.test(title)) return '作品名称须为 1 至 100 个字符，不能包含控制字符。'
+  if (chapterTitleError(name) || invalid.test(title) || !printable.test(title)) return '作品名称须为 1 至 100 个字符，不能包含控制字符。'
   // Match SQLite NOCASE (ASCII letters only), not locale-specific casing.
   const fold = (s: string) => s.replace(/[A-Z]/g, c => c.toLowerCase())
   const key = fold(title)
   return works.some(w => fold(w.title) === key) ? duplicate : ''
 }
 
+// A valid manuscript can still exceed the existing per-record search limit
+// after JSON escaping. The storage format here is vss.plain_text.v1.
+export function oversizedForSearch(parts: Part[]) {
+  return parts.some(({text}) => text.length * 3 + 11 > byteLimit &&
+    encoder.encode(JSON.stringify({text})).byteLength > byteLimit)
+}
+
 export function inspectChapters(chapters: Part[]) {
   let total = 0, empty = 0
-  const titles = new Set<string>()
+  const titles = new Map<string,number>()
   if (!chapters.length || chapters.length > chapterLimit) throw Error('每次可导入 1 至 2,000 章，请调整分章方式。')
   const parts = chapters.map(({ title, text }, i) => {
-    const issue = chapterTitleError(title)
+    const issue = chapterTitleError(title) || (invalid.test(title) ? '的名称含有无效文字。' : '')
     if (issue) throw Error('第 ' + (i + 1) + ' 章' + issue)
     if (text.length > byteLimit - total) throw Error(tooLarge)
     total += encoder.encode(text).byteLength
@@ -66,11 +73,12 @@ export function inspectChapters(chapters: Part[]) {
     if (invalid.test(text)) throw Error(badText)
     if (!printable.test(text)) empty++
     const clean = trimChapterTitle(title)
-    titles.add(clean)
+    titles.set(clean, (titles.get(clean) ?? 0) + 1)
     return { title: clean, text }
   })
   if (empty === chapters.length) throw Error(noContent)
-  return { parts, empty, repeated: chapters.length - titles.size, bytes: total }
+  const repeated = parts.filter(p => titles.get(p.title)! > 1).length
+  return { parts, empty, repeated, bytes: total }
 }
 
 // A retry can return a work which someone has since revised. Never attach
@@ -115,6 +123,7 @@ const refusals: Record<string, string> = {
   IMPORT_INVALID_CHAPTER_TITLE: '请核对每一章的名称，最多 100 个字符。',
   IMPORT_TEXT_TOO_LARGE: tooLarge,
   IMPORT_TEXT_NUL: badText,
+  IMPORT_TEXT_INVALID: badText,
   IMPORT_TEXT_EMPTY: noContent,
   [duplicate]: duplicate,
   COMMAND_INVALID: '导入请求无效，请检查作品名和章节。',
