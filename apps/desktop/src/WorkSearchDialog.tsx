@@ -26,6 +26,7 @@ interface Viewed {
   total: number
 }
 const PAGE = 30
+type Destination = 'query' | 'review' | 'results' | 'back'
 const emptyView = (): Viewed => ({ pages: new Set(), chapters: new Map(), total: 0 })
 
 function recordPage(viewed: Viewed, page: WorkSearchPage): Viewed {
@@ -55,7 +56,11 @@ export function WorkSearchDialog({work, onClose, onLocate, onReplace}: Props) {
   const pending = useRef<{id: string; offset: number; reviewTotal?: number} | null>(null)
   const composing = useRef(false)
   const locked = useRef(false)
+  const queryInput = useRef<HTMLTextAreaElement>(null)
+  const reviewButton = useRef<HTMLButtonElement>(null)
+  const summary = useRef<HTMLElement>(null)
   const results = useRef<HTMLDivElement>(null)
+  const nextFocus = useRef<{to: Destination; from: Element | null} | null>(null)
   const scroll = useRef(0)
   const stale = !!snapshot && !isWorkSearchCurrent(work, snapshot)
   const active = review ? reviewPage : page
@@ -78,13 +83,28 @@ export function WorkSearchDialog({work, onClose, onLocate, onReplace}: Props) {
   useEffect(() => {
     if (stale) {
       token.current++; worker.current?.terminate(); worker.current = null
+      scheduleFocus('query')
       setLoading(false); setReview(null); setConsent(false); setSelection(new Map())
     }
   }, [stale])
   useLayoutEffect(() => {
-    if (results.current && active && !loading) results.current.scrollTop = review ? 0 : scroll.current
-  }, [active, loading, review])
+    if (loading || saving) return
+    if (results.current && active) results.current.scrollTop = review ? 0 : scroll.current
+    const focus = nextFocus.current
+    nextFocus.current = null
+    // Navigation can remove the initiating control. Leave an intentional
+    // focus change alone while waiting for the worker or a native receipt.
+    const current = document.activeElement
+    if (!focus || composing.current || current && current !== focus.from && current !== document.body &&
+        !(current instanceof HTMLDialogElement) && !current.matches(':disabled')) return
+    const target = focus.to === 'review' ? summary : focus.to === 'results' ? results :
+      focus.to === 'back' && !reviewButton.current?.disabled ? reviewButton : queryInput
+    target.current?.focus()
+  }, [active, loading, review, saving])
 
+  function scheduleFocus(to: Destination) {
+    nextFocus.current = {to, from: document.activeElement}
+  }
   function close() {
     if (locked.current || composing.current) return
     token.current++; worker.current?.terminate(); onClose()
@@ -92,6 +112,7 @@ export function WorkSearchDialog({work, onClose, onLocate, onReplace}: Props) {
   function invalidate() {
     token.current++; worker.current?.terminate(); worker.current = null
     pending.current = null; scroll.current = 0
+    nextFocus.current = null
     setSnapshot(null); setPage(null); setCount(null); setSelection(new Map()); setViewed(emptyView())
     setReview(null); setReviewPage(null); setConsent(false); setLoading(false); setError(''); setMessage('')
   }
@@ -99,6 +120,7 @@ export function WorkSearchDialog({work, onClose, onLocate, onReplace}: Props) {
     if (!worker.current || stale || composing.current || locked.current || loading) return
     const requestId = crypto.randomUUID()
     pending.current = { id: requestId, offset, reviewTotal: plan?.total }
+    scheduleFocus(plan && !review ? 'review' : 'results')
     if (!plan) scroll.current = 0
     setLoading(true); setConsent(false)
     worker.current.postMessage({kind: 'page', requestId, options: {offset, limit: PAGE, targets: plan?.targets}})
@@ -160,6 +182,7 @@ export function WorkSearchDialog({work, onClose, onLocate, onReplace}: Props) {
   }
   function back() {
     pending.current = null
+    scheduleFocus('back')
     setReview(null); setReviewPage(null); setConsent(false); setLoading(false)
   }
   function locate(hit: WorkSearchHit) {
@@ -172,7 +195,7 @@ export function WorkSearchDialog({work, onClose, onLocate, onReplace}: Props) {
     locked.current = true; setSaving(true); setError('')
     try {
       await onReplace(snapshot, editorText(replacement), review.targets)
-      invalidate(); setMessage('替换完成，请重新查找核对。')
+      invalidate(); scheduleFocus('query'); setMessage('替换完成，请重新查找核对。')
     } catch (e) {
       setError(e instanceof Error ? e.message : '替换失败，请核对正文和版本记录后重试。')
       back()
@@ -197,7 +220,7 @@ export function WorkSearchDialog({work, onClose, onLocate, onReplace}: Props) {
       }}>
       {!review && <>
         <div className="work-search-fields">
-          <label>查找内容<textarea data-initial aria-label="跨章查找内容" rows={2} value={query} disabled={saving}
+          <label>查找内容<textarea ref={queryInput} data-initial aria-label="跨章查找内容" rows={2} value={query} disabled={saving}
             onChange={e => { invalidate(); setQuery(e.target.value) }} placeholder="输入精确查找的文字，可包含换行"/></label>
           <label>替换为<textarea aria-label="跨章替换内容" rows={2} value={replacement} disabled={saving}
             onChange={e => { setError(''); setMessage(''); setReplacement(e.target.value) }} placeholder="留空表示删除命中文字"/></label>
@@ -215,7 +238,7 @@ export function WorkSearchDialog({work, onClose, onLocate, onReplace}: Props) {
           change={setSelection} disabled={disabled} selectedCount={selectedCount} selectedChapters={selectedChapters}/>}
       </>}
       {stale && <p className="danger" role="alert">正文或章节已变化，请重新查找并预览。</p>}
-      {review && count && <section className="work-search-confirm" aria-label="确认批量替换">
+      {review && count && <section className="work-search-confirm" ref={summary} tabIndex={-1} aria-label="确认批量替换">
         <strong>仅预览已选命中</strong>
         <p>将{replacement ? '替换' : '删除'} {review.targets.length} 章中的 {review.total} 处，保留其余 {count.total - review.total} 处。
           {review.unseen > 0 && <>初次预览中有 {review.unseen} 处所选结果所在的页面尚未打开。</>}</p>
@@ -252,7 +275,7 @@ export function WorkSearchDialog({work, onClose, onLocate, onReplace}: Props) {
       </div> : <div className="actions">
         {!!selectedCount && <span>已选 {selectedChapters} 章 / {selectedCount} 处</span>}
         <button type="button" disabled={saving} onClick={close}>关闭</button>
-        <button type="button" className="primary" disabled={!snapshot || !count || !selectedCount || disabled || !!invalid || same}
+        <button ref={reviewButton} type="button" className="primary" disabled={!snapshot || !count || !selectedCount || disabled || !!invalid || same}
           onClick={beginReview}>{partial ? '替换所选命中…' : '替换所选章节…'}</button>
       </div>}
     </div>

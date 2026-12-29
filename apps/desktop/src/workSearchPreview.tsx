@@ -61,7 +61,9 @@ export function HitPreview({hit, replacement, selected, disabled, choose, locate
       <span>第 {hit.line} 行 · 第 {hit.column} 列</span>
       {choose && <button type="button" disabled={disabled} onClick={locate}>定位正文</button>}
     </header>
-    <p><small>原文</small>{hit.before}<mark>{hit.match}</mark>{hit.after}</p>
-    <p><small>{selected ? '替换后' : '如选中'}</small>{hit.before}<ins>{replacement || <em>删除</em>}</ins>{hit.after}</p>
+    <p><small>原文</small>
+      <span>{hit.before.replaceAll('\n', '↵ ')}<mark>{hit.match}</mark>{hit.after.replaceAll('\n', '↵ ')}</span>
+    </p>
+    <p><small>{selected ? '此处替换后' : '如选中'}</small><span><ins>{replacement || <em>删除</em>}</ins></span></p>
   </article>
 }
