@@ -1,4 +1,4 @@
-import type { UpgradeInfo, UpgradeResult } from './native'
+import type { ProjectSummary, UpgradeInfo, UpgradeResult } from './native'
 
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
 
@@ -20,9 +20,11 @@ export function parseUpgradeRequirement(error: unknown) {
 export function matchesUpgradePlan(
   required: { projectId: string; from: number },
   info: UpgradeInfo | null | undefined,
+  selected?: ProjectSummary,
 ): info is UpgradeInfo {
   // The installed native service supplies its own schema ceiling.
   return !!info && info.projectId === required.projectId && info.from === required.from &&
+    (!selected || (selected.id === info.projectId && selected.title === info.title && selected.path === info.path)) &&
     Number.isSafeInteger(info.to) && info.to > info.from && isUpgradeId(info.token) &&
     typeof info.title === 'string' && !!info.title.trim() &&
     typeof info.path === 'string' && !!info.path.trim() &&
