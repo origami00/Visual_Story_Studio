@@ -159,15 +159,35 @@ pub(crate) async fn release_export_directory(
         .await
 }
 
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+pub(crate) enum PreviewResponse {
+    Plan(Preview),
+    Chapter(export::review::Page),
+}
+
 #[tauri::command]
 pub(crate) async fn preview_export(
     window: Window,
     store: State<'_, Desktop>,
     request: Request,
     token: Option<String>,
-) -> Result<Preview, String> {
+    review: Option<export::review::Cursor>,
+) -> Result<PreviewResponse, String> {
     owner(&window)?;
-    store.run(move |s| s.prepare_export(request, token)).await
+    store
+        .run(move |s| {
+            if let Some(cursor) = review {
+                if token.is_some() {
+                    return Err("核对章节无需选择目录。".into());
+                }
+                let work = s.source(&request)?;
+                return export::review::read(&work, &request.options, cursor)
+                    .map(PreviewResponse::Chapter);
+            }
+            s.prepare_export(request, token).map(PreviewResponse::Plan)
+        })
+        .await
 }
 
 #[derive(Clone)]
