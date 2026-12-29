@@ -217,6 +217,19 @@ await runStudio(async ({ page, request, commands, open }) => {
   // While waiting, neither a duplicate activation nor Esc may move the user.
   const refreshes = () => commands.filter(name => name === 'refresh_project').length
   const previous = await review.textContent()
+  // The chapter number field can own a pending IME composition. Its Esc
+  // must not dismiss review or let the return button read a new revision.
+  const order = modal.getByLabel('交稿序号')
+  const beforeComposition = refreshes()
+  await order.focus()
+  await order.dispatchEvent('compositionstart')
+  assert.ok(await edit.isDisabled())
+  await order.dispatchEvent('keydown', { key: 'Escape', keyCode: 229, isComposing: true, cancelable: true })
+  await edit.evaluate(el => el.click())
+  assert.equal(await mark.textContent(), '𠮷')
+  assert.equal(refreshes(), beforeComposition)
+  await order.dispatchEvent('compositionend')
+  assert.ok(await edit.isEnabled())
   await consent.check()
   assert.ok(await start.isEnabled())
   for (const fail of [true, false]) {
