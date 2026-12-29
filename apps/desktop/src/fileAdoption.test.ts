@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest'
+import { planFileAdoption, type FileCompareInputs } from './fileAdoption'
+import { fileCompareSource } from './fileCompareSource'
+import { findFileDifferences } from './fileDifferences'
+import { editorText } from './lineEndings'
+import { sourceLimit } from './manuscriptImport/split'
+import type { Work } from './native'
+
+function compare(texts: string[], text: string, order = texts.map((_, i) => i)): FileCompareInputs {
+  const work: Work = {
+    id: 'work', documentId: 'doc', title: '檐雨', revision: 3, updatedAt: 10, sectioned: true,
+    chapters: texts.map((text, i) => ({ id: 'c' + i, title: '同名章', text, archived: false, updatedAt: 10 })),
+  }
+  const source = fileCompareSource(work, order.map(i => 'c' + i))
+  return { source, reference: { text }, ...findFileDifferences(source.text, text) }
+}
+
+function edit(input: FileCompareInputs, index = 0) {
+  const { plan, reason } = planFileAdoption(input, index)
+  if (!plan) throw Error(reason)
+  const { target, rawStart, removed, inserted } = plan
+  const raw = target.chapter.text, end = rawStart + removed.length
+  expect(raw.slice(rawStart, end)).toBe(removed)
+  expect(target.start).toBe(editorText(raw.slice(0, rawStart)).length)
+  expect(target.end).toBe(editorText(raw.slice(0, end)).length)
+  return { ...plan, next: raw.slice(0, rawStart) + inserted + raw.slice(end) }
+}
+
+function refuse(input: FileCompareInputs, index = 0) {
+  const result = planFileAdoption(input, index)
+  expect(result.plan).toBeUndefined()
+  expect(result.reason).toMatch(/\p{Script=Han}/u)
+  expect(result.reason).not.toContain('稿件密文')
+}
+
+describe('one confirmed external change', () => {
+  it('uses selected order and exact offsets, preserving earlier edits and every untouched line ending', () => {
+    const old = '甲\r\n𠮷\r乙\n甲\r\n𠮷\r乙\n丙'
+    const next = '甲\r\n𠮷\r乙\n甲\r\n𠮷\r新\n丙'
+    const input = compare([old, '跳过', '旧序\r\n'], '新序\r\n' + next, [2, 0])
+    const copy = structuredClone(input)
+    expect(edit(input, 1)).toMatchObject({
+      next, target: { chapter: { id: 'c0' } }, rawStart: old.lastIndexOf('乙'), removed: '乙', inserted: '新',
+    })
+    expect(input).toEqual(copy)
+    expect(edit(input).next).toBe('新序\r\n')
+  })
+
+  it.each([
+    ['', '首句'], ['首句', ''], ['开头', '先开头'], ['结尾', '结尾。'], ['首尾', '首中尾'], ['首中尾', '首尾'],
+    ['甲\r\n乙', '甲\n乙'], ['甲\r乙', '甲\r\n乙'], ['\r\n\t', '\r\n　'],
+    ['雨👩🏽‍🚀声', '雨👩🏻‍🚀声'], ['e\u0301', 'e\u0300'], ['🇨🇳', '🇨🇦'], ['𠮷', '吉'],
+  ])('splices a whole change %j → %j', (a, b) => {
+    expect(edit(compare([a], b)).next).toBe(b)
+  })
+
+  it('allows an exact chapter ending, but never guesses which side owns an insertion at a seam', () => {
+    expect(edit(compare(['甲', '乙'], '改乙')).next).toBe('改')
+    expect(edit(compare(['甲', '乙'], '甲改')).next).toBe('改')
+    expect(edit(compare(['甲', '乙'], '甲乙尾')).next).toBe('乙尾')
+    expect(edit(compare(['甲', '乙'], '首甲乙')).next).toBe('首甲')
+    for (const chapters of [['甲', '乙'], ['甲', '', '乙'], ['', '甲乙'], ['甲乙', ''], ['', '']])
+      refuse(compare(chapters, chapters[0] + '新' + chapters.slice(1).join('')))
+    refuse(compare(['甲', '', '乙'], '丙'))
+    refuse(compare(['甲\r', '\n乙'], '甲\n乙'))
+  })
+
+  it('checks both the original and resulting chapter even if the joined text has valid flag boundaries', () => {
+    refuse(compare(['🇦', '🇧🇨'], '🇦🇧界'))
+    refuse(compare(['🇦', '🇧界'], '🇦🇧🇨'))
+    expect(edit(compare(['🇦', '🇧界'], '🇦🇧桥')).next).toBe('🇧桥')
+  })
+
+  it('requires both marked spans to fit, including one giant grapheme', () => {
+    const exact = '𠮷'.repeat(72), over = 'e' + '\u0301'.repeat(144)
+    expect(edit(compare([exact], '新')).removed).toBe(exact)
+    expect(edit(compare(['旧'], exact)).inserted).toBe(exact)
+    for (const text of [exact + '余', over]) {
+      refuse(compare([text], ''))
+      refuse(compare([''], text))
+    }
+  })
+
+  it('blocks only the collapsed 100th span, and keeps an ordinary 100th change available', () => {
+    const exact = compare(['甲。'.repeat(100)], '乙。'.repeat(100))
+    expect(edit(exact, 99).rawStart).toBe(198)
+    const many = compare(['甲。'.repeat(102)], '乙。'.repeat(102))
+    expect(edit(many, 98).rawStart).toBe(196)
+    refuse(many, 99)
+  })
+
+  it('charges only this replacement to the selected UTF-8 total, including the exact 8 MiB boundary', () => {
+    const pad = 'a'.repeat(sourceLimit - 4)
+    const input = compare(['x' + pad + '尾'], '新' + pad)
+    refuse(input)
+    expect(edit(input, 1).removed).toBe('尾')
+    expect(edit(compare(['x' + pad + '尾'], 'x' + pad + '新')).rawStart).toBe(sourceLimit - 3)
+  })
+})
+
+describe('rejected adoption plans', () => {
+  it('rejects malformed or unverified local ranges, split characters and whole padded passages', () => {
+    const input = compare(['稿件密文前旧后'], '稿件密文前新后')
+    for (const index of [-1, 1, 0.5, NaN, Infinity]) refuse(input, index)
+    refuse(compare(['相同'], '相同'))
+    const only = { start: 0, end: 1, otherStart: 0, otherEnd: 1 }
+    for (const bad of [{ start: -1 }, { end: 1.5 }, { otherStart: NaN }, { otherEnd: 2 },
+      { otherStart: 1, otherEnd: 0 }, { end: 0, otherEnd: 0 }])
+      refuse({ ...compare(['旧'], '新'), ranges: [{ ...only, ...bad }] })
+    for (const [a, b] of [['𠮷', '吉'], ['\r\n', '\n'], ['e\u0301', 'a']]) {
+      refuse({ ...compare([a], b), ranges: [only] })
+      refuse({ ...compare([b], a), ranges: [only] })
+    }
+    for (const [a, b] of [['旧前', '新前'], ['前旧', '前新'], ['甲中乙', '丙中丁']])
+      refuse({ ...compare([a], b), ranges: [{ ...only, end: a.length, otherEnd: b.length }] })
+  })
+
+  it('rejects unsafe control characters, stale parts and a mismatched selection without echoing text', () => {
+    for (const text of ['\x00', '\x1b', '\x7f', '\u0085', '\uffff', '\ud800']) {
+      refuse(compare(['旧'], text))
+      if (text !== '\ud800') refuse(compare([text], '新'))
+    }
+    for (const change of [
+      (s: FileCompareInputs['source']) => { s.parts[0].chapter.text = '稿件密文' },
+      (s: FileCompareInputs['source']) => { s.parts[0].chapter.archived = true },
+      (s: FileCompareInputs['source']) => { s.parts[0].offset = 1 },
+      (s: FileCompareInputs['source']) => { s.chapterIds.reverse() },
+      (s: FileCompareInputs['source']) => { s.bytes = NaN },
+    ]) {
+      const input = compare(['稿件密文旧', '结'], '稿件密文新结')
+      change(input.source)
+      refuse(input)
+    }
+  })
+})
