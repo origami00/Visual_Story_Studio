@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Project, Work } from '../native'
 import {sourceError} from './split'
+import {editorText, pasteEditorText} from '../lineEndings'
 import { byteLimit, checkedSource, confirmImport, inspectChapters, oversizedForSearch, refused, workNameError, type Request } from './model'
 
 const title = '纸上来信'
@@ -21,6 +22,14 @@ function fixture() {
 }
 
 describe('确认作者选择的只读快照', () => {
+  it('全选或局部粘贴均使用剪贴板提供的换行，保留选择外的字符', () => {
+    const raw='首行\r\n𠮷\n落款\r'
+    const replacement='首行\n𠮷\r落款\r\n'
+    expect(pasteEditorText(raw,0,editorText(raw).length,replacement)).toBe(replacement)
+    expect(pasteEditorText(raw,3,6,'中段\r')).toBe('首行\r\n中段\r落款\r')
+    expect(pasteEditorText('甲\r乙',2,2,'\n')).toBe('甲\r\n\n乙')
+    expect(pasteEditorText('甲\n乙',1,1,'\r')).toBe('甲\r\n\n乙')
+  })
   it.each([
     ['UTF-8', utf8], ['UTF-8 BOM', utf8 + 3], ['UTF-16 LE', sample.length * 2 + 2], ['UTF-16 BE', sample.length * 2 + 2],
   ])('保留 %s 的换行、末尾空行及增补字符，不透传多余字段', (encoding, bytes) => {

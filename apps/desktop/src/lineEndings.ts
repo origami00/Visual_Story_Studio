@@ -9,6 +9,23 @@ function joinLines(left: string, right: string): string {
   return left.endsWith('\r') && right.startsWith('\n') ? left + '\n' + right : left + right
 }
 
+// Apply a clipboard replacement to the raw draft using the DOM selection.
+// Converting only the two endpoints keeps repeated lines and mixed EOLs
+// unambiguous even if the textarea's visible value does not change.
+export function pasteEditorText(original:string, start:number, end:number, inserted:string):string {
+  let dom = 0, raw = 0
+  function advance(to:number) {
+    while (dom < to && raw < original.length) {
+      raw += original[raw] === '\r' && original[raw + 1] === '\n' ? 2 : 1
+      dom++
+    }
+    return raw
+  }
+  const left = original.slice(0,advance(start))
+  const right = original.slice(advance(end))
+  return joinLines(joinLines(left,inserted),right)
+}
+
 export function applyEditorChange(original: string, value: string): string {
   if (!original.includes('\r')) return value
   const before = editorText(original)

@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react'
 import { Icon } from '../Icons'
-import { applyEditorChange, editorText } from '../lineEndings'
+import { applyEditorChange, editorText, pasteEditorText } from '../lineEndings'
 import { byteLimit, type Format } from './model'
 
 interface Props {
@@ -49,15 +49,17 @@ export function SourcePanel({text,format,reading,choose,change,setFormat,warn}: 
         pasted.current = undefined
         const incoming = e.clipboardData.getData('text/plain')
         if (!incoming) return
-        if (incoming.length > byteLimit || new TextEncoder().encode(incoming).length > byteLimit) {
+        const area = e.currentTarget
+        const next = pasteEditorText(text,area.selectionStart,area.selectionEnd,incoming)
+        if (next.length > byteLimit || new TextEncoder().encode(next).length > byteLimit) {
           e.preventDefault()
           warn('粘贴内容超过 8 MiB，未替换原有内容。请分批导入。')
           return
         }
-        // A textarea presents LF. For a full paste remember the actual
-        // clipboard text if the browser delivers the same visible content.
-        const area = e.currentTarget
-        if (area.selectionStart === 0 && area.selectionEnd === value.length) pasted.current = incoming
+        if (editorText(next) === value) {
+          // React will not fire onChange for a line-ending-only paste.
+          change(next)
+        } else pasted.current = next
       }}
       onChange={e => {
         const raw = pasted.current
