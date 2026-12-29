@@ -32,6 +32,7 @@ import { isAuxiliaryWindow,windowsApi } from './workspaceWindows/api'
 import { useWorkspaceLocation } from './workspaceWindows/useWorkspaceLocation'
 import type { MergeTarget } from './advancedHistory/native'
 import type { SearchMode, SearchNavigationTarget, SearchNavigator } from './search/navigation'
+import type { SearchResume } from './search/resume'
 import { sameSearchHit } from './search/navigation'
 import { selectProse,selectEntity } from './search/locate'
 import {prepareLocation,type PreparedLocation} from './search/prepareLocation'
@@ -54,6 +55,8 @@ const Extensions = lazy(() => import('./extensions/ExtensionsWorkspace').then(mo
 const Interchange = lazy(() => import('./interchange/InterchangeWorkspace').then(module => ({default: module.InterchangeWorkspace})))
 type ScreenplayEditor = typeof import('./screenplay/NativeScreenplay').NativeScreenplay
 type DocumentUtility = {kind: 'extensions'} | {kind: 'exchange'; Editor: ScreenplayEditor}
+type SearchOrigin = {projectId: string; workId: string; documentId: string; chapterId: string}
+type SearchSession = {mode: SearchMode; origin: SearchOrigin; resume?: SearchResume}
 
 type Popup = 'project' | 'work' | 'commands' | 'help' | 'reset'
 const titles = {project:'新建项目',work:'新建作品',commands:'搜索命令',help:'操作与快捷键',reset:'恢复默认布局'}
@@ -66,11 +69,12 @@ function Studio() {
   const [popup,show] = useState<Popup>()
   const [focus, solo] = useState(false)
   const [find, search] = useState(false)
-  const [projectSearch,showProjectSearch]=useState<SearchMode>()
+  const [projectSearch,showProjectSearch]=useState<SearchSession>()
+  const [lastSearch,rememberSearch]=useState<SearchResume>()
   const searchEpoch=useRef(0)
   const [located,setLocated]=useState<SearchNavigationTarget>()
   const [searchDestination,setSearchDestination]=useState<PreparedLocation>()
-  const [searchOrigin,setSearchOrigin]=useState<{projectId:string;documentId:string;chapterId:string}>()
+  const [searchOrigin,setSearchOrigin]=useState<SearchOrigin>()
   const [workSearch, showWorkSearch] = useState(false)
   const [reset, resetKey] = useState(0)
   const [activation, activate] = useState({ sequence: 0, find: false })
@@ -185,12 +189,22 @@ function Studio() {
     writer.clearError()
     showProjectCenter(false)
   }
-  function openProjectSearch(mode:SearchMode){
-    if(!project||!work||busy||writer.composing.current||(popup!=='commands'&&modal))return
-    void writer.openPlanning(()=>{show(undefined);search(false);setSearchOrigin({projectId:project.id,documentId:work.documentId,chapterId:chapter?.id??''});showProjectSearch(mode);writer.markHistoryDialog(true)})
+  function openProjectSearch(mode:SearchMode, resume?:SearchResume){
+    if(!project||!work||!chapter||busy||writer.composing.current||(popup!=='commands'&&modal))return
+    const origin = resume ? searchOrigin : {
+      projectId: project.id, workId: work.id, documentId: work.documentId, chapterId: chapter.id,
+    }
+    if (!origin || origin.projectId !== project.id || resume && (resume.projectId !== origin.projectId ||
+        resume.documentId !== origin.documentId || resume.workId !== origin.workId || resume.mode !== mode)) return
+    void writer.openPlanning(()=>{
+      show(undefined)
+      search(false)
+      showProjectSearch({mode, origin, resume})
+      writer.markHistoryDialog(true)
+    })
   }
   function closeProjectSearch(){searchEpoch.current++;showProjectSearch(undefined);writer.markHistoryDialog(false);writer.clearError()}
-  const navigateSearch:SearchNavigator=async(target,confirm)=>{
+  const navigateSearch:SearchNavigator=async(target,confirm,intent)=>{
     if(!projectSearch||!project||!work||!confirm)throw new Error('请从当前搜索结果重新定位。')
     const epoch=searchEpoch.current;let failure:unknown;let checked:SearchNavigationTarget|undefined;let prepared:PreparedLocation|undefined
     const ok=await writer.navigateDocument(async()=>{
@@ -198,6 +212,13 @@ function Studio() {
         const current=await confirm()
         const next=await native.refreshProject(project.id)
         const location=await prepareLocation(next,current,work.documentId)
+        if (intent === 'origin') {
+          const {origin} = projectSearch
+          if (current.kind !== 'document' || current.id !== origin.documentId || current.selection ||
+              location.kind !== 'prose' || current.context.workId !== origin.workId)
+            throw new Error('无法核对搜索前的文档，请重新搜索。')
+          location.chapterId = origin.chapterId
+        }
         const final=await confirm()
         if (searchEpoch.current !== epoch || !sameSearchHit(target, current) || !sameSearchHit(current, final))
           throw new Error('搜索已取消或目标已变化。')
@@ -207,6 +228,7 @@ function Studio() {
       }catch(error){failure=error;throw error}
     },()=>{
       if (!prepared || !checked) return
+      if (intent !== 'origin') setSearchOrigin(projectSearch.origin)
       browse(prepared.kind === 'work')
       if (prepared.kind === 'prose' || prepared.annotation) activateEditor()
       search(false)
@@ -253,6 +275,7 @@ function Studio() {
     setLocated(undefined)
     setSearchDestination(undefined)
     setSearchOrigin(undefined)
+    rememberSearch(undefined)
     writer.markHistoryDialog(false)
   },[project?.id])
   function closeSearchStory(){setSearchDestination(undefined);writer.markPlanningDialog(false);activateEditor()}
@@ -514,9 +537,11 @@ function Studio() {
     {command:'writing.annotation' as const,label:'书签与批注',icon:'tag',execute:()=>requestAnimationFrame(annotations.open),disabled:!work||overview},
     {command:'writing.promptHistory' as const,label:'提示任务记录',icon:'document',execute:()=>requestAnimationFrame(()=>promptTasks.open('review')),disabled:!work||overview},
     {command:'writing.stats' as const,label:'写作统计',icon:'book',execute:()=>requestAnimationFrame(writingStats.open),disabled:!work},
-    {label:'返回搜索前文档',icon:'chevronLeft',execute:returnSearchOrigin,disabled:!searchOrigin||searchOrigin.projectId!==project?.id},
     {command:'project.search' as const,label:'项目搜索与引用',icon:'search',execute:()=>openProjectSearch('literal'),disabled:!work},
     {command:'project.semantic' as const,label:'跨作品与世界关系检索',icon:'search',execute:()=>openProjectSearch('semantic'),disabled:!work},
+    {command:'project.resumeSearch',label:'继续上次搜索',icon:'search',execute:()=>lastSearch&&openProjectSearch(lastSearch.mode,lastSearch),
+      disabled:!work||!lastSearch||!searchOrigin||lastSearch.projectId!==project?.id},
+    {command:'project.returnFromSearch',label:'返回搜索前文档',icon:'chevronLeft',execute:returnSearchOrigin,disabled:!searchOrigin||searchOrigin.projectId!==project?.id},
     {command:'writing.search' as const,label:'跨章节查找与替换',icon:'search',execute:openWorkSearch,disabled:!work},
     {label:'增大字号',icon:'plus',key:'Ctrl +',execute:()=>set({font:limit(prefs.font+1,14,30)}),disabled:!work||prefs.font>=30,separate:true},
     {label:'减小字号',icon:'minus',key:'Ctrl −',execute:()=>set({font:limit(prefs.font-1,14,30)}),disabled:!work||prefs.font<=14},
@@ -705,7 +730,9 @@ function Studio() {
         </EditorActivation.Provider>
       </div>}
     </div>
-    {projectSearch&&project&&work&&<StudioSearchDialog mode={projectSearch} projectId={project.id} documentId={work.documentId} workId={work.id} manuscripts={project.works} documents={project.manuscriptDocuments} onClose={closeProjectSearch} onNavigate={navigateSearch}/>}
+    {projectSearch&&project&&work&&<StudioSearchDialog mode={projectSearch.mode} projectId={project.id}
+      documentId={work.documentId} workId={work.id} manuscripts={project.works} documents={project.manuscriptDocuments}
+      resume={projectSearch.resume} onResumeChange={rememberSearch} onClose={closeProjectSearch} onNavigate={navigateSearch}/>}
     {planning && project && work && chapter && <StructureWorkspace project={project} work={work} currentId={chapter.id} initialNodeId={nodeTarget} initialLocation={nodeLocation} initialData={searchDestination?.structure}
       onOpenWriting={nodeWriting.open} onClose={closeStory} onOpenChapter={(documentId,id) => {
         void writer.selectLinkedChapter(project.id,work.id,documentId,id,closeStory)

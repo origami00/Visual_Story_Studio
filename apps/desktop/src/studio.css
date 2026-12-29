@@ -91,6 +91,7 @@ option { color: var(--ink); background: var(--panel) }
   box-shadow: 0 5px 22px var(--shadow); min-width: 214px; padding: 5px;
   border: 1px solid var(--line); border-radius: 4px;
 }
+.topbar .menu-list { max-height: calc(100dvh - 42px); overflow-y: auto; overscroll-behavior: contain }
 .menu-item { padding: 0 8px; width: 100%; gap: 10px; height: 29px; justify-content: start; text-align: left }
 .menu-item.separate { margin-top: 7px; position: relative }
 .menu-item.separate::before { content: ''; position: absolute; inset: -4px 5px auto; border-top: 1px solid var(--rule) }
