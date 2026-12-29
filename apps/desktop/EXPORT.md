@@ -1,6 +1,6 @@
 # 从写作区交付一部作品
 
-P0-06-EXPORT · Windows x64 · Development · SQLite 004
+P0-06-EXPORT · P0-06-EXPORT-REVIEW · Windows x64 · Development
 
 在「文件」菜单或写作区顶部选择「导出作品」，也可以按 `Ctrl+Shift+E`。先完成输入法组词。窗口会等待当前章的保存结果，写入失败时保留编辑内容。无法保存的临时正文仍可用 `Ctrl+Shift+S` 另存应急 TXT。
 
@@ -9,8 +9,16 @@ P0-06-EXPORT · Windows x64 · Development · SQLite 004
 1. 默认选取当前作品的全部在写章节。按「当前章节」只取正在写的这一章，按「连续范围」输入起止章序并应用，或用「自选章节」逐章勾选。
 2. 同名章节以原始章序区分。在自选模式中，按「仅看导出顺序」查看或用上下箭头调整本次交付顺序。章名相同也不会去重。回收站中的章节不会自动加入。
 3. 选择格式，设置是否包含作品名、章节名以及章间分隔。默认保留空行和既有缩进。「补齐首行缩进」只为尚无前导空白的非空正文行添加两个全角空格。
-4. 检查文件名和正文预览。正文预览会截取开头，分章输出时预览第一份文件。排版稿的分页、字体按阅读软件实际显示为准。
+4. 先看文件名和开头节选。按「交稿核对」逐章查看，也可以展开「输出文件」，点文件名核对对应的稿件。
 5. 选择项目目录和应用数据目录以外的本机固定 NTFS 文件夹。检查目标位置，按「开始导出」。写入完成后可打开所在文件夹。
+
+## 逐章核对
+
+左栏按本次交稿顺序列出原章序、章名和非空白字符数。分章时，第 N 份对应左栏序号 N，合并时各章都指向同一文件。输入交稿序号并按回车，或在目录用上下键、Home、End、Page Up、Page Down 移动。列表每页最多显示 30 章。
+
+- 按「下一空章」或「下一同名章」依次检查。只有空白的章节也算空章，仍会保留。标题相同的章节按各自原章序和交稿序号区分。组稿使用已保存的章节标题，隐藏标题的段落显示为「无章名」。
+- 点「完整信息」展开长章名、输出文件名及目标目录。「上一段」「下一段」浏览核对片段，「章首」「章末」直达两端。片段编号只表示屏幕上的阅读顺序，与打印页码无关。「返回设置」或按 Esc 回到原来的选章和排版设置。
+- TXT 和 Markdown 按正式文本输出顺序核对，正文保留所选换行和缩进。TXT 分页符会显示标记。若勾选写入 UTF-8 BOM，文件含该标记，正文预览中不显示。Word、HTML、EPUB 和 PDF 仅供核对标题与正文，实际分页、字体和版式请查看导出文件。
 
 ## 选择格式
 
@@ -31,18 +39,22 @@ P0-06-EXPORT · Windows x64 · Development · SQLite 004
 - 同名目录不会合并，改用其他名称。同名单文件先提示确认。目录、原件内容或选项变化后，必须重新预览。已存在的文件被占用时请改名或解除占用。
 - 确认替换时，原件先按句柄移到同目录的 `.vss-export-recovery-*.bak`。成功后显示备份位置。两个改名操作之间可能短暂没有目标名。如遇断电或竞争写入，保留该目录、备份和现有文件，先把备份复制到一个没有同名文件的位置并恢复原扩展名再检查。
 - 写入空间不足、目录不可写、路径过长或格式不支持个别字符时，保留原稿，检查原因后重试。对照预览后再提交。字数按非空白 Unicode 字符计算。
+- 若提示无法核对导出回执，文件可能已写入。请先查看目标目录和原件备份，再点「重新预览」。同名替换需要重新勾选确认。
 
 ## 工程与回退
 
 业务层校验当前原生项目、作品和版本，在一致的只读事务中查正文，按稳定的 DocumentItem ID 选择。请求只传标识、选项和目录令牌。源指纹使用长度前缀与 SHA-256，写出前重新读取、比对预览和版本。导出不新建项目内正文、快照或操作记录。未保存的修改由原有写作命令先行保存。
 
-本批沿用第三批数据库，不运行额外迁移。请先处理恢复草稿、确认保存并正常退出，再用第三批 E 重新打开同一个开发项目。避免多版本交替写入。导出的文稿无法重建项目登记、历史、回收站、附件和项目内引用。整项目备份另行处理。
+逐章核对使用同一个原生预览入口。只读请求不携带目录令牌，不建立或消耗写入计划。每次核对重新读取选章并比对源摘要，仅处理指定章的文本。每段限 2,048 个 Unicode 标量，边界处的 CRLF 可多保留一个字符。发布回执须匹配本次任务、源摘要、目标路径和文件数。核对失败时保留已保存的工作内容。
+
+本次核对功能不增加数据库迁移。回退前请先处理恢复草稿、确认保存并正常退出，使用支持当前项目库版本的开发构建。导出的文稿无法重建项目登记、历史、回收站、附件和项目内引用。整项目备份另行处理。
 
 ## 验证入口
 
 仅使用新建的隔离合成项目。在 `apps/desktop` 使用已审计工具链和锁文件。详见 [本地开发](README.md) 与 [依赖兼容性](COMPATIBILITY.md)。
 
-- `pnpm.cmd typecheck`、`pnpm.cmd test --maxWorkers=1 src/exportSettings.test.ts src/exportSelection.test.ts src/autosave.test.ts src/autosaveInFlight.test.ts src/checkpoint.test.ts`、`pnpm.cmd build`。
+- `pnpm.cmd typecheck`、`pnpm.cmd test --maxWorkers=1 src/exportProof.test.ts src/exportSettings.test.ts src/exportSelection.test.ts src/autosave.test.ts src/autosaveInFlight.test.ts src/checkpoint.test.ts`、`pnpm.cmd build`。
+- `node tests/export-review.mjs` 使用 Chromium、Rust 和隔离 SQLite 组稿。另用 `node tests/export-review-guards.mjs` 模拟大目录、晚到结果、取消和回执异常。设 `VSS_STUDIO_DIST=1` 可复跑已构建前端。这两项不执行 Windows 原生写入。
 - `cargo test --manifest-path src-tauri/Cargo.toml --locked --offline --target x86_64-pc-windows-msvc -j 1 export:: -- --test-threads=1`。
 - `node tests/writing-smoke.mjs "<exe>" "<隔离验证目录>" --export`。长篇与取消用 `--export-scale`，打印稿单独复核用 `--export-pdf`。三者串行运行，均生成新的 UUID。
 - `python -X utf8 -I -B tests/verify-export.py "<本轮目录>/export-manifest.json"`。完整演练通过后将标准输出原样保存为同目录 `export-verification.json`，再分别运行 `node tests/read-interchange.mjs "<清单>"` 与 `pwsh -NoProfile -File tests/read-export-word.ps1 -Manifest "<清单>"`。后两项需要验收机可用的 Edge、Pandoc、Word 与 pdfinfo，不是应用运行依赖。若 PDF 路径单独失败，`--five-only` 只能核对重启后已确认的五种格式，不能据此宣布整组通过。
