@@ -1,5 +1,6 @@
 import { validFolder, validId } from './backupCatalog'
 import type { ExportFolder, ExportOptions, ExportPreview, ExportRequest, ExportResult, ReviewPage } from './exportApi'
+import { differencePosition, differenceRange } from './exportDifference'
 import type { Chapter } from './native'
 
 const digest = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{64}$/u.test(value)
@@ -13,6 +14,11 @@ const folderKey = (path: string) => pathKey(path).replace(/\\+$/, '')
 export function checkedFolder(folder: ExportFolder) {
   if (!validId(folder?.token) || !validFolder(folder.path)) throw Error('无法核对导出位置，请重新选择文件夹。')
   return folder
+}
+
+function validComparison(preview: ExportPreview) {
+  return preview.verbatim && preview.existingDigest && preview.existingDigest !== preview.verbatim.sha256
+    ? !!differencePosition(preview) : preview.difference === undefined
 }
 
 export function checkedPreview(preview: ExportPreview, request: ExportRequest, hasFolder: boolean) {
@@ -42,6 +48,7 @@ export function checkedPreview(preview: ExportPreview, request: ExportRequest, h
   if (options.separation === 'verbatim') {
     if (!verbatimDigest(preview, options)) throw Error('无法核对原样 TXT 的字节数或 SHA-256，请重新预览。')
   } else if (preview.verbatim !== undefined) throw invalid()
+  if (!validComparison(preview)) throw Error('无法核对同名 TXT 的差异位置，请重新预览。')
   return preview
 }
 
@@ -87,10 +94,15 @@ function validWindow({ text, page, pages }: ReviewPage, characters: number) {
 
 export function checkedPage(value: ReviewPage, preview: ExportPreview, position: ReviewPosition) {
   const item = preview.items[position.index]
+  const target = preview.difference
   if (!value || !item || value.sourceHash !== preview.sourceHash || value.chapterId !== item.chapterId ||
       value.order !== position.index + 1 || !count(value.pages) || !count(value.page) ||
       !value.page || value.page > value.pages || value.page !== (position.page ?? value.pages) ||
-      !validWindow(value, item.characters)) throw Error('核对片段与预览不符，请重新预览。')
+      !validWindow(value, item.characters) || !validComparison(preview) ||
+      (target && target.chapterId === item.chapterId &&
+        (target.page > value.pages || (target.kind === 'existingLonger' && target.page !== value.pages) ||
+          (target.page === value.page && !differenceRange(preview, value)))))
+    throw Error('核对片段与预览不符，请重新预览。')
   return value
 }
 
@@ -118,7 +130,7 @@ function verbatimDigest(preview: ExportPreview, options: ExportOptions) {
 }
 
 function validOutput({ bytes, verbatim }: ExportResult, preview: ExportPreview, { options }: ExportRequest) {
-  if (!count(bytes)) return false
+  if (!count(bytes) || !validComparison(preview)) return false
   if (options.separation === 'verbatim') {
     const expected = verbatimDigest(preview, options)
     return !!expected && bytes === expected.bytes && verbatim?.bytes === bytes && verbatim.sha256 === expected.sha256

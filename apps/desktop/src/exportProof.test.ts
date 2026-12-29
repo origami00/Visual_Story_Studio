@@ -52,7 +52,7 @@ describe('one-file verbatim TXT', () => {
     const empty = checkedPreview(plan('', 0), once, false)
     expect(check(empty, 0).bytes).toBe(0)
     expect(() => check(empty, 1)).toThrow(/回执/)
-    const replaced = { ...empty, conflict: true, existingDigest: 'a'.repeat(64) }
+    const replaced = { ...empty, conflict: true, existingDigest: empty.verbatim!.sha256 }
     expect(() => check(replaced, 0)).toThrow(/回执/)
     const recoveryPath = 'D:\\交付\\.vss-export-recovery-' + 'f'.repeat(32) + '.bak'
     expect(checkedReceipt({ ...ack(replaced, 0), recoveryPath }, 'job', folder, replaced, once).bytes).toBe(0)
@@ -71,6 +71,25 @@ describe('one-file verbatim TXT', () => {
     const source = checkedPreview({ ...plan('', 0), chapters: items.length, items }, req, false)
     expect(check(source, 0, req).bytes).toBe(0)
     expect(() => checkedPreview({ ...source, items: [...items].reverse() }, req, false)).toThrow()
+  })
+
+  it('requires a location only when a comparable file differs, before authorizing a replacement', () => {
+    const body = plan('甲', 1)
+    const source = { ...body, conflict: true, existingDigest: fingerprint('乙').sha256 }
+    const difference = { kind: 'changed' as const, byteOffset: 2, chapterId: 'c', page: 1, pageStartByte: 0, line: 1, column: 1 }
+    const valid = { ...source, difference }
+    const receipt = { ...ack(source, 3), recoveryPath: 'D:\\交付\\.vss-export-recovery-' + 'f'.repeat(32) + '.bak' }
+    expect(checkedPreview(valid, once, true)).toBe(valid)
+    expect(checkedReceipt(receipt, 'job', folder, valid, once)).toBe(receipt)
+    for (const invalid of [source, { ...valid, difference: { ...difference, page: 0 } },
+      { ...valid, existingDigest: body.verbatim!.sha256 }, { ...valid, existingDigest: null },
+      { ...body, difference }, { ...source, difference: null } as unknown as ExportPreview]) {
+      expect(() => checkedPreview(invalid, once, true)).toThrow()
+      expect(() => checkedReceipt(receipt, 'job', folder, invalid, once)).toThrow(/回执/)
+    }
+    expect(() => checkedPreview(valid, once, false)).toThrow()
+    expect(() => checkedPreview({ ...preview, difference }, request, false)).toThrow()
+    expect(() => checkedReceipt(result, 'job', folder, { ...preview, difference }, request)).toThrow(/回执/)
   })
 
   it('rejects any conflicting option in both previews and receipts, including nonempty files', () => {
