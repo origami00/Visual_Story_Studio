@@ -1,4 +1,9 @@
 export type FontFace = 'sans' | 'serif' | 'mono'
+export const proseFonts = {
+  sans: '"Microsoft YaHei UI", "Noto Sans SC", sans-serif',
+  serif: '"Noto Serif SC", "SimSun", "Songti SC", serif',
+  mono: '"Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace',
+}
 export interface ProsePreferences {
   face: FontFace
   readSize: number

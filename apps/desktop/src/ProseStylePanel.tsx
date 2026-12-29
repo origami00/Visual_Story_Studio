@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react'
-import { loadProse, proseChoices, saveProse, type FontFace, type ProsePreferences } from './proseStyle'
+import { loadProse, proseChoices, proseFonts, saveProse, type FontFace, type ProsePreferences } from './proseStyle'
 import './prose-style.css'
 
 export function useProseStyle() {
@@ -8,15 +8,9 @@ export function useProseStyle() {
   return [style, setStyle] as const
 }
 
-const fonts = {
-  sans: '"Microsoft YaHei UI", "Noto Sans SC", sans-serif',
-  serif: '"Noto Serif SC", "SimSun", "Songti SC", serif',
-  mono: '"Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace',
-}
-
 export function proseVariables(style: ProsePreferences): CSSProperties {
   return {
-    '--prose-face': fonts[style.face],
+    '--prose-face': proseFonts[style.face],
     '--prose-read-size': style.readSize + 'px',
     '--prose-leading': style.lineHeight,
     '--prose-measure': style.width + 'px',

@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Autosave, type SaveState, type RecoveryState } from './autosave'
 import { historyApi, type DraftAction, type HistoryEntry, type StructuralChange } from './historyApi'
-import { applyEditorChange } from './lineEndings'
+import { applyEditorChange, editorText } from './lineEndings'
+import { captureViewport, restoreViewport } from './Manuscript'
+import { lastWritingPosition, rememberWritingPosition, setWritingPositionEnabled, writingPositionEnabled } from './writingPosition'
 import { explain, native, type UpgradeInfo, type Project, type ProjectSummary, type Work, type ChapterAction } from './native'
 
 import { isWorkSearchCurrent, type WorkSearchSnapshot, type WorkSearchCount } from './workSearch'
@@ -11,7 +13,7 @@ import type { StoryTool } from './StoryWorkspace'
 import { recordProjectOpened } from './projectCenter/catalog'
 import { isUpgradeId, matchesUpgradePlan, matchesUpgradeReceipt, parseUpgradeRequirement } from './upgradeGuard'
 
-type Session = { project: Project; work: Work | null; chapterId: string; view: number; saver: Autosave | null }
+type Session = { project: Project; work: Work | null; chapterId: string; view: number; saver: Autosave | null; opening: boolean }
 function active(s: Session) {
   return s.work?.chapters.find(c => c.id === s.chapterId && !c.archived)
 }
@@ -31,6 +33,7 @@ export function useWriter() {
   const [work, setWork] = useState<Work | null>(null)
   const [selectedId, setSelectedId] = useState('')
   const [view, setView] = useState(0)
+  const [resumeEnabled, setResumeEnabled] = useState(true)
   const chapter = work?.chapters.find(c => c.id === selectedId && !c.archived)
   const retry = useRef<{ fingerprint:string; key:string } | null>(null)
   const [saving, setSaving] = useState<SaveState>(fresh)
@@ -68,6 +71,41 @@ export function useWriter() {
   const quitConfirmed = useRef(false)
   const close = useRef<() => void>(() => {})
   const externalClose = useRef<(() => void) | null>(null)
+
+  // The first paint can precede the completion of recordProjectOpened.
+  // Wait for the unlocked editor and consume the preference exactly once.
+  useLayoutEffect(() => {
+    const current = session.current
+    if (busy || !current?.opening || current.view !== view) return
+    current.opening = false
+    const item = active(current)
+    const area = field.current
+    if (!current.work || !item || current.project.drafts?.length || current.project.creativeDrafts?.length ||
+        !area || area.readOnly || !area.clientWidth || area.dataset.document !== item.id ||
+        area.dataset.view !== String(view) || area.value !== editorText(item.text) ||
+        composing.current || document.querySelector('dialog[open]')) return
+    if (document.activeElement === document.body) area.focus({ preventScroll: true })
+    const last = lastWritingPosition(current.project.id, current.work, item)
+    if (last) restoreViewport(area, last.view, last.height)
+  }, [busy, project?.id, view])
+
+  function rememberPosition() {
+    const current = session.current
+    const area = field.current
+    if (!resumeEnabled || !current?.work || !area || composing.current || !area.clientWidth ||
+        current.project.drafts?.length || current.project.creativeDrafts?.length ||
+        current.saver?.state.status !== 'clean' || current.saver.state.revision !== current.work.revision) return
+    const item = active(current)
+    if (!item || area.dataset.document !== item.id || area.dataset.view !== String(current.view) ||
+        area.value !== editorText(item.text)) return
+    rememberWritingPosition(current.project.id, current.work, item, captureViewport(area), area.clientHeight)
+  }
+
+  function setResume(enabled: boolean) {
+    if (!session.current || transition.current) return
+    if (setWritingPositionEnabled(session.current.project.id, enabled)) setResumeEnabled(enabled)
+    else setError('无法更改本机的停笔位置偏好。请检查本机存储空间。')
+  }
 
   // Read the candidate once per editor binding. A later text commit retires
   // it; no history scan needs to run on each keystroke or idle save.
@@ -120,7 +158,9 @@ export function useWriter() {
     setReversible(undefined)
     refreshHistory(n => n + 1)
     composing.current = false
-    const current: Session = { project: next, work: selected, chapterId: item?.id ?? '', view, saver: null }
+    const opening = !session.current
+    if (opening) setResumeEnabled(writingPositionEnabled(next.id))
+    const current: Session = { project: next, work: selected, chapterId: item?.id ?? '', view, saver: null, opening }
     setView(view)
     setSelectedId(current.chapterId)
     session.current = current
@@ -311,7 +351,10 @@ export function useWriter() {
     setMessage('')
   }
   function enterOverview(after:()=>void) {
-    return run('正在确认项目已保存', async () => !!session.current && await flush(true), after)
+    return run('正在确认项目已保存', async () => !!session.current && await flush(true), () => {
+      rememberPosition()
+      after()
+    })
   }
   function prepareBackups() {
     return enterOverview(() => { managing.current = true; showBackups(true) })
@@ -590,6 +633,7 @@ export function useWriter() {
     setError('')
     const saved = await flush()
     if (saved && origin && origin === session.current && !transition.current && origin.saver?.state.status === 'clean') {
+      rememberPosition()
       setMessage('正文已保存到项目目录。')
       setBlockedExit(null)
     }
@@ -644,7 +688,10 @@ export function useWriter() {
       }
       // A successful save retires the unsaved-draft dialog even if Windows
       // cannot close the window. The author can request close again.
-      if (!discard) setBlockedExit(null)
+      if (!discard) {
+        rememberPosition()
+        setBlockedExit(null)
+      }
       if (destination === 'quit') {
         // The native close request is still pending even after an unsuccessful save.
         await native.closeReady()
@@ -700,6 +747,7 @@ export function useWriter() {
   }
 
   return {
+    resumeEnabled, setResume,
     storyTool, enterStory, closeStory,
     enterOverview, openAuxiliary, selectWorkspaceTarget, prepareBackups, closeBackups, backups, applyUpgrade, dismissUpgrade, upgrade, reloadProject,
     prepareExport, finishExport, exporting,

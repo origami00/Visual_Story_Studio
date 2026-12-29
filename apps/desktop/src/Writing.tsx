@@ -77,6 +77,10 @@ function Stats({writer, prefs, set, prose, setProse}: Pick<Props,'writer'|'prefs
           <option value="dark">深色</option><option value="light">浅色</option>
         </select></label>
         <label className="check"><input type="checkbox" checked={prefs.stats} onChange={e=>set({stats:e.target.checked})}/>显示正文状态栏</label>
+        <label className="check" title="仅在本机记住此项目的光标和滚动位置。关闭后清除已记位置。">
+          <input type="checkbox" checked={writer.resumeEnabled} disabled={!!writer.busy} onChange={e=>writer.setResume(e.target.checked)}/>
+          重开项目时回到停笔处
+        </label>
       </div>
     </details>
     <ProseStyle style={prose} onChange={setProse}/>

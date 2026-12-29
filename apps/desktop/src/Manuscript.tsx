@@ -50,9 +50,10 @@ export function captureViewport(area: HTMLTextAreaElement, last?: Viewport): Vie
   }
 }
 
-export function restoreViewport(area: HTMLTextAreaElement, saved: Viewport | null) {
+export function restoreViewport(area: HTMLTextAreaElement, saved: Viewport | null, previousHeight?: number) {
   const ruler = area.parentElement?.querySelector<HTMLDivElement>('.prose.mirror')
-  const view = ruler && saved ? reflow(ruler, area.value, saved, area.clientWidth) : saved
+  const resume = previousHeight ? { from: previousHeight, to: area.clientHeight } : undefined
+  const view = ruler && saved ? reflow(ruler, area.value, saved, area.clientWidth, resume) : saved
   area.setSelectionRange(view?.start ?? 0, view?.end ?? 0, view?.direction)
   area.scrollTop = view?.top ?? 0
   area.dispatchEvent(new Event('select', { bubbles: true }))
@@ -87,13 +88,12 @@ function cursorOf(area: HTMLTextAreaElement): Cursor {
 
 // Measure only on reflow. Keep one character anchored through successive
 // splitter movements so rounding to each new line start doesn't drift upwards.
-function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: number) {
+function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: number, resume?: { from: number; to: number }) {
   const style = getComputedStyle(ruler)
   const line = parseFloat(style.lineHeight)
   const result = { ...view, width, lineHeight: line, fontSize: style.fontSize, fontFamily: style.fontFamily }
-  if (!view.top || !text || (view.width === width && view.lineHeight === line && view.fontSize === result.fontSize && view.fontFamily === result.fontFamily)) {
-    return result
-  }
+  const same = view.width === width && view.lineHeight === line && view.fontSize === result.fontSize && view.fontFamily === result.fontFamily
+  if (!text || (!view.top && !resume) || (same && (!resume || resume.to >= resume.from))) return result
   const node = document.createTextNode(text + '\u200b')
   ruler.replaceChildren(node)
   const range = document.createRange()
@@ -103,12 +103,17 @@ function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: numb
     range.setEnd(node, offset + 1)
     return range.getBoundingClientRect().top
   }
+  let caretWasVisible = false
   if (!result.anchor) {
     ruler.style.width = view.width + 'px'
     ruler.style.fontFamily = view.fontFamily
     ruler.style.fontSize = view.fontSize
     ruler.style.lineHeight = view.lineHeight + 'px'
     const first = charTop(0)
+    if (resume) {
+      const y = charTop(view.start) - first - view.top
+      caretWasVisible = y + view.lineHeight > 0 && y < resume.from
+    }
     const target = Math.floor(view.top / view.lineHeight)
     let low = 0
     let high = text.length
@@ -123,7 +128,14 @@ function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: numb
   ruler.style.fontSize = ''
   ruler.style.lineHeight = ''
   ruler.style.width = width + 'px'
-  result.top = Math.round((charTop(result.anchor.offset) - charTop(0)) / line) * line + result.anchor.inset
+  const origin = charTop(0)
+  result.top = Math.round((charTop(result.anchor.offset) - origin) / line) * line + result.anchor.inset
+  // A smaller window may no longer fit both the old first line and the
+  // insertion point. Respect an author who deliberately scrolled away.
+  if (resume && caretWasVisible) {
+    const y = charTop(view.start) - origin
+    if (y < result.top || y + line > result.top + resume.to) result.top = Math.max(0, y - (resume.to - line) / 2)
+  }
   ruler.replaceChildren()
   return result
 }
