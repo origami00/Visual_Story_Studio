@@ -6,7 +6,12 @@ import {runStudio} from './studio-native.mjs'
 await runStudio(async({page,open,commands})=>{
   const test=id=>page.getByTestId(id)
   const role=(role,name,where=page)=>where.getByRole(role,{name,exact:true})
-  const lazy=/\/(LayoutTemplateDialog|HistoryCompare)\.tsx(?:\?|$)/
+  // Vite serves .tsx in development and hashed chunks in a packaged build.
+  // Block only the script so a stylesheet failure cannot satisfy the test.
+  const layout=/\/LayoutTemplateDialog(?:-[\w-]+\.js|\.tsx)(?:\?|$)/u
+  const comparison=/\/FileCompareDialog(?:-[\w-]+\.js|\.tsx)(?:\?|$)/u
+  const revisions=/\/HistoryCompare(?:-[\w-]+\.js|\.tsx)(?:\?|$)/u
+  const lazy=url=>[layout,comparison,revisions].some(chunk=>chunk.test(url))
   const resources=()=>page.evaluate(()=>performance.getEntriesByType('resource').map(e=>e.name))
   const prose=page.locator('textarea.prose')
   const draft='港'.repeat(4095)+'🌌\n港口已封。'
@@ -16,15 +21,29 @@ await runStudio(async({page,open,commands})=>{
     await prose.press('Control+s')
     await page.getByText('已保存',{exact:true}).first().waitFor()
   }
-  assert.deepEqual((await resources()).filter(url=>lazy.test(url)),[])
+  assert.deepEqual((await resources()).filter(lazy),[])
   await save(draft)
-  await page.route(/\/LayoutTemplateDialog\.tsx(?:\?|$)/,route=>route.abort('failed'),{times:1})
+  // The distribution may preload a chunk before import() requests it again.
+  // Keep the outage active through the first session and lift it on reload.
+  const fail=route=>route.abort('failed')
+  await page.route(layout,fail)
   await role('button','布局模板').first().click()
   const unavailable=role('dialog','工具未能打开')
   await unavailable.getByRole('alert').filter({hasText:'布局模板'}).waitFor()
   await role('button','返回写作区',unavailable).click()
   await unavailable.waitFor({state:'detached'})
   assert.equal(await prose.inputValue(),draft)
+  const showComparison=async()=>{
+    await role('button','文件').click()
+    await role('menuitem','对照外部稿').click()
+  }
+  await page.route(comparison,fail)
+  await showComparison()
+  await unavailable.getByRole('alert').filter({hasText:'对照外部稿'}).waitFor()
+  await role('button','返回写作区',unavailable).click()
+  await unavailable.waitFor({state:'detached'})
+  assert.equal(await prose.inputValue(),draft)
+  assert.ok(await prose.isEditable())
   const history=async()=>{
     if(!await test('history-pane').isVisible())await test('open-history').click()
     await test('history-pane').waitFor()
@@ -43,7 +62,7 @@ await runStudio(async({page,open,commands})=>{
     await test('history-compare-open').click()
   }
   await save(later)
-  await page.route(/\/HistoryCompare\.tsx(?:\?|$)/,route=>route.abort('failed'),{times:1})
+  await page.route(revisions,fail)
   await examine()
   const dialog=role('dialog','版本对比')
   await dialog.getByRole('alert').filter({hasText:'未标记差异'}).waitFor()
@@ -58,7 +77,15 @@ await runStudio(async({page,open,commands})=>{
   await role('button','关闭对话框',dialog).click()
   await dialog.waitFor({state:'detached'})
   assert.equal(await prose.inputValue(),later)
+  for(const chunk of [layout,comparison,revisions])await page.unroute(chunk,fail)
   await open()
+  assert.equal(await prose.inputValue(),later)
+  await showComparison()
+  const external=role('dialog','对照外部稿')
+  await role('button','选择对照稿',external).waitFor()
+  await role('button','关闭',external).click()
+  await external.waitFor({state:'detached'})
+  assert.ok(!commands.includes('choose_manuscript_source'))
   assert.equal(await prose.inputValue(),later)
   await role('button','布局模板').first().click()
   const templates=role('dialog','布局模板')
