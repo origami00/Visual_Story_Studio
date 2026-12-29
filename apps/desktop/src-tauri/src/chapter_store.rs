@@ -118,14 +118,27 @@ pub fn insert_after(
     for from in (at..work.chapters.len()).rev() {
         relocate(tx, work, &work.chapters[from], from, from + 1, now)?;
     }
-    let section = add_section(tx, &work.document_id, &title, at, now)?;
-    let block = insert_block(tx, &work.document_id, text, now)?;
+    insert_section(tx, &work.document_id, at, &title, text, now)
+}
+
+/// Insert at a free position with an already validated title. New imports
+/// populate an empty document in order, without shifting or rereading it.
+pub(crate) fn insert_section(
+    tx: &Transaction<'_>,
+    document: &str,
+    at: usize,
+    title: &str,
+    text: &str,
+    now: i64,
+) -> Result<(String, String), String> {
+    let section = add_section(tx, document, title, at, now)?;
+    let block = insert_block(tx, document, text, now)?;
     let item = ids::new_id()?;
     one(tx.execute(
         "INSERT INTO document_items
             (id,document_id,section_id,item_type,standalone_content_block_id,created_at,updated_at)
          VALUES(?1,?2,?3,'standalone_content',?4,?5,?5)",
-        params![item, work.document_id, section, block, now],
+        params![item, document, section, block, now],
     ))?;
     Ok((item, block))
 }

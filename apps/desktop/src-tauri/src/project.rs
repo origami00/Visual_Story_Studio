@@ -415,6 +415,14 @@ impl Project {
         Ok(work)
     }
 
+    pub fn import_manuscript(&mut self, request: &save::ImportManuscript) -> Result<Work, String> {
+        self.verify()?;
+        let work =
+            save::import_manuscript(&mut self.db, &self.binding.id, &self.binding.actor, request)?;
+        self.verify().map_err(|_| "MIGRATION_COMMIT_UNKNOWN")?;
+        Ok(work)
+    }
+
     pub fn check_save(
         &mut self,
         doc: &str,
