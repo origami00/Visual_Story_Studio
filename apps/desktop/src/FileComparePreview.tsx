@@ -1,5 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icons'
+import { MarkedText, codePoints } from './MarkedText'
+import { planFileAdoption, type FileAdoption } from './fileAdoption'
 import { fileExcerpt, type FileComparison } from './fileCompareModel'
 import { fileCompareLocation, filePosition, type FileCompareSource } from './fileCompareSource'
 import type { Snapshot } from './manuscriptImport/model'
@@ -9,11 +11,6 @@ import type { Work } from './native'
 export interface ComparisonResult extends FileComparison {
   source: FileCompareSource
   reference: Snapshot
-}
-
-const symbols: Record<string, string> = {
-  '\r\n': 'CRLF', '\n': 'LF', '\r': 'CR', '\t': 'Tab', ' ': '·', '　': '全角空格',
-  '\u00a0': '不换行空格', '\u200b': '零宽空格', '\ufeff': 'BOM',
 }
 
 function Passage({ side, label, position, excerpt, codes }: {
@@ -44,16 +41,14 @@ function Passage({ side, label, position, excerpt, codes }: {
       {position && <small>第 {position.line} 行 · 第 {position.column} 列</small>}
     </div>
     {codes && <code className="compare-codes" tabIndex={0} dir="ltr">
-      {excerpt.mark ? Array.from(excerpt.mark, ch => 'U+' + ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')).join(' ')
+      {excerpt.mark ? codePoints(excerpt.mark)
         : shortened ? '超长字符' : '无字符'}{shortened && ' …'}
     </code>}
     <div className="compare-excerpt" ref={body} tabIndex={0}>
       {leading && <span aria-hidden>…</span>}{before}
       <mark ref={mark} data-testid={'file-' + side + '-mark'}
         data-empty={!excerpt.mark ? shortened ? '超长字符' : '此处为空' : undefined}>
-        {excerpt.mark.split(/(\r\n|[\r\n\t \u3000\u00a0\u200b\ufeff])/u).map((piece, i) =>
-          Object.hasOwn(symbols, piece) ? <span key={i} className="compare-space"
-            data-symbol={symbols[piece]} aria-label={piece === ' ' ? '空格' : symbols[piece]}>{piece}</span> : piece)}
+        <MarkedText text={excerpt.mark}/>
       </mark>
       {after}{(shortened || trailing) && <span aria-hidden>…</span>}
     </div>
@@ -80,12 +75,13 @@ function selectedChange({ source, reference, ranges, truncated }: ComparisonResu
   }
 }
 
-export function FileComparePreview({ result, work, disabled, blocked, onEdit }: {
+export function FileComparePreview({ result, work, disabled, blocked, onEdit, onReview }: {
   result: ComparisonResult
   work: Work
   disabled: boolean
   blocked: () => boolean
   onEdit: (target: ReaderLocation, button: HTMLButtonElement) => void
+  onReview: (edit: FileAdoption) => void
 }) {
   const [index, setIndex] = useState(0)
   const [codes, setCodes] = useState(false)
@@ -106,6 +102,7 @@ export function FileComparePreview({ result, work, disabled, blocked, onEdit }: 
     return () => document.removeEventListener('keydown', jump, true)
   }, [count, blocked])
   const item = useMemo(() => count ? selectedChange(result, index) : undefined, [result, index, count])
+  const adoption = useMemo(() => count ? planFileAdoption(result, index) : undefined, [result, index, count])
   const target = item?.location?.target
   const number = target && work.chapters.filter(c => !c.archived).findIndex(c => c.id === target.chapter.id) + 1
   return <div className="compare-result" ref={root} data-testid="file-comparison" data-state={item ? 'different' : 'match'}>
@@ -125,9 +122,13 @@ export function FileComparePreview({ result, work, disabled, blocked, onEdit }: 
       <Passage side="other" label={item.other.shortened ? '仅显示差异开头' : '原文'}
         position={item.position} excerpt={item.other} codes={codes}/>
       <div className="compare-action">
-        <span>{item.hint}</span>
-        {target && <button type="button" className="primary" disabled={disabled}
+        <span>{adoption?.plan ? '采纳前可预览，确认后只改这一处。'
+          : !target || item.location?.crossChapter || item.current.shortened || result.truncated && index === count - 1
+            ? item.hint : adoption?.reason}</span>
+        {target && <button type="button" className={adoption?.plan ? undefined : 'primary'} disabled={disabled}
           onClick={event => onEdit(target, event.currentTarget)}>回正文修改</button>}
+        {adoption?.plan && <button type="button" className="primary" disabled={disabled} aria-haspopup="dialog"
+          onClick={() => { if (!blocked()) onReview(adoption.plan) }}>采纳此处</button>}
       </div>
     </> : <div className="compare-center" role="status">
       <Icon name="checkCircle" size={34}/>

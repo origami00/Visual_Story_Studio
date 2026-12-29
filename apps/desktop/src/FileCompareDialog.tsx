@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useId, useLayoutEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { ExportSelection } from './ChapterPicker'
+import { AdoptionDialog } from './AdoptionDialog'
+import type { FileAdoption } from './fileAdoption'
 import { exportChapters } from './exportSelection'
 import { FileComparePreview, type ComparisonResult } from './FileComparePreview'
 import { checkedComparison } from './fileCompareModel'
@@ -19,6 +21,7 @@ interface Props {
   recheck?: string[]
   onClose: () => void
   onEdit: (target: ReaderLocation, chapterIds: string[], current: () => boolean) => Promise<boolean>
+  onAdopt: (edit: FileAdoption, chapterIds: string[], current: () => boolean) => Promise<boolean>
 }
 
 const stages = { picking: '正在读取对照稿…', comparing: '正在逐字对照…', editing: '正在核对已保存正文…' }
@@ -27,7 +30,7 @@ type Job = { stage: Stage; worker?: Worker }
 const inactive = '未能确认最新正文。请重试，若稿件已变化，请重新打开项目后核对。'
 const unavailable = '暂时无法计算差异，请重新选择稿件。'
 
-export function FileCompareDialog({ project, work, currentId, closeNotice, recheck, onClose, onEdit }: Props) {
+export function FileCompareDialog({ project, work, currentId, closeNotice, recheck, onClose, onEdit, onAdopt }: Props) {
   const titleId = useId()
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -40,7 +43,8 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
   const [message, setMessage] = useState('')
   const [ids, setIds] = useState(() => recheck ?? exportChapters(work.chapters).map(c => c.id))
   const [result, setResult] = useState<ComparisonResult>()
-  const blocked = () => composing.current || !!active.current
+  const [proposal, setProposal] = useState<FileAdoption>()
+  const blocked = () => composing.current || !!active.current || !!proposal
   const current = (job: Job) => active.current === job && !!dialog.current?.open
   function start(stage: Stage): Job {
     const job = { stage }
@@ -166,7 +170,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
   }
   const disabled = !!pending
   const info = closeNotice || (pending && stages[pending]) || message
-  return <dialog ref={dialog} aria-labelledby={titleId} className="file-compare"
+  return <><dialog ref={dialog} aria-labelledby={titleId} className="file-compare"
     onCancel={event => { event.preventDefault(); close() }}
     onCompositionStartCapture={() => { composing.current = true }}
     onCompositionEndCapture={() => { composing.current = false }}
@@ -190,7 +194,8 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
               <small>{result.reference.encoding} · {result.reference.bytes.toLocaleString('zh-CN')} 字节</small></div>
             <button type="button" ref={picker} disabled={disabled} onClick={choose}>重新选择</button>
           </div>
-          <FileComparePreview result={result} work={work} disabled={disabled} blocked={blocked} onEdit={edit}/>
+          <FileComparePreview result={result} work={work} disabled={disabled} blocked={blocked} onEdit={edit}
+            onReview={plan => { setError(''); setMessage(''); setProposal(plan) }}/>
         </> : <div className="compare-center">
           <Icon name="splitY" size={34}/>
           <h3>{!ids.length ? '请先选择章节' : recheck ? '重新选择对照稿' : '与哪份稿件对照？'}</h3>
@@ -205,7 +210,12 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
       </div>
     </div>
     <div className="compare-foot">
-      {error ? <p role="alert">{error}</p> : <p role="status">{info || '只读对照。外部稿不会写入项目，回正文后需重新选稿。'}</p>}
+      {error ? <p role="alert">{error}</p> : <p role="status">{info || '外部文件只读。回正文后需重新选稿。'}</p>}
     </div>
   </dialog>
+  {proposal && result && <AdoptionDialog edit={proposal} work={work} closeNotice={closeNotice}
+    fileName={result.reference.fileName!} cancel={() => setProposal(undefined)}
+    confirm={current => onAdopt(proposal, result.source.chapterIds, () =>
+      current() && !!dialog.current?.open && !composing.current && !active.current)}/>}
+  </>
 }

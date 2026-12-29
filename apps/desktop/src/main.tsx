@@ -6,7 +6,7 @@ import type { TxtRecheck } from './ExportDialog'
 import type { ReaderLocation } from './readerEdit'
 import { useProofreading } from './proofreading/useProofreading'
 import { useLineJump } from './useLineJump'
-import { explain, native, type ChapterDialogKind } from './native'
+import { explain, native, type ChapterDialogKind, type Work } from './native'
 import { ChapterDialog } from './ChapterDialog'
 import { defaultPreferences, limit, stamp, usePreferences } from './settings'
 import { Icon, Mark } from './Icons'
@@ -418,15 +418,20 @@ function Studio() {
     setRecheck(undefined)
     writer.finishExport()
   }
+  function revealReview(updated: Work, target: ReaderLocation, plan?: Recheck) {
+    if (plan) setRecheck({ ...plan, view: writer.currentDocument()!.view, resume: false })
+    returnPoint.current = undefined
+    setLocated(undefined)
+    revealEdit(updated, target)
+    enterChapter()
+  }
   function editReview(target: ReaderLocation, plan: Recheck, current: () => boolean) {
     if (!work) return Promise.resolve(false)
-    return writer.editExport(work, target, current, () => {
-      setRecheck({ ...plan, view: writer.currentDocument()!.view, resume: false })
-      returnPoint.current = undefined
-      setLocated(undefined)
-      revealEdit(work, target)
-      enterChapter()
-    })
+    return writer.editExport(work, target, current, () => revealReview(work, target, plan))
+  }
+  function stepAdoption(redo: boolean) {
+    if (busy || modal || overview || writer.composing.current || document.querySelector('dialog[open]')) return
+    writer.stepAdoption(redo, revealReview)
   }
   function historyAction(intent:'toggle'|'name') {
     if (!work || busy || writer.composing.current ||
@@ -691,6 +696,18 @@ function Studio() {
     function preventReload(e:KeyboardEvent) {
       if (e.code==='F5' || (e.ctrlKey && ['KeyR','KeyP','KeyW'].includes(e.code))) e.preventDefault()
     }
+    // One explicit adoption owns the next undo in its editor only. Capture
+    // it before a linked pane or the browser tries to undo an unrelated edit.
+    function adoptionKey(e: KeyboardEvent) {
+      if (!writer.adoptionStep || !writer.field.current || e.target !== writer.field.current ||
+          e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing || e.keyCode === 229 ||
+          writer.composing.current || modal || busy || overview || !ready || document.querySelector('dialog[open]')) return
+      const redo = e.code === 'KeyY' && !e.shiftKey || e.code === 'KeyZ' && e.shiftKey
+      if (redo ? writer.adoptionStep !== 'redo' : e.code !== 'KeyZ' || writer.adoptionStep !== 'undo') return
+      e.preventDefault()
+      e.stopPropagation()
+      if (!e.repeat) stepAdoption(redo)
+    }
     function onKey(e:KeyboardEvent) {
       const code=e.code
       const composing = writer.composing.current || e.isComposing || e.keyCode === 229
@@ -736,9 +753,11 @@ function Studio() {
       if (execute) { e.preventDefault(); if (!e.repeat) execute() }
     }
     window.addEventListener('keydown',preventReload,true)
+    window.addEventListener('keydown',adoptionKey,true)
     window.addEventListener('keydown',onKey)
     return ()=>{
       window.removeEventListener('keydown',preventReload,true)
+      window.removeEventListener('keydown',adoptionKey,true)
       window.removeEventListener('keydown',onKey)
     }
   })
@@ -871,6 +890,11 @@ function Studio() {
       {focus && <button onClick={focusWriting} aria-label="退出专注模式"><Icon name="unfocus" size={14}/>退出专注</button>}
       {proof.canResume && !overview && <button disabled={modal || !!busy} title="保存当前输入并复查文稿" onClick={reviewManuscript}>
         <Icon name="checkCircle" size={14}/>继续校对</button>}
+      {writer.adoptionStep && !overview && <button disabled={modal || !!busy} className="adoption-step"
+        title={(writer.adoptionStep === 'undo' ? '撤销采纳　Ctrl+Z' : '重做采纳　Ctrl+Y') + '　继续编辑或切换章节前可用'}
+        aria-keyshortcuts={writer.adoptionStep === 'undo' ? 'Control+Z' : 'Control+Y Control+Shift+Z'}
+        onClick={() => stepAdoption(writer.adoptionStep === 'redo')}>
+        <Icon name={writer.adoptionStep} size={14}/>{writer.adoptionStep === 'undo' ? '撤销采纳' : '重做采纳'}</button>}
       {canRecheck && !overview && <button disabled={modal || !!busy} title={recheck.mode === 'compare' ?
         '保存正文并沿用选章顺序，需重新选择对照稿' : '保存正文并沿用上次的文件名和选章顺序，需重新选择文件夹'}
         onClick={() => { setRecheck({ ...recheck, resume: true }); void writer.prepareExport(recheck.mode) }}>
@@ -929,6 +953,8 @@ function Studio() {
       project={project} work={work} currentId={chapter.id} closeNotice={writer.message}
       recheck={canRecheck && recheck.resume && recheck.mode === 'compare' ? recheck.chapterIds : undefined}
       onClose={closeReview}
+      onAdopt={(edit, chapterIds, current) => writer.adoptExternal(work, edit, current,
+        (updated, target) => revealReview(updated, target, { mode: 'compare', chapterIds }))}
       onEdit={(target, chapterIds, current) => editReview(target, { mode: 'compare', chapterIds }, current)}/> :
       <ExportDialog projectId={project.id}
       work={work} currentId={chapter.id} closeNotice={writer.message}

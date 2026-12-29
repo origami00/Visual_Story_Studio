@@ -1,4 +1,4 @@
-.file-compare {
+.file-compare, .file-adoption {
   width: min(1080px, calc(100vw - 32px));
   height: min(690px, calc(100dvh - 32px));
   max-width: none;
@@ -12,9 +12,9 @@
   border-radius: 8px;
   box-shadow: 0 16px 60px var(--shadow);
 }
-.file-compare[open] { display: flex; flex-direction: column }
-.file-compare::backdrop { background: rgb(10 10 12 / .56) }
-.file-compare button {
+.file-compare[open], .file-adoption[open] { display: flex; flex-direction: column }
+.file-compare::backdrop, .file-adoption::backdrop { background: rgb(10 10 12 / .56) }
+.file-compare button, .file-adoption .compare-head button {
   background: var(--panel);
   border: 1px solid var(--rule);
   min-height: 30px;
@@ -140,9 +140,49 @@
 .compare-space { font-size: 0; white-space: normal }
 .compare-space::before { content: attr(data-symbol) }
 .compare-action { justify-content: space-between; font-size: 12px }
-.compare-action button { min-height: 34px; font-size: 13px }
+.compare-action span { flex: 1 }
+.compare-action button { flex: none; min-height: 34px; font-size: 13px }
 .compare-foot { font-size: 12px; border-top: 1px solid var(--line) }
 .compare-foot [role=alert] { color: var(--negative) }
+.file-adoption { width: min(580px, 94vw); height: auto; max-height: calc(100dvh - 24px) }
+.file-adoption .compare-head button[aria-pressed=true] { color: var(--on-blue); background: var(--select) }
+.adoption-content {
+  background: var(--canvas);
+  padding: 14px 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.adoption-source { display: flex; gap: 10px; justify-content: space-between; color: var(--ink) }
+.adoption-source strong { flex: none }
+.adoption-source bdi { color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.adoption-passage {
+  --accent: var(--orange);
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  padding: 10px 0 0;
+  border-radius: 5px;
+}
+.adoption-passage + .adoption-passage { --accent: var(--ring) }
+.adoption-passage > strong { padding: 0 14px; color: var(--accent) }
+.adoption-passage .compare-excerpt { max-height: clamp(80px, 18dvh, 160px); min-height: 52px }
+.adoption-passage .compare-codes { display: block; margin: 0 14px 10px }
+.adoption-content > p { font-size: 12px; line-height: 1.7; color: var(--soft) }
+.file-adoption footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  border-top: 1px solid var(--line);
+  padding: 12px 20px;
+}
+.file-adoption footer p { flex: 1; color: var(--soft); font-size: 12px }
+.file-adoption footer [role=alert] { color: var(--negative) }
+.file-adoption .actions { flex: none; margin: 0; gap: 8px }
+.file-adoption .actions button { padding-inline: 18px }
 @media (max-height: 610px), (max-width: 810px) {
   .file-compare { width: calc(100vw - 18px); height: calc(100dvh - 18px) }
   .compare-head, .compare-foot { padding: 7px 12px }
@@ -155,6 +195,13 @@
   .compare-passage:has(.compare-codes) .compare-excerpt { padding-block: 3px }
   .compare-caption { padding: 6px 10px 0; gap: 6px }
   .compare-excerpt { padding: 5px 10px 8px; font-size: 14px; line-height: 1.7 }
+  .compare-action { gap: 6px }
+  .compare-action button { padding-inline: 9px }
+  .adoption-content { padding: 10px 12px; gap: 8px }
+  .adoption-passage { padding-top: 6px }
+  .adoption-passage > strong { padding: 0 10px }
+  .adoption-passage .compare-excerpt { min-height: 40px }
+  .file-adoption footer { padding: 8px 12px }
 }
 @media (max-width: 625px) {
   .compare-body { display: block; overflow-y: auto }
