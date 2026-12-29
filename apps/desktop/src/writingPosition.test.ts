@@ -38,6 +38,20 @@ it('restores only the active UTF-16 edge in the LF view and keeps one local mark
   expect(lastWritingPosition('project', work, { ...chapter, text: '灯\n𠮷🌙\n转身。' })?.view.start).toBe(6)
 })
 
+it('distinguishes full-width punctuation from legacy marks without storing CSS', () => {
+  const data = storage()
+  rememberWritingPosition('project', work, chapter, { ...view, fullPunctuation: true }, 360)
+  expect(lastWritingPosition('project', work, chapter)?.view.fullPunctuation).toBe(true)
+  const [[key, raw]] = data
+  const legacy = JSON.parse(raw)
+  delete legacy.fullPunctuation
+  data.set(key, JSON.stringify(legacy))
+  expect(lastWritingPosition('project', work, chapter)?.view).toMatchObject({ start: 2, top: 64 })
+  expect(lastWritingPosition('project', work, chapter)?.view.fullPunctuation).toBeUndefined()
+  data.set(key, JSON.stringify({ ...legacy, fullPunctuation: 'space-all' }))
+  expect(lastWritingPosition('project', work, chapter)?.view.fullPunctuation).toBeUndefined()
+})
+
 it('rejects other projects, works, documents, chapters, revisions, archived or resized text', () => {
   storage()
   rememberWritingPosition('project', work, chapter, view, 360)

@@ -207,4 +207,26 @@ await runStudio(async ({ page, commands, open, request }) => {
   assert.equal(await visible(), false, 'do not pull the reader away from a deliberate scroll')
   assert.equal((await position(area))[2], 0)
   console.log('Passed repeated live font changes, reopening and preserving an intentional scroll')
+
+  // A short suffix can still wrap over many screens. Never skip the full
+  // measurement unless the hard-line suffix fits below the target anchor.
+  const prefix = ('　“起雾了。”她说。'.repeat(20) + '\n').repeat(100)
+  const longLine = '她回头，望向旧码头。“是那艘船吗？”'.repeat(120)
+  const end = '𠮷🌙港口。\n'
+  await area.fill(prefix + longLine + '\n' + end)
+  const bottomGap = () => area.evaluate(a => a.scrollHeight - a.clientHeight - a.scrollTop)
+  await area.press('Control+g')
+  await submit('101:1')
+  assert.equal((await position(area))[0], prefix.length)
+  assert.ok(await bottomGap() > 500, 'a wrapped suffix must not force the bottom')
+  await area.press('Control+g')
+  await submit('102:3')
+  assert.equal((await position(area))[0], prefix.length + longLine.length + 1 + '𠮷🌙'.length)
+  assert.ok(Math.abs(await bottomGap()) <= 1)
+  await area.press('Control+g')
+  await submit('1')
+  assert.deepEqual((await position(area)).slice(0, 3), [0, 0, 0])
+  assert.equal(await area.inputValue(), prefix + longLine + '\n' + end)
+  assert.equal(await page.locator('.manuscript .mirror').count(), 1)
+  console.log('Passed long wrapped line, final short paragraph and return to start')
 }, { expectedError: (command, error) => rejected && command === 'save_document' && error === 'MIGRATION_SQL_FAILED' })

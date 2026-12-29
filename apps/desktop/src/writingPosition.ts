@@ -32,6 +32,7 @@ export function rememberWritingPosition(projectId: string, work: Work, chapter: 
     localStorage.setItem(key(projectId), JSON.stringify({
       workId: work.id, documentId: work.documentId, chapterId: chapter.id, revision: work.revision,
       length: text.length, caret, height, width: view.width, top: view.top,
+      fullPunctuation: view.fullPunctuation || undefined,
       face: face ?? 'sans', size: parseFloat(view.fontSize), lineHeight: view.lineHeight,
     }))
   } catch { /* A local preference must never block a save or a close. */ }
@@ -54,6 +55,7 @@ export function lastWritingPosition(projectId: string, work: Work, chapter: Chap
         (face !== 'sans' && face !== 'serif' && face !== 'mono')) return
     return { height, view: {
       start: caret, end: caret, direction: 'none', top, width,
+      fullPunctuation: data.fullPunctuation === true || undefined,
       fontSize: size + 'px', fontFamily: proseFonts[face as FontFace], lineHeight,
     } }
   } catch { return }

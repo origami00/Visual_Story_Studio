@@ -52,6 +52,7 @@
 .mi-format select { min-width:116px; padding:4px 8px }
 .mi-source textarea, .mi-original {
   flex:1; min-height:56px; padding:12px 14px; color:var(--copy); line-height:1.8;
+  text-spacing-trim:space-all;
   font-size:14px; resize:none; white-space:pre-wrap; overflow-wrap:anywhere;
 }
 .mi-source textarea::placeholder { color:var(--muted); opacity:1 }

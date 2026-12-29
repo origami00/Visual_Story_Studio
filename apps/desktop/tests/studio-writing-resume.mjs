@@ -184,3 +184,67 @@ await runStudio(async ({ page, request, open, commands }) => {
   await check('序。' + changed, 0)
   console.log('Passed corrupt preference, storage failure and byte-exact reopen')
 }, { expectedError: (command, error) => failing && command === 'save_document' && error === 'MIGRATION_SQL_FAILED' })
+
+// Recreate the pre-upgrade display, not a guessed pixel delta. A mark near
+// the end of a punctuation-heavy paragraph may otherwise reopen many pages
+// above the insertion point even at the same window size and font.
+await runStudio(async ({ page, open, request }) => {
+  const area = page.getByRole('textbox', { name: '正文', exact: true })
+  const [{ id }] = (await request('list_projects', {})).value
+  const key = 'vss.writer.caret.v1.' + id
+  const prefix = '“渡轮还没来？”“快了。”她轻声说，“看见灯了吗？”'.repeat(900) + '\n'
+  const text = prefix + '𠮷🌙码头见。'
+  const quit = async () => {
+    await page.evaluate(() => window.synthetic.close())
+    await page.waitForFunction(() => window.synthetic.closed)
+  }
+  await area.fill(text)
+  await area.press('Control+s')
+  await page.locator('.save-state.clean').waitFor()
+  await page.addStyleTag({ content: '.manuscript .prose { text-spacing-trim:initial !important }' })
+  const legacyHeight = await area.evaluate((a, offset) => {
+    a.focus()
+    a.setSelectionRange(offset, offset)
+    a.scrollTop = a.scrollHeight
+    return a.scrollHeight
+  }, prefix.length)
+  await quit()
+  const saved = await page.evaluate(k => JSON.parse(localStorage.getItem(k)), key)
+  assert.equal(saved.caret, prefix.length)
+  assert.equal(saved.fullPunctuation, undefined)
+  await open()
+  await area.and(page.locator(':focus')).waitFor()
+  const now = await area.evaluate(a => {
+    const ruler = a.parentElement.querySelector('.mirror').cloneNode(false)
+    ruler.style.width = a.clientWidth + 'px'
+    ruler.textContent = a.value
+    a.after(ruler)
+    const range = document.createRange()
+    range.setStart(ruler.firstChild, a.selectionStart)
+    range.setEnd(ruler.firstChild, a.selectionStart + 2)
+    const box = range.getBoundingClientRect()
+    const top = box.top - ruler.getBoundingClientRect().top - a.scrollTop
+    ruler.remove()
+    return {
+      start: a.selectionStart, end: a.selectionEnd, height: a.scrollHeight,
+      visible: top >= -1 && top + box.height <= a.clientHeight + 1,
+      full: getComputedStyle(a).getPropertyValue('text-spacing-trim') === 'space-all',
+    }
+  })
+  assert.deepEqual([now.start, now.end], [prefix.length, prefix.length])
+  assert.ok(now.visible, 'last-line caret from the old layout must remain visible')
+  assert.equal(await area.inputValue(), text)
+  await quit()
+  assert.equal(await page.evaluate(k => !!JSON.parse(localStorage.getItem(k)).fullPunctuation, key), now.full)
+  // Conversely, an author reading near the end with the caret at the start
+  // must still be reading near the end after the one-time layout change.
+  await page.evaluate(({ key, saved }) => {
+    localStorage.setItem(key, JSON.stringify({ ...saved, caret: 0 }))
+  }, { key, saved })
+  await open()
+  await area.and(page.locator(':focus')).waitFor()
+  assert.ok(await area.evaluate(a =>
+    a.selectionStart === 0 && a.scrollTop > 0 && a.scrollHeight - a.clientHeight - a.scrollTop < a.clientHeight
+  ), 'preserve a deliberate scroll away from the caret')
+  console.log('Passed legacy punctuation mark and unchanged last-line caret', legacyHeight, now.height)
+})

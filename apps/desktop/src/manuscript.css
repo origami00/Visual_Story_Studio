@@ -26,6 +26,10 @@
   white-space: pre-wrap;
   overflow-wrap: break-word;
   word-break: normal;
+  /* Keep CJK punctuation at its natural width. Chromium's contextual
+     trimming can stall layout on very long, punctuation-heavy paragraphs.
+     The textarea and every measurement mirror must wrap identically. */
+  text-spacing-trim: space-all;
   tab-size: 4;
 }
 

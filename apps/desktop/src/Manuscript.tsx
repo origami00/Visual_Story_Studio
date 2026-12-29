@@ -33,6 +33,7 @@ export type Viewport = {
   fontSize: string
   fontFamily: string
   lineHeight: number
+  fullPunctuation?: boolean
   anchor?: { offset: number; inset: number }
 }
 
@@ -46,6 +47,8 @@ export function captureViewport(area: HTMLTextAreaElement, last?: Viewport): Vie
   return {
     start: area.selectionStart, end: area.selectionEnd, direction: area.selectionDirection,
     top: area.scrollTop, width: area.clientWidth, fontFamily: style.fontFamily,
+    fullPunctuation: 'getPropertyValue' in style
+      ? style.getPropertyValue('text-spacing-trim') === 'space-all' : style.fullPunctuation,
     fontSize: style.fontSize, lineHeight: typeof style.lineHeight === 'number' ? style.lineHeight : parseFloat(style.lineHeight),
   }
 }
@@ -91,8 +94,10 @@ export function cursorOf(area: HTMLTextAreaElement): Cursor {
 function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: number, resume?: { from: number; to: number }) {
   const style = getComputedStyle(ruler)
   const line = parseFloat(style.lineHeight)
-  const result = { ...view, width, lineHeight: line, fontSize: style.fontSize, fontFamily: style.fontFamily }
-  const same = view.width === width && view.lineHeight === line && view.fontSize === result.fontSize && view.fontFamily === result.fontFamily
+  const fullPunctuation = style.getPropertyValue('text-spacing-trim') === 'space-all'
+  const result = { ...view, width, lineHeight: line, fontSize: style.fontSize, fontFamily: style.fontFamily, fullPunctuation }
+  const same = view.width === width && view.lineHeight === line && view.fontSize === result.fontSize &&
+    view.fontFamily === result.fontFamily && !!view.fullPunctuation === fullPunctuation
   if (!text || (!view.top && !resume) || (same && (!resume || resume.to >= resume.from))) return result
   const node = document.createTextNode(text + '\u200b')
   ruler.replaceChildren(node)
@@ -111,6 +116,9 @@ function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: numb
     ruler.style.fontFamily = view.fontFamily
     ruler.style.fontSize = view.fontSize
     ruler.style.lineHeight = view.lineHeight + 'px'
+    // Marks saved before full-width CJK punctuation used the engine default.
+    // First recover the old visible line, even at an unchanged window size.
+    ruler.style.setProperty('text-spacing-trim', view.fullPunctuation ? 'space-all' : 'initial')
     const first = charTop(0)
     if (resume) {
       const y = charTop(view.start) - first - view.top
@@ -131,6 +139,7 @@ function reflow(ruler: HTMLDivElement, text: string, view: Viewport, width: numb
   ruler.style.fontFamily = ''
   ruler.style.fontSize = ''
   ruler.style.lineHeight = ''
+  ruler.style.removeProperty('text-spacing-trim')
   ruler.style.width = width + 'px'
   const origin = charTop(0)
   result.top = Math.round((charTop(result.anchor.offset) - origin) / line) * line + result.anchor.inset
