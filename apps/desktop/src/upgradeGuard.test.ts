@@ -47,6 +47,7 @@ describe('desktop upgrade handshake', () => {
     expect(matchesUpgradeReceipt(plan, { ...receipt, to: 29 })).toBe(false)
     expect(matchesUpgradeReceipt(plan, { ...receipt, backupPath: '' })).toBe(false)
     expect(matchesUpgradeReceipt(plan, { ...receipt, project: { ...receipt.project, id: otherId } })).toBe(false)
+    expect(matchesUpgradeReceipt(plan, { ...receipt, project: { ...receipt.project, title: '另一登记标题' } })).toBe(false)
     expect(matchesUpgradeReceipt(plan, { ...receipt, project: { ...receipt.project, path: 'D:\\Other' } })).toBe(false)
   })
 })
