@@ -38,8 +38,10 @@ export function checkedPreview(preview: ExportPreview, request: ExportRequest, h
     if (!item || chapterIds[i] !== item.chapterId || typeof item.title !== 'string' || !count(item.characters)) throw invalid()
     sum += item.characters
   }
-  if (!count(sum) || sum !== preview.characters ||
-      (options.separation === 'verbatim' && verbatimBytes(preview, options) === undefined)) throw invalid()
+  if (!count(sum) || sum !== preview.characters) throw invalid()
+  if (options.separation === 'verbatim') {
+    if (!verbatimDigest(preview, options)) throw Error('无法核对原样 TXT 的字节数或 SHA-256，请重新预览。')
+  } else if (preview.verbatim !== undefined) throw invalid()
   return preview
 }
 
@@ -82,9 +84,10 @@ export function checkedPage(value: ReviewPage, preview: ExportPreview, position:
 
 // The verbatim sample contains the first 4096 body scalars, including literal
 // form feeds. Its UTF-8 size is exact unless the native preview was cut short.
-function verbatimBytes(preview: ExportPreview, options: ExportOptions): number | undefined {
-  const { sample, characters, truncated } = preview
-  if (options.format !== 'txt' || options.split !== false || options.includeWork !== false ||
+function verbatimDigest(preview: ExportPreview, options: ExportOptions) {
+  const { sample, characters, truncated, verbatim } = preview
+  if (!verbatim || !count(verbatim.bytes) || !digest(verbatim.sha256) ||
+      options.format !== 'txt' || options.split !== false || options.includeWork !== false ||
       options.includeChapter !== false || options.indent !== false || options.bom !== false ||
       options.lineEnding !== 'original' || typeof options.fileStem !== 'string' ||
       preview.group !== null || preview.files.length !== 1 || !preview.files[0].endsWith('.txt') ||
@@ -98,15 +101,17 @@ function verbatimBytes(preview: ExportPreview, options: ExportOptions): number |
   }
   if (truncated ? size !== 4096 || nonWhitespace > characters : size > 4096 || nonWhitespace !== characters) return
   const bytes = new TextEncoder().encode(sample).length
-  return truncated ? bytes + Math.max(1, characters - nonWhitespace) : bytes
+  if (truncated ? verbatim.bytes < bytes + Math.max(1, characters - nonWhitespace) : verbatim.bytes !== bytes) return
+  return verbatim
 }
 
-function validBytes(bytes: number, preview: ExportPreview, { options }: ExportRequest) {
+function validOutput({ bytes, verbatim }: ExportResult, preview: ExportPreview, { options }: ExportRequest) {
   if (!count(bytes)) return false
   if (options.separation === 'verbatim') {
-    const expected = verbatimBytes(preview, options)
-    return expected !== undefined && (preview.truncated ? bytes >= expected : bytes === expected)
+    const expected = verbatimDigest(preview, options)
+    return !!expected && bytes === expected.bytes && verbatim?.bytes === bytes && verbatim.sha256 === expected.sha256
   }
+  if (preview.verbatim !== undefined || verbatim !== undefined) return false
   if (options.format !== 'txt' && options.format !== 'markdown') return bytes > 0
   const bom = options.format === 'txt' && options.bom ? 3 * preview.files.length : 0
   // Text exports retain every non-whitespace body scalar. Each needs at
@@ -129,7 +134,7 @@ export function checkedReceipt(value: ExportResult, jobId: string, folder: Expor
   const recovery = value?.recoveryPath
   const backup = typeof recovery === 'string' ? pathKey(recovery) : ''
   if (!value || value.jobId !== jobId || value.sourceHash !== preview.sourceHash || value.count !== preview.files.length ||
-      !validBytes(value.bytes, preview, request) || typeof value.path !== 'string' || destinationKey(value.path) !== target ||
+      !validOutput(value, preview, request) || typeof value.path !== 'string' || destinationKey(value.path) !== target ||
       (preview.existingDigest ? !backup.startsWith(parent) ||
         !/^\.vss-export-recovery-[0-9a-f]{32}\.bak$/u.test(backup.slice(parent.length)) : recovery !== null))
     throw Error('无法核对导出回执，文件可能已写入。请先检查目标目录，再重新预览。')
