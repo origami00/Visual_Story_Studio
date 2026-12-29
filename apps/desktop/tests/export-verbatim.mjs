@@ -39,6 +39,7 @@ await runStudio(async ({ page, request, commands, open }) => {
   const exact = check('原样拼接正文')
   const ready = modal.locator('[data-testid=export-summary][data-source-hash]')
   const sample = modal.getByTestId('export-sample')
+  const byteCount = modal.getByTestId('verbatim-bytes')
   const snapshot = async name => {
     if (evidence) await page.screenshot({ path: join(evidence, name + '.png'), animations: 'disabled' })
   }
@@ -52,24 +53,44 @@ await runStudio(async ({ page, request, commands, open }) => {
     const call = window.testCommand
     window.testCommand = async (command, args) => {
       const reply = await call(command, args)
-      if (command === 'preview_export' && !args.review) window.lastPlan = { req: args.request, plan: reply.value }
+      if (command === 'preview_export' && !args.review) {
+        window.lastPlan = { req: args.request, token: args.token, plan: reply.value }
+      }
       return reply
     }
   }, { pref, options })
-  const render = async order => {
+  const preview = async () => {
     await ready.waitFor()
-    const { req, plan } = await page.evaluate(() => window.lastPlan)
-    const body = order.map(i => bodies[i]).join('')
-    assert.deepEqual(req.chapterIds, order.map(i => work.chapters[i].id))
-    assert.equal(plan.sample, body)
-    assert.equal(await sample.textContent(), display(body))
+    const { req, token, plan } = await page.evaluate(() => window.lastPlan)
+    assert.equal(token, null)
     assert.equal(await ready.getAttribute('data-source-hash'), plan.sourceHash)
-    assert.deepEqual(await call('test_verbatim_digest', { request: req }),
-      { bytes: Buffer.byteLength(body), sha256: sha(body) })
-    return req
+    return { req, plan }
+  }
+  const ordinary = async format => {
+    const { req, plan } = await preview()
+    assert.equal(req.options.format, format)
+    assert.notEqual(req.options.separation, 'verbatim')
+    assert.equal(Object.hasOwn(plan, 'verbatim'), false)
+    assert.equal(await byteCount.count(), 0)
+    return plan
+  }
+  const render = async order => {
+    const { req, plan } = await preview()
+    const body = order.map(i => bodies[i]).join('')
+    const expected = { bytes: Buffer.byteLength(body), sha256: sha(body) }
+    assert.equal(req.options.separation, 'verbatim')
+    assert.deepEqual(req.chapterIds, order.map(i => work.chapters[i].id))
+    assert.equal(plan.truncated, false)
+    assert.equal(plan.sample, body)
+    assert.deepEqual(plan.verbatim, expected)
+    assert.equal(await sample.textContent(), display(body))
+    assert.ok(await byteCount.isVisible())
+    assert.match(await byteCount.textContent(), new RegExp('(?:^|[^0-9,.])' + expected.bytes + ' 字节'))
+    assert.deepEqual(await call('test_verbatim_digest', { request: req }), expected)
+    return { req, proof: plan.verbatim }
   }
   await page.getByTestId('open-export').click()
-  await ready.waitFor()
+  await ordinary('txt')
   assert.equal(await exact.isChecked(), false)
   const labels = ['每章单独成文件', '作品名', '章节名', '补齐首行缩进', '写入 UTF-8 BOM']
   for (const label of labels) assert.ok(await check(label).isChecked())
@@ -82,7 +103,7 @@ await runStudio(async ({ page, request, commands, open }) => {
   for (const combo of [format, separator, newline]) assert.ok(await combo.isDisabled())
   await file.fill(stem)
   const initial = await render([0, 1, 2, 3, 4])
-  assert.equal(initial.options.fileStem, stem)
+  assert.equal(initial.req.options.fileStem, stem)
   assert.equal(await modal.getByTestId('export-files').locator('li').textContent(), stem + '.txt')
   assert.ok(await sample.evaluate(el => {
     const node = el.firstChild
@@ -96,50 +117,57 @@ await runStudio(async ({ page, request, commands, open }) => {
   }), 'the lone CR must produce a visible line break')
   await snapshot('01-exact')
   await exact.uncheck()
-  await ready.waitFor()
+  await ordinary('txt')
   for (const label of labels) assert.ok(await check(label).isChecked())
   assert.equal(await file.inputValue(), stem)
   assert.equal(await separator.inputValue(), 'rule')
   assert.equal(await newline.inputValue(), 'crlf')
   assert.equal(await modal.getByTestId('export-files').locator('li').count(), 5)
-  await format.selectOption('markdown')
-  assert.equal(await exact.count(), 0)
+  for (const other of ['markdown', 'docx', 'html', 'epub', 'pdf']) {
+    await format.selectOption(other)
+    await ordinary(other)
+    assert.equal(await exact.count(), 0)
+  }
   await format.selectOption('txt')
   assert.equal(await exact.isChecked(), false)
   await check('每章单独成文件').uncheck()
   for (const label of labels.slice(1)) await check(label).uncheck()
   await newline.selectOption('original')
   await separator.selectOption('none')
-  await ready.waitFor()
-  assert.equal((await page.evaluate(() => window.lastPlan.plan.sample)), bodies.join('\n'))
+  assert.equal((await ordinary('txt')).sample, bodies.join('\n'))
   await exact.check()
   await button('自选章节').click()
   await modal.locator('[data-move=up]').last().click()
-  await render([0, 1, 2, 4, 3])
+  const reordered = await render([0, 1, 2, 4, 3])
+  assert.equal(reordered.proof.bytes, initial.proof.bytes)
+  assert.notEqual(reordered.proof.sha256, initial.proof.sha256)
   await button('清空选择').click()
   assert.ok(await button('交稿核对').isDisabled())
   for (const i of [1, 2]) await check('第 ' + (i + 1) + ' 章 · ' + titles[i]).check()
-  await render([1, 2])
+  const empty = await render([1, 2])
+  assert.equal(empty.proof.bytes, 0)
   await modal.getByText(/将导出 0 字节/).waitFor()
   await snapshot('02-empty')
   await check('第 4 章 · 留白').check()
-  await render([1, 2, 3])
+  const whitespace = await render([1, 2, 3])
+  assert.ok(whitespace.proof.bytes > 0)
+  assert.notEqual(whitespace.proof.sha256, empty.proof.sha256)
   assert.equal(await modal.getByText(/将导出 0 字节/).count(), 0)
   await button('整部作品').click()
   await page.setViewportSize({ width: 640, height: 480 })
-  await render([0, 1, 2, 3, 4])
+  assert.deepEqual((await render([0, 1, 2, 3, 4])).proof, initial.proof)
   await exact.scrollIntoViewIfNeeded()
   assert.ok(await modal.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
   await snapshot('03-small')
   await button('关闭').click()
   await modal.waitFor({ state: 'hidden' })
   await page.getByTestId('open-export').click()
-  await ready.waitFor()
+  await ordinary('txt')
   assert.equal(await exact.isChecked(), false)
   assert.equal(await file.inputValue(), '')
   assert.deepEqual(await page.evaluate(k => JSON.parse(localStorage.getItem(k)), pref), options)
   await button('关闭').click()
   assert.deepEqual((await call('refresh_project', { projectId })).works.find(w => w.id === work.id), work)
   assert.ok(!commands.includes('choose_export_directory') && !commands.includes('write_export'))
-  console.log('PASS verbatim selection order, exact CR and UTF-8 bytes, 0-byte vs whitespace, settings, narrow layout and unchanged source')
+  console.log('PASS verbatim preview and render SHA-256, selection order, exact CR and UTF-8 bytes, 0-byte vs whitespace, ordinary formats, settings, narrow layout and unchanged source')
 }, { timeoutMs: 30000 })
