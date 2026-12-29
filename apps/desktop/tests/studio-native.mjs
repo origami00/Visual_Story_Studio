@@ -18,8 +18,10 @@ export function startService(testName='studio_tests::chromium_transport',startup
   // Local portable validation may reuse a freshly built test executable. The
   // Windows candidate keeps the normal locked Cargo path by default.
   const runner=process.env.VSS_SERVICE_RUNNER
-  const args=runner?[testName,'--','--ignored','--nocapture','--exact']:
-    ['test','--locked','--manifest-path','src-tauri/Cargo.toml',testName,'--','--ignored','--nocapture','--exact']
+  // Only Cargo consumes the separator. Passing it to libtest directly turns
+  // --ignored into a filter and silently skips the transport test.
+  const harness=['--ignored','--nocapture','--exact',testName]
+  const args=runner?harness:['test','--locked','--manifest-path','src-tauri/Cargo.toml','--',...harness]
   const child=spawn(runner||'cargo',args,{cwd:root,stdio:['pipe','pipe','inherit']})
   const requests=new Map()
   let next=1
