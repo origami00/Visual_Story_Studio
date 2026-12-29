@@ -233,6 +233,42 @@ pub(crate) fn name_version(
     Ok(id)
 }
 
+// Work imports start at revision one, without a per-chapter save delta. Bind
+// the initial text to its exact placement and block. A later split can retain
+// the placement but its new block is not the imported draft.
+fn imported_block(
+    tx: &Transaction<'_>,
+    project: &str,
+    work: &Work,
+    chapter: &Chapter,
+) -> Result<bool, String> {
+    tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM edit_operations o
+           JOIN command_receipts r ON r.operation_id=o.id AND r.command_id=o.command_id
+             AND r.session_id=o.session_id AND r.transaction_id=o.transaction_id
+             AND r.operation_group_id=o.operation_group_id AND r.command_type=o.operation_type
+             AND r.environment_id=o.environment_id AND r.project_id=o.project_id
+           JOIN edit_sessions s ON s.id=o.session_id AND s.document_id=?3
+             AND s.project_id=o.project_id AND s.environment_id=o.environment_id
+             AND s.editor_type='novel' AND s.status='closed' AND s.variant_id IS NULL
+           WHERE o.environment_id='development' AND o.project_id=?1
+             AND o.operation_type='work.import' AND o.sequence_no=1
+             AND o.target_type='work' AND o.target_id=?2
+             AND json_extract(r.result_json,'$.work_id')=?2
+             AND json_extract(r.result_json,'$.document_id')=?3
+             AND json_extract(o.operation_data_json,'$.initial_blocks.' || ?4)=?5)",
+        params![
+            project,
+            work.id,
+            work.document_id,
+            chapter.id,
+            chapter.block_id
+        ],
+        |row| row.get(0),
+    )
+    .map_err(sql_error)
+}
+
 /// Automatic snapshots bound long editing runs and protect substantial rewrites.
 /// The ordinary save itself has already written the new block within this tx.
 /// Only a checkpoint needs the full aggregate, and only its target body is copied.
@@ -279,6 +315,14 @@ pub(crate) fn on_save(
             ("milestone", "自动检查点", true)
         }
         Some(_) => return Ok(()),
+        // Copy the original only when this chapter is first changed. Capturing
+        // every aggregate at import would repeat the whole directory N times.
+        None if chapter.block_revision == 1
+            && !chapter.text.is_empty()
+            && imported_block(tx, project, before, chapter)? =>
+        {
+            ("initial", "导入初稿", false)
+        }
         None if small_section && !major && chapter.block_revision < 16 => return Ok(()),
         None if !chapter.text.is_empty() => ("initial", "首次修改前", false),
         None => ("initial", "首次保存", true),
