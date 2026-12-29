@@ -1,5 +1,5 @@
 import { validFolder, validId } from './backupCatalog'
-import type { ExportFolder, ExportPreview, ExportRequest, ExportResult, ReviewPage } from './exportApi'
+import type { ExportFolder, ExportOptions, ExportPreview, ExportRequest, ExportResult, ReviewPage } from './exportApi'
 import type { Chapter } from './native'
 
 const digest = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{64}$/u.test(value)
@@ -38,7 +38,8 @@ export function checkedPreview(preview: ExportPreview, request: ExportRequest, h
     if (!item || chapterIds[i] !== item.chapterId || typeof item.title !== 'string' || !count(item.characters)) throw invalid()
     sum += item.characters
   }
-  if (!count(sum) || sum !== preview.characters) throw invalid()
+  if (!count(sum) || sum !== preview.characters ||
+      (options.separation === 'verbatim' && verbatimBytes(preview, options) === undefined)) throw invalid()
   return preview
 }
 
@@ -79,8 +80,33 @@ export function checkedPage(value: ReviewPage, preview: ExportPreview, position:
   return value
 }
 
+// The verbatim sample contains the first 4096 body scalars, including literal
+// form feeds. Its UTF-8 size is exact unless the native preview was cut short.
+function verbatimBytes(preview: ExportPreview, options: ExportOptions): number | undefined {
+  const { sample, characters, truncated } = preview
+  if (options.format !== 'txt' || options.split !== false || options.includeWork !== false ||
+      options.includeChapter !== false || options.indent !== false || options.bom !== false ||
+      options.lineEnding !== 'original' || typeof options.fileStem !== 'string' ||
+      preview.group !== null || preview.files.length !== 1 || !preview.files[0].endsWith('.txt') ||
+      typeof sample !== 'string' || sample.length > 8192 || /[\uD800-\uDFFF]/u.test(sample) ||
+      typeof truncated !== 'boolean' || !count(characters)) return
+  let size = 0, nonWhitespace = 0
+  for (const scalar of sample) {
+    size++
+    // Match Rust char::is_whitespace, including U+0085 and excluding U+FEFF.
+    if (!/\p{White_Space}/u.test(scalar)) nonWhitespace++
+  }
+  if (truncated ? size !== 4096 || nonWhitespace > characters : size > 4096 || nonWhitespace !== characters) return
+  const bytes = new TextEncoder().encode(sample).length
+  return truncated ? bytes + Math.max(1, characters - nonWhitespace) : bytes
+}
+
 function validBytes(bytes: number, preview: ExportPreview, { options }: ExportRequest) {
   if (!count(bytes)) return false
+  if (options.separation === 'verbatim') {
+    const expected = verbatimBytes(preview, options)
+    return expected !== undefined && (preview.truncated ? bytes >= expected : bytes === expected)
+  }
   if (options.format !== 'txt' && options.format !== 'markdown') return bytes > 0
   const bom = options.format === 'txt' && options.bom ? 3 * preview.files.length : 0
   // Text exports retain every non-whitespace body scalar. Each needs at
