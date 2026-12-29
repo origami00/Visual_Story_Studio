@@ -1,5 +1,6 @@
 export { ProjectSearch } from './ProjectSearch'
 export type { ProjectSearchProps } from './ProjectSearch'
+export type { SearchResume } from './resume'
 export type { SearchMode, SearchKind, SearchNavigationTarget, NavigationContext, SearchReference, SearchNavigator } from './navigation'
 export { SemanticSearch } from './SemanticSearch'
 export type { SemanticSearchProps } from './SemanticSearch'
