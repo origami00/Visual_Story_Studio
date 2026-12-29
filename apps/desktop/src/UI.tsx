@@ -95,36 +95,3 @@ export function CommandList({ commands, close }: {commands:Action[];close:()=>vo
     {!matches.length && <p className="empty-message">没有匹配的命令</p>}
   </>
 }
-
-export function Help() {
-  return <div className="help">
-    {[
-      ['Ctrl + N','新建项目，进入项目后可新建作品'],
-      ['Ctrl + O','从项目库打开原目录'],
-      ['Ctrl + Shift + N','在当前章后新建章节'],
-      ['F2','重命名当前章'],
-      ['Ctrl + Shift + Enter','从光标位置拆分章节'],
-      ['Alt + PgUp / PgDn','上一章 / 下一章'],
-      ['Ctrl + G','转到当前章的指定行或行列'],
-      ['拖动章节','调整顺序。选中章行后也可用 Alt + ↑ / ↓'],
-      ['Ctrl + S','立即保存正文'],
-      ['Ctrl + Z / Ctrl + Y','撤销 / 重做当前正文输入'],
-      ['Ctrl + H','打开或收起版本历史'],
-      ['Ctrl + Alt + S','为当前章创建命名版本'],
-      ['Ctrl + Alt + Z','确认撤销或重做上次章节操作'],
-      ['F7 / Shift + F7','在版本对比中定位下一处 / 上一处差异'],
-      ['Ctrl + Shift + S','将当前章另存为 TXT 副本'],
-      ['Ctrl + Shift + E','导出作品、选定章节或当前章'],
-      ['Ctrl + F','在正文中查找'],
-      ['Alt + Shift + F','专注写作'],
-      ['Ctrl + Space','最大化鼠标所在区域或还原'],
-      ['F3 / Ctrl + K','搜索命令'],
-      ['帮助 → 自定义常用命令','配置附加快捷键、底部工具栏和右键菜单'],
-      ['Shift + F10','焦点位于底部常用工具时打开命令菜单'],
-      ['拖动分隔线','调整相邻区域的大小'],
-      ['从区域角落拖动','向内拆分，跨越边界合并'],
-      ['Esc','取消当前操作或退出专注'],
-    ].map(([k,t])=><div key={k}><kbd>{k}</kbd><span>{t}</span></div>)}
-    <p>请保留项目原目录和本机登记。正文输入使用原生撤销。切换章节或重开后可从版本历史找回旧稿。结构撤销仅在上次章节操作后、尚未提交新正文时可用。</p>
-  </div>
-}

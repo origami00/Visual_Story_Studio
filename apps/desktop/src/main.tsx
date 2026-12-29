@@ -7,7 +7,7 @@ import { explain, native, type ChapterDialogKind } from './native'
 import { ChapterDialog } from './ChapterDialog'
 import { defaultPreferences, limit, stamp, usePreferences } from './settings'
 import { Icon, Mark } from './Icons'
-import { CommandList, Dialog, Help, Menu, type Action } from './UI'
+import { CommandList, Dialog, Menu, type Action } from './UI'
 import { Library, NewProject, NewWork } from './Library'
 import type { StoryInitialLocation } from './storyLocation'
 import { StoryWorkspace, storyTools } from './StoryWorkspace'
@@ -20,7 +20,7 @@ import { usePromptTasks } from './promptTasks/usePromptTasks'
 import { useWritingStats } from './writingStats/useWritingStats'
 import {useReviewLocation} from './extensions/useReviewLocation'
 import { readWritingActivity } from './writingStats/activity'
-import { deferredDialog } from './deferredDialog'
+import { deferredDialog, deferredPanel } from './deferredDialog'
 import type { StructuralChange } from './historyApi'
 import type { ScriptSnapshot } from './screenplay'
 import { openScreenplay, createScreenplay } from './screenplay/native'
@@ -60,6 +60,8 @@ const CommandSettings=deferredDialog('自定义常用命令',()=>import('./comma
 const StudioSearchDialog=deferredDialog('项目搜索',()=>import('./search/StudioSearchDialog').then(m=>m.StudioSearchDialog))
 
 const StructureWorkspace = deferredDialog('故事骨架', () => import('./structure/StructureWorkspace').then(m => m.StructureWorkspace))
+const Help = deferredPanel(() => import('./Help').then(m => m.Help), (_,failed) =>
+  failed ? <p role="alert">未能加载帮助，请关闭后重试。</p> : <p role="status">正在加载帮助…</p>)
 const ImportDialog = deferredDialog('导入文稿', () => import('./manuscriptImport/ImportDialog').then(m => m.ImportDialog))
 const ExportDialog = deferredDialog('导出作品', () => import('./ExportDialog').then(m => m.ExportDialog))
 const BackupDialog = deferredDialog('项目备份与恢复', () => import('./BackupDialog').then(m => m.BackupDialog))
