@@ -128,4 +128,76 @@ await runStudio(async ({ page, commands, open, request }) => {
   assert.equal(await area.inputValue(), draft)
   assert.deepEqual((await position(area)).slice(0, 2), [5, 5])
   console.log('Passed blocked close, retained jump query, resume focus and save retry')
+
+  // Chromium accepts a selection inside an emoji but edits at the next
+  // grapheme boundary. A visually impossible column must keep the form open.
+  const combined = '首\n甲👩‍💻乙！\n尾'
+  await area.fill(combined)
+  await area.press('Control+g')
+  await input.fill('2:3')
+  await input.press('Enter')
+  assert.ok(await jump.isVisible())
+  assert.ok(await go.isDisabled())
+  await jump.getByText(/第 2 列或第 5 列/u).waitFor()
+  await page.keyboard.press('Delete')
+  assert.equal(await area.inputValue(), combined)
+  await submit('2:5')
+  await page.keyboard.insertText('到')
+  const inserted = combined.replace('乙', '到乙')
+  assert.equal(await area.inputValue(), inserted)
+  await page.evaluate(() => window.synthetic.close())
+  await page.waitForFunction(() => window.synthetic.closed)
+  // A mark saved by an older version must not put the user back inside 👩‍💻.
+  await page.evaluate(key => {
+    const record = JSON.parse(localStorage.getItem(key))
+    record.caret = '首\n甲👩'.length
+    localStorage.setItem(key, JSON.stringify(record))
+  }, 'vss.writer.caret.v1.' + projectId)
+  await open()
+  await page.waitForFunction(() => document.activeElement?.classList.contains('prose'))
+  assert.equal(await area.inputValue(), inserted)
+  assert.deepEqual((await position(area)).slice(0, 2), [0, 0])
+  console.log('Passed grapheme guard, exact native insertion and rejection of an unsafe older mark')
+
+  await page.setViewportSize({ width: 1216, height: 764 })
+  const wrapped = ('海风𠮷🌙远处亮了。'.repeat(15) + '\n').repeat(110)
+  await area.fill(wrapped)
+  const font = page.getByLabel('正文字号', { exact: true })
+  await font.selectOption('14')
+  await area.press('Control+g')
+  await submit('40:45')
+  const offset = (await position(area))[0]
+  const visible = async () => {
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    assert.deepEqual((await position(area)).slice(0, 2), [offset, offset])
+    return area.evaluate(a => {
+      const mirror = a.parentElement.querySelector('.mirror').cloneNode(false)
+      mirror.style.width = a.clientWidth + 'px'
+      mirror.textContent = a.value
+      a.after(mirror)
+      const range = document.createRange()
+      range.setStart(mirror.firstChild, a.selectionStart)
+      range.setEnd(mirror.firstChild, a.selectionStart + 1)
+      const box = range.getBoundingClientRect()
+      const top = box.top - mirror.getBoundingClientRect().top - a.scrollTop
+      mirror.remove()
+      return top >= -1 && top + box.height <= a.clientHeight + 1
+    })
+  }
+  assert.ok(await visible())
+  for (const size of ['30', '16', '28']) {
+    await font.selectOption(size)
+    assert.ok(await visible(), 'keep the visible insertion point on screen at ' + size + 'px')
+  }
+  await page.evaluate(() => window.synthetic.close())
+  await page.waitForFunction(() => window.synthetic.closed)
+  await open()
+  await page.waitForFunction(() => document.activeElement?.classList.contains('prose'))
+  assert.equal(await area.inputValue(), wrapped)
+  assert.ok(await visible())
+  await area.evaluate(a => { a.scrollTop = 0 })
+  await font.selectOption('18')
+  assert.equal(await visible(), false, 'do not pull the reader away from a deliberate scroll')
+  assert.equal((await position(area))[2], 0)
+  console.log('Passed repeated live font changes, reopening and preserving an intentional scroll')
 }, { expectedError: (command, error) => rejected && command === 'save_document' && error === 'MIGRATION_SQL_FAILED' })

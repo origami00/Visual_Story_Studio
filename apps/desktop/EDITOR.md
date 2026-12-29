@@ -4,7 +4,7 @@
 
 P0-06-WRITING-RESUME、P0-06-REPLACE-HITS 处于 `validation`。本批沿用当前项目格式 028。操作入口见 [试写说明](README.md#回到停笔处)。
 
-- `writingPosition.ts` 只保存当前主正文的单个光标与视口，按项目隔离。使用 LF 视图校验长度和 UTF-16 偏移，拒绝拆开代理对。行列跳转与状态栏按 Unicode 码点计列，从 1 开始。检查脚本为 `node tests/studio-writing-resume.mjs` 与 `node tests/studio-line-jump.mjs`。
+- `writingPosition.ts` 只保存当前活动正文窗格的单个光标与视口，按项目隔离。使用 LF 视图校验长度和 UTF-16 偏移。行列跳转与状态栏按 Unicode 码点计列，从 1 开始。跳转及重开时只接受完整字素之间的插入点。调整字号时，原本可见的光标保留在视口内，主动滚离的光标不会拉回视口。检查脚本为 `node tests/studio-writing-resume.mjs` 与 `node tests/studio-line-jump.mjs`。
 - `workSearchSelection.ts` 按章管理包含或排除的原始命中序号。全章选择沿用原请求和历史回执。预览与原生事务均核对原始文稿，前端在接纳结果前按所选位置核对正文。检查脚本为 `node tests/studio-replace-hits.mjs`。
 - 草稿对照与搜索定位按需加载。草稿未决时禁止编辑。若模块不可用，仅能保留草稿返回项目库。检查脚本为 `node tests/studio-writing-load.mjs`。
 
