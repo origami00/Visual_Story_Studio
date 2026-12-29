@@ -103,9 +103,10 @@ pub(crate) fn read(work: &Work, options: &Options, cursor: Cursor) -> Result<Pag
 mod tests {
     use super::*;
     use crate::export::{
-        Format, LineEnding, Separation, fixture_verbatim_digest, manuscript, preview,
-        tests::verbatim_options,
+        Format, LineEnding, Receipt, Separation, Verbatim, fixture_verbatim_digest, manuscript,
+        preview, tests::verbatim_options,
     };
+    use serde_json::json;
 
     fn work() -> Work {
         let chapters = [
@@ -158,6 +159,140 @@ mod tests {
         }
     }
 
+    fn receipt(work: &Work, bytes: usize, verbatim: Option<Verbatim>) -> serde_json::Value {
+        json!(Receipt {
+            job_id: "job".into(),
+            path: "合成稿.txt".into(),
+            recovery_path: None,
+            count: 1,
+            bytes,
+            source_hash: source_hash(work),
+            verbatim,
+        })
+    }
+
+    #[test]
+    fn verbatim_hash_covers_unseen_tail_and_order_but_excludes_chapter_metadata() {
+        let mut work = work();
+        let options = verbatim_options();
+        let prefix = "𠮷".repeat(4096);
+        work.chapters[0].text = prefix.clone();
+        work.chapters[1].text.clear();
+        work.chapters[2].text = "\r\n甲".into();
+        // Independent SHA-256 vectors for the UTF-8 bytes of the literal fixtures.
+        let check = |work: &Work, sha256: &str| {
+            let summary = preview(work, &options, None).unwrap();
+            assert!(summary.truncated);
+            let expected = json!({"bytes":16389, "sha256":sha256});
+            assert_eq!(json!(summary)["verbatim"], expected);
+            let actual = text::render(&manuscript(work), &options).unwrap();
+            let verified = Verbatim::verified(work, &actual).unwrap();
+            let sent = receipt(work, actual.len(), Some(verified));
+            assert_eq!(sent["verbatim"], expected);
+            assert_eq!(sent["bytes"], expected["bytes"]);
+            summary
+        };
+        let first = check(
+            &work,
+            "f62b0e39e69adcc6d6c263bf7dd434a84212f018ffd6b53b2c34687bf7f4b9f0",
+        );
+        work.chapters[2].text = "\r\n乙".into();
+        let second = check(
+            &work,
+            "4590a1393f094d104811fa87c2246ae157abc26d9955fa8c9f2f8def78221abf",
+        );
+        assert!(first.sample == prefix && first.sample == second.sample);
+        work.chapters.swap(0, 2);
+        let reordered = "fc1a1239c17b67c8513f7d5da7004e2fb42cbbef24cef22c9cc14dd93be81703";
+        let before = check(&work, reordered);
+        work.chapters[0].title = "新章名".into();
+        work.chapters[1].text = work.chapters[0].text.split_off(2);
+        let after = check(&work, reordered);
+        assert_ne!(before.source_hash, after.source_hash);
+    }
+
+    #[test]
+    fn verbatim_rejects_short_extra_or_different_rendered_bytes() {
+        let mut work = work();
+        work.chapters[0].text = "甲\r".into();
+        work.chapters[1].text.clear();
+        work.chapters[2].text = "\n乙".into();
+        assert!(Verbatim::verified(&work, "甲\r\n乙".as_bytes()).is_ok());
+        for changed in [
+            "",
+            "甲\r\n",
+            "甲\r\n乙 ",
+            "甲\r\n丙",
+            "甲\n乙",
+            "乙\r\n甲",
+            "\u{feff}甲\r\n乙",
+        ] {
+            assert!(Verbatim::verified(&work, changed.as_bytes()).is_err());
+        }
+    }
+
+    #[test]
+    fn ordinary_previews_and_receipts_omit_verbatim_instead_of_sending_null() {
+        let work = work();
+        let mut options = options();
+        options.separation = Separation::None;
+        for format in [
+            Format::Txt,
+            Format::Markdown,
+            Format::Html,
+            Format::Epub,
+            Format::Pdf,
+            Format::Docx,
+        ] {
+            options.format = format;
+            let summary = preview(&work, &options, None).unwrap();
+            assert!(json!(summary).get("verbatim").is_none());
+        }
+        assert!(receipt(&work, 123, None).get("verbatim").is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn verbatim_conflict_compares_the_whole_file_and_rejects_stale_output_before_staging() {
+        use crate::{export::disk, folder::FolderGuard};
+        let dir = tempfile::tempdir().unwrap();
+        let folder = FolderGuard::open(dir.path()).unwrap();
+        let path = dir.path().join("合成稿.txt");
+        let mut work = work();
+        let options = verbatim_options();
+        work.chapters[0].text = "𠮷".repeat(4096);
+        work.chapters[1].text.clear();
+        work.chapters[2].text = "\r\n甲".into();
+        let saved = text::render(&manuscript(&work), &options).unwrap();
+        std::fs::write(&path, &saved).unwrap();
+        let same = preview(&work, &options, Some(&folder)).unwrap();
+        assert!(same.conflict && same.truncated);
+        let digest = same.existing_digest.unwrap();
+        assert_eq!(same.verbatim.unwrap().sha256, digest);
+
+        work.chapters[2].text = "\r\n乙".into();
+        let changed = preview(&work, &options, Some(&folder)).unwrap();
+        assert!(changed.conflict && changed.sample == same.sample);
+        assert_eq!(changed.existing_digest.as_ref(), Some(&digest));
+        assert_ne!(changed.verbatim.unwrap().sha256, digest);
+        let mut checked = false;
+        let result = disk::publish_rendered(
+            &folder,
+            &changed.files,
+            None,
+            Some(&digest),
+            &std::sync::atomic::AtomicBool::new(false),
+            |_| {
+                checked = true;
+                Verbatim::verified(&work, &saved)?;
+                Ok(saved.clone())
+            },
+        );
+        assert!(checked && result.is_err());
+        assert!(std::fs::read(path).unwrap() == saved);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
     #[test]
     fn verbatim_preview_and_review_preserve_literal_page_breaks_and_body_bytes() {
         let mut work = work();
@@ -202,6 +337,12 @@ mod tests {
         let summary = preview(&work, &options, None).unwrap();
         assert_eq!(summary.items.len(), 2000);
         assert!(summary.sample.is_empty() && !summary.truncated);
+        assert_eq!(
+            json!(summary)["verbatim"],
+            json!({
+                "bytes":0, "sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            })
+        );
         assert_eq!(fixture_verbatim_digest(&work, &options).unwrap().0, 0);
 
         work.chapters[800].text = "𠮷".repeat(4095);

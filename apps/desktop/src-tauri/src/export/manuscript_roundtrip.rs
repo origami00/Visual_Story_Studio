@@ -55,6 +55,10 @@ fn verbatim_joins_only_saved_chapters_in_requested_order() {
         hash,
         "726bd320a77966bbb4fcf97d23ab51a67c93a0b1fec80cd1d4ac467106c2241d"
     );
+    assert_eq!(
+        serde_json::json!(preview)["verbatim"],
+        serde_json::json!({"bytes":bytes,"sha256":hash})
+    );
     assert_eq!(db.total_changes(), before);
 }
 

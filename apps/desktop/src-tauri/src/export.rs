@@ -116,6 +116,48 @@ struct Manuscript<'a> {
     chapters: Vec<Section<'a>>,
 }
 
+// Unlike source_hash, this represents only the bytes of the single TXT.
+// Titles, identities, and chapter boundaries must not affect a file comparison.
+#[derive(Serialize)]
+struct Verbatim {
+    bytes: usize,
+    sha256: String,
+}
+
+impl Verbatim {
+    fn selected(work: &Work) -> Result<Self, String> {
+        let mut bytes = 0usize;
+        let mut hash = Sha256::new();
+        for chapter in &work.chapters {
+            bytes = bytes
+                .checked_add(chapter.text.len())
+                .ok_or("作品过大，请分批导出。")?;
+            hash.update(chapter.text.as_bytes());
+        }
+        Ok(Self {
+            bytes,
+            sha256: format!("{:x}", hash.finalize()),
+        })
+    }
+
+    // Check the actual renderer output against the saved selection before
+    // staging any file. The receipt describes this buffer, not the preview.
+    fn verified(work: &Work, rendered: &[u8]) -> Result<Self, String> {
+        const MISMATCH: &str = "原样拼接正文与所选章节不一致，未写入文件。";
+        let mut rest = rendered;
+        for chapter in &work.chapters {
+            rest = rest.strip_prefix(chapter.text.as_bytes()).ok_or(MISMATCH)?;
+        }
+        if !rest.is_empty() {
+            return Err(MISMATCH.into());
+        }
+        Ok(Self {
+            bytes: rendered.len(),
+            sha256: format!("{:x}", Sha256::digest(rendered)),
+        })
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Preview {
@@ -129,6 +171,8 @@ pub(crate) struct Preview {
     characters: usize,
     pub existing_digest: Option<String>,
     pub conflict: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    verbatim: Option<Verbatim>,
 }
 
 #[derive(Serialize)]
@@ -140,6 +184,8 @@ pub(crate) struct Receipt {
     count: usize,
     bytes: usize,
     source_hash: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    verbatim: Option<Verbatim>,
 }
 
 fn manuscript(work: &Work) -> Manuscript<'_> {
@@ -165,7 +211,8 @@ pub(crate) fn fixture_verbatim_digest(
         return Err("仅可核对选择了「原样拼接正文」的 TXT。".into());
     }
     let bytes = text::render(&manuscript(work), options)?;
-    Ok((bytes.len(), format!("{:x}", Sha256::digest(&bytes))))
+    let result = Verbatim::verified(work, &bytes)?;
+    Ok((result.bytes, result.sha256))
 }
 
 // Length-prefixed original UTF-8 bytes. The order and identity are signed too,
@@ -296,6 +343,9 @@ pub(crate) fn preview(
         chapters: book.chapters.len(),
         characters: items.iter().map(|item| item.characters).sum(),
         items,
+        verbatim: (options.separation == Separation::Verbatim)
+            .then(|| Verbatim::selected(work))
+            .transpose()?,
     })
 }
 
@@ -348,6 +398,7 @@ impl Publication<'_> {
         let (group, names) = filenames(&book, options);
         let total = names.len() + 2;
         let mut bytes = 0usize;
+        let mut verbatim = None;
         progress(1, total, "正在排版");
         // A split book holds just one rendered chapter at a time, including
         // PDF and ZIP-backed formats. A late failure abandons the entire group.
@@ -370,6 +421,10 @@ impl Publication<'_> {
                     self.render(&book, options, notify)?
                 };
                 self.check()?;
+                if options.separation == Separation::Verbatim {
+                    verbatim = Some(Verbatim::verified(work, &rendered)?);
+                    self.check()?;
+                }
                 bytes = bytes
                     .checked_add(rendered.len())
                     .ok_or("作品过大，请分批导出。")?;
@@ -389,6 +444,7 @@ impl Publication<'_> {
             count: names.len(),
             bytes,
             source_hash,
+            verbatim,
         })
     }
 }
