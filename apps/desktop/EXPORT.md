@@ -44,6 +44,16 @@ P0-06-EXPORT · P0-06-EXPORT-REVIEW · P0-06-TXT-DIFFERENCE · Windows x64 · De
 
 每次打开文件夹选择器都会清除替换勾选。取消选择会保留原目录。如果新目录未通过检查，原目录也会清除，请重新选择。
 
+### 回正文改一个字，再核对
+
+1. 在作品的「原样拼接正文」中点「定位首处差异」。确认需要改稿后，在标记所在的片段点「回正文修改」。组稿可能包含其他版本的章节，因此不提供这个入口。
+2. 写作区会选中本次正文中的完整字符，包括组合音标或连写表情。差异在换行处时选中整个换行，本次正文先结束时光标停在稿末。跳转本身不会修改正文。输入新字、按退格删除，或移开光标继续写作。
+3. 点写作区底部「继续核对 TXT」。应用会先保存，再按刚才的文件名和选章顺序准备预览。重新点「选择文件夹」，核对结果。若仍有差异，可再次定位。若已相同，保持替换框未勾选，关闭即可。
+
+写作区只为当前编辑会话暂存这份选章清单和文件名。原目录授权、旧的核对结果和替换确认都会清除。切换章节、作品或关闭导出窗口后结束本次核对。`Ctrl+Shift+E` 仍打开常规导出。
+
+跳转前会重新读取已保存的文稿，核对项目、文稿、修订、所选章节和当前核对片段。遇到输入法组词，请先完成输入。若未能核对最新正文，请重试或重新打开项目。保存失败时请留在写作区处理提示，避免丢失当前输入。核对结果只反映读取时的内容。改稿与核对均不会替换对照文件。
+
 ## 逐章核对
 
 左栏按本次交稿顺序列出原章序、章名和非空白字符数。分章时，第 N 份对应左栏序号 N，合并时各章都指向同一文件。输入交稿序号并按回车，或在目录用上下键、Home、End、Page Up、Page Down 移动。列表每页最多显示 30 章。
@@ -91,7 +101,8 @@ P0-06-EXPORT · P0-06-EXPORT-REVIEW · P0-06-TXT-DIFFERENCE · Windows x64 · De
 
 - `node tests/export-verbatim.mjs` 通过真实选章事务和 TXT 渲染器比较换序、空章、空白章与单独 CR。检查退出和重新打开后常规设置是否保留。
 - `node tests/export-compare.mjs` 用临时 SQLite 项目和真实选章、预览、内存渲染及同名内容比较，模拟目标目录与写入回执。覆盖等长稿跨片段定位、表情、CRLF、长短前缀、窄屏、旧核对迟到、键盘焦点、替换勾选和回执不符。没有实际写入导出文件。
-- `node tests/studio-long-import.mjs` 将长稿解码、拆分、保存并重开，核对续章开头和结尾，再把合并渲染的所有字节与导入前的长度和 SHA-256 比对。用仅在末句差一个字的合成旧稿验证定位。`VSS_LONG_IMPORT_STRESS=1` 可换用密集标点样稿。两项联调均不选择真实目录或写入交付文件。
+- `node tests/export-edit.mjs` 检查跨章定位、选章顺序、旧结果、输入法、重复按键、重读失败与重新选择目录。`node tests/export-edit-eol.mjs` 覆盖不同换行相邻时的删除、撤销、重做和保存回读。
+- `node tests/studio-long-import.mjs` 将长稿解码、拆分、保存并重开，核对续章开头和结尾，再把合并渲染的所有字节与导入前的长度和 SHA-256 比对。用仅在末句差一个字的合成旧稿验证定位，在正文把「度」改成「印」，立即继续核对并再次重开，逐章核对落盘内容。`VSS_LONG_IMPORT_STRESS=1` 可换用密集标点样稿。两项联调均不选择真实目录或写入交付文件。
 - 在 Windows x64 运行[系统选稿及合稿演练](tests/manuscript-picker.md)，通过真实目录选择器输出合并后的 UTF-8 TXT，重新读回并逐字节核对。
 
 - `pnpm.cmd typecheck`、`pnpm.cmd test --maxWorkers=1 src/exportDifference.test.ts src/exportProof.test.ts src/exportSettings.test.ts src/exportSelection.test.ts src/autosave.test.ts src/autosaveInFlight.test.ts src/checkpoint.test.ts`、`pnpm.cmd build`。
