@@ -33,8 +33,8 @@ import { useWorkspaceLocation } from './workspaceWindows/useWorkspaceLocation'
 import type { MergeTarget } from './advancedHistory/native'
 import type { SearchMode, SearchNavigationTarget, SearchNavigator } from './search/navigation'
 import type { SearchResume } from './search/resume'
-import { captureSearchOrigin, verifySearchOrigin, type SearchOrigin } from './searchOrigin'
-import { restoreViewport, type Viewport } from './Manuscript'
+import { captureSearchOrigin, verifySearchOrigin, type SearchOrigin, type SearchViewport } from './searchOrigin'
+import { restoreViewport } from './Manuscript'
 import { editorText } from './lineEndings'
 import { sameSearchHit } from './search/navigation'
 import { selectProse,selectEntity } from './search/locate'
@@ -77,7 +77,7 @@ function Studio() {
   const [located,setLocated]=useState<SearchNavigationTarget>()
   const [searchDestination,setSearchDestination]=useState<PreparedLocation>()
   const [searchOrigin,setSearchOrigin]=useState<SearchOrigin>()
-  const returnPoint = useRef<{view: number; viewport: Viewport | null} | undefined>(undefined)
+  const returnPoint = useRef<{view: number; viewport: SearchViewport | null} | undefined>(undefined)
   const [workSearch, showWorkSearch] = useState(false)
   const [reset, resetKey] = useState(0)
   const [activation, activate] = useState({ sequence: 0, find: false })
@@ -205,7 +205,7 @@ function Studio() {
     })
   }
   function closeProjectSearch(){searchEpoch.current++;showProjectSearch(undefined);writer.markHistoryDialog(false);writer.clearError()}
-  function finishSearchReturn(viewport: Viewport | null | undefined) {
+  function finishSearchReturn(viewport: SearchViewport | null | undefined) {
     const current = writer.currentDocument()
     if (current && viewport !== undefined) returnPoint.current = {view: current.view, viewport}
     setLocated(undefined)
@@ -216,7 +216,7 @@ function Studio() {
   const navigateSearch:SearchNavigator=async(target,confirm,intent)=>{
     if(!projectSearch||!project||!work||!confirm)throw new Error('请从当前搜索结果重新定位。')
     const epoch=searchEpoch.current;let failure:unknown;let checked:SearchNavigationTarget|undefined;let prepared:PreparedLocation|undefined
-    let returning: Viewport | null | undefined
+    let returning: SearchViewport | null | undefined
     const ok=await writer.navigateDocument(async()=>{
       try{
         const current=await confirm()
@@ -298,7 +298,7 @@ function Studio() {
   function closeSearchStory(){setSearchDestination(undefined);writer.markPlanningDialog(false);activateEditor()}
   function returnSearchOrigin(){
     if(!project||!searchOrigin||project.id!==searchOrigin.projectId||busy||modal&&popup!=='commands'||writer.composing.current)return
-    let returning: Viewport | null | undefined
+    let returning: SearchViewport | null | undefined
     void writer.navigateDocument(async () => {
       const next = await native.refreshProject(project.id)
       returning = await verifySearchOrigin(next, searchOrigin)
@@ -392,12 +392,19 @@ function Studio() {
       const point = returnPoint.current
       returnPoint.current = undefined
       if (point && writer.currentDocument()?.view === point.view) {
-        const area = writer.field.current
+        // A linked view can still own the original selection after the
+        // author focuses another pane. Never expose a hidden or retired one.
+        const pane = point.viewport?.pane
+        const previous = pane && document.querySelector<HTMLTextAreaElement>(
+          `[data-pane="${CSS.escape(pane)}"] textarea.prose`)
+        const area = previous && previous.clientWidth && !previous.closest('[hidden],[inert]') &&
+          previous.dataset.view === String(point.view) && previous.dataset.document === chapter?.id
+          ? previous : writer.field.current
         if (!area || !chapter || area.dataset.document !== chapter.id || area.dataset.view !== String(point.view) ||
             !area.clientWidth || writer.composing.current || document.querySelector('dialog[open]') ||
             area.value !== editorText(chapter.text)) return
         area.focus({preventScroll:true})
-        if (document.activeElement !== area) return
+        if (document.activeElement !== area || writer.field.current !== area || area.readOnly) return
         restoreViewport(area, point.viewport)
         if (!point.viewport) writer.notice('原章正文已变化或无法核对，已回到章首。')
         return

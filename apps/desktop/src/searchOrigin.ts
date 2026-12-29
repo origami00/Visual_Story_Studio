@@ -2,12 +2,14 @@ import { editorText } from './lineEndings'
 import { captureViewport, type Viewport } from './Manuscript'
 import type { Chapter, Project, Work } from './native'
 
+export type SearchViewport = Viewport & { pane?: string }
+
 export interface SearchOrigin {
   projectId: string
   workId: string
   documentId: string
   chapterId: string
-  position?: { viewport: Viewport; fingerprint: Promise<Uint8Array | undefined> }
+  position?: { viewport: SearchViewport; fingerprint: Promise<Uint8Array | undefined> }
 }
 
 // Keep only the digest of the complete LF view, never a second manuscript or
@@ -26,7 +28,8 @@ export function captureSearchOrigin(projectId: string, work: Work, chapter: Chap
   const origin: SearchOrigin = { projectId, workId: work.id, documentId: work.documentId, chapterId: chapter.id }
   if (field?.isConnected && field.clientWidth && field.dataset.document === chapter.id &&
       field.dataset.view === String(view) && field.value === editorText(chapter.text)) {
-    origin.position = { viewport: captureViewport(field), fingerprint: fingerprint(field.value) }
+    const pane = field.closest<HTMLElement>('[data-pane]')?.dataset.pane
+    origin.position = { viewport: { ...captureViewport(field), pane }, fingerprint: fingerprint(field.value) }
   }
   return origin
 }
@@ -34,7 +37,7 @@ export function captureSearchOrigin(projectId: string, work: Work, chapter: Chap
 // Both the View command and the dialog's native origin link pass this gate.
 // Undefined means there was no visible editor. Null discards an obsolete
 // selection (including the one that the pane itself remembers for this ID).
-export async function verifySearchOrigin(project: Project, origin: SearchOrigin): Promise<Viewport | null | undefined> {
+export async function verifySearchOrigin(project: Project, origin: SearchOrigin): Promise<SearchViewport | null | undefined> {
   const work = project.works.find(row => row.documentId === origin.documentId)
   const chapter = work?.chapters.find(row => row.id === origin.chapterId && !row.archived)
   if (project.id !== origin.projectId || work?.id !== origin.workId || !chapter)

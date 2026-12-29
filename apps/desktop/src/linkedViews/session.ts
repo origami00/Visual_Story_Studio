@@ -46,10 +46,20 @@ export class LinkedSession {
   if(wasActive){this.host.field.current=null;this.activePane='script'}
   this.reconcile();if(wasActive)this.host.changed()
  }
+ // A save receipt can advance just the revision before React paints each
+ // pane. Keep the author's active pane if the complete DOM text and mounted
+ // target still agree. Otherwise a primary-first paint steals its selection.
+ private adoptReceipt(binding:Binding,current:Source){
+  const {source,area}=binding
+  if(current.revision>source.revision&&sameTarget(source,current)&&source.text===current.text&&
+    matchesDOM(area,current)&&area.value===current.text)binding.source=current
+ }
  private reconcile(){
   this.current()
   if(this.owner&&!visible(this.owner))this.finishComposition(this.owner,true)
   const current=this.source
+  const active=this.host.field.current&&this.bindings.get(this.host.field.current)
+  if(current&&active&&active.pane===this.activePane)this.adoptReceipt(active,current)
   const eligible=[...this.bindings.values()].filter(b=>current&&same(b.source,current)&&matchesDOM(b.area,current)&&visible(b.area))
   const next=this.owner?this.bindings.get(this.owner):eligible.find(b=>b.pane===this.activePane)??eligible.find(b=>b.pane==='script')??eligible[0]
   if(next&&(!this.host.blocked()||this.host.field.current===next.area)){
@@ -62,9 +72,7 @@ export class LinkedSession {
   this.reconcile()
   const current=this.source,binding=this.bindings.get(area)
   if(this.owner&&this.owner!==area){this.owner.focus({preventScroll:true});return false}
-  // A save acknowledgement may advance only revision before React paints.
-  // Adopt it only with exact target, generation and unchanged complete text.
-  if(binding&&current&&sameTarget(binding.source,current)&&binding.source.text===current.text&&area.value===current.text&&matchesDOM(area,current))binding.source=current
+  if(binding&&current)this.adoptReceipt(binding,current)
   if(!binding||!current||!same(binding.source,current)||!matchesDOM(area,current)||!visible(area)||this.host.blocked())return false
   const changed=this.activePane!==binding.pane||this.host.field.current!==area
   this.activePane=binding.pane;this.host.field.current=area;this.reconcile();if(changed)this.host.changed();return true

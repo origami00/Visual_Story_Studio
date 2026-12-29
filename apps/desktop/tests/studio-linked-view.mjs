@@ -42,6 +42,28 @@ await runStudio(async({page,open,schema,commands})=>{
  const position=await main().evaluate(area=>({start:area.selectionStart,end:area.selectionEnd,top:area.scrollTop}))
  assert.deepEqual([position.start,position.end],[100,110]);assert.ok(Math.abs(position.top-900)<2)
  assert.ok((await linked().evaluate(area=>area.scrollTop))>1000)
+ // Return to the linked view that started the search, even if the author
+ // focused the other pane to compare the hit. Preserve that pane's cursor.
+ const place=async(area,start,end,top)=>area.evaluate((el,{start,end,top})=>{
+  el.focus();el.setSelectionRange(start,end,'backward');el.scrollTop=top;el.dispatchEvent(new Event('select'))
+ },{start,end,top})
+ const state=async area=>area.evaluate(el=>[el.selectionStart,el.selectionEnd,el.selectionDirection,el.scrollTop,el===document.activeElement])
+ const at=first.indexOf('第53段')
+ await place(linked(),at,at+4,3300);await settle()
+ const linkedOrigin=await state(linked())
+ await menu('视图','项目搜索与引用')
+ await page.getByLabel('查找文字',{exact:true}).fill('再次补写')
+ await page.getByLabel('类型',{exact:true}).selectOption('text')
+ await button('搜索').click()
+ await page.getByRole('list',{name:'搜索结果'}).getByRole('button').click()
+ await button('打开准确命中').click()
+ await page.waitForFunction(()=>{const el=document.activeElement;return el instanceof HTMLTextAreaElement&&el.value.slice(el.selectionStart,el.selectionEnd)==='再次补写'})
+ await place(main(),100,110,900);await settle()
+ await menu('视图','返回搜索前文档')
+ await page.waitForFunction(()=>document.activeElement instanceof HTMLTextAreaElement&&!document.activeElement.readOnly)
+ await settle()
+ assert.deepEqual(await state(linked()),linkedOrigin,'return to the original linked pane')
+ assert.deepEqual(await state(main()),[100,110,'backward',900,false],'do not replace the other view selection')
  // IME owns the active textarea through blur and rejects another view's focus.
  const savesBefore=await page.evaluate(()=>window.linkedProof.saves.length)
  await linked().dispatchEvent('compositionstart',{data:'潮'})

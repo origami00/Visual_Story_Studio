@@ -82,6 +82,24 @@ it('adopts a save acknowledgement only for the identical full body and exact mou
  expect(f.field.current).toBe(f.second);expect(f.session.key(f.second,{code:'KeyF',ctrlKey:true,metaKey:false,altKey:false,shiftKey:false,isComposing:false})).toBe(false)
  const changed=fixture();changed.current={...changed.current,revision:4,text:'较新的正文'};expect(changed.session.focusPane('other-pane')).toBe(false)
 })
+it('keeps the linked selection active when the primary pane paints a save receipt first',()=>{
+ const f=fixture();expect(f.session.focusPane('other-pane')).toBe(true)
+ f.current={...f.current,revision:4}
+ f.session.paint(f.primary,f.current)
+ expect(f.field.current).toBe(f.second);expect(f.second.readOnly).toBe(false)
+ f.session.paint(f.second,f.current)
+ expect(f.session.activePane).toBe('other-pane');expect(f.primary.readOnly).toBe(true)
+})
+it('never borrows a linked view with stale text or an obsolete DOM generation on a receipt',()=>{
+ for(const stale of ['text','view']){
+  const f=fixture();f.session.focusPane('other-pane')
+  f.current={...f.current,revision:4}
+  if(stale==='text')f.second.value='未同步的旧稿'
+  else f.second.dataset.view='9'
+  f.session.paint(f.primary,f.current)
+  expect(f.field.current).toBe(f.primary);expect(f.second.readOnly).toBe(true)
+ }
+})
 it('retires a detached owner with the final DOM input even when no input event arrived',()=>{
  const f=fixture();f.session.enable();f.session.composition(f.second,true);f.second.value='未派发 input 的最后组词🌊';f.session.detach(f.second)
  expect(f.current.text).toBe('未派发 input 的最后组词🌊');expect(f.compose).toBe(false);expect(f.session.composing).toBe(false)

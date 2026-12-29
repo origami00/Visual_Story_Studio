@@ -10,6 +10,7 @@ const project: Project = { id: 'p', title: '合成', path: '', works: [work] }
 function origin(start = 2, end = 6) {
   vi.stubGlobal('getComputedStyle', () => ({ fontFamily: 'sans-serif', fontSize: '16px', lineHeight: '24px' }))
   const field = { dataset: { document: chapter.id, view: '7' }, isConnected: true, value: '海\n𠮷🌙\n潮',
+    closest: () => ({ dataset: { pane: 'script' } }),
     selectionStart: start, selectionEnd: end, selectionDirection: 'backward', clientWidth: 400, scrollTop: 9 }
   return captureSearchOrigin(project.id, work, chapter, 7, field as unknown as HTMLTextAreaElement)
 }
@@ -19,7 +20,7 @@ it('uses the visible LF text and UTF-16 positions, independent of other chapter 
   const saved = origin()
   const refreshed = { ...work, revision: 3, chapters: [{ ...chapter, text: '海\n𠮷🌙\n潮' }] }
   expect(await verifySearchOrigin({ ...project, works: [refreshed] }, saved))
-    .toMatchObject({ start: 2, end: 6, top: 9, direction: 'backward' })
+    .toMatchObject({ start: 2, end: 6, top: 9, direction: 'backward', pane: 'script' })
   expect(JSON.stringify(saved)).not.toContain('𠮷')
 })
 
