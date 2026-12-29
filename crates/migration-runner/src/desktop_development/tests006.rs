@@ -4,6 +4,7 @@ use super::*;
 #[test]
 fn failure_after_005_commit_retries_from_verified_005_with_a_distinct_backup() {
     let fixture = Fixture::new();
+    let prepared = prepare_upgrade(&fixture.ctx, "原始项目", || Ok(())).unwrap();
     let runner = MigrationRunner {
         hook: Some(|_, version, phase| {
             if version == 6 && phase == crate::tests::Phase::BeforeChecks {
@@ -12,14 +13,27 @@ fn failure_after_005_commit_retries_from_verified_005_with_a_distinct_backup() {
             Ok(())
         }),
     };
-    let error = migrate_with_runner(&runner, &fixture.ctx, || Ok(()), None).unwrap_err();
+    let error = migrate_with_runner(
+        &runner,
+        &fixture.ctx,
+        || Ok(()),
+        Some((prepared.version, &prepared.sha256)),
+    )
+    .unwrap_err();
     assert_eq!(error.last_confirmed_version, Some(5));
     assert_eq!(error.backup_version, Some(4));
     let old = error.backup.unwrap();
     let old_bytes = fs::read(&old.backup_path).unwrap();
     let old_manifest = fs::read(&old.manifest_path).unwrap();
     assert_eq!(verify(&fixture.ctx, || Ok(())).unwrap().version, 5);
-    let retried = migrate(&fixture.ctx, || Ok(())).unwrap();
+    let stale =
+        migrate_confirmed(&fixture.ctx, prepared.version, &prepared.sha256, || Ok(())).unwrap_err();
+    assert_eq!(stale.code, ErrorCode::DatabaseIdentityMismatch);
+    assert!(stale.backup.is_none());
+    let pending = prepare_upgrade(&fixture.ctx, "原始项目", || Ok(())).unwrap();
+    assert_eq!(pending.version, 5);
+    let retried =
+        migrate_confirmed(&fixture.ctx, pending.version, &pending.sha256, || Ok(())).unwrap();
     assert_eq!(
         (retried.from_version, retried.to_version),
         (5, MAXIMUM_SCHEMA)
@@ -60,6 +74,17 @@ fn candidate_backup_restore_matrix_preserves_each_source_and_stable_restore_ceil
                 )
                 .unwrap();
         }
+        let original = fixture.bytes();
+        let source = prepare_upgrade(&fixture.ctx, "原始项目", || Ok(()));
+        if version < MAXIMUM_SCHEMA {
+            let source = source.unwrap();
+            assert_eq!(source.version, version);
+            assert_eq!(source.bytes, original.len() as u64);
+            assert_eq!(source.sha256, lineage::sha256(&original));
+        } else {
+            assert!(source.is_err(), "already current");
+        }
+        assert_eq!(fixture.bytes(), original);
         let pair = backup::create_desktop(
             &fixture.ctx.project_root,
             &fixture.db(),
@@ -104,6 +129,12 @@ fn existing_nodes_need_explicit_template_mapping_before_any_upgrade() {
         INSERT INTO story_nodes(id,work_id,template_id,level_id,title,created_at,updated_at) VALUES('node','work','template','level','已有节点',1,1);").unwrap();
     drop(db);
     let before = fixture.bytes();
+    assert_eq!(
+        prepare_upgrade(&fixture.ctx, "原始项目", || Ok(()))
+            .unwrap_err()
+            .code,
+        ErrorCode::DocumentWorkScopeInvalid
+    );
     let error = migrate(&fixture.ctx, || Ok(())).unwrap_err();
     assert_eq!(error.code, ErrorCode::DocumentWorkScopeInvalid);
     assert_eq!(error.scope_violations[0].record_id.as_deref(), Some("node"));

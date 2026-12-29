@@ -29,10 +29,22 @@ fn migration_error(error: MigrationError) -> String {
     if let Some(version) = error.last_confirmed_version {
         message.push_str(&format!("最后确认的数据库版本为 {version:03}。"));
     }
+    if matches!(
+        error.code,
+        vss_migration_runner::ErrorCode::MigrationCommitUnknown
+            | vss_migration_runner::ErrorCode::MigrationRollbackFailed
+    ) {
+        message
+            .push_str("实际写入结果仍需核对。请保留完整项目、登记和所有日志，重新诊断后再操作。");
+    }
     if let Some(backup) = error.backup {
+        let source = error
+            .backup_version
+            .map(|v| format!(" {v:03} 版"))
+            .unwrap_or_default();
         message.push_str(&format!(
-            "请保留项目及迁移前备份 {}。",
-            backup.backup_path.display(),
+            "请保留项目及{source}迁移前备份 {}。",
+            backup.backup_path.display()
         ));
     }
     message
@@ -265,6 +277,24 @@ pub fn verify(root: &Path, db_path: &Path, project_id: &str) -> Result<(), Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interrupted_upgrade_distinguishes_the_backup_from_the_last_confirmed_step() {
+        let message = migration_error(MigrationError {
+            code: vss_migration_runner::ErrorCode::MigrationCommitUnknown,
+            detail: "synthetic unconfirmed commit".into(),
+            scope_violations: Vec::new(),
+            backup: Some(Box::new(vss_migration_runner::Backup {
+                backup_path: "合成备份/database.sqlite".into(),
+                manifest_path: "合成备份/manifest.json".into(),
+            })),
+            backup_version: Some(4),
+            last_confirmed_version: Some(5),
+        });
+        assert!(message.contains("最后确认的数据库版本为 005"));
+        assert!(message.contains("实际写入结果仍需核对"));
+        assert!(message.contains("004 版迁移前备份 合成备份/database.sqlite"));
+    }
 
     #[test]
     fn before_write_rejects_changed_schema_and_preserves_a_recovery_sidecar() {

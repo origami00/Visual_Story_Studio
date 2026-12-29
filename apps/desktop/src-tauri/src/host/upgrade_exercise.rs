@@ -53,6 +53,36 @@ fn upgrade_and_restore_copy() {
     assert_eq!(count_backups(), baseline_backups);
     fs::remove_file(journal).unwrap();
 
+    // A byte-identical replacement is still a different registration.
+    // Reuse the original fixture file after the failed attempt.
+    let held = store.prepare_upgrade(&source.project).unwrap();
+    let original = root.join("original-registration");
+    fs::rename(&binding_path, &original).unwrap();
+    write_new(&binding_path, &fs::read(&original).unwrap());
+    assert_eq!(digest(&binding_path), source.binding_sha);
+    assert_eq!(store.apply_upgrade(&held.token).err().unwrap(), RECHECK);
+    assert!(store.active.is_none());
+    fs::rename(&binding_path, root.join("replacement-registration")).unwrap();
+    // A trusted registration that no longer agrees with the database must
+    // not produce a confirmation or alter the legacy project.
+    let mut renamed: serde_json::Value =
+        serde_json::from_slice(&fs::read(&original).unwrap()).unwrap();
+    renamed["title"] = "另一份合成项目".into();
+    write_new(&binding_path, &serde_json::to_vec(&renamed).unwrap());
+    assert!(
+        store
+            .prepare_upgrade(&source.project)
+            .err()
+            .unwrap()
+            .contains("与本机登记不符")
+    );
+    assert!(store.upgrade.is_none());
+    fs::rename(&binding_path, root.join("renamed-registration")).unwrap();
+    fs::rename(&original, &binding_path).unwrap();
+    assert_eq!(store.apply_upgrade(&held.token).err().unwrap(), RECHECK);
+    assert_eq!(digest(&database_path), source.database_sha);
+    assert_eq!(count_backups(), baseline_backups);
+
     let confirmed = store.prepare_upgrade(&source.project).unwrap();
     assert_ne!(confirmed.token, pending.token);
     let upgraded = store.apply_upgrade(&confirmed.token).unwrap();

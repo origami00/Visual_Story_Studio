@@ -6,6 +6,9 @@ use crate::{
     folder::{FolderGuard, verify_regular},
 };
 use vss_migration_runner::{ErrorCode, desktop_development};
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE,
+};
 
 const INVALID: &str =
     "开发项目迁移检查失败；请保留原项目和迁移备份，不会自动重新绑定或覆盖数据库。";
@@ -27,13 +30,20 @@ struct Pinned<'a> {
     _database: fs::File,
 }
 
+enum Access {
+    Verify,
+    Prepare,
+    Migrate,
+}
+
 impl<'a> Pinned<'a> {
     fn open(
         profile: &'a Path,
         directory: &'a FolderGuard,
         project_id: &str,
-        exclusive: bool,
+        access: Access,
     ) -> Result<Self, String> {
+        use std::os::windows::fs::OpenOptionsExt;
         directory.verify()?;
         let binding = Binding::read(profile, project_id)?;
         let data = FolderGuard::open(&directory.path().join("data"))?;
@@ -44,16 +54,16 @@ impl<'a> Pinned<'a> {
         verify_regular(&database)?;
         verify_regular(&directory.path().join(LOCK))?;
         let mut options = OpenOptions::new();
-        options.read(true);
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::OpenOptionsExt;
-            // Deny writes/deletes to the descriptor. An activated project owns
-            // a write handle and therefore cannot enter this closed-project path.
-            options
-                .share_mode(if exclusive { 1 } else { 3 })
-                .custom_flags(0x0020_0000);
-        }
+        // Ordinary open already owns a descriptor writer. Both stages of an
+        // explicit upgrade require a closed project.
+        let shared = FILE_SHARE_READ | FILE_SHARE_WRITE;
+        options
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .share_mode(match access {
+                Access::Verify => shared,
+                Access::Prepare | Access::Migrate => FILE_SHARE_READ,
+            });
         let marker = options
             .open(&marker_path)
             .map_err(|_| "请先关闭正在使用的项目，再明确执行开发项目迁移。")?;
@@ -72,11 +82,13 @@ impl<'a> Pinned<'a> {
         {
             return Err(INVALID.into());
         }
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::OpenOptionsExt;
-            options.share_mode(3);
-        }
+        // Bind the digest to the very same read-only preflight. Release the
+        // write exclusion before asking the user, then validate the digest
+        // under BEGIN IMMEDIATE when applying the reviewed plan.
+        options.share_mode(match access {
+            Access::Prepare => FILE_SHARE_READ,
+            Access::Verify | Access::Migrate => shared,
+        });
         let database_file = options.open(&database).map_err(|_| INVALID)?;
         let pinned = Self {
             directory,
@@ -95,7 +107,7 @@ impl<'a> Pinned<'a> {
             self.directory.verify()?;
             self.data.verify()?;
             let fresh = Binding::read(self.profile, &self.binding.id)?;
-            if fresh.actor != self.binding.actor || fresh.title != self.binding.title {
+            if fresh != self.binding {
                 return Err(INVALID.into());
             }
             fresh.verify(
@@ -119,7 +131,7 @@ pub(crate) fn verify(
     directory: &FolderGuard,
     project_id: &str,
 ) -> Result<i64, String> {
-    let pinned = Pinned::open(profile, directory, project_id, false)?;
+    let pinned = Pinned::open(profile, directory, project_id, Access::Verify)?;
     let ctx = context(
         directory.path(),
         &pinned.data.path().join("project.sqlite3"),
@@ -130,6 +142,35 @@ pub(crate) fn verify(
         .map_err(migration_error)
 }
 
+pub(crate) fn prepare_upgrade(
+    profile: &Path,
+    directory: &FolderGuard,
+    binding: &Binding,
+) -> Result<desktop_development::UpgradeSource, String> {
+    let _registration = binding.pin_current(profile)?;
+    let pinned = Pinned::open(profile, directory, &binding.id, Access::Prepare)?;
+    let ctx = context(
+        directory.path(),
+        &pinned.data.path().join("project.sqlite3"),
+        &binding.id,
+    )?;
+    desktop_development::prepare_upgrade(&ctx, &binding.title, || pinned.revalidate()).map_err(
+        |error| match error.code {
+            ErrorCode::DatabaseIdentityMismatch => {
+                "项目数据库与本机登记不符。请保留项目目录及登记，重新诊断后再打开。".into()
+            }
+            ErrorCode::DocumentWorkScopeInvalid => {
+                "项目中的作品与内容关联未通过升级检查。请保留完整项目和登记，不要改动数据库。"
+                    .into()
+            }
+            ErrorCode::MigrationContextInvalid => {
+                "无法确认当前项目适用本次升级。请保留项目目录，重新诊断并核对版本。".into()
+            }
+            _ => migration_error(error),
+        },
+    )
+}
+
 pub(crate) fn migrate_confirmed(
     profile: &Path,
     directory: &FolderGuard,
@@ -137,7 +178,7 @@ pub(crate) fn migrate_confirmed(
     from: i64,
     sha256: &str,
 ) -> Result<vss_migration_runner::MigrationReport, String> {
-    let pinned = Pinned::open(profile, directory, project_id, true)?;
+    let pinned = Pinned::open(profile, directory, project_id, Access::Migrate)?;
     let ctx = context(
         directory.path(),
         &pinned.data.path().join("project.sqlite3"),

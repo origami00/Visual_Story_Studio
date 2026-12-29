@@ -94,6 +94,10 @@ pub fn verify_snapshot(db: &Connection, ctx: &MigrationContext, expected: i64) -
     if report.version != expected || !(4..=MAXIMUM_SCHEMA).contains(&expected) {
         return Err(invalid("bundle version differs from the checked database"));
     }
+    verify_records(db, expected)
+}
+
+fn verify_records(db: &Connection, expected: i64) -> Result<()> {
     for migration in lineage::scripts().take(expected as usize) {
         let found:bool=db.query_row(
           "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=?1 AND migration_name=?2 AND checksum=?3 AND execution_state='applied')",
@@ -111,6 +115,14 @@ pub fn verify(
     ctx: &MigrationContext,
     revalidate: impl Fn() -> Result<()>,
 ) -> Result<IntegrityReport> {
+    inspect(ctx, revalidate, |db, _| state(db, ctx))
+}
+
+fn inspect<T>(
+    ctx: &MigrationContext,
+    revalidate: impl Fn() -> Result<()>,
+    read: impl FnOnce(&Connection, &Path) -> Result<T>,
+) -> Result<T> {
     admit(ctx)?;
     revalidate()?;
     clean_database(ctx)?;
@@ -118,9 +130,66 @@ pub fn verify(
     clean_database(ctx)?;
     revalidate()?;
     let db = connect(&project.database, true)?;
-    let report = state(&db, ctx)?;
+    let report = read(&db, &project.database)?;
     revalidate()?;
     Ok(report)
+}
+
+/// Read-only evidence for one explicit desktop confirmation. The native host
+/// pins the registration, directory, marker and database against replacement
+/// and writes for this call. The digest stays in the host, never in WebView.
+#[derive(Debug)]
+pub struct UpgradeSource {
+    pub version: i64,
+    pub bytes: u64,
+    pub sha256: String,
+}
+
+pub fn prepare_upgrade(
+    ctx: &MigrationContext,
+    registered_title: &str,
+    revalidate: impl Fn() -> Result<()>,
+) -> Result<UpgradeSource> {
+    inspect(ctx, revalidate, |db, path| {
+        // Keep the SQLite read lock through the fingerprint. A change after
+        // this call still requires fresh confirmation in migrate_confirmed.
+        let tx = db
+            .unchecked_transaction()
+            .code(ErrorCode::MigrationSqlFailed)?;
+        let version = state(&tx, ctx)?.version;
+        if version == MAXIMUM_SCHEMA {
+            return Err(invalid("no pending desktop upgrade"));
+        }
+        // Activation requires the registered name as well as the project ID.
+        // Refuse this mismatch before creating a backup or migrating any step.
+        let matched: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM projects WHERE id=?1 AND name=?2 AND deleted_at IS NULL)",
+            rusqlite::params![ctx.project_id, registered_title],
+            |row| row.get(0),
+        ).code(ErrorCode::DatabaseIdentityMismatch)?;
+        if !matched {
+            return Err(MigrationError::new(
+                ErrorCode::DatabaseIdentityMismatch,
+                "project title differs from the native registration",
+            ));
+        }
+        // An eligible source must also qualify as a future offline snapshot.
+        verify_records(&tx, version)?;
+        #[cfg(feature = "desktop-development-006")]
+        if version < 6 {
+            refuse_implicit_template_binding(&tx)?;
+        }
+        let bytes = fs::metadata(path)
+            .code(ErrorCode::DatabasePathInvalid)?
+            .len();
+        let sha256 = backup::digest_file(path)?;
+        clean_database(ctx)?;
+        Ok(UpgradeSource {
+            version,
+            bytes,
+            sha256,
+        })
+    })
 }
 
 /// Explicit migration of an already-bound, closed desktop Development project.

@@ -41,6 +41,56 @@ impl Fixture {
 }
 
 #[test]
+fn preflight_refuses_mismatched_registration_or_backup_lineage_without_writes() {
+    let fixture = Fixture::new();
+    let backups = fixture.ctx.project_root.join("backups/pre-migration");
+    let count = || fs::read_dir(&backups).unwrap().count();
+    let before = fixture.bytes();
+    let initial = count();
+    // An ordinary schema read alone succeeds: it has no registration title.
+    assert_eq!(verify(&fixture.ctx, || Ok(())).unwrap().version, 4);
+    let failure = prepare_upgrade(&fixture.ctx, "另一份登记", || Ok(())).unwrap_err();
+    assert_eq!(failure.code, ErrorCode::DatabaseIdentityMismatch);
+    assert!(failure.backup.is_none());
+    assert_eq!(fixture.bytes(), before);
+
+    let confirmed = prepare_upgrade(&fixture.ctx, "原始项目", || Ok(())).unwrap();
+    assert_eq!(confirmed.version, 4);
+    fixture
+        .db()
+        .execute("UPDATE projects SET name='更名后的项目'", [])
+        .unwrap();
+    let renamed = fixture.bytes();
+    let stale = migrate_confirmed(
+        &fixture.ctx,
+        confirmed.version,
+        &confirmed.sha256,
+        || Ok(()),
+    )
+    .unwrap_err();
+    assert_eq!(stale.code, ErrorCode::DatabaseIdentityMismatch);
+    assert!(stale.backup.is_none());
+    assert!(prepare_upgrade(&fixture.ctx, "原始项目", || Ok(())).is_err());
+    let current = prepare_upgrade(&fixture.ctx, "更名后的项目", || Ok(())).unwrap();
+    assert_ne!(current.sha256, confirmed.sha256);
+    assert_eq!(fixture.bytes(), renamed);
+
+    // This drift leaves the version, checksums, FKs and shape intact, but
+    // wouldn't qualify as the source for a verified offline snapshot.
+    fixture
+        .db()
+        .execute(
+            "UPDATE schema_migrations SET migration_name='foreign' WHERE version=2",
+            [],
+        )
+        .unwrap();
+    let corrupt = fixture.bytes();
+    assert!(prepare_upgrade(&fixture.ctx, "更名后的项目", || Ok(())).is_err());
+    assert_eq!(fixture.bytes(), corrupt);
+    assert_eq!(count(), initial);
+}
+
+#[test]
 fn explicit_development_upgrade_preserves_004_and_does_not_replay_005() {
     let fixture = Fixture::new();
     assert_eq!(verify(&fixture.ctx, || Ok(())).unwrap().version, 4);
@@ -165,6 +215,12 @@ fn journals_missing_lock_and_lost_native_authority_never_modify_the_source() {
         fs::write(&path, b"preserve recovery evidence").unwrap();
         let before = fixture.bytes();
         assert_eq!(
+            prepare_upgrade(&fixture.ctx, "原始项目", || Ok(()))
+                .unwrap_err()
+                .code,
+            ErrorCode::DatabaseRecoveryRequired
+        );
+        assert_eq!(
             migrate(&fixture.ctx, || Ok(())).unwrap_err().code,
             ErrorCode::DatabaseRecoveryRequired
         );
@@ -175,6 +231,7 @@ fn journals_missing_lock_and_lost_native_authority_never_modify_the_source() {
     let before = fixture.bytes();
     assert!(migrate(&fixture.ctx, || Err(invalid("registration changed"))).is_err());
     fs::remove_file(fixture.ctx.project_root.join(".vss-migration.lock")).unwrap();
+    assert!(prepare_upgrade(&fixture.ctx, "原始项目", || Ok(())).is_err());
     assert!(migrate(&fixture.ctx, || Ok(())).is_err());
     assert!(
         !fixture
