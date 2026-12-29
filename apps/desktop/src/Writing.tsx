@@ -1,5 +1,6 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
 import { ContinuousReader } from './ContinuousReader'
+import { useReaderEdit, type ReaderEdit } from './useReaderEdit'
 import { ProseStyle, proseVariables, useProseStyle } from './ProseStylePanel'
 import type { ProsePreferences } from './proseStyle'
 import {useLinkedViews,SessionManuscript} from './linkedViews/useLinkedViews'
@@ -88,7 +89,8 @@ function Stats({writer, prefs, set, prose, setProse}: Pick<Props,'writer'|'prefs
     <button className="subtle export" onClick={()=>void writer.exportDraft()}><Icon name="download" size={15}/>另存本章副本</button>
   </div>
 }
-function Reference({projectId, works, initial, style, transfer}: {
+function Reference({projectId, works, initial, style, transfer, onEdit}: {
+  onEdit: ReaderEdit
   projectId:string;works:Work[];initial:string;style:ProsePreferences;transfer:(work:Work)=>ReadingTransfer
 }) {
   const [selected, select] = useState(initial)
@@ -98,7 +100,7 @@ function Reference({projectId, works, initial, style, transfer}: {
     <select aria-label="对照作品" value={item.documentId} onChange={e=>select(e.target.value)}>
       {works.map(w=><option key={w.documentId} value={w.documentId}>{w.title}</option>)}
     </select>
-    <ContinuousReader key={item.documentId} projectId={projectId} work={item} currentId={chapter?.id ?? ''} style={style} slot="reference" onTransfer={transfer(item)}/>
+    <ContinuousReader key={item.documentId} projectId={projectId} work={item} currentId={chapter?.id ?? ''} style={style} slot="reference" onTransfer={transfer(item)} onEdit={onEdit}/>
   </div>
 }
 export function Writing(props:Props) {
@@ -109,6 +111,10 @@ export function Writing(props:Props) {
   const [prose, setProse] = useProseStyle()
   const linkedViews=useLinkedViews(writer)
   const [reading, read] = useState(false)
+  const editReading = useReaderEdit(writer, linkedViews.primary, blocked, () => {
+    read(false)
+    search(false)
+  })
   const activation = useContext(EditorActivation)
   useEffect(() => { read(false) }, [activation, find])
   const [cursor,position] = useState({line:1,column:1,selected:0})
@@ -182,13 +188,13 @@ export function Writing(props:Props) {
       disabled={!!writer.busy} modified={writer.saving.status!=='clean'} onSelect={props.visitChapter}
       onAction={props.chapterAction} onMove={props.moveChapter} onSwitchWork={choose} onNewWork={create}/>
     if (kind==='properties') return <Stats writer={writer} prefs={prefs} set={set} prose={prose} setProse={setProse}/>
-    if (kind==='preview') return <LinkedPane key={id} pane={id} linked={linkedViews.linked.has(id)} session={linkedViews.session} source={linkedViews.source} workTitle={work.title} title={chapter.title} fontSize={prefs.font} style={prose} onLineJump={props.onLineJump} findBar={find&&linkedViews.activePane===id?<FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>:undefined}><Reference projectId={project.id} works={project.works} initial={chapter.id} style={prose} transfer={item=>transfer(item,retireReference)}/></LinkedPane>
+    if (kind==='preview') return <LinkedPane key={id} pane={id} linked={linkedViews.linked.has(id)} session={linkedViews.session} source={linkedViews.source} workTitle={work.title} title={chapter.title} fontSize={prefs.font} style={prose} onLineJump={props.onLineJump} findBar={find&&linkedViews.activePane===id?<FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>:undefined}><Reference projectId={project.id} works={project.works} initial={chapter.id} style={prose} transfer={item=>transfer(item,retireReference)} onEdit={editReading}/></LinkedPane>
     if (kind==='history') return <HistoryPane projectId={project.id} works={project.works}
       work={work} chapter={chapter} text={chapter.text} busy={!!writer.busy}
       refresh={writer.historyRefresh} openName={openName} onName={writer.nameVersion}
       onRestore={writer.restoreVersion} onStar={writer.starVersion} onDialog={writer.markHistoryDialog}/>
     return <div className="paper pane-fill prose-styled" style={proseVariables(prose)}>
-      {reading && <ContinuousReader projectId={project.id} work={work} currentId={chapter.id} style={prose} onTransfer={transfer(work)}/>}
+      {reading && <ContinuousReader projectId={project.id} work={work} currentId={chapter.id} style={prose} onTransfer={transfer(work)} onEdit={editReading}/>}
       <div className="writing-manuscript pane-fill" hidden={reading}>
       {find && linkedViews.activePane==='script' && <FindBar docId={chapter.id} field={writer.field} value={inputText} onClose={()=>search(false)}/>}
       <div className="manuscript-head">

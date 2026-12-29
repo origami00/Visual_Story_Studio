@@ -22,9 +22,14 @@
 }
 .continuous-reader button[aria-pressed=true] { color: var(--on-blue); background: var(--select) }
 .reader-panes { flex: 1; display: flex; min-width: 0; min-height: 0; overflow: hidden }
-.reader-pane { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column }
+.reader-pane { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; container: reader-pane / inline-size }
 .reader-pane + .reader-pane { border-left: 1px solid var(--rule) }
 .reader-tools { flex-wrap: wrap }
+.reader-tools button { white-space: nowrap }
+.reader-tools .reader-edit { color: var(--on-blue); background: var(--select); border-color: transparent }
+.reader-tools .reader-edit:hover { background: var(--blue) }
+.reader-tools :is(button,select):focus-visible, .reader-scroll:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px }
+.reader-problem { font-size: 12px; color: var(--orange); padding: 4px 8px; border-bottom: 1px solid var(--rule) }
 .reader-tools select:nth-child(2) { flex: 1 1 80px; min-width: 0; text-overflow: ellipsis }
 .reader-scroll {
   overflow: auto; flex: 1; min-height: 0; scrollbar-gutter: stable; overscroll-behavior: contain;
@@ -44,6 +49,14 @@
 .reader-chapter p { white-space: pre-wrap; text-indent: var(--prose-indent); margin: 0 }
 .reader-chapter p + p { margin-top: var(--prose-gap) }
 .reader-chapter p.already-indented { text-indent: 0 }
+@container reader-pane (max-width: 450px) {
+  .reader-tools { gap: 4px; padding: 4px 6px }
+  .reader-tools select:nth-child(2) { flex-basis: calc(100% - 110px) }
+  .reader-tools button { padding: 3px 5px }
+  .reader-tools button:nth-child(3), .reader-tools button:nth-child(4) { font-size: 0 }
+  .reader-tools button:nth-child(3)::before { content: '←'; font-size: 12px }
+  .reader-tools button:nth-child(4)::before { content: '→'; font-size: 12px }
+}
 @container (max-width: 580px) {
   .reader-panes[data-compare=true] { flex-direction: column }
   .reader-pane + .reader-pane { border-left: 0; border-top: 1px solid var(--rule) }
