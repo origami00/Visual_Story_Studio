@@ -1,10 +1,10 @@
-// Only the final IPC response is dropped. Selection, checkpoint creation,
-// anchor adjustment and replay all run against the disposable SQLite project.
+// Alter IPC replies only. Selection, checkpoint creation, anchor adjustment
+// and both replays all run against the disposable SQLite project.
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { runStudio } from './studio-native.mjs'
 
-let dropReceipt = true, stale = false
+let receipts = 0, stale = false
 await runStudio(async ({page, request, open, commands}) => {
   const [{id: projectId}] = (await request('list_projects', {})).value
   const call = async (command, args = {}) => {
@@ -146,12 +146,20 @@ await runStudio(async ({page, request, open, commands}) => {
   assert.equal(await body.inputValue(), lf(a))
   await show()
   await confirm(33)
+  const success = dialog.getByText('替换完成，请重新查找核对。')
+  await dialog.getByRole('alert').or(success).waitFor()
+  assert.equal(await success.isVisible(), false, 'same revision and edit count but a different selected occurrence')
+  assert.match(await dialog.getByRole('alert').innerText(), /回执与预览不符/)
+  assert.equal(await body.inputValue(), lf(a))
+  await show()
+  await confirm(33)
   await dialog.getByText('替换完成，请重新查找核对。').waitFor()
   assert.ok(await focused(input('跨章查找内容')))
   await dialog.getByRole('button', {name: '关闭', exact: true}).click()
   const requests = await page.evaluate(() => window.replaceRequests)
-  assert.equal(requests.length, 2)
+  assert.equal(requests.length, 3)
   assert.deepEqual(requests[0], requests[1])
+  assert.deepEqual(requests[0], requests[2])
   const sha = raw => createHash('sha256').update(raw).digest('hex')
   const ordinals = [2, ...Array.from({length: 30}, (_, i) => 31 + i).filter(i => i !== 40), 62]
   assert.deepEqual(requests[0].targets, [
@@ -170,7 +178,7 @@ await runStudio(async ({page, request, open, commands}) => {
   await page.setViewportSize({width: 1216, height: 764})
   await open()
   assert.equal(await body.inputValue(), lf(aAfter))
-  console.log('PASS selected-only paging, identical titles, lost receipt replay, mixed endings and annotations')
+  console.log('PASS selected-only paging, identical titles, lost and mismatched replies, mixed endings and annotations')
 
   // Restore the exact original from the existing chapter history controls.
   if (!await page.getByTestId('history-pane').isVisible()) await page.getByTestId('open-history').click()
@@ -197,9 +205,14 @@ await runStudio(async ({page, request, open, commands}) => {
   timeoutMs: 20000,
   expectedError: (cmd, error) => stale && cmd === 'replace_chapters' && error === 'REVISION_CONFLICT',
   afterReply(cmd, reply) {
-    if (cmd === 'replace_chapters' && dropReceipt && !reply.error) {
-      dropReceipt = false
-      reply.error = 'MIGRATION_COMMIT_UNKNOWN'
+    if (cmd !== 'replace_chapters' || reply.error) return
+    receipts++
+    if (receipts === 1) reply.error = 'MIGRATION_COMMIT_UNKNOWN'
+    if (receipts === 2) {
+      const chapter = reply.value.chapters[0]
+      const other = chapter.text.replace('第1段𠮷X尾\r\n第2段🌊\r\n新尾', '第1段🌊\r\n新尾\r\n第2段𠮷X尾')
+      assert.notEqual(other, chapter.text)
+      chapter.text = other
     }
   },
 })
