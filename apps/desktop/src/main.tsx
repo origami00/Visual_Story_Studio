@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useWriter } from './useWriter'
 import { useEditorReveal } from './useReaderEdit'
@@ -101,6 +101,7 @@ function Studio() {
   const revealEdit = useEditorReveal(writer, writer.field)
   type Recheck = { mode: 'export'; settings: TxtRecheck } | ({ mode: 'compare' } & FileRecheck)
   const [recheck, setRecheck] = useState<Recheck & { view: number; resume: boolean }>()
+  const comparePress = useRef(false)
   const canRecheck = recheck && work && writer.view === recheck.view
   const hasReviewCopy = canRecheck && recheck.mode === 'compare' && !!recheck.copy
   // A view belongs to one editing session. Changing chapters, switching
@@ -410,6 +411,18 @@ function Studio() {
   }
   function showExport() {
     openReview('export')
+  }
+  // Returning to the editor can expose a preference or command under the
+  // button before its second press. Follow the browser's click count, not
+  // a timeout. A fresh press (including a new word selection) is unrelated.
+  function guardCompareExit(event: MouseEvent) {
+    if (event.button !== 0 || !event.detail) return
+    if (event.detail === 1) {
+      comparePress.current = writer.comparing && !!(event.target as Element).closest('button')
+    } else if (comparePress.current && !writer.comparing) {
+      event.preventDefault()
+      event.stopPropagation()
+    }
   }
   function openReview(mode: Recheck['mode']) {
     if (!work || busy || (modal && popup !== 'commands')) return
@@ -813,12 +826,14 @@ function Studio() {
       }}/>
   </div>
   return <div className={'studio' + (focus?' focused':'')} data-theme={prefs.light?'light':'dark'}
+    onMouseDownCapture={guardCompareExit} onDoubleClickCapture={guardCompareExit}
     onPointerDownCapture={e=>{
       if (writer.composing.current && (e.target as HTMLElement).closest('button,select,summary')) {
         e.stopPropagation(); e.preventDefault()
       }
     }}
     onClickCapture={e=>{
+      guardCompareExit(e)
       if (writer.composing.current && (e.target as HTMLElement).closest('button,select,summary')) {
         e.stopPropagation();e.preventDefault()
       }
