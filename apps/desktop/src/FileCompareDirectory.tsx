@@ -1,6 +1,9 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { FileCompareInputs } from './fileAdoption'
-import { directoryRows, findRows, shortMark, type DirectoryFilter } from './fileDirectoryModel'
+import {
+  chapterLabels, directoryKinds, directoryRows, directoryScope, findRows, shortMark,
+  type DirectoryFilter, type DirectoryKind,
+} from './fileDirectoryModel'
 import { fileExcerpt, nextDifferenceLimit } from './fileCompareModel'
 import type { FileReview } from './fileCompareReview'
 import { fileBoundary } from './fileDifferences'
@@ -52,18 +55,30 @@ export function FileCompareDirectory({ work, result, review, expanding, onExpand
   const selected = review.inspecting ?? review.index
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<DirectoryFilter>('all')
+  const [chapterId, setChapterId] = useState('')
+  const [kind, setKind] = useState<DirectoryKind>('all')
   const [page, setPage] = useState(() => Math.floor(Math.max(0, selected) / pageSize))
   const { source, reference, ranges } = result
-  const rows = useMemo(() => directoryRows(result, work), [result, work])
+  // Include every compared chapter, even those wholly inside a group.
+  // Keep the option list stable as the author types a phrase.
+  const chapters = useMemo(() => {
+    const labels = chapterLabels(work)
+    return source.chapterIds.map(id => <option key={id} value={id}>{labels.get(id)}</option>)
+  }, [source, work])
+  const allRows = useMemo(() => directoryRows(result, work), [result, work])
+  const { rows, counts } = useMemo(() => directoryScope(result, allRows, review.kept, chapterId, kind),
+    [result, allRows, review.kept, chapterId, kind])
   const matches = useMemo(() => findRows(result, rows, review.kept, filter, query),
     [result, rows, review.kept, filter, query])
-  const counts = { all: rows.length, pending: rows.length - review.kept.size, kept: review.kept.size }
+  const filtered = !!chapterId || kind !== 'all' || filter !== 'all' || !!query
   const pages = Math.ceil(matches.length / pageSize)
   const start = page * pageSize
   const left = useMemo(() => fileBoundary(source.text), [source.text])
   const right = useMemo(() => fileBoundary(reference.text), [reference.text])
   const nextLimit = nextDifferenceLimit(result)
   const group = nextLimit ? '合并段，可展开后续' : '合并段，请分章核对'
+  const partial = result.truncated && (!chapterId ||
+    source.chapterIds.indexOf(chapterId) >= source.chapterIds.indexOf(allRows.at(-1)!.chapterId))
   const single = matches.length === 1 && matches[0].note !== '合并段'
   const buttons = () => list.current?.querySelectorAll<HTMLButtonElement>('button')
   useLayoutEffect(() => {
@@ -102,6 +117,14 @@ export function FileCompareDirectory({ work, result, review, expanding, onExpand
     setPage(0)
     if (list.current) list.current.scrollTop = 0
   }
+  function clear() {
+    setKind('all')
+    setChapterId('')
+    setQuery('')
+    setFilter('all')
+    reset()
+    search.current?.focus()
+  }
   function keydown(event: KeyboardEvent<HTMLDialogElement>) {
     const { key, target } = event
     const ime = composing.current || event.nativeEvent.isComposing || event.keyCode === 229
@@ -125,7 +148,7 @@ export function FileCompareDirectory({ work, result, review, expanding, onExpand
       search.current?.select()
       return
     }
-    if (event.ctrlKey || event.altKey || event.metaKey ||
+    if (event.ctrlKey || event.altKey || event.metaKey || target instanceof HTMLSelectElement ||
         target instanceof Element && target.closest('.compare-excerpt')) return
     if (key === 'Enter' && target === search.current) {
       event.preventDefault()
@@ -179,9 +202,26 @@ export function FileCompareDirectory({ work, result, review, expanding, onExpand
       </label>
       <div role="group" aria-label="筛选状态">
         {(Object.keys(filters) as DirectoryFilter[]).map(key =>
-          <button type="button" key={key} aria-pressed={key === filter} aria-label={filters[key]} disabled={expanding}
+          <button type="button" key={key} aria-pressed={key === filter} aria-label={filters[key]}
+            aria-description={counts[key] + ' 处'} disabled={expanding}
             onClick={() => { setFilter(key); reset() }}>{filters[key]} {counts[key]}</button>)}
       </div>
+    </div>
+    <div className="directory-filters">
+      <label>章节
+        <select aria-label="筛选章节" disabled={expanding} value={chapterId} title="仅筛选目录，跨章差异按起点列出"
+          onChange={event => { setChapterId(event.target.value); reset() }}>
+          <option value="">全部章节</option>
+          {chapters}
+        </select>
+      </label>
+      <label>类型
+        <select aria-label="差异类型" disabled={expanding} value={kind}
+          onChange={event => { setKind(event.target.value as DirectoryKind); reset() }}>
+          {Object.entries(directoryKinds).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+        </select>
+      </label>
+      <button type="button" onClick={clear} disabled={!filtered || expanding}>清除筛选</button>
     </div>
     <div className="directory-columns" aria-hidden="true">
       <span>编号</span><span>章节</span><span>已保存正文</span><span/><span>外部稿</span>
@@ -212,8 +252,9 @@ export function FileCompareDirectory({ work, result, review, expanding, onExpand
       {!matches.length && <div className="compare-center">
         <Icon name="search" size={27}/>
         <h3>没有符合条件的差异</h3>
-        <p>{nextLimit ? '还有未展开的差异。点击「展开后续」继续查找。'
-          : result.truncated ? '末段未逐处列出，请缩小选章范围。' : '可切换筛选条件，或用 # 加编号查找。'}</p>
+        <p>{filter === 'kept' && !counts.kept ? '当前范围内没有保留的原文。'
+          : partial && nextLimit ? '还有未展开的差异。点击「展开后续」继续查找。'
+          : partial ? '末段未逐处列出，请缩小选章范围。' : '可清除筛选，或用 # 加编号查找。'}</p>
       </div>}
     </div>
     {error && <p role="alert">{error}</p>}
