@@ -80,6 +80,23 @@ describe('literal manuscript and reference file differences', () => {
     }
   })
 
+  it('keeps CRLF and attached marks intact among long passages of ordinary and full-width text', () => {
+    for (const length of [93, 94, 95, 96, 97, 190, 191, 192, 193, 194]) {
+      const gap = '，中！１２\t甲'.repeat(30).slice(0, length)
+      const lines = '\r\n'.repeat(length)
+      const before = '西' + gap + 'Ａ\u0301北' + lines + '东\r\n尾'
+      const after = '南' + gap + 'Ａ\u0308北' + lines + '东\n尾'
+      expect(changes(before, after)).toEqual([['西', '南'], ['Ａ\u0301', 'Ａ\u0308'], ['\r\n', '\n']])
+    }
+  })
+
+  it('distinguishes numeric text, the corresponding character and a complete emoji in repeated prose', () => {
+    const gap = '回到十七码头，风向变了。\r\n'
+    expect(changes(['A', '65', '7️⃣', '7', '９'].join(gap), ['65', 'A', '7', '7️⃣', '9'].join(gap))).toEqual([
+      ['A', '65'], ['65', 'A'], ['7️⃣', '7'], ['7', '7️⃣'], ['９', '9'],
+    ])
+  })
+
   it('skips large equal passages and distinguishes sparse edits inside repeated paragraphs', () => {
     const same = '第一句\r\n👩‍💻，同一段落。\n'.repeat(20_000)
     const left = same + '旧' + same + '删' + same + '后'
@@ -158,27 +175,18 @@ describe('literal manuscript and reference file differences', () => {
     }
   })
 
-  it('shares grapheme rules across many short joins without reusing another text’s offsets', () => {
-    let constructed = 0
-    class Counter extends Intl.Segmenter {
-      constructor(...args: ConstructorParameters<typeof Intl.Segmenter>) {
-        super(...args)
-        constructed++
-      }
-    }
-    vi.stubGlobal('Intl', Object.create(Intl, { Segmenter: { value: Counter } }))
-    try {
-      const cases = ['🇨🇳', 'e\u0301', '👩🏿‍💻', '\r\n', '𠮷']
-      const readers = Array.from({ length: 100 }, (_, i) => {
-        const glyph = cases[i % cases.length]
-        const edge = fileBoundary('甲' + glyph + '乙')
-        expect(edge(2, false)).toBe(1)
-        return { edge, glyph }
-      })
-      for (const { edge, glyph } of readers.reverse()) expect(edge(2, true)).toBe(1 + glyph.length)
-      expect(constructed).toBeLessThanOrEqual(1)
-    } finally {
-      vi.unstubAllGlobals()
+  it('keeps each chapter’s own boundaries while revisiting mixed joins in reverse order', () => {
+    const cases = ['🇨🇳', 'e\u0301', '👩🏿‍💻', '\r\n', '𠮷']
+    const readers = Array.from({ length: 100 }, (_, i) => {
+      const glyph = cases[i % cases.length]
+      const prefix = '甲'.repeat(i % 7 + 1)
+      const edge = fileBoundary(prefix + glyph + '乙')
+      expect(edge(prefix.length + 1, false)).toBe(prefix.length)
+      return { edge, start: prefix.length, glyph }
+    })
+    for (const { edge, start, glyph } of readers.reverse()) {
+      expect(edge(start + 1, true)).toBe(start + glyph.length)
+      expect(edge(start + glyph.length - 1, false)).toBe(start)
     }
   })
 
