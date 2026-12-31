@@ -50,9 +50,12 @@ export function checkedComparison(input: unknown, text: string, other: string): 
 // The reference is unchanged between reviews. Offsets in the editor and
 // ordinal numbers can both move, especially after a manual rewrite. Use this
 // position for navigation only, never as an edit range.
-export function resumeDifference(ranges: FileDifference[], offset: number) {
+export function resumeDifference({ ranges, truncated }: FileComparison, offset: number) {
   const index = ranges.findIndex(r => r.otherStart >= offset || r.otherEnd > offset)
-  return index < 0 ? 0 : index
+  if (index >= 0) return index
+  // A deletion occupies a zero-width gap on the reference side. When it
+  // becomes the last edit inside a grouped tail, that gap is its right edge.
+  return truncated && ranges.at(-1)?.otherEnd === offset ? ranges.length - 1 : 0
 }
 
 // Only materialize a small window around the active difference. Never split

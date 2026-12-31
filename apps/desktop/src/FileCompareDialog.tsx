@@ -150,7 +150,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
           const fresh = await native.refreshProject(project.id)
           if (!current(job)) return
           verifyFileCompare(project, work, currentId, fresh)
-          setIndex(copy ? resumeDifference(checked.ranges, copy.offset) : 0)
+          setIndex(copy ? resumeDifference(checked, copy.offset) : 0)
           setResult({ ...checked, source, reference, reused: !!copy })
           finish(job)
         } catch (cause) {

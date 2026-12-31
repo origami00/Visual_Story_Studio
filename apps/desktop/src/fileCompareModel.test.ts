@@ -27,7 +27,7 @@ const range = (start: number, end: number, otherStart = start, otherEnd = end) =
 const result = (...ranges: ReturnType<typeof range>[]) => ({ ranges, truncated: false })
 
 describe('continuing with the same reference', () => {
-  const changes = [range(1, 3, 1, 2), range(8, 9, 7, 7), range(15, 15, 13, 18)]
+  const changes = result(range(1, 3, 1, 2), range(8, 9, 7, 7), range(15, 15, 13, 18))
   it('returns to a deletion or an enlarged change at the previous reference position', () => {
     expect(resumeDifference(changes, 7)).toBe(1)
     expect(resumeDifference(changes, 16)).toBe(2)
@@ -36,13 +36,28 @@ describe('continuing with the same reference', () => {
     expect(resumeDifference(changes, 2)).toBe(1)
     expect(resumeDifference(changes, 11)).toBe(2)
     expect(resumeDifference(changes, 18)).toBe(0)
-    expect(resumeDifference([], 0)).toBe(0)
+    expect(resumeDifference(result(), 0)).toBe(0)
+  })
+  it('finds a trailing deletion folded into the last group by a new change earlier in the text', () => {
+    const line = (i: number, word: string) => '渡口第' + i + '号。船员在日志上写下「' + word + '」。雨停了。\r\n'
+    const lines = Array.from({ length: 100 }, (_, i) => line(i, '早'))
+    const reference = lines.join('') + line(100, '')
+    const old = lines.map((row, i) => i ? line(i, '晚') : row).join('') + line(100, '明')
+    const before = findFileDifferences(old, reference)
+    expect(before.truncated).toBe(false)
+    const gap = before.ranges[99]
+    expect(gap.otherStart).toBe(gap.otherEnd)
+    const edited = old.replace('早', '晚')
+    const after = checkedComparison(findFileDifferences(edited, reference), edited, reference)
+    expect(after.truncated).toBe(true)
+    expect(resumeDifference(after, gap.otherStart)).toBe(99)
+    expect(resumeDifference(after, gap.otherStart + 1)).toBe(0)
   })
   it('keeps the external coordinate even if an earlier manual edit shifts the saved manuscript', () => {
     const reference = '前言。𠮷野沿着雨巷回家。\r\n海面有蓝色的光。再见。'
     const before = findFileDifferences(reference.replace('蓝', '红').replace('再', '又'), reference)
     const after = findFileDifferences('后来写了很长的一段序。' + reference.replace('再', '又'), reference)
-    const at = resumeDifference(after.ranges, before.ranges[0].otherStart)
+    const at = resumeDifference(after, before.ranges[0].otherStart)
     expect(after.ranges[at].otherStart).toBe(reference.indexOf('再'))
   })
 })
