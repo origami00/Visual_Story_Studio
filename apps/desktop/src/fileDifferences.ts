@@ -66,6 +66,18 @@ function side(text: string) {
   // the last cluster of a clipped window (or a dangling high surrogate).
   function tokens(start: number, end: number) {
     const items: { at: number; text: string }[] = []
+    // Ordinary prose has one code unit per grapheme except for CRLF.
+    // Include one extra unit beyond even an all-CRLF run so a combining
+    // mark just outside the window still sends us through the segmenter.
+    if (segmenter && /^[\x00-\x7f\u3000-\u301f\u4e00-\u9fff\uff01-\uff5e]*$/u.test(
+      text.slice(start, Math.min(end, start + 2 * lookahead + 1)))) {
+      for (let at = start; at < end && items.length < lookahead;) {
+        const value = text[at] === '\r' && text[at + 1] === '\n' ? '\r\n' : text[at]
+        items.push({ at, text: value })
+        at += value.length
+      }
+      return items
+    }
     let stop = Math.min(end, start + 1024)
     if (stop < end && /[\ud800-\udbff]/u.test(text[stop - 1])) stop--
     if (segmenter) {
@@ -121,6 +133,12 @@ function commonSuffix(a: Side, b: Side, start: number) {
 // needed, so one row suffices. Prefer nearby matches when text repeats.
 function nearby(a: Side, b: Side, gap: FileDifference) {
   const left = a.tokens(gap.start, gap.end), right = b.tokens(gap.otherStart, gap.otherEnd)
+  // Keep one representation throughout a window. A CRLF gets the first
+  // value above the UTF-16 range. If either side has any other multi-unit
+  // grapheme, compare the original strings on both sides.
+  const unit = ({ text }: { text: string }) => text.length === 1 || text === '\r\n'
+  const code = ({ text }: { text: string }) => text.length === 1 ? text.charCodeAt(0) : 0x10000
+  const codes = left.every(unit) && right.every(unit) ? right.map(code) : undefined
   const row = new Uint8Array(right.length + 1)
   let best = 0, distance = Infinity, drift = Infinity
   let match: [number, number] | undefined
@@ -128,10 +146,11 @@ function nearby(a: Side, b: Side, gap: FileDifference) {
     // Repeated punctuation or blank lines should not outweigh the words
     // on either side when a paragraph is rewrapped.
     const weight = /^[\p{Punctuation}\p{White_Space}]/u.test(left[i].text) ? 1 : 2
+    const token = codes && code(left[i])
     let diagonal = 0
     for (let j = right.length - 1; j >= 0; j--) {
       const below = row[j]
-      if (left[i].text === right[j].text) {
+      if (codes ? token === codes[j] : left[i].text === right[j].text) {
         row[j] = diagonal + weight
         // On a long run of identical letters a replacement can also look
         // like an insertion. At equal distance prefer aligned suffixes.

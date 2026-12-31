@@ -95,6 +95,9 @@ describe('literal manuscript and reference file differences', () => {
     expect(changes(['A', '65', '7️⃣', '7', '９'].join(gap), ['65', 'A', '7', '7️⃣', '9'].join(gap))).toEqual([
       ['A', '65'], ['65', 'A'], ['7️⃣', '7'], ['7', '7️⃣'], ['９', '9'],
     ])
+    for (const [old, replacement] of [['\r\n', '\u{10000}'], ['\u{10000}', '\r\n'], ['\r\n', '\r']]) {
+      expect(changes(old + gap + '晴', replacement + gap + '雨')).toEqual([[old, replacement], ['晴', '雨']])
+    }
   })
 
   it('skips large equal passages and distinguishes sparse edits inside repeated paragraphs', () => {
