@@ -6,7 +6,10 @@ export interface FileDifference {
   otherEnd: number
 }
 
-const limit = 100
+// Start small. The author can request progressively larger results.
+// A full recheck at each step keeps the original suffix and alignment
+// decisions intact. Bound the total work even for alternating 8 MiB files.
+export const differenceLimits: readonly number[] = [100, 300, 1000, 3000, 10000]
 const lookahead = 96 // each token contributes at most two points to the Uint8 row
 const block = 8
 const search = 4096
@@ -176,9 +179,10 @@ function passage(a: Side, b: Side, gap: FileDifference) {
 }
 
 // Advance monotonically over equal text. Each change gets a fixed local
-// search budget. If there is a 101st difference, the 100th range covers
+// search budget. If there is another difference, the last range covers
 // everything remaining up to the verified common suffix.
-export function findFileDifferences(manuscript: string, reference: string): { ranges: FileDifference[]; truncated: boolean } {
+export function findFileDifferences(manuscript: string, reference: string, limit = differenceLimits[0]) {
+  if (!differenceLimits.includes(limit)) throw Error('无法使用此对照范围。')
   const ranges: FileDifference[] = []
   if (manuscript === reference) return { ranges, truncated: false }
   const a = side(manuscript), b = side(reference)

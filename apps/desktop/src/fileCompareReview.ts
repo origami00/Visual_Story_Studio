@@ -14,6 +14,7 @@ interface KeptOriginal {
 export interface ReviewPoint {
   offset: number
   kept: KeptOriginal[]
+  limit?: number
 }
 
 export interface FileReview {
@@ -38,7 +39,7 @@ function pendingFrom(count: number, kept: FileReview['kept'], start: number) {
 }
 
 // Ranges have already passed checkedComparison, including all unchanged
-// gaps. Reconcile at most 100 short choices without rebuilding edit plans
+// gaps. Reconcile only short choices without rebuilding edit plans
 // (which would read long chapter prefixes for every mark).
 export function beginReview(input: FileCompareInputs, point?: ReviewPoint): FileReview {
   const { source, reference, ranges, truncated } = input

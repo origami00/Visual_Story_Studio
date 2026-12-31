@@ -1,4 +1,4 @@
-import type { FileComparison } from './fileCompareModel'
+import { validDifferenceCount, type FileComparison } from './fileCompareModel'
 import { filePosition, type FileCompareSource } from './fileCompareSource'
 import { fileBoundary, findFileDifferences } from './fileDifferences'
 import { editorText } from './lineEndings'
@@ -62,9 +62,9 @@ function aligned({ source, reference, ranges }: FileCompareInputs, index: number
 export function planFileAdoption(input: FileCompareInputs, index: number): Decision {
   try {
     const { source, reference, ranges, truncated } = input
-    if (!Array.isArray(ranges) || ranges.length > 100 || !Number.isSafeInteger(index) ||
+    if (!Array.isArray(ranges) || !Number.isSafeInteger(index) ||
         index < 0 || index >= ranges.length || typeof truncated !== 'boolean' ||
-        (truncated && ranges.length !== 100)) return { reason: invalid }
+        !validDifferenceCount(ranges.length, truncated, input.limit)) return { reason: invalid }
     if (truncated && index === ranges.length - 1) return { reason: '合并段包含多处差异，请手动修改。' }
 
     const { start, end, otherStart, otherEnd } = ranges[index]
