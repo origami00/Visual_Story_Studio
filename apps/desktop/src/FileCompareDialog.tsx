@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { useId, useLayoutEffect, useRef, useState, type SyntheticEvent } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { ExportSelection } from './ChapterPicker'
 import { AdoptionDialog } from './AdoptionDialog'
 import type { AdoptionEdit } from './adoptionEdit'
@@ -62,6 +62,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
   const [result, setResult] = useState<ReviewResult>()
   const [proposal, setProposal] = useState<{ edit: AdoptionEdit; mode: 'adopt' | 'rewrite' }>()
   const [directory, setDirectory] = useState(false)
+  const focusChoice = useRef(false)
   const blocked = () => composing.current || !!active.current || !!proposal || directory
   const current = (job: Job) => active.current === job && !!dialog.current?.open
   function start(stage: Stage): Job {
@@ -123,6 +124,11 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     }
     retryEdit.current = null
   }, [pending])
+  useLayoutEffect(() => {
+    if (directory || !focusChoice.current) return
+    focusChoice.current = false
+    dialog.current?.querySelector<HTMLElement>('[data-review-focus]')?.focus({ preventScroll: true })
+  }, [directory])
 
   function change(next: string[]) {
     if (blocked()) return
@@ -229,6 +235,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
 
   function closeDirectory(index?: number) {
     if (result && index !== undefined && result.ranges[index]) {
+      focusChoice.current = true
       setResult({ ...result, review: openDifference(result.review, index) })
       setMessage('')
     }
@@ -248,8 +255,12 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     }
   }
 
-  function guardInput(event: SyntheticEvent) {
-    if (composing.current && (event.target as HTMLElement).closest('button,input[type=checkbox]')) {
+  function guardInput(event: MouseEvent) {
+    // A second press after closing a nested dialog can hit the chapter
+    // selector underneath and discard the entire review. Keep double-click
+    // text selection in the excerpts and chapter search field intact.
+    if ((composing.current || event.detail > 1) &&
+        (event.target as Element).closest('button,input[type=checkbox],label:has(input[type=checkbox])')) {
       event.preventDefault()
       event.stopPropagation()
     }
@@ -260,7 +271,11 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     onCancel={event => { event.preventDefault(); close() }}
     onCompositionStartCapture={() => { composing.current = true }}
     onCompositionEndCapture={() => { composing.current = false }}
-    onPointerDownCapture={guardInput} onClickCapture={guardInput}>
+    onKeyDownCapture={event => {
+      if (event.repeat && (event.key === 'Enter' || event.key === ' ') &&
+          (event.target as Element).closest('button,input[type=checkbox]')) event.preventDefault()
+    }}
+    onPointerDownCapture={guardInput} onMouseDownCapture={guardInput} onClickCapture={guardInput}>
     <header className="compare-head">
       <div><h2 ref={heading} tabIndex={-1} id={titleId}>对照外部稿</h2>
         <p title={work.title}>{work.title}</p></div>
