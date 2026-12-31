@@ -83,6 +83,12 @@
 .directory-number, .directory-chapter { min-width: 0; color: var(--ink); font-size: 13px }
 .directory-number small { display: block }
 .directory-number small[data-kept=true] { color: var(--green) }
+@media (forced-colors: active) {
+  .directory-row[aria-current=true] .directory-number {
+    border-inline-start: 3px solid currentColor;
+    padding-inline-start: 4px;
+  }
+}
 .directory-group { grid-column: 3 / -1; font-size: 13px }
 .directory-before { color: var(--orange) }
 .directory-after { color: var(--ring) }

@@ -142,6 +142,19 @@
 }
 .compare-space { font-size: 0; white-space: normal }
 .compare-space::before { content: attr(data-symbol) }
+@media (forced-colors: active) {
+  /* Forced colors replace the accent but retain its alpha, even on a dark canvas. */
+  .compare-excerpt mark { color: MarkText; background: Mark }
+  /* Chromium otherwise draws a second backplate behind these labels. */
+  .compare-excerpt mark[data-empty]::before, .compare-space::before {
+    forced-color-adjust: none;
+    color: MarkText;
+  }
+  :is(.file-compare, .file-adoption, .compare-directory) button[aria-pressed=true] {
+    text-decoration: underline 2px;
+    text-underline-offset: 2px;
+  }
+}
 .compare-action { justify-content: space-between; font-size: 12px }
 .compare-action span { flex: 1 }
 .compare-action button { flex: none; min-height: 34px; font-size: 13px }
