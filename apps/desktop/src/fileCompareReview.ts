@@ -2,6 +2,7 @@ import type { AdoptionEdit } from './adoptionEdit'
 import type { FileCompareInputs } from './fileAdoption'
 import { resumeDifference, type FileComparison } from './fileCompareModel'
 import { fileSpanLocator } from './fileCompareSource'
+import { differenceLimits } from './fileDifferences'
 
 // Only the reference position is stable between reviews. No saved chapter,
 // write plan or index from the previous diff travels back to the editor.
@@ -24,6 +25,15 @@ export interface FileReview {
   index: number
   inspecting?: number
   kept: ReadonlyMap<number, KeptOriginal>
+  // An earlier edit can push a choice into the grouped tail. These do
+  // not count as kept and cannot hide any part of an unverified group.
+  unlisted?: KeptOriginal[]
+}
+
+export function reviewChoices({ kept, unlisted }: FileReview) {
+  const choices = [...kept.values()]
+  if (unlisted) choices.push(...unlisted.slice(0, differenceLimits.at(-1)! - kept.size))
+  return choices
 }
 
 export function reviewList({ ranges }: FileComparison, review: FileReview) {
@@ -59,7 +69,26 @@ export function beginReview(input: FileCompareInputs, point?: ReviewPoint): File
     })
   }
   const first = point ? resumeDifference(input, point.offset) : 0
-  return { index: pendingFrom(ranges.length, kept, first), kept }
+  const review: FileReview = { index: pendingFrom(ranges.length, kept, first), kept }
+  if (truncated && point?.kept.length) {
+    const { otherStart, otherEnd } = ranges.at(-1)!
+    const unlisted = point.kept.filter(choice => choice.offset >= otherStart &&
+      choice.offset + choice.suggestion.length <= otherEnd)
+    if (unlisted.length) review.unlisted = unlisted
+  }
+  return review
+}
+
+// checkedExpansion has verified the preceding rows and the new tail. Keep
+// the current cursor unless the individual row under it is now confirmed.
+export function expandReview(input: FileCompareInputs, previous: FileReview): FileReview {
+  if (!previous.unlisted?.length) return previous
+  const offset = input.ranges[previous.index].otherStart
+  const review = beginReview(input, { offset, kept: reviewChoices(previous) })
+  if (previous.inspecting !== undefined && review.kept.has(previous.inspecting)) {
+    review.inspecting = previous.inspecting
+  }
+  return review
 }
 
 // Only offered with an existing safe, fully previewed single-change plan.
@@ -71,12 +100,12 @@ export function keepOriginal({ ranges }: FileComparison, review: FileReview, pla
     offset: ranges[index].otherStart, chapterId: plan.target.chapter.id,
     original: Array.from(plan.removed).join(''), suggestion: Array.from(plan.inserted).join(''),
   })
-  return { index: pendingFrom(ranges.length, kept, index + 1), kept }
+  return { ...review, index: pendingFrom(ranges.length, kept, index + 1), kept }
 }
 
 export function restoreOriginal(review: FileReview): FileReview {
   if (review.inspecting === undefined) return review
   const kept = new Map(review.kept)
   kept.delete(review.inspecting)
-  return { index: review.inspecting, kept }
+  return { ...review, inspecting: undefined, index: review.inspecting, kept }
 }

@@ -94,7 +94,7 @@ export function findRows({ source, reference, ranges }: FileCompareInputs, rows:
 }
 
 export function openDifference(review: FileReview, index: number): FileReview {
-  return review.kept.has(index) ? { ...review, inspecting: index } : { index, kept: review.kept }
+  return review.kept.has(index) ? { ...review, inspecting: index } : { ...review, index, inspecting: undefined }
 }
 
 const symbols: Record<string, string> = {

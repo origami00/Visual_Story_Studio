@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { planFileAdoption, type FileCompareInputs } from './fileAdoption'
 import { checkedComparison } from './fileCompareModel'
-import { beginReview, keepOriginal, restoreOriginal, reviewList, type FileReview } from './fileCompareReview'
+import { beginReview, expandReview, keepOriginal, restoreOriginal, reviewChoices, reviewList, type FileReview } from './fileCompareReview'
 import { fileCompareSource } from './fileCompareSource'
+import { openDifference } from './fileDirectoryModel'
 import { findFileDifferences } from './fileDifferences'
 import type { Work } from './native'
 
-function compare(texts: string[], text: string): FileCompareInputs {
+function compare(texts: string[], text: string, limit?: number): FileCompareInputs {
   const work: Work = {
     id: 'work', documentId: 'doc', title: '渡口', revision: 2, updatedAt: 11, sectioned: true,
     chapters: texts.map((text, i) => ({ id: 'c' + i, title: '同名', text, archived: false, updatedAt: 11 })),
   }
   const source = fileCompareSource(work, work.chapters.map(c => c.id))
-  return { source, reference: { text }, ...checkedComparison(findFileDifferences(source.text, text), source.text, text) }
+  const diff = findFileDifferences(source.text, text, limit)
+  return { source, reference: { text }, ...checkedComparison(diff, source.text, text, limit) }
 }
 
 function keep(input: FileCompareInputs, review: FileReview, index: number) {
@@ -98,5 +100,47 @@ describe('keeping individual differences in a read-only review', () => {
     const record = JSON.stringify([...last.kept.values()])
     expect(record).not.toContain('西。西。')
     expect(record).not.toContain('同名')
+  })
+
+  it('waits for expansion to recheck decisions hidden by a split earlier in the manuscript', () => {
+    const ref = '晴风过桥。' + '东。'.repeat(99)
+    const earlier = compare(['旧。', '西。'.repeat(99)], ref)
+    const saved = keep(earlier, keep(earlier, beginReview(earlier), 98), 99)
+    const chapters = ['红风过雪。', '西。'.repeat(99)]
+    const folded = compare(chapters, ref)
+    const waiting = again(folded, saved)
+    expect(waiting.kept.size).toBe(0)
+    expect(reviewList(folded, waiting)).toHaveLength(100)
+    expect(reviewChoices(waiting)).toEqual([...saved.kept.values()])
+    const moved = openDifference(waiting, 99)
+    const more = compare(chapters, ref, 300)
+    const resumed = expandReview(more, moved)
+    expect([...resumed.kept.keys()]).toEqual([99, 100])
+    expect(resumed.index).toBe(0)
+    expect(resumed.unlisted).toBeUndefined()
+    expect(waiting.kept.size).toBe(0)
+  })
+
+  it('rechecks the exact chapter and text even after a second edit or an intervening keep and restore', () => {
+    const ref = '东。'.repeat(102)
+    const earlier = compare(['东。东。', '西。'.repeat(100)], ref)
+    const last = keep(earlier, beginReview(earlier), 99)
+    const folded = compare(['西。西。', '西。'.repeat(100)], ref)
+    const kept = keep(folded, again(folded, last), 22)
+    const inspected = openDifference(kept, 22)
+    const more = compare(['西。西。', '西。'.repeat(100)], ref, 300)
+    const expanded = expandReview(more, inspected)
+    expect(expanded.inspecting).toBe(22)
+    expect([...expanded.kept.keys()]).toEqual([22, 101])
+    const choices = reviewChoices(restoreOriginal(inspected))
+    const point = { offset: 0, kept: choices }
+    expect(beginReview(more, point).kept.has(101)).toBe(true)
+    for (const chapters of [
+      ['西。西。', '西。'.repeat(99) + '南。'],
+      ['西。'.repeat(102), ''],
+    ]) {
+      const changed = beginReview(compare(chapters, ref), point)
+      expect(expandReview(compare(chapters, ref, 300), changed).kept.size).toBe(0)
+    }
   })
 })

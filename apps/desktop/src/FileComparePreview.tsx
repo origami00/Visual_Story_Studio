@@ -157,6 +157,7 @@ export function FileComparePreview({ result, review, reuse, onChange, work, disa
     {item ? <>
       {result.truncated && !inspecting && <div className="compare-more">
         <small>{!nextLimit ? '已达到展开上限，末段合并了余下的差异。可缩小选章范围。'
+          : review.unlisted ? '末段有 ' + review.unlisted.length + ' 处保留标记，展开后重新核实。'
           : kept ? '待核对的最后一组合并了多处差异。' : '第 ' + result.ranges.length + ' 处合并了余下的差异。'}</small>
         {expanding ? <button key="stop" ref={cancelExpansion} type="button" onClick={onStop}>取消展开</button>
           : nextLimit && <button key="more" type="button" disabled={disabled} onClick={onExpand}

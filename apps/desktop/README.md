@@ -40,6 +40,8 @@ P0-06 · Windows x64 · Development
 
 首次最多列 100 处。若最后一处显示「合并段」，其中的文字尚未逐处列出，不能直接采纳、改写或保留。点「展开后续」可依次查看最多 300、1,000、3,000、10,000 处。目录内也能展开，查找条件不变。点「取消展开」或按 `Esc` 会回到上次结果。勾选沿用此稿后，继续对照会按先前展开的范围重算，编号可能变化。达到上限时可另选部分章节与对应的外部稿核对。
 
+例如，刚保留了第 100 处，又把开头一句改成了两处差异。原先的决定可能移到第 101 处，暂时归入合并段。展开前，这些标记不计入「已保留」。展开后仅恢复仍在原章节、对应外部稿同一位置且两边文字均未变化的标记。取消勾选也会清除尚未核实的标记。
+
 #### 在标记处写第三种说法
 
 例如原文是「按响喇叭」，校订稿改成「抬手招呼」。点「自行改写」，输入「让车灯眨了两下」。用「用原文」或「用外部稿」可重置输入框。`Enter` 用于换行。预览后点「返回修改」可以接着写，点「取消」放弃本次改写。确认后若与外部稿仍有差异，继续对照时会再看到这处，可检查后点「保留原文」。
@@ -190,7 +192,7 @@ node tests/studio-search-variants.mjs
 
 ### 连续对照的合成稿检查
 
-运行 `node tests/file-rewrite.mjs`、`node tests/file-rewrite-guards.mjs` 和 `node tests/file-rewrite-lines.mjs`，检查自拟措辞、取消、撤销重做、重复按键、混合换行、保存失败和并发改动。运行 `node tests/file-compare-expand.mjs`、`node tests/file-compare-directory.mjs` 和 `node tests/file-compare-filters.mjs`，核对超过 300 处后的定位、取消展开、同名章与类型筛选、翻页和再次对照。
+运行 `node tests/file-rewrite.mjs`、`node tests/file-rewrite-guards.mjs` 和 `node tests/file-rewrite-lines.mjs`，检查自拟措辞、取消、撤销重做、重复按键、混合换行、保存失败和并发改动。运行 `node tests/file-compare-expand.mjs`、`node tests/file-compare-directory.mjs`、`node tests/file-compare-filters.mjs` 和 `node tests/file-compare-regroup.mjs`，核对超过 300 处后的定位、取消展开、同名章与类型筛选、翻页和重算后保留标记的恢复与清除。
 
 在本目录运行 `node tests/file-compare-session.mjs`、`node tests/file-compare-position.mjs` 和 `node tests/file-compare-session-guards.mjs`，验证同名章反序改稿与撤销、变长编辑后的定位、保存失败与重选稿件。另运行 `node tests/file-compare-keep.mjs` 和 `node tests/file-compare-keep-guards.mjs`，检查保留、逐处恢复、改稿后重算与标记清除。使用 Chromium 和临时 SQLite 项目，系统选稿器由合成输入代替。Windows 原生窗口另按[合成稿演练](tests/manuscript-picker.md)检查。
 

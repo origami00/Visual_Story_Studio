@@ -9,7 +9,7 @@ import { FileCompareDirectory, type DirectorySelection } from './FileCompareDire
 import { FileComparePreview, type ComparisonResult } from './FileComparePreview'
 import { openDifference } from './fileDirectoryModel'
 import { checkedComparison, checkedExpansion, nextDifferenceLimit } from './fileCompareModel'
-import { beginReview, type FileReview, type ReviewPoint } from './fileCompareReview'
+import { beginReview, expandReview, reviewChoices, type FileReview, type ReviewPoint } from './fileCompareReview'
 import { fileCompareSource, verifyFileCompare } from './fileCompareSource'
 import { Icon } from './Icons'
 import { checkedSource, type Snapshot } from './manuscriptImport/model'
@@ -165,7 +165,8 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
         if (!current(job)) return
         verifyFileCompare(project, work, currentId, fresh)
         if (previous) {
-          setResult({ ...previous, ...checked })
+          const expanded = { ...previous, ...checked }
+          setResult({ ...expanded, review: expandReview(expanded, previous.review) })
           setMessage(checked.truncated ? '已展开到第 ' + checked.ranges.length + ' 处，末段仍含多处差异。'
             : '已展开全部 ' + checked.ranges.length + ' 处差异。')
         } else {
@@ -217,10 +218,10 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
   function nextReview(comparison: ReviewResult): FileRecheck {
     const { chapterIds } = comparison.source
     if (!keep) return { chapterIds }
-    const { index, kept } = comparison.review
+    const { index } = comparison.review
     return { chapterIds, copy: {
       reference: comparison.reference, offset: comparison.ranges[index].otherStart,
-      kept: [...kept.values()], limit: comparison.limit, selection: comparison.selection,
+      kept: reviewChoices(comparison.review), limit: comparison.limit, selection: comparison.selection,
     } }
   }
 
@@ -228,7 +229,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     if (blocked() || !result) return
     setKeep(checked)
     setMessage('')
-    if (!checked && result.review.kept.size) {
+    if (!checked && (result.review.kept.size || result.review.unlisted)) {
       const index = result.review.inspecting ?? Math.max(0, result.review.index)
       setResult({ ...result, review: { index, kept: new Map() } })
     }
