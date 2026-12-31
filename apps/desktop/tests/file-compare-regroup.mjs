@@ -51,6 +51,8 @@ for (const optOut of [true, false]) {
 
     await locate(100, '待核对')
     assert.ok(await reuse.isChecked() && await expand.isVisible())
+    assert.match(await dialog.innerText(), /末段有 1 处保留标记/u)
+    assert.match(await dialog.innerText(), /取消勾选会清除标记/u)
     for (const action of [keep, adopt, rewrite, button('恢复待核对', dialog)]) {
       assert.ok(!await action.isVisible() || await action.isDisabled(), 'the grouped tail must stay read-only')
     }
