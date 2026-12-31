@@ -78,6 +78,7 @@ export function FileComparePreview({ result, review, reuse, onChange, work, disa
   const pending = result.ranges.length - kept
   const visible = reviewList(result, review)
   const position = visible.indexOf(index)
+  const progress = position < 0 ? '' : '，当前第 ' + (position + 1) + ' 处'
   // The filter is for navigation only. Adoption and the grouped tail must
   // always use the original unfiltered ranges, including their neighbors.
   function move(by: number) {
@@ -124,12 +125,12 @@ export function FileComparePreview({ result, review, reuse, onChange, work, disa
     {(item || kept > 0) && <div className="compare-navigator">
       {kept ? <div className="compare-lists" role="group" aria-label="对照进度" aria-live="polite" aria-atomic="true">
         <button type="button" disabled={disabled} aria-pressed={!inspecting} aria-label="查看待核对"
-          aria-description={pending + ' 处待核对'} data-review-focus={pending ? '' : undefined}
+          aria-description={pending + ' 处待核对' + (inspecting ? '' : progress)} data-review-focus={pending ? '' : undefined}
           onClick={() => { if (inspecting && !blocked()) onChange({ ...review, inspecting: undefined }) }}>
           待核对 {pending && !inspecting ? (position + 1) + ' / ' : ''}{pending}
         </button>
         <button type="button" disabled={disabled} aria-pressed={inspecting} aria-label="查看已保留"
-          aria-description={kept + ' 处已保留'} data-review-focus={!pending ? '' : undefined}
+          aria-description={kept + ' 处已保留' + (inspecting ? progress : '')} data-review-focus={!pending ? '' : undefined}
           onClick={() => {
             if (!inspecting && !blocked()) onChange({ ...review, inspecting: result.ranges.findIndex((_, i) => review.kept.has(i)) })
           }}>
@@ -171,7 +172,11 @@ export function FileComparePreview({ result, review, reuse, onChange, work, disa
             onClick={() => { if (!blocked()) onReview(plan) }}>采纳此处</button>}
         </>}
       </div>
-    </> : kept ? <div className="compare-center reviewed" role="status">
+    </> : kept ? <div className="compare-center reviewed" role="status"
+      onMouseDown={event => {
+        // The last Keep button disappears between the two clicks.
+        if (event.detail > 1 && event.target === event.currentTarget) event.preventDefault()
+      }}>
       <Icon name="book" size={34}/>
       <h3>已核对全部差异</h3>
       <p>已保留 {kept} 处原文，正文与外部稿仍有差异。</p>
