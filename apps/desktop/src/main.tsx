@@ -101,7 +101,7 @@ function Studio() {
   const revealEdit = useEditorReveal(writer, writer.field)
   type Recheck = { mode: 'export'; settings: TxtRecheck } | ({ mode: 'compare' } & FileRecheck)
   const [recheck, setRecheck] = useState<Recheck & { view: number; resume: boolean }>()
-  const comparePress = useRef(false)
+  const comparePress = useRef<{ x: number; y: number; at: number } | undefined>(undefined)
   const canRecheck = recheck && work && writer.view === recheck.view
   const hasReviewCopy = canRecheck && recheck.mode === 'compare' && !!recheck.copy
   // A view belongs to one editing session. Changing chapters, switching
@@ -413,12 +413,13 @@ function Studio() {
     openReview('export')
   }
   // Returning to the editor can expose a preference or command under the
-  // button before its second press. Follow the browser's click count, not
-  // a timeout. A fresh press (including a new word selection) is unrelated.
+  // button before its second press. The browser's click count distinguishes
+  // that press from a new gesture, including a new word selection.
   function guardCompareExit(event: MouseEvent) {
     if (event.button !== 0 || !event.detail) return
     if (event.detail === 1) {
-      comparePress.current = writer.comparing && !!(event.target as Element).closest('button')
+      comparePress.current = writer.comparing && event.type === 'click' && (event.target as Element).closest('button')
+        ? { x: event.clientX, y: event.clientY, at: event.timeStamp } : undefined
     } else if (comparePress.current && !writer.comparing) {
       event.preventDefault()
       event.stopPropagation()
@@ -830,6 +831,15 @@ function Studio() {
     onPointerDownCapture={e=>{
       if (writer.composing.current && (e.target as HTMLElement).closest('button,select,summary')) {
         e.stopPropagation(); e.preventDefault()
+      }
+      // Pointerdown has no click count and can start a drag or activate a
+      // linked pane before mousedown. Suppress only that early propagation
+      // near the last release. Leave the browser's mouse events intact so
+      // a genuine first click can still focus, select text or run a command.
+      const last = comparePress.current
+      if (last && !writer.comparing && e.pointerType === 'mouse' && e.button === 0 &&
+          e.timeStamp - last.at < 800 && Math.abs(e.clientX - last.x) <= 4 && Math.abs(e.clientY - last.y) <= 4) {
+        e.stopPropagation()
       }
     }}
     onClickCapture={e=>{
