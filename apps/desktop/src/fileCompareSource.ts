@@ -83,6 +83,22 @@ function glyphSize(text: string, at: number) {
   return glyph.segment.length
 }
 
+// The directory and kept choices visit sorted offsets. Advance over each
+// chapter once, including consecutive empty chapters. The reader uses the
+// right side of a seam, but a writing decision requires a single owner.
+export function fileSpanLocator({ parts }: FileCompareSource) {
+  let i = 0
+  return (start: number, end: number) => {
+    if (start < parts[i].offset) i = 0
+    while (i + 1 < parts.length && parts[i + 1].offset <= start) i++
+    const part = parts[i]
+    return {
+      part, seam: start === end && i > 0 && start === part.offset,
+      crossChapter: end > part.offset + part.chapter.text.length,
+    }
+  }
+}
+
 export function fileCompareLocation(source: FileCompareSource, start: number, end: number): {
   target: ReaderLocation; line: number; column: number; crossChapter: boolean
 } {
@@ -90,15 +106,14 @@ export function fileCompareLocation(source: FileCompareSource, start: number, en
       start < 0 || start > end || end > source.text.length) throw Error(invalid)
   // At a seam use the next nonempty chapter. Only EOF belongs to the
   // literal last chapter, even when the selection ends with empty chapters.
-  const at = (position: number) => source.parts.find(part =>
-    position < part.offset + part.chapter.text.length) ?? source.parts.at(-1)!
-  const first = at(start), last = start === end ? first : at(end - 1)
-  const { chapter, offset } = first
+  const locate = fileSpanLocator(source)
+  const { part, crossChapter } = locate(start, end)
+  const last = crossChapter ? locate(end - 1, end).part : part
+  const { chapter, offset } = part
   const { text } = chapter
   const from = start - offset
   const width = glyphSize(text, from)
   if (start !== end) glyphSize(last.chapter.text, end - last.offset)
-  const crossChapter = first !== last
   const to = crossChapter ? from + width : end - offset
 
   const { line, column, folded } = filePosition(text, from)

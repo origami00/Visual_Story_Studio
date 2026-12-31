@@ -135,7 +135,7 @@ export function FileCompareDirectory({ work, result, review, close }: Props) {
       <span>编号</span><span>章节</span><span>已保存正文</span><span/><span>外部稿</span>
     </div>
     <div className="directory-rows" ref={list}>
-      {matches.slice(start, start + pageSize).map(({ index, chapter, note }, offset) => {
+      {matches.slice(start, start + pageSize).map(({ index, chapter, line, note }, offset) => {
         const { start: from, end, otherStart, otherEnd } = ranges[index]
         const kept = review.kept.has(index)
         const state = kept ? '已保留' : '待核对'
@@ -144,10 +144,11 @@ export function FileCompareDirectory({ work, result, review, close }: Props) {
         const after = grouped ? '' : shortMark(reference.text, otherStart, otherEnd, right)
         const caption = grouped ? group : (note ? note + '，' : '') + '原文' + before + '，外部稿' + after
         return <button key={index} type="button" className="directory-row" data-row={offset}
-          aria-label={'第 ' + (index + 1) + ' 处，' + state + '，' + chapter + '，' + caption}
+          aria-label={'第 ' + (index + 1) + ' 处，' + state + '，' + chapter + '，第 ' + line + ' 行，' + caption}
           aria-current={index === selected ? 'true' : undefined} onClick={() => close(index)}>
           <span className="directory-number">#{index + 1}<small data-kept={kept}>{state}</small></span>
-          <span className="directory-chapter"><bdi title={chapter}>{chapter}</bdi>{!grouped && note && <small>{note}</small>}</span>
+          <span className="directory-chapter"><bdi title={chapter}>{chapter}</bdi>
+            <small>第 {line} 行{!grouped && note && ' · ' + note}</small></span>
           {grouped ? <span className="directory-group">{group}</span> : <>
             <bdi className="directory-before">{before}</bdi>
             <Icon name="arrow" size={16}/>

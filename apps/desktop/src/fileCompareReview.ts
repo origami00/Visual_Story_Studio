@@ -1,6 +1,7 @@
 import type { AdoptionEdit } from './adoptionEdit'
 import type { FileCompareInputs } from './fileAdoption'
 import { resumeDifference, type FileComparison } from './fileCompareModel'
+import { fileSpanLocator } from './fileCompareSource'
 
 // Only the reference position is stable between reviews. No saved chapter,
 // write plan or index from the previous diff travels back to the editor.
@@ -46,14 +47,15 @@ export function beginReview(input: FileCompareInputs, point?: ReviewPoint): File
   const kept = new Map<number, KeptOriginal>()
   if (point?.kept.length) {
     const previous = new Map(point.kept.map(choice => [choice.offset, choice]))
+    const locate = fileSpanLocator(source)
     ranges.forEach(({ start, end, otherStart, otherEnd }, index) => {
       const choice = previous.get(otherStart)
       if (!choice || (truncated && index === ranges.length - 1) ||
           choice.original.length !== end - start || choice.suggestion.length !== otherEnd - otherStart ||
           !source.text.startsWith(choice.original, start) || !reference.text.startsWith(choice.suggestion, otherStart)) return
       // A gap can now belong to two chapters, or a mark can straddle a seam.
-      const owners = source.parts.filter(p => p.offset <= start && end <= p.offset + p.chapter.text.length)
-      if (owners.length === 1 && owners[0].chapter.id === choice.chapterId) kept.set(index, choice)
+      const { part, seam, crossChapter } = locate(start, end)
+      if (!seam && !crossChapter && part.chapter.id === choice.chapterId) kept.set(index, choice)
     })
   }
   const first = point ? resumeDifference(input, point.offset) : 0

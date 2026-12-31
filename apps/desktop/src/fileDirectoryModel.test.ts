@@ -21,6 +21,11 @@ function book(texts: string[], other: string, order = texts.map((_, i) => i)) {
 }
 
 describe('read-only difference directory', () => {
+  it('numbers lines per chapter, counting CRLF once and starting again across empty chapters', () => {
+    const { rows } = book(['首\r\n旧。\r旧。\n旧。\r\n', '', '旧。\n旧。'], '首\r\n新。\r新。\n新。\r\n新。\n新。')
+    expect(rows.map(row => row.line)).toEqual([2, 3, 4, 1, 2])
+  })
+
   it('orders namesake and reordered chapters by the comparison, displaying their actual work numbers', () => {
     const { rows, search } = book(['旧书。\r\n', '旧书。\r\n', '旧书。\r\n'], '新书。\r\n'.repeat(3), [2, 0, 1])
     expect(rows.map(item => item.chapter)).toEqual(['第 3 章 · 海港', '第 1 章 · 起点', '第 2 章 · 海港'])

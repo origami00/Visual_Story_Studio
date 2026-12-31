@@ -1,6 +1,7 @@
 import { reviewSpanLimit } from './adoptionEdit'
 import type { FileCompareInputs } from './fileAdoption'
 import type { FileReview } from './fileCompareReview'
+import { fileSpanLocator } from './fileCompareSource'
 import type { fileBoundary } from './fileDifferences'
 import type { Work } from './native'
 
@@ -10,6 +11,7 @@ interface Row {
   index: number
   chapter: string
   title: string
+  line: number
   note?: string
 }
 
@@ -19,17 +21,27 @@ interface Row {
 export function directoryRows({ source, ranges, truncated }: FileCompareInputs, work: Work): Row[] {
   const labels = new Map(work.chapters.filter(c => !c.archived).map((c, i) =>
     [c.id, '第 ' + (i + 1) + ' 章 · ' + c.title]))
-  const { parts } = source
-  let p = 0
+  const locate = fileSpanLocator(source)
+  let previous: string | undefined
+  let cursor = 0, line = 1
   return ranges.map(({ start, end, otherStart, otherEnd }, index) => {
-    while (p + 1 < parts.length && parts[p + 1].offset <= start) p++
-    const { chapter, offset } = parts[p]
+    const { part: { chapter, offset }, seam, crossChapter } = locate(start, end)
+    if (previous !== chapter.id) {
+      previous = chapter.id
+      cursor = offset
+      line = 1
+    }
+    while (cursor < start) {
+      const code = source.text.charCodeAt(cursor++)
+      if (code === 13 || code === 10) line++
+      if (code === 13 && cursor < start && source.text.charCodeAt(cursor) === 10) cursor++
+    }
     const note = truncated && index === ranges.length - 1 ? '合并段'
-      : end > offset + chapter.text.length ? '跨章'
-      : start === end && p > 0 && start === offset ? '章界'
+      : crossChapter ? '跨章'
+      : seam ? '章界'
       : end - start > reviewSpanLimit || otherEnd - otherStart > reviewSpanLimit ? '长段'
       : undefined
-    return { index, chapter: labels.get(chapter.id)!, title: chapter.title, note }
+    return { index, chapter: labels.get(chapter.id)!, title: chapter.title, line, note }
   })
 }
 

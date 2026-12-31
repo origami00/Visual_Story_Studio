@@ -41,7 +41,8 @@
   color: var(--soft);
 }
 .directory-tools label:focus-within { outline: 2px solid var(--ring); outline-offset: -2px }
-.directory-tools input { flex: 1; padding: 7px 10px 7px 0; outline: none; color: var(--strong) }
+.directory-tools input { flex: 1; padding: 7px 10px 7px 0; color: var(--strong) }
+.directory-tools input:focus-visible { outline: none }
 .directory-tools input::placeholder { color: var(--soft) }
 .directory-tools button[aria-pressed=true] { color: var(--on-blue); background: var(--select); border-color: var(--blue) }
 .directory-tools button[aria-pressed=true]:enabled:hover { background: var(--select) }
@@ -64,7 +65,7 @@
   box-shadow: inset 3px 0 var(--ring);
 }
 .directory-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px }
-.directory-row bdi { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.directory-row bdi, .directory-chapter small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .directory-number, .directory-chapter { min-width: 0; color: var(--ink); font-size: 13px }
 .directory-number small { display: block }
 .directory-number small[data-kept=true] { color: var(--green) }

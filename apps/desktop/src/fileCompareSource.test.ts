@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { fileCompareLocation, fileCompareSource, verifyFileCompare } from './fileCompareSource'
+import { fileCompareLocation, fileCompareSource, fileSpanLocator, verifyFileCompare } from './fileCompareSource'
 import type { Project, Work } from './native'
 
 function manuscript(...texts: string[]): Work {
@@ -9,6 +9,24 @@ function manuscript(...texts: string[]): Work {
   }
 }
 const snapshot = (...texts: string[]) => fileCompareSource(manuscript(...texts), texts.map((_, i) => 'c' + i))
+
+it('matches all possible owners when walking spans across empty chapters in either direction', () => {
+  for (const chapters of [[''], ['', '', ''], ['', 'A', '', 'B', ''], ['AB', 'C', '', '', 'DE']]) {
+    const source = snapshot(...chapters)
+    const locate = fileSpanLocator(source)
+    for (let i = 0; i <= source.text.length; i++) {
+      for (const start of [i, source.text.length - i]) {
+        for (let end = start; end <= source.text.length; end++) {
+          const owners = source.parts.filter(p => p.offset <= start && end <= p.offset + p.chapter.text.length)
+          const result = locate(start, end)
+          expect(result.crossChapter).toBe(owners.length === 0)
+          expect(result.seam).toBe(owners.length > 1)
+          if (owners.length) expect(result.part).toBe(owners.at(-1))
+        }
+      }
+    }
+  }
+})
 
 it('keeps the selected order and a raw snapshot, including repeated passages, whitespace and empty chapters', () => {
   const work = manuscript(' 空格\t\r', '', '\n𠮷', ' 空格\t\r', '不选')
