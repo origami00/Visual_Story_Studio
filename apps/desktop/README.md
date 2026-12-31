@@ -190,7 +190,7 @@ node tests/studio-search-variants.mjs
 
 ### 连续对照的合成稿检查
 
-运行 `node tests/file-rewrite.mjs` 和 `node tests/file-rewrite-guards.mjs`，检查自拟措辞、取消、撤销重做、重复按键、保存失败和并发改动。运行 `node tests/file-compare-expand.mjs`、`node tests/file-compare-directory.mjs` 和 `node tests/file-compare-filters.mjs`，核对超过 300 处后的定位、取消展开、同名章与类型筛选、翻页和再次对照。
+运行 `node tests/file-rewrite.mjs`、`node tests/file-rewrite-guards.mjs` 和 `node tests/file-rewrite-lines.mjs`，检查自拟措辞、取消、撤销重做、重复按键、混合换行、保存失败和并发改动。运行 `node tests/file-compare-expand.mjs`、`node tests/file-compare-directory.mjs` 和 `node tests/file-compare-filters.mjs`，核对超过 300 处后的定位、取消展开、同名章与类型筛选、翻页和再次对照。
 
 在本目录运行 `node tests/file-compare-session.mjs`、`node tests/file-compare-position.mjs` 和 `node tests/file-compare-session-guards.mjs`，验证同名章反序改稿与撤销、变长编辑后的定位、保存失败与重选稿件。另运行 `node tests/file-compare-keep.mjs` 和 `node tests/file-compare-keep-guards.mjs`，检查保留、逐处恢复、改稿后重算与标记清除。使用 Chromium 和临时 SQLite 项目，系统选稿器由合成输入代替。Windows 原生窗口另按[合成稿演练](tests/manuscript-picker.md)检查。
 
