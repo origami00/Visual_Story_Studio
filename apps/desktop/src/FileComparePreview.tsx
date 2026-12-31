@@ -3,7 +3,7 @@ import { Icon } from './Icons'
 import { MarkedExcerpt, codePoints } from './MarkedText'
 import { planFileAdoption } from './fileAdoption'
 import type { AdoptionEdit } from './adoptionEdit'
-import { fileExcerpt, type FileComparison } from './fileCompareModel'
+import { fileExcerpt, nextDifferenceLimit, type FileComparison } from './fileCompareModel'
 import { keepOriginal, restoreOriginal, reviewList, type FileReview } from './fileCompareReview'
 import { fileCompareLocation, filePosition, type FileCompareSource } from './fileCompareSource'
 import type { Snapshot } from './manuscriptImport/model'
@@ -58,7 +58,8 @@ function selectedChange(result: ComparisonResult, index: number) {
   }
 }
 
-export function FileComparePreview({ result, review, reuse, onChange, work, disabled, blocked, onEdit, onReview }: {
+export function FileComparePreview({ result, review, reuse, onChange, work, disabled, blocked,
+  expanding, onExpand, onStop, onEdit, onReview }: {
   result: ComparisonResult
   review: FileReview
   reuse: boolean
@@ -66,12 +67,17 @@ export function FileComparePreview({ result, review, reuse, onChange, work, disa
   work: Work
   disabled: boolean
   blocked: () => boolean
+  expanding: boolean
+  onExpand: () => void
+  onStop: () => void
   onEdit: (target: ReaderLocation, button: HTMLButtonElement) => void
   onReview: (edit: AdoptionEdit, mode: 'adopt' | 'rewrite') => void
 }) {
   const [codes, setCodes] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const focusAfterDecision = useRef(false)
+  const cancelExpansion = useRef<HTMLButtonElement>(null)
+  const nextLimit = nextDifferenceLimit(result)
   const inspecting = review.inspecting !== undefined
   const index = review.inspecting ?? review.index
   const kept = review.kept.size
@@ -92,11 +98,16 @@ export function FileComparePreview({ result, review, reuse, onChange, work, disa
     onChange(next)
   }
   useLayoutEffect(() => {
+    if (expanding) {
+      focusAfterDecision.current = true
+      cancelExpansion.current?.focus({ preventScroll: true })
+      return
+    }
     if (!focusAfterDecision.current) return
     focusAfterDecision.current = false
     // Do not leave keyboard focus on the same action for an unseen change.
     root.current?.querySelector<HTMLElement>('[data-review-focus]')?.focus({ preventScroll: true })
-  }, [review])
+  }, [review, expanding])
   useLayoutEffect(() => {
     if (!visible.length) return
     const dialog = root.current?.closest('dialog')
@@ -149,8 +160,15 @@ export function FileComparePreview({ result, review, reuse, onChange, work, disa
       </>}
     </div>}
     {item ? <>
-      {result.truncated && !inspecting && <small>{kept
-        ? '待核对的最后一组合并了多处差异。' : '差异较多，第 100 处合并了余下的差异。'}</small>}
+      {result.truncated && !inspecting && <div className="compare-more"
+        onMouseDownCapture={event => { if (event.detail > 1) event.preventDefault() }}
+        onClickCapture={event => { if (event.detail > 1) event.stopPropagation() }}>
+        <small>{!nextLimit ? '已达到展开上限，末段合并了余下的差异。可缩小选章范围。'
+          : kept ? '待核对的最后一组合并了多处差异。' : '第 ' + result.ranges.length + ' 处合并了余下的差异。'}</small>
+        {expanding ? <button key="stop" ref={cancelExpansion} type="button" onClick={onStop}>取消展开</button>
+          : nextLimit && <button key="more" type="button" disabled={disabled} onClick={onExpand}
+            title={'最多展开到第 ' + nextLimit + ' 处，保留已核对的位置'}>展开后续</button>}
+      </div>}
       <Passage side="current" label={target ? '第 ' + number + ' 章 · ' + target.chapter.title : '所选正文'}
         position={item.location} excerpt={item.current} codes={codes}/>
       <Passage side="other" label={item.other.shortened ? '仅显示差异开头' : '原文'}

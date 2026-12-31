@@ -6,7 +6,7 @@ import type { AdoptionEdit } from './adoptionEdit'
 import { planFileRewrite } from './fileAdoption'
 import { exportChapters } from './exportSelection'
 import { FileComparePreview, type ComparisonResult } from './FileComparePreview'
-import { checkedComparison } from './fileCompareModel'
+import { checkedComparison, checkedExpansion, nextDifferenceLimit } from './fileCompareModel'
 import { beginReview, type FileReview, type ReviewPoint } from './fileCompareReview'
 import { fileCompareSource, verifyFileCompare } from './fileCompareSource'
 import { Icon } from './Icons'
@@ -34,11 +34,15 @@ interface Props {
   onAdopt: (edit: AdoptionEdit, plan: FileRecheck, current: () => boolean) => Promise<boolean>
 }
 
-const stages = { picking: '正在读取对照稿…', comparing: '正在逐字对照…', editing: '正在核对已保存正文…' }
+const stages = {
+  picking: '正在读取对照稿…', comparing: '正在逐字对照…',
+  expanding: '正在展开后续差异…', editing: '正在核对已保存正文…',
+}
 type Stage = keyof typeof stages
 type Job = { stage: Stage; worker?: Worker }
 const inactive = '未能确认最新正文。请重试，若稿件已变化，请重新打开项目后核对。'
 const unavailable = '暂时无法计算差异，请重新选择稿件。'
+const unchanged = '未能展开后续差异，仍显示上次结果。请重试。'
 
 export function FileCompareDialog({ project, work, currentId, closeNotice, recheck, onResume, onClose, onEdit, onAdopt }: Props) {
   const titleId = useId()
@@ -74,9 +78,9 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
   }
   function stop() {
     const job = active.current
-    if (job?.stage !== 'comparing' || composing.current) return
+    if (!job || (job.stage !== 'comparing' && job.stage !== 'expanding') || composing.current) return
     finish(job)
-    setMessage('已取消对照。')
+    setMessage(job.stage === 'expanding' ? '已取消展开，仍显示上次结果。' : '已取消对照。')
   }
   function close() {
     if (!blocked()) onClose()
@@ -126,6 +130,51 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     setIds(next)
   }
 
+  // Expansion keeps the current view intact until the new alignment and
+  // the saved manuscript have both been checked. Never open the picker here.
+  function calculate(job: Job, { source, reference }: Pick<ComparisonResult, 'source' | 'reference'>,
+    copy?: FileRecheck['copy'], previous?: ReviewResult) {
+    const limit = previous ? nextDifferenceLimit(previous) : copy?.limit
+    const problem = previous ? unchanged : unavailable
+    const worker = job.worker = new Worker(new URL('./fileCompare.worker.ts', import.meta.url), { type: 'module' })
+    worker.onerror = event => { event.preventDefault(); finish(job, problem) }
+    worker.addEventListener('messageerror', () => finish(job, problem))
+    worker.onmessage = async ({ data }: MessageEvent<unknown>) => {
+      if (!current(job)) return
+      worker.onmessage = null
+      worker.terminate()
+      try {
+        const checked = previous ? checkedExpansion(previous, data, source.text, reference.text)
+          : checkedComparison(data, source.text, reference.text, limit)
+        const fresh = await native.refreshProject(project.id)
+        if (!current(job)) return
+        verifyFileCompare(project, work, currentId, fresh)
+        if (previous) {
+          setResult({ ...previous, ...checked })
+          setMessage(checked.truncated ? '已展开到第 ' + checked.ranges.length + ' 处，末段仍含多处差异。'
+            : '已展开全部 ' + checked.ranges.length + ' 处差异。')
+        } else {
+          const comparison = { ...checked, source, reference }
+          setResult({ ...comparison, reused: !!copy, review: beginReview(comparison, copy) })
+        }
+        finish(job)
+      } catch (cause) {
+        finish(job, explain(cause))
+      }
+    }
+    worker.postMessage([source.text, reference.text, limit])
+  }
+
+  function expand() {
+    if (!result || !nextDifferenceLimit(result) || blocked()) return
+    const job = start('expanding')
+    try {
+      calculate(job, result, undefined, result)
+    } catch {
+      finish(job, unchanged)
+    }
+  }
+
   async function compare(copy?: FileRecheck['copy']) {
     if (!ids.length || blocked()) return
     const job = start('picking')
@@ -142,25 +191,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
       const reference = copy?.reference ?? checkedSource(reply, 'compare')
       job.stage = 'comparing'
       setPending(job.stage)
-      const worker = job.worker = new Worker(new URL('./fileCompare.worker.ts', import.meta.url), { type: 'module' })
-      worker.onerror = event => { event.preventDefault(); finish(job, unavailable) }
-      worker.addEventListener('messageerror', () => finish(job, unavailable))
-      worker.onmessage = async ({ data }: MessageEvent<unknown>) => {
-        if (!current(job)) return
-        worker.terminate()
-        try {
-          const checked = checkedComparison(data, source.text, reference.text)
-          const fresh = await native.refreshProject(project.id)
-          if (!current(job)) return
-          verifyFileCompare(project, work, currentId, fresh)
-          const comparison = { ...checked, source, reference }
-          setResult({ ...comparison, reused: !!copy, review: beginReview(comparison, copy) })
-          finish(job)
-        } catch (cause) {
-          finish(job, explain(cause))
-        }
-      }
-      worker.postMessage([source.text, reference.text])
+      calculate(job, { source, reference }, copy)
     } catch (cause) {
       if (!current(job)) return
       setResult(undefined)
@@ -173,7 +204,8 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     if (!keep) return { chapterIds }
     const { index, kept } = comparison.review
     return { chapterIds, copy: {
-      reference: comparison.reference, offset: comparison.ranges[index].otherStart, kept: [...kept.values()],
+      reference: comparison.reference, offset: comparison.ranges[index].otherStart,
+      kept: [...kept.values()], limit: comparison.limit,
     } }
   }
 
@@ -233,6 +265,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
             <button type="button" ref={picker} disabled={disabled} onClick={() => void compare()}>重新选择</button>
           </div>
           <FileComparePreview result={result} review={result.review} reuse={keep} work={work}
+            expanding={pending === 'expanding'} onExpand={expand} onStop={stop}
             onChange={review => { setMessage(''); setResult({ ...result, review }) }}
             disabled={disabled} blocked={blocked} onEdit={edit}
             onReview={(edit, mode) => { setError(''); setMessage(''); setProposal({ edit, mode }) }}/>
