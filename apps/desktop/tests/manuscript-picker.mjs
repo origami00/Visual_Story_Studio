@@ -319,13 +319,37 @@ async function compareOriginal(ctx,file,select) {
   assert.equal(await dialog.getByTestId('file-other-mark').textContent(),file.parts[1])
   await button(dialog,'恢复待核对').click()
   await button(dialog,'保留原文').waitFor()
+  // Locate the original gap, preview a third wording and abandon it.
+  // There must be no extra native picker, save or change of selection.
+  await button(dialog,'差异目录').click()
+  const list=role(page,'dialog','差异目录')
+  const search=role(list,'searchbox','查找差异')
+  await search.fill('#1')
+  assert.equal(await role(list,'region','外部稿片段').locator('mark').textContent(),file.parts[1])
+  await search.press('Enter')
+  await list.waitFor({state:'hidden'})
+  await button(dialog,'自行改写').click()
+  const compose=role(page,'dialog','自行改写此处')
+  const field=role(compose,'textbox','改写内容')
+  assert.equal(await field.inputValue(),lf(file.parts[1]))
+  const wording='岸边只剩一封信。'
+  await field.fill(wording)
+  await button(compose,'预览改写').click()
+  const review=role(page,'dialog','确认改写此处')
+  assert.equal(await role(review,'region','改写前正文').locator('mark').textContent(),'')
+  assert.equal(await role(review,'region','改写后正文').locator('mark').textContent(),wording)
+  await button(review,'取消').click()
+  await review.waitFor({state:'hidden'})
+  assert.ok(await keep.isChecked())
   assert.equal(await dialog.getByTestId('file-current-mark').textContent(),'')
   assert.equal(await dialog.getByTestId('file-other-mark').textContent(),file.parts[1])
   await button(dialog,'关闭').click()
   await dialog.waitFor({state:'hidden'})
   assert.equal(await button(page,'继续对照').count(),0)
   assert.equal(await button(page,'结束对照').count(),0)
-  return {file:file.name,wholeMatch:true,editorCaret:caret,explicitPicks:3,resumedFromCopy:true,keptAndRestored:true}
+  assert.equal(await ctx.draft().inputValue(),lf(file.parts[0]))
+  return {file:file.name,wholeMatch:true,editorCaret:caret,explicitPicks:3,resumedFromCopy:true,
+    keptAndRestored:true,directoryLocated:true,rewriteCancelled:true}
 }
 
 // Start from the saved imported work. Recover a single local change from a
