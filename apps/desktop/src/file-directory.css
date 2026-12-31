@@ -1,0 +1,88 @@
+.compare-directory {
+  width: min(788px, calc(100vw - 32px));
+  height: min(740px, calc(100dvh - 28px));
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 16px 60px var(--shadow);
+}
+.compare-directory[open] { display: flex; flex-direction: column }
+.compare-directory::backdrop { background: rgb(10 10 12 / .56) }
+.compare-directory button:not(.directory-row) {
+  min-height: 30px;
+  padding: 4px 12px;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+}
+.compare-directory button:enabled:hover { background: var(--hover) }
+.directory-tools, .compare-directory footer, .directory-tools [role=group] {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+}
+.directory-tools { padding: 14px 18px; gap: 14px; background: var(--canvas) }
+.directory-tools label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding-left: 10px;
+  border: 1px solid var(--rule);
+  background: var(--input);
+  border-radius: 4px;
+  color: var(--soft);
+}
+.directory-tools label:focus-within { outline: 2px solid var(--ring); outline-offset: -2px }
+.directory-tools input { flex: 1; padding: 7px 10px 7px 0; outline: none; color: var(--strong) }
+.directory-tools input::placeholder { color: var(--soft) }
+.directory-tools button[aria-pressed=true] { color: var(--on-blue); background: var(--select); border-color: var(--blue) }
+.directory-tools button[aria-pressed=true]:enabled:hover { background: var(--select) }
+.directory-columns, .directory-row {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1.1fr) minmax(0, 1.3fr) 16px minmax(0, 1.3fr);
+  gap: 12px;
+  padding: 6px 20px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  border-radius: 0;
+  font-size: 12px;
+  color: var(--soft);
+}
+.directory-rows { flex: 1; overflow-y: auto; overscroll-behavior: contain; background: var(--canvas) }
+.directory-row { min-height: 52px; font-size: 14px; border-bottom: 1px solid var(--rule) }
+.directory-row[aria-current=true] {
+  background: color-mix(in srgb, var(--ring) 11%, var(--canvas));
+  box-shadow: inset 3px 0 var(--ring);
+}
+.directory-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px }
+.directory-row bdi { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.directory-number, .directory-chapter { min-width: 0; color: var(--ink); font-size: 13px }
+.directory-number small { display: block }
+.directory-number small[data-kept=true] { color: var(--green) }
+.directory-group { grid-column: 3 / -1; font-size: 13px }
+.directory-before { color: var(--orange) }
+.directory-after { color: var(--ring) }
+.directory-rows .compare-center { min-height: 100%; color: var(--soft) }
+.compare-directory footer { padding: 9px 18px; border-top: 1px solid var(--line) }
+.compare-directory footer span { margin-right: auto; color: var(--soft) }
+@media (max-height: 610px), (max-width: 810px) {
+  .directory-tools, .compare-directory footer { padding: 8px 12px }
+  .directory-tools, .directory-tools [role=group] { gap: 6px }
+  .directory-tools button:not(.directory-row) { padding-inline: 8px }
+  .directory-columns, .directory-row { padding-inline: 14px; gap: 8px }
+}
+@media (max-width: 620px) {
+  .directory-tools { flex-direction: column; align-items: stretch }
+  .directory-tools button { flex: 1 }
+  .directory-columns, .directory-row { padding-inline: 8px; gap: 4px }
+  .directory-group { white-space: normal }
+}

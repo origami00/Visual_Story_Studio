@@ -1,0 +1,70 @@
+import { reviewSpanLimit } from './adoptionEdit'
+import type { FileCompareInputs } from './fileAdoption'
+import type { FileReview } from './fileCompareReview'
+import type { fileBoundary } from './fileDifferences'
+import type { Work } from './native'
+
+export type DirectoryFilter = 'all' | 'pending' | 'kept'
+
+interface Row {
+  index: number
+  chapter: string
+  title: string
+  note?: string
+}
+
+// Walk the selected chapters once, in comparison order. Match the reader's
+// seam rule: prefer the next nonempty chapter, except at the very end.
+// Directory rows carry no document offsets that could become edit targets.
+export function directoryRows({ source, ranges, truncated }: FileCompareInputs, work: Work): Row[] {
+  const labels = new Map(work.chapters.filter(c => !c.archived).map((c, i) =>
+    [c.id, '第 ' + (i + 1) + ' 章 · ' + c.title]))
+  const { parts } = source
+  let p = 0
+  return ranges.map(({ start, end, otherStart, otherEnd }, index) => {
+    while (p + 1 < parts.length && parts[p + 1].offset <= start) p++
+    const { chapter, offset } = parts[p]
+    const note = truncated && index === ranges.length - 1 ? '合并段'
+      : end > offset + chapter.text.length ? '跨章'
+      : start === end && p > 0 && start === offset ? '章界'
+      : end - start > reviewSpanLimit || otherEnd - otherStart > reviewSpanLimit ? '长段'
+      : undefined
+    return { index, chapter: labels.get(chapter.id)!, title: chapter.title, note }
+  })
+}
+
+export function findRows({ source, reference, ranges }: FileCompareInputs, rows: Row[],
+  kept: Pick<ReadonlySet<number>, 'has'>, filter: DirectoryFilter, query: string) {
+  const ordinal = /^#\s*(\d+)$/u.exec(query.trim().normalize('NFKC'))
+  const number = ordinal ? Number(ordinal[1]) : undefined
+  return rows.filter(({ index, title, note }) => {
+    if (filter !== 'all' && kept.has(index) !== (filter === 'kept')) return false
+    if (number !== undefined) return index + 1 === number
+    if (!query || title.includes(query)) return true
+    // An unexpanded group also contains unchanged passages.
+    if (note === '合并段') return false
+    const r = ranges[index]
+    return source.text.slice(r.start, r.end).includes(query) ||
+      reference.text.slice(r.otherStart, r.otherEnd).includes(query)
+  })
+}
+
+export function openDifference(review: FileReview, index: number): FileReview {
+  return review.kept.has(index) ? { ...review, inspecting: index } : { index, kept: review.kept }
+}
+
+const symbols: Record<string, string> = {
+  '\r\n': 'CRLF', '\r': 'CR', '\n': 'LF', '\t': 'Tab', ' ': '空格', '　': '全角空格',
+  '\u00a0': '不换行空格', '\u200b': '零宽空格', '\ufeff': 'BOM',
+}
+
+// Compute summaries only for the visible page. Never return a fragment of
+// a flag, a combining sequence or a line break to the visual or spoken label.
+export function shortMark(text: string, from: number, to: number, cut: ReturnType<typeof fileBoundary>) {
+  if (from === to) return '（空）'
+  const stop = to - from > 24 ? cut(from + 24, false) : to
+  if (stop <= from) return '（超长字符）'
+  return text.slice(from, stop).replace(/\r\n|[\r\n\t \u3000\u00a0\u200b\ufeff\p{Bidi_Control}]/gu,
+    char => '〔' + (symbols[char] ?? 'U+' + char.codePointAt(0)!.toString(16).toUpperCase()) + '〕') +
+    (stop < to ? '…' : '')
+}

@@ -5,7 +5,9 @@ import { AdoptionDialog } from './AdoptionDialog'
 import type { AdoptionEdit } from './adoptionEdit'
 import { planFileRewrite } from './fileAdoption'
 import { exportChapters } from './exportSelection'
+import { FileCompareDirectory } from './FileCompareDirectory'
 import { FileComparePreview, type ComparisonResult } from './FileComparePreview'
+import { openDifference } from './fileDirectoryModel'
 import { checkedComparison, checkedExpansion, nextDifferenceLimit } from './fileCompareModel'
 import { beginReview, type FileReview, type ReviewPoint } from './fileCompareReview'
 import { fileCompareSource, verifyFileCompare } from './fileCompareSource'
@@ -59,7 +61,8 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
   const [keep, setKeep] = useState(!!recheck?.copy)
   const [result, setResult] = useState<ReviewResult>()
   const [proposal, setProposal] = useState<{ edit: AdoptionEdit; mode: 'adopt' | 'rewrite' }>()
-  const blocked = () => composing.current || !!active.current || !!proposal
+  const [directory, setDirectory] = useState(false)
+  const blocked = () => composing.current || !!active.current || !!proposal || directory
   const current = (job: Job) => active.current === job && !!dialog.current?.open
   function start(stage: Stage): Job {
     const job = { stage }
@@ -143,9 +146,14 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
       if (!current(job)) return
       worker.onmessage = null
       worker.terminate()
+      let checked
       try {
-        const checked = previous ? checkedExpansion(previous, data, source.text, reference.text)
+        checked = previous ? checkedExpansion(previous, data, source.text, reference.text)
           : checkedComparison(data, source.text, reference.text, limit)
+      } catch (cause) {
+        return finish(job, previous ? unchanged : explain(cause))
+      }
+      try {
         const fresh = await native.refreshProject(project.id)
         if (!current(job)) return
         verifyFileCompare(project, work, currentId, fresh)
@@ -219,6 +227,14 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     }
   }
 
+  function closeDirectory(index?: number) {
+    if (result && index !== undefined && result.ranges[index]) {
+      setResult({ ...result, review: openDifference(result.review, index) })
+      setMessage('')
+    }
+    setDirectory(false)
+  }
+
   async function edit(target: ReaderLocation, button: HTMLButtonElement) {
     if (!result || blocked()) return
     retryEdit.current = button
@@ -262,6 +278,8 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
             <Icon name="document" size={19}/>
             <div><bdi title={result.reference.fileName}>{result.reference.fileName}</bdi>
               <small>{result.reused && '上次选稿副本 · '}{result.reference.encoding} · {result.reference.bytes.toLocaleString('zh-CN')} 字节</small></div>
+            {result.ranges.length > 0 && <button type="button" aria-haspopup="dialog" disabled={disabled}
+              onClick={() => { if (!blocked()) setDirectory(true) }}>差异目录</button>}
             <button type="button" ref={picker} disabled={disabled} onClick={() => void compare()}>重新选择</button>
           </div>
           <FileComparePreview result={result} review={result.review} reuse={keep} work={work}
@@ -297,6 +315,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
         : '外部文件只读。')}</p>}
     </div>
   </dialog>
+  {directory && result && <FileCompareDirectory work={work} result={result} review={result.review} close={closeDirectory}/>}
   {proposal && result && <AdoptionDialog edit={proposal.edit} work={work} closeNotice={closeNotice}
     fileName={(result.reused ? '上次选稿副本 · ' : '') + (result.reference.fileName ?? '外部稿')} cancel={() => setProposal(undefined)}
     rewrite={proposal.mode === 'rewrite' ? draft => planFileRewrite(result, result.review.index, draft) : undefined}
