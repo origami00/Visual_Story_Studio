@@ -27,6 +27,17 @@ await runStudio(async context => {
       el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
     })
   }
+  // Enter changes the active control. Its auto-repeat must not replace
+  // the selected suggestion or draft with line breaks in the new field.
+  const enterEdit = async (trigger, expected) => {
+    await trigger.focus()
+    await page.keyboard.down('Enter')
+    await field.waitFor()
+    await page.keyboard.down('Enter')
+    await page.keyboard.down('Enter')
+    await page.keyboard.up('Enter')
+    assert.equal(await field.inputValue(), expected)
+  }
   const unchanged = async () => {
     assert.equal(count('save_document'), 0)
     assert.equal(count('stage_checkpoint'), 0)
@@ -39,7 +50,9 @@ await runStudio(async context => {
   assert.ok(!await rewrite.isVisible() || await rewrite.isDisabled())
   await pick(reference)
   await dialog.getByRole('checkbox', { name: '继续对照时沿用此稿' }).check()
-  await rewrite.click()
+  const viewport = page.viewportSize()
+  await page.setViewportSize({ width: 750, height: 510 })
+  await enterEdit(rewrite, '四')
   const limit = '潮'.repeat(142) + '𠮷'
   assert.equal(limit.length, 144)
   // The leading combining mark would join the preceding 了. Appending
@@ -49,11 +62,14 @@ await runStudio(async context => {
     if (await next.isVisible() && await next.isEnabled()) await next.click()
     assert.ok(await field.isVisible() && !await apply.isVisible(), 'invalid rewrite reached confirmation')
   }
+  // On a compact screen the preview and confirm controls can overlap
+  // between steps. A second click near the leading edge must not arm a save.
   await field.fill(limit)
-  await next.click()
+  const box = await next.boundingBox()
+  await next.dblclick({ position: { x: box.width / 8, y: box.height / 4 } })
   assert.ok((await review.textContent()).includes(limit))
-  await button('返回修改', review).click()
-  assert.equal(await field.inputValue(), limit)
+  assert.ok(!await apply.evaluate(el => document.activeElement === el), 'double-click focused the write action')
+  await enterEdit(button('返回修改', review), limit)
   await field.fill('五')
   await composingClick(next)
   assert.ok(await field.isVisible())
@@ -63,10 +79,31 @@ await runStudio(async context => {
   await unchanged()
   console.log('PASS ambiguous range, empty and unchanged input, UTF-16 boundary, bidi, grapheme joins and IME')
 
-  // Abort the transaction while the confirmed rewrite is still selected.
+  // Hold a real read reply. Repeated Escape must not tear down the
+  // confirmation or the underlying review while verification is pending.
+  await page.evaluate(() => {
+    const send = window.testCommand
+    window.testCommand = async (cmd, args) => {
+      const reply = await send(cmd, args)
+      if (cmd !== 'refresh_project') return reply
+      window.testCommand = send
+      return new Promise(resolve => { window.releaseRewrite = () => resolve(reply) })
+    }
+  })
+  await apply.click()
+  await page.waitForFunction(() => typeof window.releaseRewrite === 'function')
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press('Escape')
+    assert.ok(await review.isVisible(), 'lost pending confirmation on Escape ' + (i + 1))
+  }
+  await page.setViewportSize(viewport)
+  await unchanged()
+  console.log('PASS held Enter, double-click and repeated Escape preserve the draft and confirmation')
+
+  // Release the verified edit, then abort its first SQLite transaction.
   await call('test_save_fault', { enabled: true })
   failing = true
-  await apply.click()
+  await page.evaluate(() => window.releaseRewrite())
   const at = first.indexOf('三')
   await selection(a, changed, at, '五')
   await resume.click()
