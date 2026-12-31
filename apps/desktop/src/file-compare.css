@@ -220,3 +220,14 @@
   .compare-selection .export-selection-list { max-height: 140px; flex-basis: auto }
   .compare-passage { max-height: 210px; flex-basis: auto }
 }
+
+.compare-lists { display: flex; align-items: center; margin-right: auto; gap: 4px; font-variant-numeric: tabular-nums }
+.compare-navigator .compare-lists button { padding-inline: 9px; white-space: nowrap }
+.compare-navigator .compare-lists button[aria-pressed=true] { border-color: var(--blue) }
+.compare-result .compare-center.reviewed > svg { color: var(--ring) }
+.compare-navigator strong:focus { outline: none }
+@media (max-height: 610px), (max-width: 890px) {
+  .compare-navigator:has(.compare-lists) { gap: 4px }
+  .compare-navigator:has(.compare-lists) button { padding-inline: 7px }
+  .compare-navigator .compare-lists button { padding-inline: 6px }
+}

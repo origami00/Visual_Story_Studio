@@ -5,7 +5,8 @@ import { AdoptionDialog } from './AdoptionDialog'
 import type { AdoptionEdit } from './adoptionEdit'
 import { exportChapters } from './exportSelection'
 import { FileComparePreview, type ComparisonResult } from './FileComparePreview'
-import { checkedComparison, resumeDifference } from './fileCompareModel'
+import { checkedComparison } from './fileCompareModel'
+import { beginReview, type FileReview, type ReviewPoint } from './fileCompareReview'
 import { fileCompareSource, verifyFileCompare } from './fileCompareSource'
 import { Icon } from './Icons'
 import { checkedSource, type Snapshot } from './manuscriptImport/model'
@@ -15,8 +16,10 @@ import './file-compare.css'
 
 export interface FileRecheck {
   chapterIds: string[]
-  copy?: { reference: Snapshot; offset: number }
+  copy?: ReviewPoint & { reference: Snapshot }
 }
+
+type ReviewResult = ComparisonResult & { reused: boolean; review: FileReview }
 
 interface Props {
   project: Project
@@ -49,8 +52,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
   const [message, setMessage] = useState('')
   const [ids, setIds] = useState(() => recheck?.chapterIds ?? exportChapters(work.chapters).map(c => c.id))
   const [keep, setKeep] = useState(!!recheck?.copy)
-  const [result, setResult] = useState<ComparisonResult & { reused: boolean }>()
-  const [index, setIndex] = useState(0)
+  const [result, setResult] = useState<ReviewResult>()
   const [proposal, setProposal] = useState<AdoptionEdit>()
   const blocked = () => composing.current || !!active.current || !!proposal
   const current = (job: Job) => active.current === job && !!dialog.current?.open
@@ -83,7 +85,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     const node = dialog.current!
     node.showModal()
     heading.current?.focus()
-    // Consume the handoff once. Never reuse prior ranges or saved project data.
+    // Consume the handoff once. Recheck all decisions against the fresh diff.
     if (recheck?.copy) {
       onResume()
       void compare(recheck.copy)
@@ -150,8 +152,8 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
           const fresh = await native.refreshProject(project.id)
           if (!current(job)) return
           verifyFileCompare(project, work, currentId, fresh)
-          setIndex(copy ? resumeDifference(checked, copy.offset) : 0)
-          setResult({ ...checked, source, reference, reused: !!copy })
+          const comparison = { ...checked, source, reference }
+          setResult({ ...comparison, reused: !!copy, review: beginReview(comparison, copy) })
           finish(job)
         } catch (cause) {
           finish(job, explain(cause))
@@ -165,10 +167,23 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     }
   }
 
-  function nextReview(comparison: ComparisonResult): FileRecheck {
+  function nextReview(comparison: ReviewResult): FileRecheck {
     const { chapterIds } = comparison.source
     if (!keep) return { chapterIds }
-    return { chapterIds, copy: { reference: comparison.reference, offset: comparison.ranges[index].otherStart } }
+    const { index, kept } = comparison.review
+    return { chapterIds, copy: {
+      reference: comparison.reference, offset: comparison.ranges[index].otherStart, kept: [...kept.values()],
+    } }
+  }
+
+  function reuse(checked: boolean) {
+    if (blocked() || !result) return
+    setKeep(checked)
+    setMessage('')
+    if (!checked && result.review.kept.size) {
+      const index = result.review.inspecting ?? Math.max(0, result.review.index)
+      setResult({ ...result, review: { index, kept: new Map() } })
+    }
   }
 
   async function edit(target: ReaderLocation, button: HTMLButtonElement) {
@@ -216,7 +231,8 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
               <small>{result.reused && '上次选稿副本 · '}{result.reference.encoding} · {result.reference.bytes.toLocaleString('zh-CN')} 字节</small></div>
             <button type="button" ref={picker} disabled={disabled} onClick={() => void compare()}>重新选择</button>
           </div>
-          <FileComparePreview result={result} index={index} setIndex={setIndex} work={work}
+          <FileComparePreview result={result} review={result.review} reuse={keep} work={work}
+            onChange={review => { setMessage(''); setResult({ ...result, review }) }}
             disabled={disabled} blocked={blocked} onEdit={edit}
             onReview={plan => { setError(''); setMessage(''); setProposal(plan) }}/>
         </> : <div className="compare-center">
@@ -238,11 +254,13 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     <div className="compare-foot">
       {result && result.ranges.length > 0 && <label>
         <input type="checkbox" disabled={disabled} checked={keep}
-          onChange={event => { if (!blocked()) setKeep(event.target.checked) }}/>继续对照时沿用此稿
+          onChange={event => reuse(event.target.checked)}/>继续对照时沿用此稿
       </label>}
-      {error ? <p role="alert">{error}</p> : <p role="status">{info || (result && keep
-        ? '仅用选稿时的内存副本。文件有更新请重新选择。'
-        : '外部文件只读。回正文后需重新选稿。')}</p>}
+      {error ? <p role="alert">{error}</p> : <p role="status">{info || (result?.review.kept.size
+        ? '保留标记仅本次有效。取消勾选会清除标记，正文不变。'
+        : result && keep ? '仅用选稿时的内存副本。文件有更新请重新选择。'
+        : result?.ranges.length ? '勾选后可逐处保留原文。未勾选时，回正文后需重新选稿。'
+        : '外部文件只读。')}</p>}
     </div>
   </dialog>
   {proposal && result && <AdoptionDialog edit={proposal} work={work} closeNotice={closeNotice}
