@@ -20,8 +20,9 @@ await runStudio(async context => {
   const pending = button('查看待核对', dialog)
   const restore = button('恢复待核对', dialog)
   const counts = async (todo, done) => {
-    assert.match(await pending.innerText(), new RegExp('\\b' + todo + '\\b'))
-    assert.match(await kept.innerText(), new RegExp('\\b' + done + '\\b'))
+    // The active list shows a position followed by the total.
+    assert.equal((await pending.innerText()).match(/\d+/gu)?.at(-1), String(todo))
+    assert.equal((await kept.innerText()).match(/\d+/gu)?.at(-1), String(done))
   }
   const replacement = async number => {
     await marks('三', '十二')
@@ -51,7 +52,11 @@ await runStudio(async context => {
   await reuse.check()
   await page.keyboard.press('F7')
   await marks('旧', '新')
-  await keep.click()
+  // The second mouse press must not focus the action for an unseen
+  // change. Enter immediately after the double click must leave it pending.
+  await keep.dblclick()
+  await replacement(2)
+  await page.keyboard.press('Enter')
   await replacement(2)
   await counts(3, 1)
   await page.keyboard.press('Shift+F7')
@@ -99,8 +104,15 @@ await runStudio(async context => {
   await restore.click()
   await marks('晴', '雨')
   await counts(1, 1)
-  await keep.click()
+  // Holding Enter on the last item must leave the completion message
+  // visible, even if focus moves to a button that can reopen the list.
+  await keep.focus()
+  await page.keyboard.down('Enter')
   await reviewed()
+  await page.keyboard.down('Enter')
+  await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  assert.ok(await dialog.getByText('已核对全部差异', { exact: true }).isVisible())
   assert.equal(count('save_document'), 4)
   await button('关闭', dialog).click()
   await dialog.waitFor({ state: 'hidden' })
