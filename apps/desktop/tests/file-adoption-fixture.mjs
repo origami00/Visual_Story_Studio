@@ -1,4 +1,4 @@
-// P0-06-APPLY-CHANGE-TRIAL. Only the file chooser is synthetic. Both scripts
+// P0-06-APPLY-CHANGE-TRIAL. Only the file chooser is synthetic. These tests
 // decode the selected bytes in Rust and edit two real, same-titled chapters.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -33,9 +33,10 @@ export async function adoptionFixture({ page, request, open, commands }, first, 
   await page.exposeFunction('readRevision', async args => {
     picks++
     assert.deepEqual(args, { projectId })
-    assert.equal(typeof reference, 'string', 'Only an explicit pick may read an external draft')
     const text = reference
     reference = undefined
+    if (text === null) return null // Cancel an explicit selection.
+    assert.equal(typeof text, 'string', 'Only an explicit pick may read an external draft')
     const source = await call('choose_manuscript_source', { testManuscriptUtf8: '\uFEFF' + text })
     assert.deepEqual(source, { fileName: '潮痕.txt', text, encoding: 'UTF-8 BOM', bytes: 3 + Buffer.byteLength(text) })
     return source
@@ -72,8 +73,13 @@ export async function adoptionFixture({ page, request, open, commands }, first, 
   const pick = async (text, state = 'different') => {
     const before = picks
     reference = text
-    await button('选择对照稿', dialog).click()
-    await dialog.getByTestId('file-comparison').and(page.locator('[data-state=' + state + ']')).waitFor()
+    const result = dialog.getByTestId('file-comparison')
+    const replacing = await result.count() > 0
+    await button(replacing ? '重新选择' : '选择对照稿', dialog).click()
+    // A second file may have the same comparison state as the first.
+    if (replacing) await button('重新选择', dialog).and(page.locator(':enabled')).waitFor()
+    if (text === null) await dialog.getByRole('status').filter({ hasText: '已取消选择' }).waitFor()
+    else await result.and(page.locator('[data-state=' + state + ']')).waitFor()
     assert.equal(picks, before + 1)
   }
   const marks = async (current, other) => {
