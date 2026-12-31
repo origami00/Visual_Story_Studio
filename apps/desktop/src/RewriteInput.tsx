@@ -5,6 +5,7 @@ import { ManuscriptEdits } from './manuscriptEdits'
 
 interface Props {
   field: RefObject<HTMLTextAreaElement | null>
+  hidden: boolean
   edit: AdoptionEdit
   draft: string
   issue?: string
@@ -14,11 +15,12 @@ interface Props {
 
 // Keep the exact raw line breaks of both starting points. The browser
 // exposes only LF offsets, including when undoing a textarea edit.
-export function RewriteInput({ field, edit, draft, issue, change, reject }: Props) {
+export function RewriteInput({ field, hidden, edit, draft, issue, change, reject }: Props) {
   const id = useId()
   const hint = useId()
   const history = useRef(new ManuscriptEdits())
   const selection = useRef<EditorRange | undefined>(undefined)
+  const held = useRef('')
   useLayoutEffect(() => {
     const el = field.current!
     const remember = () => { selection.current = { start: el.selectionStart, end: el.selectionEnd } }
@@ -34,7 +36,7 @@ export function RewriteInput({ field, edit, draft, issue, change, reject }: Prop
     el.focus()
     el.select()
   }
-  return <div className="rewrite-input">
+  return <div className="rewrite-input" hidden={hidden}>
     <div className="rewrite-controls">
       <label htmlFor={id}>改写内容</label>
       <small title="按 UTF-16 代码单元计数。换行 CRLF 和部分生僻字各占两个单位。">{draft.length} / {reviewSpanLimit}</small>
@@ -44,6 +46,16 @@ export function RewriteInput({ field, edit, draft, issue, change, reject }: Prop
     <textarea ref={field} id={id} rows={3} value={editorText(draft)}
       placeholder="在这里写下自己的版本" spellCheck={false} autoComplete="off"
       aria-invalid={!!issue} aria-describedby={hint}
+      onKeyDown={event => {
+        // Enter/Space held on a button must not replace the draft when
+        // focus moves here. Repeating a key pressed here still types.
+        if (event.nativeEvent.isComposing || event.keyCode === 229 ||
+            (event.key !== 'Enter' && event.key !== ' ')) return
+        if (!event.repeat) held.current = event.key
+        else if (held.current !== event.key) event.preventDefault()
+      }}
+      onKeyUp={event => { if (held.current === event.key) held.current = '' }}
+      onBlur={() => { held.current = '' }}
       onPaste={event => {
         // Refuse an oversized clipboard in full, rather than silently
         // truncating at maxLength or mounting a whole book in the input.

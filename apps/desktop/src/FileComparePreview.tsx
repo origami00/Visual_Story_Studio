@@ -51,7 +51,7 @@ function selectedChange(result: ComparisonResult, index: number) {
       : location.crossChapter ? '差异跨章，回正文只选中开头的一个字符。'
       : undefined
     const adoption = manual ? undefined : planFileAdoption(result, index)
-    const hint = manual ?? adoption?.reason ?? '采纳前可预览，确认后只改这一处。'
+    const hint = manual ?? adoption?.reason ?? '确认后只改这一处。'
     return { current, other, position, location, hint, plan: adoption?.plan }
   } catch {
     return { current, other, position, hint: '无法安全选中这个位置，请在正文中手动定位。' }
@@ -163,7 +163,7 @@ export function FileComparePreview({ result, review, reuse, onChange, work, disa
           <button type="button" disabled={disabled}
             onClick={() => decide(restoreOriginal(review))}>恢复待核对</button>
         </> : <>
-          <span>{plan ? '确认后只改这一处。' : item.hint}</span>
+          <span>{item.hint}</span>
           {plan && reuse && <button type="button" disabled={disabled} title="正文不变，接着查看下一处待核对的差异"
             onClick={() => decide(keepOriginal(result, review, plan))}>保留原文</button>}
           {target && <button type="button" className={plan ? undefined : 'primary'} disabled={disabled}

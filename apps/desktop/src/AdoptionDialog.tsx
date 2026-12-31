@@ -44,6 +44,7 @@ export function AdoptionDialog({ edit, work, fileName, closeNotice, cancel, rewr
   const verb = !removed ? '插入' : !inserted ? '删除' : '替换'
   const dialog = useRef<HTMLDialogElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
+  const firstEdit = useRef(true)
   const back = useRef<HTMLButtonElement>(null)
   const [draft, setDraft] = useState(inserted)
   const [preview, setPreview] = useState<AdoptionEdit>()
@@ -62,12 +63,26 @@ export function AdoptionDialog({ edit, work, fileName, closeNotice, cancel, rewr
   useLayoutEffect(() => {
     const el = dialog.current!
     el.showModal()
-    return () => { active.current = false; el.close() }
+    // All actions are disabled during verification and focus may be on
+    // document.body. Repeated native cancel events can be non-cancelable.
+    function guardEscape(event: KeyboardEvent) {
+      if (el.open && active.current && event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }
+    document.addEventListener('keydown', guardEscape, true)
+    return () => {
+      document.removeEventListener('keydown', guardEscape, true)
+      active.current = false
+      el.close()
+    }
   }, [])
   useLayoutEffect(() => {
     if (editing) {
       field.current?.focus()
-      field.current?.select()
+      if (firstEdit.current) field.current?.select()
+      firstEdit.current = false
     } else {
       // Previewing a draft must not put focus on a write action.
       const safe = back.current ?? dismiss.current
@@ -113,6 +128,12 @@ export function AdoptionDialog({ edit, work, fileName, closeNotice, cancel, rewr
     onPointerDownCapture={event => {
       if (composing.current && event.target instanceof HTMLButtonElement) event.preventDefault()
     }}
+    onMouseDownCapture={event => {
+      // The second press can land on Confirm when the preview resizes.
+      // Block the focus change as well as the click, but keep word selection.
+      if (event.detail > 1 && (event.target === event.currentTarget ||
+          event.target instanceof HTMLButtonElement)) event.preventDefault()
+    }}
     onClickCapture={event => {
       if (event.target instanceof HTMLButtonElement && (composing.current || event.detail > 1)) {
         event.preventDefault()
@@ -139,14 +160,14 @@ export function AdoptionDialog({ edit, work, fileName, closeNotice, cancel, rewr
         <strong>第 {line} 行 · 第 {column} 列</strong>
         <bdi title={fileName}>{fileName}</bdi>
       </div>
-      {editing ? <>
-        <div className="rewrite-sources">
-          <Preview label="原文" text={removed} context={context} codes={codes}/>
-          <Preview label="外部稿" text={inserted} context={context} codes={codes}/>
-        </div>
-        <RewriteInput field={field} edit={edit} draft={draft} issue={issue}
-          change={text => { setDraft(text); setWarning('') }} reject={setWarning}/>
-      </> : <>
+      {editing && <div className="rewrite-sources">
+        <Preview label="原文" text={removed} context={context} codes={codes}/>
+        <Preview label="外部稿" text={inserted} context={context} codes={codes}/>
+      </div>}
+      {/* Keep the selection and native undo history across previews. */}
+      {rewrite && <RewriteInput field={field} hidden={!editing} edit={edit} draft={draft} issue={issue}
+        change={text => { setDraft(text); setWarning('') }} reject={setWarning}/>}
+      {!editing && <>
         <Preview label={preview ? '改写前' : '采纳前'} text={removed} context={context} codes={codes}/>
         <Preview label={preview ? '改写后' : '采纳后'} text={preview?.inserted ?? inserted} context={context} codes={codes}/>
         <p id={description}>仅{preview ? '改写' : verb}标记处并自动保存。继续编辑或切换章节前可撤销。外部文件不变。</p>
