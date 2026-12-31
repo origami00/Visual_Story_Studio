@@ -28,6 +28,26 @@ export function pasteEditorText(original:string, start:number, end:number, inser
 
 export interface EditorRange { start: number; end: number }
 
+// Adjacent CR, LF and CRLF all look like LF in a textarea. Recover the
+// affected break from the paired beforeinput/input caret positions. The
+// actual prefix and suffix are checked again against the raw manuscript.
+export function inputRange(before: string, value: string, kind: string | undefined,
+  range: EditorRange | undefined, after: EditorRange): EditorRange | undefined {
+  if (!range || !kind || !/^(delete|insert)/.test(kind) || after.start !== after.end) return
+  let { start, end } = range
+  const delta = value.length - before.length
+  if (start === end) {
+    if (delta === -1 && (kind === 'deleteContentBackward' || kind === 'deleteContentForward')) {
+      if (kind === 'deleteContentBackward') start--
+      if (before[start] !== '\n') return
+      end = start + 1
+    } else if (delta !== 1 || value[start] !== '\n' ||
+        (kind !== 'insertLineBreak' && kind !== 'insertParagraph')) return
+  }
+  if (start < 0 || end < start || end > before.length || after.end !== end + delta) return
+  return { start, end }
+}
+
 export function applyEditorChange(original: string, value: string, range?: EditorRange): string {
   if (!original.includes('\r')) return value
   const before = editorText(original)
@@ -38,7 +58,7 @@ export function applyEditorChange(original: string, value: string, range?: Edito
   if (range) {
     const { start, end } = range
     const next = value.length - (before.length - end)
-    if (Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && start < end &&
+    if (Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && start <= end &&
         end <= before.length && next >= start && value.startsWith(before.slice(0, start)) &&
         value.endsWith(before.slice(end))) {
       return pasteEditorText(original, start, end, value.slice(start, next).replace(/\n/g, eol))

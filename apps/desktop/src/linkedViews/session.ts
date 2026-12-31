@@ -1,4 +1,5 @@
 import {LinkedHistory,type Selection} from './history'
+import {inputRange} from '../lineEndings'
 export interface Source {projectId:string;workId:string;documentId:string;chapterId:string;view:number;revision:number;text:string}
 interface Binding {pane:string;area:HTMLTextAreaElement;source:Source;selection?:Selection;kind:string}
 interface Host {
@@ -91,16 +92,8 @@ export class LinkedSession {
   if(this.enabled&&!this.owner)this.history.record(before,text,binding.pane,kind||binding.kind,binding.selection??selection(area),selection(area))
   // Only a matching beforeinput/input pair can describe a replacement.
   // History operations and a later IME update can change other ranges.
-  let range = binding.selection
-  if (range && range.start === range.end && before.length === text.length + 1 &&
-      (kind === 'deleteContentBackward' || kind === 'deleteContentForward')) {
-   const start = range.start - (kind === 'deleteContentBackward' ? 1 : 0)
-   if (before[start] === '\n') range = {start,end:start + 1}
-  }
-  const exact = range && range.start < range.end && kind === binding.kind &&
-   /^(delete|insert)/.test(kind) && area.selectionStart === area.selectionEnd &&
-   area.selectionEnd === range.end + text.length - before.length
-  this.host.change(text,exact ? range : undefined,kind)
+  const range = kind === binding.kind ? inputRange(before,text,kind,binding.selection,selection(area)) : undefined
+  this.host.change(text,range,kind)
   const current=this.host.current();if(current){this.source=current;binding.source=current}
   binding.selection=undefined;binding.kind='';return true
  }

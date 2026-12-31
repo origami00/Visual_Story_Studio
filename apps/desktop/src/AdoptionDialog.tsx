@@ -166,7 +166,7 @@ export function AdoptionDialog({ edit, work, fileName, closeNotice, cancel, rewr
       </div>}
       {/* Keep the selection and native undo history across previews. */}
       {rewrite && <RewriteInput field={field} hidden={!editing} edit={edit} draft={draft} issue={issue}
-        change={text => { setDraft(text); setWarning('') }} reject={setWarning}/>}
+        change={text => { setDraft(text); setWarning('') }}/>}
       {!editing && <>
         <Preview label={preview ? '改写前' : '采纳前'} text={removed} context={context} codes={codes}/>
         <Preview label={preview ? '改写后' : '采纳后'} text={preview?.inserted ?? inserted} context={context} codes={codes}/>

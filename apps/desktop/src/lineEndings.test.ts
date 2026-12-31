@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { applyEditorChange, editorText } from './lineEndings'
+import { applyEditorChange, editorText, inputRange } from './lineEndings'
 
 it('preserves CRLF, Unicode and blank lines across an untouched read and a continuation', () => {
   const raw = '甲\r\n\r\ne\u0301𠮷👩‍💻尾'
@@ -32,4 +32,30 @@ it('uses only a selection that explains the new value and keeps adjacent lines d
   expect(applyEditorChange(raw, '甲\n\n丙', { start: 1, end: 2 })).toBe('甲\r\n\n丙')
   expect(applyEditorChange(raw, '甲\n乙', { start: -1, end: 8 })).toBe('甲\r\n乙')
   expect(applyEditorChange('甲\r字\n乙', '甲\n\n乙', { start: 2, end: 3 })).toBe('甲\r\n\n乙')
+})
+
+it.each([
+  ['deleteContentBackward', 3, 2, '𠮷\n\r尾'],
+  ['deleteContentForward', 2, 2, '𠮷\n\r尾'],
+  ['deleteContentForward', 3, 3, '𠮷\r\n\r尾'],
+  ['deleteContentBackward', 5, 4, '𠮷\r\n\n尾'],
+  ['insertLineBreak', 3, 4, '𠮷\r\n\r\n\n\r尾'],
+  ['insertParagraph', 4, 5, '𠮷\r\n\n\r\n\r尾'],
+] as const)('distinguishes the newline at the caret for %s at %i', (kind, before, after, expected) => {
+  const raw = '𠮷\r\n\n\r尾'
+  const value = editorText(expected)
+  const range = inputRange(editorText(raw), value, kind,
+    { start: before, end: before }, { start: after, end: after })
+  expect(applyEditorChange(raw, value, range)).toBe(expected)
+})
+
+it('ignores an unrelated selection, undo, or unverified caret when recovering line breaks', () => {
+  const before = '甲\n\n乙', after = '甲\n乙'
+  const caret = { start: 2, end: 2 }
+  expect(inputRange(before, after, 'historyUndo', caret, caret)).toBeUndefined()
+  expect(inputRange(before, after, 'deleteContentBackward', caret, caret)).toBeUndefined()
+  expect(inputRange(before, after, 'deleteContentForward', caret, { start: 2, end: 3 })).toBeUndefined()
+  expect(inputRange(before, after, 'deleteContentForward', undefined, caret)).toBeUndefined()
+  expect(inputRange(before, '甲\n\n', 'deleteContentForward', { start: 3, end: 3 },
+    { start: 3, end: 3 })).toBeUndefined()
 })
