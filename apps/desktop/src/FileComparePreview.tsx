@@ -115,6 +115,11 @@ export function FileComparePreview({ result, review, reuse, onChange, work, disa
   const target = item?.location?.target
   const number = target && work.chapters.filter(c => !c.archived).findIndex(c => c.id === target.chapter.id) + 1
   return <div className="compare-result" ref={root} data-testid="file-comparison"
+    onKeyDownCapture={event => {
+      // Focus moves to a list button when a choice removes the current item.
+      if (event.repeat && event.target instanceof HTMLButtonElement &&
+          (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+    }}
     data-state={item ? 'different' : kept ? 'reviewed' : 'match'}>
     {(item || kept > 0) && <div className="compare-navigator">
       {kept ? <div className="compare-lists" role="group" aria-label="对照进度" aria-live="polite" aria-atomic="true">
@@ -150,8 +155,8 @@ export function FileComparePreview({ result, review, reuse, onChange, work, disa
       <Passage side="other" label={item.other.shortened ? '仅显示差异开头' : '原文'}
         position={item.position} excerpt={item.other} codes={codes}/>
       <div className="compare-action"
-        onClickCapture={event => { if (event.detail > 1) event.stopPropagation() }}
-        onKeyDown={event => { if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault() }}>
+        onMouseDownCapture={event => { if (event.detail > 1) event.preventDefault() }}
+        onClickCapture={event => { if (event.detail > 1) event.stopPropagation() }}>
         {inspecting ? <>
           <span>已保留原文。想再考虑这处改动，可恢复待核对。</span>
           <button type="button" disabled={disabled}
