@@ -11,6 +11,7 @@ export interface AdoptionEdit {
   rawStart: number
   removed: string
   inserted: string
+  rewrite?: true
 }
 
 // The only state retained in the current writing session is one inverse
@@ -59,16 +60,17 @@ function apply(work: Work, edit: Omit<AdoptionStep, 'kind'>, next: AdoptionStep[
   return {
     work: { ...work, chapters: work.chapters.map(item => item === chapter ? updated : item) },
     target: { chapter: updated, start, end: start + editorText(added).length },
-    step: { chapterId, rawStart, start, kind: next, removed: added, inserted: Array.from(removed).join('') },
+    step: { chapterId, rawStart, start, kind: next, removed: added, inserted: Array.from(removed).join(''),
+      ...(edit.rewrite && { rewrite: true }) },
   }
 }
 
-export function prepareAdoption(work: Work, { target, rawStart, removed, inserted }: AdoptionEdit) {
+export function prepareAdoption(work: Work, { target, rawStart, removed, inserted, rewrite }: AdoptionEdit) {
   const { chapter, start, end } = target
   const current = work.chapters.find(item => item.id === chapter.id)
   if (!current || chapter.archived || chapter.title !== current.title || chapter.text !== current.text ||
-      !supported(removed) || end !== start + editorText(removed).length) return
-  return apply(work, { chapterId: chapter.id, start, rawStart, removed, inserted }, 'undo')
+      !supported(removed) || end !== start + editorText(removed).length || (rewrite && !inserted)) return
+  return apply(work, { chapterId: chapter.id, start, rawStart, removed, inserted, rewrite }, 'undo')
 }
 
 export function reverseAdoption(work: Work, step: AdoptionStep) {

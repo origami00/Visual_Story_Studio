@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { planFileAdoption, type FileCompareInputs } from './fileAdoption'
+import { planFileAdoption, planFileRewrite, type FileCompareInputs } from './fileAdoption'
+import { prepareAdoption, reverseAdoption } from './adoptionEdit'
 import { fileCompareSource } from './fileCompareSource'
 import { findFileDifferences } from './fileDifferences'
 import { editorText } from './lineEndings'
@@ -171,5 +172,86 @@ describe('rejected adoption plans', () => {
       target: { chapter: { id: 'c1' }, start: flags.length, end: flags.length + 1 },
       rawStart: flags.length, removed: '甲', inserted: '乙',
     })
+  })
+})
+
+describe('rewriting a single displayed difference', () => {
+  it('keeps the checked span even if a new phrase shares part of the old wording', () => {
+    const first = '旧船在港。\r\n𠮷\r灯下有旧船。'
+    const input = compare([first, '在雨里。\n'], '在雨里。\n旧船在港。\r\n𠮷\r灯下有渡轮。', [1, 0])
+    const copy = structuredClone(input)
+    const rewrite = planFileRewrite(input, 0, '旧船上的灯').plan!
+    expect(rewrite).toMatchObject({ removed: '旧船', inserted: '旧船上的灯', rawStart: first.lastIndexOf('旧'), rewrite: true })
+    const work: Work = {
+      id: 'w', documentId: 'doc', title: '檐雨', revision: 3, updatedAt: 10, sectioned: true,
+      chapters: input.source.parts.map(p => p.chapter).reverse(),
+    }
+    const saved = prepareAdoption(work, rewrite)!
+    expect(saved.work.chapters.map(c => c.text)).toEqual(['旧船在港。\r\n𠮷\r灯下有旧船上的灯。', '在雨里。\n'])
+    expect(saved.target.start).toBe(editorText(first).lastIndexOf('旧'))
+    expect(saved.step).toMatchObject({ kind: 'undo', rewrite: true })
+    const undo = reverseAdoption(saved.work, saved.step)!
+    expect(undo.work).toEqual(work)
+    expect(undo.step).toMatchObject({ kind: 'redo', rewrite: true })
+    expect(reverseAdoption(undo.work, undo.step)).toEqual(saved)
+    expect(input).toEqual(copy)
+  })
+
+  it.each([
+    ['下雨。', '下着雨。', '过一场'], ['还未天亮', '天亮', '天刚刚'],
+    ['雨。', '雪。', '👩‍🚀'], ['甲乙', '甲雨乙', '\t '],
+    ['甲\r\n乙', '甲\n乙', '\r'], ['甲红乙', '甲蓝乙', '　'],
+    ['甲红乙', '甲蓝乙', '蓝'], ['甲红乙', '甲蓝乙', '𠮷'.repeat(72)],
+  ])('accepts the complete raw proposal inside %j', (old, external, wording) => {
+    const input = compare([old], external)
+    const checked = planFileAdoption(input, 0).plan!
+    expect(checked).toBeDefined()
+    expect(planFileRewrite(input, 0, wording).plan).toEqual({ ...checked, inserted: wording, rewrite: true })
+  })
+
+  it('rejects unchanged or empty text, unsupported controls and overlong drafts without quoting them', () => {
+    const input = compare(['甲红乙'], '甲蓝乙')
+    for (const draft of ['', '红', '密文\u202e', '密文\x00', '密文\u2068', '密文\u0085', '\ud800', '\ufffe',
+      '字'.repeat(145), '𠮷'.repeat(72) + '字', 'e' + '\u0301'.repeat(144)]) {
+      const proposal = planFileRewrite(input, 0, draft)
+      expect(proposal.plan).toBeUndefined()
+      expect(proposal.reason).not.toContain('密文')
+    }
+    expect(planFileRewrite(compare(['甲乙'], '甲雨乙'), 0, '').plan).toBeUndefined()
+  })
+
+  it.each([
+    [['甲\r', '红乙'], '甲\r蓝乙', '\n'], [['甲红', '\n乙'], '甲蓝\n乙', '\r'],
+    [['a', '红乙'], 'a蓝乙', '\u0301'], [['甲红', '乙'], '甲蓝乙', '\u0600'],
+    [['🇦红乙'], '🇦蓝乙', '🇧'], [['甲红👩'], '甲蓝👩', '👩‍'],
+  ] as const)('checks both chapter and joined boundaries for %j', (texts, external, draft) => {
+    const input = compare([...texts], external)
+    expect(planFileAdoption(input, 0).plan).toBeDefined()
+    expect(planFileRewrite(input, 0, draft).plan).toBeUndefined()
+  })
+
+  it('checks the full selected byte budget including chapters not being edited', () => {
+    const first = 'a'.repeat(sourceLimit - 4)
+    const input = compare([first, 'X'], first + 'Y')
+    expect(planFileRewrite(input, 0, '𠮷').plan?.inserted).toBe('𠮷')
+    expect(planFileRewrite(input, 0, '𠮷!').reason).toContain('8 MiB')
+  })
+
+  it('never upgrades a manual-only or missing difference to an editable target', () => {
+    for (const input of [
+      compare(['灯', '塔'], '灯在塔'), compare(['灯', '塔'], '海上'), compare(['雨'], '风'.repeat(145)),
+      compare(['甲'.repeat(145)], '乙'), compare(['甲'], '乙\u2067'), compare(['无'], '无'),
+    ]) expect(planFileRewrite(input, 0, '安全').plan).toBeUndefined()
+    const many = compare(['甲。'.repeat(101)], '乙。'.repeat(101))
+    for (const index of [-1, 99, Infinity, 100]) expect(planFileRewrite(many, index, '丙').plan).toBeUndefined()
+  })
+
+  it('retains conservative behavior without an available grapheme segmenter', () => {
+    vi.stubGlobal('Intl', {})
+    try {
+      const input = compare(['甲红乙'], '甲蓝乙')
+      expect(planFileRewrite(input, 0, '绿').plan).toBeDefined()
+      expect(planFileRewrite(input, 0, '👩‍🚀').plan).toBeUndefined()
+    } finally { vi.unstubAllGlobals() }
   })
 })

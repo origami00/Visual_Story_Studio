@@ -14,6 +14,7 @@ type Decision = { plan: AdoptionEdit; reason?: never } | { reason: string; plan?
 const invalid = '未能核实这处差异，请重新选择对照稿。'
 const unsafe = '采纳会拆开或拼接组合字符或换行，请手动修改。'
 const encoder = new TextEncoder()
+const plainText = /^[\t\r\n\x20-\x7e\u4e00-\u9fff]*$/u
 
 function safeCuts(text: string, start: number, end: number, inserted?: string) {
   // A plain letter or ideograph resets flags and other contextual runs.
@@ -83,9 +84,8 @@ export function planFileAdoption(input: FileCompareInputs, index: number): Decis
     // Without a segmenter the comparison may conservatively group
     // unchanged text. Only offer plain marks and provable adjacent cuts.
     if (typeof Intl.Segmenter !== 'function') {
-      const plain = /^[\t\r\n\x20-\x7e\u4e00-\u9fff]*$/u
-      if (!plain.test(source.text.slice(Math.max(0, start - 1), end + 2)) ||
-          !plain.test(reference.text.slice(Math.max(0, otherStart - 1), otherEnd + 1)))
+      if (!plainText.test(source.text.slice(Math.max(0, start - 1), end + 2)) ||
+          !plainText.test(reference.text.slice(Math.max(0, otherStart - 1), otherEnd + 1)))
         return { reason: '当前环境无法核对组合字符，请手动修改。' }
     }
     if (!safeCuts(reference.text, otherStart, otherEnd) ||
@@ -124,4 +124,34 @@ export function planFileAdoption(input: FileCompareInputs, index: number): Decis
   } catch {
     return { reason: invalid }
   }
+}
+
+// Only the short draft is examined on each input event. Do not scan the
+// selected chapters or change the shape of a composing character here.
+export function rewriteIssue(original: string, draft: string) {
+  if (!draft) return '请输入改写内容。要删除原文，请回正文修改。'
+  if (draft.length > reviewSpanLimit) return '改写内容过长，请缩短或回正文修改。'
+  if (draft === original) return '与原文相同。请继续改写，或取消后保留原文。'
+  if (sourceError(draft, 'compare') || /\p{Bidi_Control}/u.test(draft))
+    return '改写内容含控制字符或无效文字，请检查。'
+  if (typeof Intl.Segmenter !== 'function' && !plainText.test(draft))
+    return '当前环境无法核对组合字符，请回正文修改。'
+}
+
+// Keep the original, fully checked range even when the writer has reused
+// part of it. Diffing against the draft would shift repeated words or gaps.
+export function planFileRewrite(input: FileCompareInputs, index: number, draft: string): Decision {
+  const checked = planFileAdoption(input, index)
+  if (!checked.plan) return checked
+  const { target, removed, rawStart } = checked.plan
+  const issue = rewriteIssue(removed, draft)
+  if (issue) return { reason: issue }
+  const { source, ranges } = input
+  if (source.bytes - encoder.encode(removed).length + encoder.encode(draft).length > sourceLimit)
+    return { reason: '改写后所选正文将超过 8 MiB，请缩短或缩小选章范围。' }
+  const { start, end } = ranges[index]
+  if (!safeCuts(source.text, start, end, draft) ||
+      (source.parts.length > 1 && !safeCuts(target.chapter.text, rawStart, rawStart + removed.length, draft)))
+    return { reason: '改写会拼接组合字符或换行，请调整开头或结尾。' }
+  return { plan: { ...checked.plan, inserted: draft, rewrite: true } }
 }
