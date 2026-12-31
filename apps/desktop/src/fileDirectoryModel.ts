@@ -6,21 +6,31 @@ import type { fileBoundary } from './fileDifferences'
 import type { Work } from './native'
 
 export type DirectoryFilter = 'all' | 'pending' | 'kept'
+export const directoryKinds = {
+  all: '全部类型', insert: '插入', delete: '删除', replace: '替换',
+  space: '仅空白', punctuation: '仅标点', seam: '跨章或章界',
+}
+export type DirectoryKind = keyof typeof directoryKinds
 
 interface Row {
   index: number
   chapter: string
+  chapterId: string
   title: string
   line: number
-  note?: string
+  note?: '合并段' | '跨章' | '章界' | '长段'
+}
+
+export function chapterLabels(work: Work) {
+  return new Map(work.chapters.filter(c => !c.archived).map((c, i) =>
+    [c.id, '第 ' + (i + 1) + ' 章 · ' + c.title]))
 }
 
 // Walk the selected chapters once, in comparison order. Match the reader's
 // seam rule: prefer the next nonempty chapter, except at the very end.
 // Directory rows carry no document offsets that could become edit targets.
 export function directoryRows({ source, ranges, truncated }: FileCompareInputs, work: Work): Row[] {
-  const labels = new Map(work.chapters.filter(c => !c.archived).map((c, i) =>
-    [c.id, '第 ' + (i + 1) + ' 章 · ' + c.title]))
+  const labels = chapterLabels(work)
   const locate = fileSpanLocator(source)
   let previous: string | undefined
   let cursor = 0, line = 1
@@ -41,8 +51,30 @@ export function directoryRows({ source, ranges, truncated }: FileCompareInputs, 
       : seam ? '章界'
       : end - start > reviewSpanLimit || otherEnd - otherStart > reviewSpanLimit ? '长段'
       : undefined
-    return { index, chapter: labels.get(chapter.id)!, title: chapter.title, line, note }
+    return { index, chapter: labels.get(chapter.id)!, chapterId: chapter.id, title: chapter.title, line, note }
   })
+}
+
+// Scope the counters to the chosen chapter and kind, independently of the
+// search term. Never slice a different comparison or renumber its ranges.
+export function directoryScope({ source, reference, ranges }: FileCompareInputs, rows: Row[],
+  kept: Pick<ReadonlySet<number>, 'has'>, chapterId: string, kind: DirectoryKind) {
+  const selected = rows.filter(row => {
+    if (chapterId && row.chapterId !== chapterId) return false
+    if (kind === 'all') return true
+    if (row.note === '合并段') return false
+    if (kind === 'seam') return row.note === '跨章' || row.note === '章界'
+    const { start, end, otherStart, otherEnd } = ranges[row.index]
+    if (kind === 'insert') return start === end
+    if (kind === 'delete') return otherStart === otherEnd
+    if (kind === 'replace') return start < end && otherStart < otherEnd
+    // Both sides must be entirely of that kind, including the invisible
+    // remainder of a long mark. An empty side contributes no characters.
+    const outside = kind === 'space' ? /[^\p{White_Space}\u200b\ufeff]/u : /\P{Punctuation}/u
+    return !outside.test(source.text.slice(start, end)) && !outside.test(reference.text.slice(otherStart, otherEnd))
+  })
+  const done = selected.reduce((count, row) => count + Number(kept.has(row.index)), 0)
+  return { rows: selected, counts: { all: selected.length, pending: selected.length - done, kept: done } }
 }
 
 export function findRows({ source, reference, ranges }: FileCompareInputs, rows: Row[],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FileCompareInputs } from './fileAdoption'
-import { directoryRows, findRows, openDifference, shortMark } from './fileDirectoryModel'
+import { directoryRows, directoryScope, findRows, openDifference, shortMark, type DirectoryKind } from './fileDirectoryModel'
 import { fileCompareSource } from './fileCompareSource'
 import { fileBoundary, findFileDifferences } from './fileDifferences'
 import type { Work } from './native'
@@ -81,5 +81,60 @@ describe('read-only difference directory', () => {
     const base = '甲'.repeat(23)
     expect(show(base + '👩‍🔧第二行')).toBe(base + '…')
     expect(show('水' + '\u0301'.repeat(200))).toBe('（超长字符）')
+  })
+})
+
+describe('narrowing the directory without changing the compared chapters', () => {
+  const scope = (input: FileCompareInputs, rows: ReturnType<typeof directoryRows>, type: DirectoryKind, chapter = '') =>
+    directoryScope(input, rows, new Set([0, 2]), chapter, type)
+
+  it('counts one namesake independently and preserves global ordinals while searching it', () => {
+    const { input, rows } = book(['甲。', '乙。丙。', '乙。丙。'], '新。雨。新。雨。西。', [2, 1, 0])
+    const narrowed = scope(input, rows, 'all', 'c1')
+    expect(narrowed.counts).toEqual({ all: 2, pending: 1, kept: 1 })
+    expect(narrowed.rows.map(r => r.index)).toEqual([2, 3])
+    expect(findRows(input, narrowed.rows, new Set([0, 2]), 'pending', '雨').map(r => r.index)).toEqual([3])
+    expect(findRows(input, narrowed.rows, new Set([0, 2]), 'kept', '#1')).toEqual([])
+    expect(scope(input, rows, 'all', 'missing').rows).toEqual([])
+    expect(rows).toHaveLength(5)
+  })
+
+  it('classifies insertions, deletions and replacements by the original marks on both sides', () => {
+    const { input, rows } = book(['风已停。云未散。雨下了。'], '风早已停。云散。雨来了。')
+    for (const [type, expected] of [['insert', 0], ['delete', 1], ['replace', 2]] as const) {
+      expect(scope(input, rows, type).rows.map(r => r.index)).toEqual([expected])
+    }
+  })
+
+  it.each([
+    ['\r\n', '\n', 'space'], ['', '\t', 'space'], ['　', '', 'space'], ['\u00a0', ' ', 'space'],
+    ['\u200b', '\ufeff', 'space'], ['？', '！', 'punctuation'], ['', '……', 'punctuation'],
+    ['，', '', 'punctuation'], ['。！', '？', 'punctuation'], ['\t', '！', 'neither'],
+    ['月。', '日！', 'neither'], ['+', '!', 'neither'], ['✈️', '。', 'neither'],
+  ])('uses the complete raw spans for %j to %j', (a, b, kind) => {
+    const { input, rows } = book(['头' + a + '尾'], '头' + b + '尾')
+    expect(rows).toHaveLength(1)
+    for (const type of ['space', 'punctuation'] as const) {
+      expect(scope(input, rows, type).rows.length).toBe(type === kind ? 1 : 0)
+    }
+  })
+
+  it('does not classify a clipped mark based on its first visible characters', () => {
+    const { input, rows } = book(['甲' + '！'.repeat(180) + '末乙'], '甲？乙')
+    expect(rows[0].note).toBe('长段')
+    expect(scope(input, rows, 'punctuation').rows).toEqual([])
+  })
+
+  it('shows boundaries under their starting chapter only, without treating a grouped tail as one edit', () => {
+    const gap = book(['前。', '', '后。'], '前。中间。后。')
+    const cross = book(['潮声', '', '渐远。'], '潮水退远。')
+    expect(scope(gap.input, gap.rows, 'seam', 'c2').rows).toHaveLength(1)
+    expect(scope(gap.input, gap.rows, 'insert').rows).toHaveLength(1)
+    expect(scope(cross.input, cross.rows, 'seam', 'c0').rows).toHaveLength(1)
+    expect(scope(cross.input, cross.rows, 'seam', 'c2').rows).toHaveLength(0)
+    const many = book(['旧。'.repeat(120), '旧。'], '新。'.repeat(121))
+    expect(scope(many.input, many.rows, 'all').rows).toHaveLength(100)
+    expect(scope(many.input, many.rows, 'replace').rows).toHaveLength(99)
+    expect(scope(many.input, many.rows, 'seam').rows).toHaveLength(0)
   })
 })
