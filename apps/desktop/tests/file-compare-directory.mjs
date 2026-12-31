@@ -61,6 +61,8 @@ await runStudio(async context => {
   }
 
   await compare()
+  await button('连续范围', dialog).click()
+  await button('应用范围', dialog).click()
   await pick(reference)
   await dialog.getByRole('checkbox', { name: '继续对照时沿用此稿' }).check()
   await keep.click()
@@ -78,6 +80,22 @@ await runStudio(async context => {
   await hold('Escape', 3)
   assert.ok(await open.evaluate(el => document.activeElement === el))
   console.log('PASS arrows and paging cross both boundaries, Escape returns to the same pending comparison')
+
+  // On narrower screens a double-click on a row can land its second press
+  // on a number spinner underneath. Replay that press relative to the input
+  // so this regression does not depend on the two dialogs' exact positions.
+  await show(3)
+  await row(3).click()
+  await back(3)
+  const end = dialog.getByRole('spinbutton', { name: '结束章序' })
+  const box = await end.boundingBox()
+  await page.mouse.move(box.x + box.width - 14, box.y + box.height * .75)
+  await page.mouse.down({ clickCount: 2 })
+  await page.mouse.up({ clickCount: 2 })
+  assert.equal(await end.inputValue(), '2')
+  assert.ok(await button('查看已保留', dialog).isVisible())
+  await marks(...edits[3])
+  console.log('PASS the second press over a chapter spinner preserves the comparison and its kept decision')
 
   await show(3)
   await find(title, 13)
@@ -133,4 +151,8 @@ await runStudio(async context => {
   assert.deepEqual(await read(), before)
   await isolated(1)
   console.log('PASS filtering, inspecting and restoring kept text preserve the pending order with no writes or repick')
+
+  await end.press('ArrowDown')
+  assert.equal(await end.inputValue(), '1')
+  assert.ok(!await open.isVisible())
 }, { timeoutMs: 20000 })

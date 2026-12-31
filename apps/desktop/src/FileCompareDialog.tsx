@@ -263,8 +263,9 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     // A second press after closing a nested dialog can hit the chapter
     // selector underneath and discard the entire review. Keep double-click
     // text selection in the excerpts and chapter search field intact.
+    // A native number stepper acts on mousedown, before the click.
     if ((composing.current || event.detail > 1) &&
-        (event.target as Element).closest('button,input[type=checkbox],label:has(input[type=checkbox])')) {
+        (event.target as Element).closest('button,input[type=checkbox],input[type=number],label:has(input)')) {
       event.preventDefault()
       event.stopPropagation()
     }
