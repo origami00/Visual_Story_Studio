@@ -142,7 +142,17 @@
 .compare-action { justify-content: space-between; font-size: 12px }
 .compare-action span { flex: 1 }
 .compare-action button { flex: none; min-height: 34px; font-size: 13px }
-.compare-foot { font-size: 12px; border-top: 1px solid var(--line) }
+.compare-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 12px;
+  border-top: 1px solid var(--line);
+}
+.compare-foot label { display: flex; gap: 6px; align-items: center; color: var(--strong); cursor: pointer }
+.compare-foot input { accent-color: var(--blue) }
+.compare-foot p { flex: 1 1 260px }
 .compare-foot [role=alert] { color: var(--negative) }
 .file-adoption { width: min(580px, 94vw); height: fit-content; max-height: calc(100dvh - 24px) }
 .file-adoption .compare-head button[aria-pressed=true] { color: var(--on-blue); background: var(--select) }

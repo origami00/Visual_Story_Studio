@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 're
 import { createRoot } from 'react-dom/client'
 import { useWriter } from './useWriter'
 import { useEditorReveal } from './useReaderEdit'
+import type { FileRecheck } from './FileCompareDialog'
 import type { TxtRecheck } from './ExportDialog'
 import type { ReaderLocation } from './readerEdit'
 import { useProofreading } from './proofreading/useProofreading'
@@ -98,7 +99,7 @@ function Studio() {
   const returnPoint = useRef<{view: number; viewport: SearchViewport | null} | undefined>(undefined)
   const [workSearch, showWorkSearch] = useState(false)
   const revealEdit = useEditorReveal(writer, writer.field)
-  type Recheck = { mode: 'export'; settings: TxtRecheck } | { mode: 'compare'; chapterIds: string[] }
+  type Recheck = { mode: 'export'; settings: TxtRecheck } | ({ mode: 'compare' } & FileRecheck)
   const [recheck, setRecheck] = useState<Recheck & { view: number; resume: boolean }>()
   const canRecheck = recheck && work && writer.view === recheck.view
   // A view belongs to one editing session. Changing chapters, switching
@@ -896,7 +897,7 @@ function Studio() {
         onClick={() => stepAdoption(writer.adoptionStep === 'redo')}>
         <Icon name={writer.adoptionStep} size={14}/>{writer.adoptionStep === 'undo' ? '撤销采纳' : '重做采纳'}</button>}
       {canRecheck && !overview && <button disabled={modal || !!busy} title={recheck.mode === 'compare' ?
-        '保存正文并沿用选章顺序，需重新选择对照稿' : '保存正文并沿用上次的文件名和选章顺序，需重新选择文件夹'}
+        (recheck.reference ? '保存正文并与上次选稿时的副本重新对照' : '保存正文并沿用选章顺序，需重新选择对照稿') : '保存正文并沿用上次的文件名和选章顺序，需重新选择文件夹'}
         onClick={() => { setRecheck({ ...recheck, resume: true }); void writer.prepareExport(recheck.mode) }}>
         <Icon name="search" size={14}/>{recheck.mode === 'compare' ? '继续对照' : '继续核对 TXT'}</button>}
       {busy || writer.message ? <span className="foot-message" role="status" title={busy||writer.message}>{busy || writer.message}</span> :
@@ -951,11 +952,12 @@ function Studio() {
       onClose={()=>{setIntake(undefined);writer.clearError()}}/>}
     {writer.exporting && project && work && chapter && (writer.comparing ? <FileCompareDialog
       project={project} work={work} currentId={chapter.id} closeNotice={writer.message}
-      recheck={canRecheck && recheck.resume && recheck.mode === 'compare' ? recheck.chapterIds : undefined}
+      recheck={canRecheck && recheck.resume && recheck.mode === 'compare' ? recheck : undefined}
+      onResume={() => setRecheck(undefined)}
       onClose={closeReview}
-      onAdopt={(edit, chapterIds, current) => writer.adoptExternal(work, edit, current,
-        (updated, target) => revealReview(updated, target, { mode: 'compare', chapterIds }))}
-      onEdit={(target, chapterIds, current) => editReview(target, { mode: 'compare', chapterIds }, current)}/> :
+      onAdopt={(edit, plan, current) => writer.adoptExternal(work, edit, current,
+        (updated, target) => revealReview(updated, target, { mode: 'compare', ...plan }))}
+      onEdit={(target, plan, current) => editReview(target, { mode: 'compare', ...plan }, current)}/> :
       <ExportDialog projectId={project.id}
       work={work} currentId={chapter.id} closeNotice={writer.message}
       recheck={canRecheck && recheck.resume && recheck.mode === 'export' ? recheck.settings : undefined}

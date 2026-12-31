@@ -8,20 +8,26 @@ import { FileComparePreview, type ComparisonResult } from './FileComparePreview'
 import { checkedComparison } from './fileCompareModel'
 import { fileCompareSource, verifyFileCompare } from './fileCompareSource'
 import { Icon } from './Icons'
-import { checkedSource } from './manuscriptImport/model'
+import { checkedSource, type Snapshot } from './manuscriptImport/model'
 import { explain, native, type Project, type Work } from './native'
 import type { ReaderLocation } from './readerEdit'
 import './file-compare.css'
+
+export interface FileRecheck {
+  chapterIds: string[]
+  reference?: Snapshot
+}
 
 interface Props {
   project: Project
   work: Work
   currentId: string
   closeNotice: string
-  recheck?: string[]
+  recheck?: FileRecheck
+  onResume: () => void
   onClose: () => void
-  onEdit: (target: ReaderLocation, chapterIds: string[], current: () => boolean) => Promise<boolean>
-  onAdopt: (edit: AdoptionEdit, chapterIds: string[], current: () => boolean) => Promise<boolean>
+  onEdit: (target: ReaderLocation, plan: FileRecheck, current: () => boolean) => Promise<boolean>
+  onAdopt: (edit: AdoptionEdit, plan: FileRecheck, current: () => boolean) => Promise<boolean>
 }
 
 const stages = { picking: '正在读取对照稿…', comparing: '正在逐字对照…', editing: '正在核对已保存正文…' }
@@ -30,7 +36,7 @@ type Job = { stage: Stage; worker?: Worker }
 const inactive = '未能确认最新正文。请重试，若稿件已变化，请重新打开项目后核对。'
 const unavailable = '暂时无法计算差异，请重新选择稿件。'
 
-export function FileCompareDialog({ project, work, currentId, closeNotice, recheck, onClose, onEdit, onAdopt }: Props) {
+export function FileCompareDialog({ project, work, currentId, closeNotice, recheck, onResume, onClose, onEdit, onAdopt }: Props) {
   const titleId = useId()
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -41,8 +47,9 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
   const [pending, setPending] = useState<Stage>()
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-  const [ids, setIds] = useState(() => recheck ?? exportChapters(work.chapters).map(c => c.id))
-  const [result, setResult] = useState<ComparisonResult>()
+  const [ids, setIds] = useState(() => recheck?.chapterIds ?? exportChapters(work.chapters).map(c => c.id))
+  const [keep, setKeep] = useState(!!recheck?.reference)
+  const [result, setResult] = useState<ComparisonResult & { reused: boolean }>()
   const [proposal, setProposal] = useState<AdoptionEdit>()
   const blocked = () => composing.current || !!active.current || !!proposal
   const current = (job: Job) => active.current === job && !!dialog.current?.open
@@ -75,6 +82,11 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     const node = dialog.current!
     node.showModal()
     heading.current?.focus()
+    // Consume the handoff once. Never reuse prior ranges or saved project data.
+    if (recheck?.reference) {
+      onResume()
+      void compare(recheck.reference)
+    }
     function escape(event: KeyboardEvent) {
       if (!node.open || event.key !== 'Escape' || !(event.target instanceof Node) ||
           (event.target !== document.body && !node.contains(event.target))) return
@@ -106,22 +118,24 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     setResult(undefined)
     setError('')
     setMessage('')
+    setKeep(false)
     setIds(next)
   }
 
-  async function choose() {
+  async function compare(snapshot?: Snapshot) {
     if (!ids.length || blocked()) return
     const job = start('picking')
     try {
       const source = fileCompareSource(work, ids)
-      const reply = await invoke<unknown>('choose_manuscript_source', { projectId: project.id })
+      const reply = snapshot ?? await invoke<unknown>('choose_manuscript_source', { projectId: project.id })
       if (!current(job)) return
       if (reply === null) {
         setMessage(result ? '已取消选择，仍显示上次对照的结果。' : '已取消选择。')
         return finish(job)
       }
       setResult(undefined)
-      const reference = checkedSource(reply, 'compare')
+      setKeep(!!snapshot)
+      const reference = snapshot ?? checkedSource(reply, 'compare')
       job.stage = 'comparing'
       setPending(job.stage)
       const worker = job.worker = new Worker(new URL('./fileCompare.worker.ts', import.meta.url), { type: 'module' })
@@ -135,7 +149,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
           const fresh = await native.refreshProject(project.id)
           if (!current(job)) return
           verifyFileCompare(project, work, currentId, fresh)
-          setResult({ ...checked, source, reference })
+          setResult({ ...checked, source, reference, reused: !!snapshot })
           finish(job)
         } catch (cause) {
           finish(job, explain(cause))
@@ -149,13 +163,18 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     }
   }
 
+  function nextReview(comparison: ComparisonResult): FileRecheck {
+    const { chapterIds } = comparison.source
+    return keep ? { chapterIds, reference: comparison.reference } : { chapterIds }
+  }
+
   async function edit(target: ReaderLocation, button: HTMLButtonElement) {
     if (!result || blocked()) return
     retryEdit.current = button
     const job = start('editing')
     const valid = () => current(job) && !composing.current
     try {
-      const ok = await onEdit(target, result.source.chapterIds, valid)
+      const ok = await onEdit(target, nextReview(result), valid)
       finish(job, ok ? '' : inactive)
     } catch {
       finish(job, inactive)
@@ -191,8 +210,8 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
           <div className="compare-file">
             <Icon name="document" size={19}/>
             <div><bdi title={result.reference.fileName}>{result.reference.fileName}</bdi>
-              <small>{result.reference.encoding} · {result.reference.bytes.toLocaleString('zh-CN')} 字节</small></div>
-            <button type="button" ref={picker} disabled={disabled} onClick={choose}>重新选择</button>
+              <small>{result.reused && '上次选稿副本 · '}{result.reference.encoding} · {result.reference.bytes.toLocaleString('zh-CN')} 字节</small></div>
+            <button type="button" ref={picker} disabled={disabled} onClick={() => void compare()}>重新选择</button>
           </div>
           <FileComparePreview result={result} work={work} disabled={disabled} blocked={blocked} onEdit={edit}
             onReview={plan => { setError(''); setMessage(''); setProposal(plan) }}/>
@@ -203,19 +222,25 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
           <p>保留标记、空格和换行，忽略文件编码和开头的 BOM。</p>
           {pending === 'comparing'
             ? <button type="button" onClick={stop}>取消对照</button>
-            : <button type="button" ref={picker} disabled={disabled || !ids.length} className="primary" onClick={choose}>
+            : <button type="button" ref={picker} disabled={disabled || !ids.length} className="primary" onClick={() => void compare()}>
                 <Icon name="folderOpen"/>选择对照稿</button>}
           <small>UTF-8 或带 BOM 的 UTF-16<br/>文件与两边的 UTF-8 正文各不超过 8 MiB</small>
         </div>}
       </div>
     </div>
     <div className="compare-foot">
-      {error ? <p role="alert">{error}</p> : <p role="status">{info || '外部文件只读。回正文后需重新选稿。'}</p>}
+      {result && result.ranges.length > 0 && <label>
+        <input type="checkbox" disabled={disabled} checked={keep}
+          onChange={event => setKeep(event.target.checked)}/>继续对照时沿用此稿
+      </label>}
+      {error ? <p role="alert">{error}</p> : <p role="status">{info || (result && (keep || result.reused)
+        ? '仅用选稿时的内存副本。文件有更新请重新选择。'
+        : '外部文件只读。回正文后需重新选稿。')}</p>}
     </div>
   </dialog>
   {proposal && result && <AdoptionDialog edit={proposal} work={work} closeNotice={closeNotice}
-    fileName={result.reference.fileName ?? '外部稿'} cancel={() => setProposal(undefined)}
-    confirm={current => onAdopt(proposal, result.source.chapterIds, () =>
+    fileName={(result.reused ? '上次选稿副本 · ' : '') + (result.reference.fileName ?? '外部稿')} cancel={() => setProposal(undefined)}
+    confirm={current => onAdopt(proposal, nextReview(result), () =>
       current() && !!dialog.current?.open && !composing.current && !active.current)}/>}
   </>
 }
