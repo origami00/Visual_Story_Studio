@@ -16,19 +16,19 @@ const unsafe = '采纳会拆开或拼接组合字符或换行，请手动修改�
 const encoder = new TextEncoder()
 const plainText = /^[\t\r\n\x20-\x7e\u4e00-\u9fff]*$/u
 
-function safeCuts(text: string, start: number, end: number, inserted?: string) {
+function safeCuts(text: string, start: number, end: number, inserted?: string, cached?: ReturnType<typeof fileBoundary>) {
   // A plain letter or ideograph resets flags and other contextual runs.
   // Check its immediate predecessor (including a possible Prepend) and
   // the scalar after the end. Avoid scanning a multi-MiB run of flags.
   const plain = /^[A-Za-z0-9\u4e00-\u9fff]/u
-  if (start < end && plain.test(text[start]) && (inserted === undefined || plain.test(inserted))) {
+  if (!cached && start < end && plain.test(text[start]) && (inserted === undefined || plain.test(inserted))) {
     const width = (at: number) => (text.codePointAt(at) ?? 0) > 0xffff ? 2 : 1
     const from = Math.max(0, start - width(start - 2))
     text = text.slice(from, end + width(end))
     start -= from
     end -= from
   }
-  const edge = fileBoundary(text)
+  const edge = cached ?? fileBoundary(text)
   if (edge(start, false) !== start || edge(end, false) !== end) return false
   if (inserted === undefined) return true
   // An edit can join two lines into CRLF or pair flags even when both
@@ -38,6 +38,29 @@ function safeCuts(text: string, start: number, end: number, inserted?: string) {
   const joined = fileBoundary(before + inserted + after)
   const from = before.length, to = from + inserted.length
   return joined(from, false) === from && joined(to, false) === to
+}
+
+// The reference, both fragments and the owner have already matched. Only
+// the surrounding manuscript can have changed. Reuse its boundary indexes
+// as the review walks forward, even in long runs of regional indicators.
+export function keptChoiceVerifier(source: FileCompareSource) {
+  const joined = fileBoundary(source.text)
+  type Part = FileCompareSource['parts'][number]
+  let last: Part | undefined, chapter = joined
+  return (part: Part, start: number, end: number, inserted: string) => {
+    if (source.bytes + inserted.length * 3 > sourceLimit &&
+        source.bytes - encoder.encode(source.text.slice(start, end)).length + encoder.encode(inserted).length > sourceLimit)
+      return false
+    if (typeof Intl.Segmenter !== 'function' && !plainText.test(source.text.slice(Math.max(0, start - 1), end + 2)))
+      return false
+    if (!safeCuts(source.text, start, end, inserted, joined)) return false
+    if (source.parts.length === 1) return true
+    if (last !== part) {
+      last = part
+      chapter = fileBoundary(part.chapter.text)
+    }
+    return safeCuts(part.chapter.text, start - part.offset, end - part.offset, inserted, chapter)
+  }
 }
 
 function whole(start: number, end: number, length: number) {

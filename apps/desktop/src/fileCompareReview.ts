@@ -1,5 +1,5 @@
 import type { AdoptionEdit } from './adoptionEdit'
-import type { FileCompareInputs } from './fileAdoption'
+import { keptChoiceVerifier, type FileCompareInputs } from './fileAdoption'
 import { resumeDifference, type FileComparison } from './fileCompareModel'
 import { fileSpanLocator } from './fileCompareSource'
 import { differenceLimits } from './fileDifferences'
@@ -30,10 +30,12 @@ export interface FileReview {
   unlisted?: KeptOriginal[]
 }
 
+export function reviewFull({ kept, unlisted }: FileReview) {
+  return kept.size + (unlisted?.length ?? 0) >= differenceLimits.at(-1)!
+}
+
 export function reviewChoices({ kept, unlisted }: FileReview) {
-  const choices = [...kept.values()]
-  if (unlisted) choices.push(...unlisted.slice(0, differenceLimits.at(-1)! - kept.size))
-  return choices
+  return [...kept.values(), ...(unlisted ?? [])]
 }
 
 export function reviewList({ ranges }: FileComparison, review: FileReview) {
@@ -58,6 +60,7 @@ export function beginReview(input: FileCompareInputs, point?: ReviewPoint): File
   if (point?.kept.length) {
     const previous = new Map(point.kept.map(choice => [choice.offset, choice]))
     const locate = fileSpanLocator(source)
+    const safe = keptChoiceVerifier(source)
     ranges.forEach(({ start, end, otherStart, otherEnd }, index) => {
       const choice = previous.get(otherStart)
       if (!choice || (truncated && index === ranges.length - 1) ||
@@ -65,7 +68,8 @@ export function beginReview(input: FileCompareInputs, point?: ReviewPoint): File
           !source.text.startsWith(choice.original, start) || !reference.text.startsWith(choice.suggestion, otherStart)) return
       // A gap can now belong to two chapters, or a mark can straddle a seam.
       const { part, seam, crossChapter } = locate(start, end)
-      if (!seam && !crossChapter && part.chapter.id === choice.chapterId) kept.set(index, choice)
+      if (!seam && !crossChapter && part.chapter.id === choice.chapterId &&
+          safe(part, start, end, choice.suggestion)) kept.set(index, choice)
     })
   }
   const first = point ? resumeDifference(input, point.offset) : 0
@@ -94,6 +98,7 @@ export function expandReview(input: FileCompareInputs, previous: FileReview): Fi
 // Only offered with an existing safe, fully previewed single-change plan.
 // Detach the small strings so a slice cannot retain the previous manuscript.
 export function keepOriginal({ ranges }: FileComparison, review: FileReview, plan: AdoptionEdit): FileReview {
+  if (reviewFull(review)) return review
   const { index } = review
   const kept = new Map(review.kept)
   kept.set(index, {

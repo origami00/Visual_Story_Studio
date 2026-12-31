@@ -4,7 +4,7 @@ import { MarkedExcerpt, codePoints } from './MarkedText'
 import { planFileAdoption } from './fileAdoption'
 import type { AdoptionEdit } from './adoptionEdit'
 import { fileExcerpt, nextDifferenceLimit, type FileComparison } from './fileCompareModel'
-import { keepOriginal, restoreOriginal, reviewList, type FileReview } from './fileCompareReview'
+import { keepOriginal, restoreOriginal, reviewFull, reviewList, type FileReview } from './fileCompareReview'
 import { fileCompareLocation, filePosition, type FileCompareSource } from './fileCompareSource'
 import type { Snapshot } from './manuscriptImport/model'
 import type { ReaderLocation } from './readerEdit'
@@ -81,6 +81,10 @@ export function FileComparePreview({ result, review, reuse, onChange, work, disa
   const inspecting = review.inspecting !== undefined
   const index = review.inspecting ?? review.index
   const kept = review.kept.size
+  const full = reviewFull(review)
+  const waiting = review.unlisted?.length ?? 0
+  const limitHint = kept ? '保留已满 1 万处。请在「已保留」中恢复一处待核对。'
+    : '末段已有 1 万处标记待核实，无法再保留。'
   const pending = result.ranges.length - kept
   const visible = reviewList(result, review)
   const position = visible.indexOf(index)
@@ -156,8 +160,9 @@ export function FileComparePreview({ result, review, reuse, onChange, work, disa
     </div>}
     {item ? <>
       {result.truncated && !inspecting && <div className="compare-more">
-        <small>{!nextLimit ? '已达到展开上限，末段合并了余下的差异。可缩小选章范围。'
-          : review.unlisted ? '末段有 ' + review.unlisted.length + ' 处保留标记，展开后重新核实。'
+        <small>{!nextLimit && waiting ? '已达到展开上限，末段有 ' + waiting + ' 处保留标记尚未核实。'
+          : !nextLimit ? '已达到展开上限，末段合并了余下的差异。可缩小选章范围。'
+          : waiting ? '末段有 ' + waiting + ' 处保留标记，展开后重新核实。'
           : kept ? '待核对的最后一组合并了多处差异。' : '第 ' + result.ranges.length + ' 处合并了余下的差异。'}</small>
         {expanding ? <button key="stop" ref={cancelExpansion} type="button" onClick={onStop}>取消展开</button>
           : nextLimit && <button key="more" type="button" disabled={disabled} onClick={onExpand}
@@ -173,8 +178,9 @@ export function FileComparePreview({ result, review, reuse, onChange, work, disa
           <button type="button" disabled={disabled}
             onClick={() => decide(restoreOriginal(review))}>恢复待核对</button>
         </> : <>
-          <span>{item.hint}</span>
-          {plan && reuse && <button type="button" disabled={disabled} title="正文不变，接着查看下一处待核对的差异"
+          <span>{plan && reuse && full ? limitHint : item.hint}</span>
+          {plan && reuse && <button type="button" disabled={disabled || full}
+            title={full ? limitHint : '正文不变，接着查看下一处待核对的差异'}
             onClick={() => decide(keepOriginal(result, review, plan))}>保留原文</button>}
           {target && <button type="button" className={plan ? undefined : 'primary'} disabled={disabled}
             onClick={event => onEdit(target, event.currentTarget)}>回正文修改</button>}

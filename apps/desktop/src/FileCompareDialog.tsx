@@ -329,7 +329,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
         <input type="checkbox" disabled={disabled} checked={keep}
           onChange={event => reuse(event.target.checked)}/>继续对照时沿用此稿
       </label>}
-      {error ? <p role="alert">{error}</p> : <p role="status">{info || (result?.review.kept.size
+      {error ? <p role="alert">{error}</p> : <p role="status">{info || (result?.review.kept.size || result?.review.unlisted
         ? '保留标记仅本次有效。取消勾选会清除标记，正文不变。'
         : result && keep ? '仅用选稿时的内存副本。文件有更新请重新选择。'
         : result?.ranges.length ? '勾选后可逐处保留原文。未勾选时，回正文后需重新选稿。'
