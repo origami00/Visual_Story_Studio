@@ -196,6 +196,8 @@ node tests/studio-search-variants.mjs
 
 运行 `node tests/file-rewrite.mjs`、`node tests/file-rewrite-guards.mjs` 和 `node tests/file-rewrite-lines.mjs`，检查自拟措辞、取消、撤销重做、重复按键、混合换行、保存失败和并发改动。
 
+运行 `node tests/file-compare-retention.mjs`，交替改写和采纳 16 次，每次核对两章正文和修订号。重开前通过 Chromium 开发者协议触发垃圾回收，用弱引用检查早先的「继续对照」按钮能否释放。重开后再核对正文与混合换行。
+
 运行 `node tests/file-compare-expand.mjs`、`node tests/file-compare-directory.mjs`、`node tests/file-compare-filters.mjs`、`node tests/file-compare-regroup.mjs` 和 `node tests/file-compare-regroup-glyph.mjs`，核对超过 300 处后的定位、取消展开、同名章与类型筛选、翻页及组合字符边界改变后保留标记的复核。
 
 运行 `node tests/file-compare-contrast.mjs`，在 Chromium 中模拟深色和浅色对比度主题，检查原文、空标记、制表符、改写预览和目录选中状态。真机可分别启用深、浅对比度主题，在「差异目录」定位一处后再打开目录，用方向键移到相邻行，核对当前编号的竖线和焦点框。对照含制表符的稿件，确认标记里的「此处为空」和「Tab」都能读清。
