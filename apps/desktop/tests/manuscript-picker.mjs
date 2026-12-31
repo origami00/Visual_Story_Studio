@@ -300,10 +300,22 @@ async function compareOriginal(ctx,file,select) {
   await select(file,choose)
   await dialog.locator('[data-testid=file-comparison][data-state=different]').waitFor()
   assert.equal(await dialog.getByTestId('file-other-mark').textContent(),file.parts[1])
+  const keep=role(dialog,'checkbox','继续对照时沿用此稿')
+  assert.ok(!await keep.isChecked())
+  await keep.check()
+  await button(dialog,'回正文修改').click()
+  await button(page,'结束对照').waitFor()
+  await button(page,'继续对照').click()
+  await dialog.locator('[data-testid=file-comparison][data-state=different]').waitFor()
+  assert.match(await dialog.innerText(),/上次选稿副本/u)
+  assert.ok(await keep.isChecked())
+  assert.equal(await dialog.getByTestId('file-current-mark').textContent(),'')
+  assert.equal(await dialog.getByTestId('file-other-mark').textContent(),file.parts[1])
   await button(dialog,'关闭').click()
   await dialog.waitFor({state:'hidden'})
   assert.equal(await button(page,'继续对照').count(),0)
-  return {file:file.name,wholeMatch:true,editorCaret:caret,explicitPicks:3}
+  assert.equal(await button(page,'结束对照').count(),0)
+  return {file:file.name,wholeMatch:true,editorCaret:caret,explicitPicks:3,resumedFromCopy:true}
 }
 
 // Start from the saved imported work. Recover a single local change from a
