@@ -311,11 +311,21 @@ async function compareOriginal(ctx,file,select) {
   assert.ok(await keep.isChecked())
   assert.equal(await dialog.getByTestId('file-current-mark').textContent(),'')
   assert.equal(await dialog.getByTestId('file-other-mark').textContent(),file.parts[1])
+  await button(dialog,'保留原文').click()
+  await dialog.locator('[data-testid=file-comparison][data-state=reviewed]').waitFor()
+  assert.match(await dialog.innerText(),/已核对全部差异/u)
+  assert.doesNotMatch(await dialog.innerText(),/正文一致/u)
+  await button(dialog,'查看已保留').click()
+  assert.equal(await dialog.getByTestId('file-other-mark').textContent(),file.parts[1])
+  await button(dialog,'恢复待核对').click()
+  await button(dialog,'保留原文').waitFor()
+  assert.equal(await dialog.getByTestId('file-current-mark').textContent(),'')
+  assert.equal(await dialog.getByTestId('file-other-mark').textContent(),file.parts[1])
   await button(dialog,'关闭').click()
   await dialog.waitFor({state:'hidden'})
   assert.equal(await button(page,'继续对照').count(),0)
   assert.equal(await button(page,'结束对照').count(),0)
-  return {file:file.name,wholeMatch:true,editorCaret:caret,explicitPicks:3,resumedFromCopy:true}
+  return {file:file.name,wholeMatch:true,editorCaret:caret,explicitPicks:3,resumedFromCopy:true,keptAndRestored:true}
 }
 
 // Start from the saved imported work. Recover a single local change from a
