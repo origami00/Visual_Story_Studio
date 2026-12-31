@@ -30,14 +30,22 @@ await runStudio(async context => {
   const keep = button('保留原文', dialog)
   const kept = button('查看已保留', dialog)
   const pending = button('查看待核对', dialog)
+  const open = button('差异目录', dialog)
+  const list = page.getByRole('dialog', { name: '差异目录', exact: true })
+  const search = list.getByRole('searchbox', { name: '查找差异' })
+  const row = n => list.getByRole('button', { name: new RegExp('^第 ' + n + ' 处，', 'u') })
+  const region = name => list.getByRole('region', { name, exact: true })
+  const original = region('已保存正文片段')
+  const suggested = region('外部稿片段')
   const progress = (at, total, scope = result) => scope.filter({
     hasText: new RegExp('(?:^|\\D)' + at + '\\s*/\\s*' + total + '(?!\\d)', 'u'),
   }).waitFor()
   const grouped = async number => {
-    await button('差异目录', dialog).click()
-    const list = page.getByRole('dialog', { name: '差异目录', exact: true })
-    await list.getByRole('searchbox', { name: '查找差异' }).fill('#' + number)
-    await list.getByRole('button', { name: new RegExp('^第 ' + number + ' 处，', 'u') }).click()
+    await open.click()
+    await search.fill('#' + number)
+    await row(number).waitFor()
+    assert.ok(!await original.isVisible() && !await suggested.isVisible())
+    await row(number).click()
     await list.waitFor({ state: 'hidden' })
     assert.ok(await button('下一处', dialog).isDisabled())
     for (const action of [keep, adopt, button('自行改写', dialog)]) {
@@ -50,6 +58,19 @@ await runStudio(async context => {
     assert.equal(count('stage_checkpoint'), 0)
     assert.deepEqual(await read(), initial)
   }
+
+  // Hold only the next calculation so cancellation never races a fast worker.
+  const holdExpansion = () => page.evaluate(() => {
+    const NativeWorker = window.Worker
+    window.Worker = class extends NativeWorker {
+      constructor(...args) {
+        super(...args)
+        if (!String(args[0]).includes('fileCompare.worker')) return
+        window.Worker = NativeWorker
+        this.addEventListener('message', event => event.stopImmediatePropagation(), { once: true })
+      }
+    }
+  })
 
   await compare()
   await pick(reference(100))
@@ -77,19 +98,8 @@ await runStudio(async context => {
   await page.keyboard.press('F7')
   await marks(...colors[3])
 
-  // Hold only the next calculation so cancellation never races a fast worker.
   for (const escape of [false, true]) {
-    await page.evaluate(() => {
-      const NativeWorker = window.Worker
-      window.Worker = class extends NativeWorker {
-        constructor(...args) {
-          super(...args)
-          if (!String(args[0]).includes('fileCompare.worker')) return
-          window.Worker = NativeWorker
-          this.addEventListener('message', event => event.stopImmediatePropagation(), { once: true })
-        }
-      }
-    })
+    await holdExpansion()
     await expand.click()
     await cancel.waitFor()
     if (escape) await page.keyboard.press('Escape')
@@ -140,7 +150,35 @@ await runStudio(async context => {
   await progress(1, 100)
   await marks(...colors[1])
   assert.ok(await expand.isVisible() && !await reuse.isChecked() && !await kept.isVisible())
+  console.log('PASS one adoption past 300 resumes at the next reference position, closing resets the review to 100')
+
+  // Number 301 now points at beacon 302. Searching beyond the current
+  // batch must not lose the query or show text from the grouped tail.
+  await open.click()
+  const todo = button('待核对', list)
+  const more = button('展开后续', list)
+  await todo.click()
+  await search.fill('＃３０１')
+  for (const total of [100, 300, 311]) {
+    await list.getByRole('status').filter({ hasText: '找到 0 处' }).waitFor()
+    assert.ok(!await original.isVisible() && !await suggested.isVisible())
+    assert.ok(await more.isVisible(), 'the directory must offer expansion without leaving this search')
+    if (total === 100) await holdExpansion()
+    await more.click()
+    if (total === 100) await button('取消展开', list).click()
+    await todo.filter({ hasText: String(total) }).and(page.locator(':enabled')).waitFor()
+    assert.equal(await todo.getAttribute('aria-pressed'), 'true')
+    assert.equal(await search.inputValue(), '＃３０１')
+  }
+  assert.match(await row(301).getAttribute('aria-label'), /第 203 行/u)
+  for (const [excerpt, color] of [[original, '紫'], [suggested, '绿']]) {
+    assert.ok((await excerpt.textContent()).includes('第 302 号航标亮起' + color + '光'))
+  }
+  await row(301).click()
+  await list.waitFor({ state: 'hidden' })
+  await marks(...colors[302])
+  assert.equal(count('save_document'), 1)
   assert.deepEqual(await read(), saved)
   await isolated(4)
-  console.log('PASS one adoption past 300 resumes at the next reference position, closing resets the review to 100')
+  console.log('PASS searching across two directory expansions retains the filter and reveals matching local line and excerpts')
 }, { timeoutMs: 20000 })
