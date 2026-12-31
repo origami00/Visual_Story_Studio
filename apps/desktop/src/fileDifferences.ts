@@ -25,8 +25,12 @@ function regional(text: string, at: number) {
   return cp >= 0x1f1e6 && cp <= 0x1f1ff
 }
 
+// Rechecking thousands of short joins only needs one set of Unicode
+// rules. Keep each Segments object (and its text) local to this resolver.
+let graphemes: Intl.Segmenter | undefined
 function side(text: string) {
-  const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh', { granularity: 'grapheme' }) : undefined
+  const segmenter = typeof Intl.Segmenter === 'function'
+    ? (graphemes ??= new Intl.Segmenter('zh', { granularity: 'grapheme' })) : undefined
   let segments: Intl.Segments | undefined
   let runStart = 0, runEnd = 0
   function edge(at: number, forward: boolean) {

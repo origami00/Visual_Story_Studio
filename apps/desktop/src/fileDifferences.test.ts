@@ -158,6 +158,30 @@ describe('literal manuscript and reference file differences', () => {
     }
   })
 
+  it('shares grapheme rules across many short joins without reusing another text’s offsets', () => {
+    let constructed = 0
+    class Counter extends Intl.Segmenter {
+      constructor(...args: ConstructorParameters<typeof Intl.Segmenter>) {
+        super(...args)
+        constructed++
+      }
+    }
+    vi.stubGlobal('Intl', Object.create(Intl, { Segmenter: { value: Counter } }))
+    try {
+      const cases = ['🇨🇳', 'e\u0301', '👩🏿‍💻', '\r\n', '𠮷']
+      const readers = Array.from({ length: 100 }, (_, i) => {
+        const glyph = cases[i % cases.length]
+        const edge = fileBoundary('甲' + glyph + '乙')
+        expect(edge(2, false)).toBe(1)
+        return { edge, glyph }
+      })
+      for (const { edge, glyph } of readers.reverse()) expect(edge(2, true)).toBe(1 + glyph.length)
+      expect(constructed).toBeLessThanOrEqual(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('round-trips synthetic Unicode edits with unpaired regional indicators, combining marks and CRLF', () => {
     let seed = 0x1234abcd
     const next = (n: number) => {
