@@ -47,6 +47,14 @@ export function checkedComparison(input: unknown, text: string, other: string): 
   return { ranges, truncated }
 }
 
+// The reference is unchanged between reviews. Offsets in the editor and
+// ordinal numbers can both move, especially after a manual rewrite. Use this
+// position for navigation only, never as an edit range.
+export function resumeDifference(ranges: FileDifference[], offset: number) {
+  const index = ranges.findIndex(r => r.otherStart >= offset || r.otherEnd > offset)
+  return index < 0 ? 0 : index
+}
+
 // Only materialize a small window around the active difference. Never split
 // an emoji, a combining sequence or CRLF to fit the preview.
 export function fileExcerpt(text: string, start: number, end: number) {

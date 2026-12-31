@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Icon } from './Icons'
 import { MarkedExcerpt, codePoints } from './MarkedText'
 import { planFileAdoption } from './fileAdoption'
@@ -57,15 +57,16 @@ function selectedChange(result: ComparisonResult, index: number) {
   }
 }
 
-export function FileComparePreview({ result, work, disabled, blocked, onEdit, onReview }: {
+export function FileComparePreview({ result, index, setIndex, work, disabled, blocked, onEdit, onReview }: {
   result: ComparisonResult
+  index: number
+  setIndex: Dispatch<SetStateAction<number>>
   work: Work
   disabled: boolean
   blocked: () => boolean
   onEdit: (target: ReaderLocation, button: HTMLButtonElement) => void
   onReview: (edit: AdoptionEdit) => void
 }) {
-  const [index, setIndex] = useState(0)
   const [codes, setCodes] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const count = result.ranges.length

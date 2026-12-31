@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { checkedComparison, fileExcerpt } from './fileCompareModel'
+import { checkedComparison, fileExcerpt, resumeDifference } from './fileCompareModel'
 import { filePosition } from './fileCompareSource'
 import { findFileDifferences } from './fileDifferences'
 import { byteLimit, checkedSource } from './manuscriptImport/model'
@@ -25,6 +25,27 @@ describe('read-only reference snapshot', () => {
 const range = (start: number, end: number, otherStart = start, otherEnd = end) =>
   ({ start, end, otherStart, otherEnd })
 const result = (...ranges: ReturnType<typeof range>[]) => ({ ranges, truncated: false })
+
+describe('continuing with the same reference', () => {
+  const changes = [range(1, 3, 1, 2), range(8, 9, 7, 7), range(15, 15, 13, 18)]
+  it('returns to a deletion or an enlarged change at the previous reference position', () => {
+    expect(resumeDifference(changes, 7)).toBe(1)
+    expect(resumeDifference(changes, 16)).toBe(2)
+  })
+  it('moves to the next change after correction, wrapping only when necessary', () => {
+    expect(resumeDifference(changes, 2)).toBe(1)
+    expect(resumeDifference(changes, 11)).toBe(2)
+    expect(resumeDifference(changes, 18)).toBe(0)
+    expect(resumeDifference([], 0)).toBe(0)
+  })
+  it('keeps the external coordinate even if an earlier manual edit shifts the saved manuscript', () => {
+    const reference = '前言。𠮷野沿着雨巷回家。\r\n海面有蓝色的光。再见。'
+    const before = findFileDifferences(reference.replace('蓝', '红').replace('再', '又'), reference)
+    const after = findFileDifferences('后来写了很长的一段序。' + reference.replace('再', '又'), reference)
+    const at = resumeDifference(after.ranges, before.ranges[0].otherStart)
+    expect(after.ranges[at].otherStart).toBe(reference.indexOf('再'))
+  })
+})
 
 describe('worker reply verification', () => {
   it('rejects false equality, omissions, overlapping spans, adjacent changes and false truncation', () => {

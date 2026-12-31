@@ -102,6 +102,7 @@ function Studio() {
   type Recheck = { mode: 'export'; settings: TxtRecheck } | ({ mode: 'compare' } & FileRecheck)
   const [recheck, setRecheck] = useState<Recheck & { view: number; resume: boolean }>()
   const canRecheck = recheck && work && writer.view === recheck.view
+  const hasReviewCopy = canRecheck && recheck.mode === 'compare' && !!recheck.copy
   // A view belongs to one editing session. Changing chapters, switching
   // documents or closing the project retires even the in-memory file name.
   useLayoutEffect(() => {
@@ -412,7 +413,8 @@ function Studio() {
   }
   function openReview(mode: Recheck['mode']) {
     if (!work || busy || (modal && popup !== 'commands')) return
-    if (recheck?.resume) setRecheck({ ...recheck, resume: false })
+    if (hasReviewCopy) setRecheck(undefined)
+    else if (recheck?.resume) setRecheck({ ...recheck, resume: false })
     void writer.prepareExport(mode)
   }
   function closeReview() {
@@ -896,10 +898,19 @@ function Studio() {
         aria-keyshortcuts={writer.adoptionStep === 'undo' ? 'Control+Z' : 'Control+Y Control+Shift+Z'}
         onClick={() => stepAdoption(writer.adoptionStep === 'redo')}>
         <Icon name={writer.adoptionStep} size={14}/>{writer.adoptionStep === 'undo' ? '撤销采纳' : '重做采纳'}</button>}
-      {canRecheck && !overview && <button disabled={modal || !!busy} title={recheck.mode === 'compare' ?
-        (recheck.reference ? '保存正文并与上次选稿时的副本重新对照' : '保存正文并沿用选章顺序，需重新选择对照稿') : '保存正文并沿用上次的文件名和选章顺序，需重新选择文件夹'}
-        onClick={() => { setRecheck({ ...recheck, resume: true }); void writer.prepareExport(recheck.mode) }}>
-        <Icon name="search" size={14}/>{recheck.mode === 'compare' ? '继续对照' : '继续核对 TXT'}</button>}
+      {canRecheck && !overview && <div className="review-shortcut">
+        <button disabled={modal || !!busy} title={hasReviewCopy ? '保存正文并与上次选稿时的副本重新对照'
+          : recheck.mode === 'compare' ? '保存正文并沿用选章顺序，需重新选择对照稿'
+          : '保存正文并沿用上次的文件名和选章顺序，需重新选择文件夹'}
+          onClick={() => { setRecheck({ ...recheck, resume: true }); void writer.prepareExport(recheck.mode) }}>
+          <Icon name={hasReviewCopy ? 'document' : 'search'} size={14}/>{recheck.mode === 'compare' ? '继续对照' : '继续核对 TXT'}
+        </button>
+        {hasReviewCopy && <button disabled={modal || !!busy} aria-label="结束对照" title="结束对照，清除选稿副本，保留正文修改"
+          onClick={() => {
+            setRecheck(undefined)
+            writer.field.current?.focus({ preventScroll: true })
+          }}><Icon name="close" size={14}/></button>}
+      </div>}
       {busy || writer.message ? <span className="foot-message" role="status" title={busy||writer.message}>{busy || writer.message}</span> :
         work ? <div className="hints"><Icon name="mouse" size={14}/><kbd>Ctrl Shift N</kbd>新建章节<span>·</span><kbd>F2</kbd>重命名<span>·</span>右键 区域菜单</div> :
         <span className="hints"><Icon name="keyboard" size={14}/>Ctrl N　新建{project?'作品':'项目'}{!project&&'　　 Ctrl O　打开项目'}</span>}

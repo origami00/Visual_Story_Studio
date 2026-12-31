@@ -112,7 +112,9 @@ option { color: var(--ink); background: var(--panel) }
 }
 .studio > footer button { height: 23px; padding: 0 5px }
 .studio > footer .adoption-step { color: var(--ring) }
-.studio > footer:has(.adoption-step) .hints { overflow: hidden }
+.review-shortcut { display: flex; align-items: center; flex: none }
+.review-shortcut:has(button + button) { background: var(--hover); border-radius: 4px }
+.studio > footer:has(.adoption-step, .review-shortcut) .hints { overflow: hidden }
 .hints { gap: 8px; color: var(--soft) }
 .hints kbd { padding: 0 4px; border: 1px solid var(--rule); border-radius: 3px }
 .foot-message { color: var(--ink); user-select:text }
