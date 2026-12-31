@@ -15,15 +15,21 @@ import './file-directory.css'
 const pageSize = 10
 const filters = { all: '全部', pending: '待核对', kept: '已保留' } as const
 
+export interface DirectorySelection {
+  chapterId: string
+  kind: DirectoryKind
+}
+
 interface Props {
   work: Work
   result: FileCompareInputs
   review: FileReview
+  selection?: DirectorySelection
   expanding: boolean
   onExpand: () => void
   onStop: () => void
   error: string
-  close: (index?: number) => void
+  onClose: (scope: DirectorySelection, index?: number) => void
 }
 
 function SingleMatch({ result, index }: { result: FileCompareInputs; index: number }) {
@@ -42,7 +48,7 @@ function SingleMatch({ result, index }: { result: FileCompareInputs; index: numb
   </div>
 }
 
-export function FileCompareDirectory({ work, result, review, expanding, onExpand, onStop, error, close }: Props) {
+export function FileCompareDirectory({ work, result, review, selection, expanding, onExpand, onStop, error, onClose }: Props) {
   const title = useId()
   const hint = useId()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -55,9 +61,8 @@ export function FileCompareDirectory({ work, result, review, expanding, onExpand
   const selected = review.inspecting ?? review.index
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<DirectoryFilter>('all')
-  const [chapterId, setChapterId] = useState('')
-  const [kind, setKind] = useState<DirectoryKind>('all')
-  const [page, setPage] = useState(() => Math.floor(Math.max(0, selected) / pageSize))
+  const [chapterId, setChapterId] = useState(selection?.chapterId ?? '')
+  const [kind, setKind] = useState<DirectoryKind>(selection?.kind ?? 'all')
   const { source, reference, ranges } = result
   // Include every compared chapter, even those wholly inside a group.
   // Keep the option list stable as the author types a phrase.
@@ -70,6 +75,10 @@ export function FileCompareDirectory({ work, result, review, expanding, onExpand
     [result, allRows, review.kept, chapterId, kind])
   const matches = useMemo(() => findRows(result, rows, review.kept, filter, query),
     [result, rows, review.kept, filter, query])
+  // Locate the global cursor within this chapter/type. After an edit it may
+  // sit between matches or beyond the last one, in which case wrap around.
+  const [page, setPage] = useState(() =>
+    Math.floor(Math.max(0, matches.findIndex(row => row.index >= selected)) / pageSize))
   const filtered = !!chapterId || kind !== 'all' || filter !== 'all' || !!query
   const pages = Math.ceil(matches.length / pageSize)
   const start = page * pageSize
@@ -104,6 +113,9 @@ export function FileCompareDirectory({ work, result, review, expanding, onExpand
     }
   }, [page])
 
+  function close(index?: number) {
+    onClose({ chapterId, kind }, index)
+  }
   function go(position: number) {
     if (!Number.isInteger(position) || position < 0 || position >= matches.length) return
     const target = Math.floor(position / pageSize)

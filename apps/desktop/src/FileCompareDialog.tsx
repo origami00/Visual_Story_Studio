@@ -5,7 +5,7 @@ import { AdoptionDialog } from './AdoptionDialog'
 import type { AdoptionEdit } from './adoptionEdit'
 import { planFileRewrite } from './fileAdoption'
 import { exportChapters } from './exportSelection'
-import { FileCompareDirectory } from './FileCompareDirectory'
+import { FileCompareDirectory, type DirectorySelection } from './FileCompareDirectory'
 import { FileComparePreview, type ComparisonResult } from './FileComparePreview'
 import { openDifference } from './fileDirectoryModel'
 import { checkedComparison, checkedExpansion, nextDifferenceLimit } from './fileCompareModel'
@@ -19,10 +19,10 @@ import './file-compare.css'
 
 export interface FileRecheck {
   chapterIds: string[]
-  copy?: ReviewPoint & { reference: Snapshot }
+  copy?: ReviewPoint & { reference: Snapshot; selection?: DirectorySelection }
 }
 
-type ReviewResult = ComparisonResult & { reused: boolean; review: FileReview }
+type ReviewResult = ComparisonResult & { reused: boolean; review: FileReview; selection?: DirectorySelection }
 
 interface Props {
   project: Project
@@ -170,7 +170,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
             : '已展开全部 ' + checked.ranges.length + ' 处差异。')
         } else {
           const comparison = { ...checked, source, reference }
-          setResult({ ...comparison, reused: !!copy, review: beginReview(comparison, copy) })
+          setResult({ ...comparison, reused: !!copy, review: beginReview(comparison, copy), selection: copy?.selection })
         }
         finish(job)
       } catch (cause) {
@@ -220,7 +220,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     const { index, kept } = comparison.review
     return { chapterIds, copy: {
       reference: comparison.reference, offset: comparison.ranges[index].otherStart,
-      kept: [...kept.values()], limit: comparison.limit,
+      kept: [...kept.values()], limit: comparison.limit, selection: comparison.selection,
     } }
   }
 
@@ -234,13 +234,15 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     }
   }
 
-  function closeDirectory(index?: number) {
-    if (busy()) return
-    if (result && index !== undefined && result.ranges[index]) {
+  function closeDirectory(selection: DirectorySelection, index?: number) {
+    if (busy() || !result) return
+    let review = result.review
+    if (index !== undefined && result.ranges[index]) {
       focusChoice.current = true
-      setResult({ ...result, review: openDifference(result.review, index) })
+      review = openDifference(review, index)
       setMessage('')
     }
+    setResult({ ...result, selection, review })
     setDirectory(false)
   }
 
@@ -333,7 +335,8 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
     </div>
   </dialog>
   {directory && result && <FileCompareDirectory work={work} result={result} review={result.review}
-    expanding={pending === 'expanding'} onExpand={expand} onStop={stop} error={error} close={closeDirectory}/>}
+    selection={result.selection} expanding={pending === 'expanding'} onExpand={expand} onStop={stop}
+    error={error} onClose={closeDirectory}/>}
   {proposal && result && <AdoptionDialog edit={proposal.edit} work={work} closeNotice={closeNotice}
     fileName={(result.reused ? '上次选稿副本 · ' : '') + (result.reference.fileName ?? '外部稿')} cancel={() => setProposal(undefined)}
     rewrite={proposal.mode === 'rewrite' ? draft => planFileRewrite(result, result.review.index, draft) : undefined}

@@ -34,6 +34,10 @@ P0-06 · Windows x64 · Development
 
 打开「差异目录」，输入标记处的原文、外部稿文字、章名或 `#173`。也可用全角 `＃１７３`。编号按整次对照排序，包含已保留的差异，筛选不会重新编号。目录显示作品中的章序和章内行号。唯一命中时可以先看两边的前后文。点行定位，或用上下键、`Page Up`、`Page Down` 和 `Enter`。按 `Ctrl+F` 回到查找框，按 `Esc` 退出目录。
 
+要逐章核对，先选「章节」，再选「类型」。例如选「第 3 章 · 回程」和「替换」，点「待核对」，再输入「按响喇叭」。顶部数字按章节和类型统计，底部显示查找结果数。清空查找框只去掉关键词，「清除筛选」恢复整个目录。同一次对照中，重进目录会记住章节和类型，清空查找框并显示全部状态。勾选沿用此稿后继续对照也会保留这两项。重新选定文件后重置。
+
+筛选只影响目录。`F7` 和 `Shift+F7` 仍在对照窗口的整个当前列表中切换。只涉及标点或空白的差异也可按插入、删除或替换查找。跨章差异按起点归章，章界插入按后面第一个有正文的章节列出，稿末则归入最后一章。「合并段」尚未分类，需展开后才能按类型查找。
+
 首次最多列 100 处。若最后一处显示「合并段」，其中的文字尚未逐处列出，不能直接采纳、改写或保留。点「展开后续」可依次查看最多 300、1,000、3,000、10,000 处。目录内也能展开，查找条件不变。点「取消展开」或按 `Esc` 会回到上次结果。勾选沿用此稿后，继续对照会按先前展开的范围重算，编号可能变化。达到上限时可另选部分章节与对应的外部稿核对。
 
 #### 在标记处写第三种说法
@@ -186,7 +190,7 @@ node tests/studio-search-variants.mjs
 
 ### 连续对照的合成稿检查
 
-运行 `node tests/file-rewrite.mjs` 和 `node tests/file-rewrite-guards.mjs`，检查自拟措辞、取消、撤销重做、重复按键、保存失败和并发改动。运行 `node tests/file-compare-expand.mjs` 和 `node tests/file-compare-directory.mjs`，核对超过 300 处后的定位、取消展开、目录筛选、翻页和再次对照。
+运行 `node tests/file-rewrite.mjs` 和 `node tests/file-rewrite-guards.mjs`，检查自拟措辞、取消、撤销重做、重复按键、保存失败和并发改动。运行 `node tests/file-compare-expand.mjs`、`node tests/file-compare-directory.mjs` 和 `node tests/file-compare-filters.mjs`，核对超过 300 处后的定位、取消展开、同名章与类型筛选、翻页和再次对照。
 
 在本目录运行 `node tests/file-compare-session.mjs`、`node tests/file-compare-position.mjs` 和 `node tests/file-compare-session-guards.mjs`，验证同名章反序改稿与撤销、变长编辑后的定位、保存失败与重选稿件。另运行 `node tests/file-compare-keep.mjs` 和 `node tests/file-compare-keep-guards.mjs`，检查保留、逐处恢复、改稿后重算与标记清除。使用 Chromium 和临时 SQLite 项目，系统选稿器由合成输入代替。Windows 原生窗口另按[合成稿演练](tests/manuscript-picker.md)检查。
 
