@@ -194,6 +194,29 @@
 .file-adoption footer [role=alert] { color: var(--negative) }
 .file-adoption .actions { flex: none; margin: 0; gap: 8px }
 .file-adoption .actions button { padding-inline: 18px }
+.file-adoption.rewriting { width: min(780px, 96vw) }
+.rewrite-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
+.rewrite-sources .adoption-passage { min-width: 0 }
+.rewrite-sources .compare-excerpt { height: clamp(100px, 21dvh, 172px); max-height: none }
+.rewrite-input { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px }
+.rewrite-controls { display: flex; align-items: center; gap: 8px }
+.rewrite-controls label { color: var(--strong); font-weight: 600 }
+.rewrite-controls small { margin-right: auto; font-variant-numeric: tabular-nums }
+.rewrite-controls button { border: 1px solid var(--rule); background: var(--panel); padding: 4px 10px }
+.rewrite-input textarea {
+  padding: 9px 12px;
+  min-height: 74px;
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--copy);
+  background: var(--input);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  resize: vertical;
+  tab-size: 4;
+}
+.rewrite-input p { font-size: 12px; color: var(--soft) }
+.rewrite-input .rewrite-issue { color: var(--negative) }
 @media (max-height: 610px), (max-width: 810px) {
   .file-compare { width: calc(100vw - 18px); height: calc(100dvh - 18px) }
   .compare-head, .compare-foot { padding: 7px 12px }
@@ -208,6 +231,9 @@
   .compare-excerpt { padding: 5px 10px 8px; font-size: 14px; line-height: 1.7 }
   .compare-action { gap: 6px }
   .compare-action button { padding-inline: 9px }
+  .rewrite-sources { gap: 8px }
+  .rewrite-input { gap: 5px }
+  .rewrite-input textarea { padding-block: 6px; font-size: 14px }
   .adoption-content { padding: 10px 12px; gap: 8px }
   .adoption-passage { padding-top: 6px }
   .adoption-caption { padding: 0 10px }

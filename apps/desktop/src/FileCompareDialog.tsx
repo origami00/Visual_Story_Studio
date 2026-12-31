@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useRef, useState, type SyntheticEvent } from 'r
 import { ExportSelection } from './ChapterPicker'
 import { AdoptionDialog } from './AdoptionDialog'
 import type { AdoptionEdit } from './adoptionEdit'
+import { planFileRewrite } from './fileAdoption'
 import { exportChapters } from './exportSelection'
 import { FileComparePreview, type ComparisonResult } from './FileComparePreview'
 import { checkedComparison } from './fileCompareModel'
@@ -53,7 +54,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
   const [ids, setIds] = useState(() => recheck?.chapterIds ?? exportChapters(work.chapters).map(c => c.id))
   const [keep, setKeep] = useState(!!recheck?.copy)
   const [result, setResult] = useState<ReviewResult>()
-  const [proposal, setProposal] = useState<AdoptionEdit>()
+  const [proposal, setProposal] = useState<{ edit: AdoptionEdit; mode: 'adopt' | 'rewrite' }>()
   const blocked = () => composing.current || !!active.current || !!proposal
   const current = (job: Job) => active.current === job && !!dialog.current?.open
   function start(stage: Stage): Job {
@@ -234,7 +235,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
           <FileComparePreview result={result} review={result.review} reuse={keep} work={work}
             onChange={review => { setMessage(''); setResult({ ...result, review }) }}
             disabled={disabled} blocked={blocked} onEdit={edit}
-            onReview={plan => { setError(''); setMessage(''); setProposal(plan) }}/>
+            onReview={(edit, mode) => { setError(''); setMessage(''); setProposal({ edit, mode }) }}/>
         </> : <div className="compare-center">
           <Icon name="splitY" size={34}/>
           {pending === 'comparing' ? <>
@@ -263,9 +264,10 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
         : '外部文件只读。')}</p>}
     </div>
   </dialog>
-  {proposal && result && <AdoptionDialog edit={proposal} work={work} closeNotice={closeNotice}
+  {proposal && result && <AdoptionDialog edit={proposal.edit} work={work} closeNotice={closeNotice}
     fileName={(result.reused ? '上次选稿副本 · ' : '') + (result.reference.fileName ?? '外部稿')} cancel={() => setProposal(undefined)}
-    confirm={current => onAdopt(proposal, nextReview(result), () =>
+    rewrite={proposal.mode === 'rewrite' ? draft => planFileRewrite(result, result.review.index, draft) : undefined}
+    confirm={(edit, current) => onAdopt(edit, nextReview(result), () =>
       current() && !!dialog.current?.open && !composing.current && !active.current)}/>}
   </>
 }

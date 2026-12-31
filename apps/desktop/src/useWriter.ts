@@ -838,6 +838,7 @@ export function useWriter() {
     storyTool, enterStory, closeStory,
     enterOverview, openAuxiliary, selectWorkspaceTarget, prepareBackups, closeBackups, backups, applyUpgrade, dismissUpgrade, upgrade, reloadProject,
     prepareExport, finishExport, editExport, adoptExternal, adoptionStep: adoption?.kind, stepAdoption,
+    adoptionLabel: (adoption?.kind === 'undo' ? '撤销' : '重做') + (adoption?.rewrite ? '改写' : '采纳'),
     exporting: !!exportDialog, comparing: exportDialog?.mode === 'compare',
     ready, library, project, work, chapter, view, field, composing, busy, saving, error, failedUpgrade, message, blockedExit, externalClose,
     currentDocument: () => { const s=session.current; return s?.work ? {projectId:s.project.id,work:s.work,chapterId:s.chapterId,view:s.view} : undefined },

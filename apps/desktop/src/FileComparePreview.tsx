@@ -67,7 +67,7 @@ export function FileComparePreview({ result, review, reuse, onChange, work, disa
   disabled: boolean
   blocked: () => boolean
   onEdit: (target: ReaderLocation, button: HTMLButtonElement) => void
-  onReview: (edit: AdoptionEdit) => void
+  onReview: (edit: AdoptionEdit, mode: 'adopt' | 'rewrite') => void
 }) {
   const [codes, setCodes] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -163,13 +163,15 @@ export function FileComparePreview({ result, review, reuse, onChange, work, disa
           <button type="button" disabled={disabled}
             onClick={() => decide(restoreOriginal(review))}>恢复待核对</button>
         </> : <>
-          <span>{item.hint}</span>
+          <span>{plan ? '确认后只改这一处。' : item.hint}</span>
           {plan && reuse && <button type="button" disabled={disabled} title="正文不变，接着查看下一处待核对的差异"
             onClick={() => decide(keepOriginal(result, review, plan))}>保留原文</button>}
           {target && <button type="button" className={plan ? undefined : 'primary'} disabled={disabled}
             onClick={event => onEdit(target, event.currentTarget)}>回正文修改</button>}
+          {plan && <button type="button" disabled={disabled} aria-haspopup="dialog" title="用自己的写法替换标记处，预览后再确认"
+            onClick={() => { if (!blocked()) onReview(plan, 'rewrite') }}>自行改写</button>}
           {plan && <button type="button" className="primary" disabled={disabled} aria-haspopup="dialog"
-            onClick={() => { if (!blocked()) onReview(plan) }}>采纳此处</button>}
+            onClick={() => { if (!blocked()) onReview(plan, 'adopt') }}>采纳此处</button>}
         </>}
       </div>
     </> : kept ? <div className="compare-center reviewed" role="status"

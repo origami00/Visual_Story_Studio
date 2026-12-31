@@ -894,10 +894,10 @@ function Studio() {
       {proof.canResume && !overview && <button disabled={modal || !!busy} title="保存当前输入并复查文稿" onClick={reviewManuscript}>
         <Icon name="checkCircle" size={14}/>继续校对</button>}
       {writer.adoptionStep && !overview && <button disabled={modal || !!busy} className="adoption-step"
-        title={(writer.adoptionStep === 'undo' ? '撤销采纳　Ctrl+Z' : '重做采纳　Ctrl+Y') + '　继续编辑或切换章节前可用'}
+        title={writer.adoptionLabel + (writer.adoptionStep === 'undo' ? '　Ctrl+Z' : '　Ctrl+Y') + '　继续编辑或切换章节前可用'}
         aria-keyshortcuts={writer.adoptionStep === 'undo' ? 'Control+Z' : 'Control+Y Control+Shift+Z'}
         onClick={() => stepAdoption(writer.adoptionStep === 'redo')}>
-        <Icon name={writer.adoptionStep} size={14}/>{writer.adoptionStep === 'undo' ? '撤销采纳' : '重做采纳'}</button>}
+        <Icon name={writer.adoptionStep} size={14}/>{writer.adoptionLabel}</button>}
       {canRecheck && !overview && <div className="review-shortcut">
         <button disabled={modal || !!busy} title={hasReviewCopy ? '保存正文并与上次选稿时的副本重新对照'
           : recheck.mode === 'compare' ? '保存正文并沿用选章顺序，需重新选择对照稿'
