@@ -44,6 +44,8 @@ await runStudio(async context => {
     assert.deepEqual(await read(), initial)
   }
 
+  const remember = page.getByRole('checkbox', { name: '重开项目时回到停笔处', exact: true })
+  const enabled = await remember.isChecked()
   await compare()
   await pick((first + second).replace('港。钟楼', '山村'))
   await marks('港。钟楼', '山村')
@@ -96,7 +98,7 @@ await runStudio(async context => {
     await page.keyboard.press('Escape')
     assert.ok(await review.isVisible(), 'lost pending confirmation on Escape ' + (i + 1))
   }
-  await page.setViewportSize(viewport)
+  await page.setViewportSize({ width: 880, height: 710 })
   await unchanged()
   console.log('PASS held Enter, double-click and repeated Escape preserve the draft and confirmation')
 
@@ -106,6 +108,22 @@ await runStudio(async context => {
   await page.evaluate(() => window.releaseRewrite())
   const at = first.indexOf('三')
   await selection(a, changed, at, '五')
+
+  // Confirm can uncover the editor settings between two mouse presses.
+  // Replay only the second press at the exposed checkbox, then click normally.
+  await remember.scrollIntoViewIfNeeded()
+  const toggle = await remember.boundingBox()
+  await page.mouse.move(toggle.x + toggle.width / 2, toggle.y + toggle.height / 2)
+  await page.mouse.down({ clickCount: 2 })
+  await page.mouse.up({ clickCount: 2 })
+  assert.equal(await remember.isChecked(), enabled, 'the second press toggled the writing preference')
+  await selection(a, changed, at, '五')
+  await remember.click()
+  assert.equal(await remember.isChecked(), !enabled)
+  await remember.setChecked(enabled)
+  await page.setViewportSize(viewport)
+  console.log('PASS a second press after confirmation preserves the selection and writing preference')
+
   await resume.click()
   await page.locator('.save-state.error').waitFor()
   assert.equal(await dialog.count(), 0)
