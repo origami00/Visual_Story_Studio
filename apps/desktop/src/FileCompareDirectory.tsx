@@ -1,10 +1,11 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { FileCompareInputs } from './fileAdoption'
 import { directoryRows, findRows, shortMark, type DirectoryFilter } from './fileDirectoryModel'
-import { nextDifferenceLimit } from './fileCompareModel'
+import { fileExcerpt, nextDifferenceLimit } from './fileCompareModel'
 import type { FileReview } from './fileCompareReview'
 import { fileBoundary } from './fileDifferences'
 import { Icon } from './Icons'
+import { MarkedExcerpt } from './MarkedText'
 import type { Work } from './native'
 import './file-directory.css'
 
@@ -15,15 +16,37 @@ interface Props {
   work: Work
   result: FileCompareInputs
   review: FileReview
+  expanding: boolean
+  onExpand: () => void
+  onStop: () => void
+  error: string
   close: (index?: number) => void
 }
 
-export function FileCompareDirectory({ work, result, review, close }: Props) {
+function SingleMatch({ result, index }: { result: FileCompareInputs; index: number }) {
+  const { start, end, otherStart, otherEnd } = result.ranges[index]
+  const before = useMemo(() => fileExcerpt(result.source.text, start, end), [result.source, start, end])
+  const after = useMemo(() => fileExcerpt(result.reference.text, otherStart, otherEnd), [result.reference, otherStart, otherEnd])
+  return <div className="directory-sample">
+    <div className="compare-passage current">
+      <div className="compare-caption"><strong>已保存正文</strong>{before.shortened && <small>仅显示开头</small>}</div>
+      <MarkedExcerpt context={before} label="已保存正文片段"/>
+    </div>
+    <div className="compare-passage other">
+      <div className="compare-caption"><strong>外部稿</strong>{after.shortened && <small>仅显示开头</small>}</div>
+      <MarkedExcerpt context={after} label="外部稿片段"/>
+    </div>
+  </div>
+}
+
+export function FileCompareDirectory({ work, result, review, expanding, onExpand, onStop, error, close }: Props) {
   const title = useId()
   const hint = useId()
   const dialog = useRef<HTMLDialogElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
+  const restoreSearch = useRef(false)
   const composing = useRef(false)
   const focusRow = useRef<number | undefined>(undefined)
   const selected = review.inspecting ?? review.index
@@ -39,8 +62,19 @@ export function FileCompareDirectory({ work, result, review, close }: Props) {
   const start = page * pageSize
   const left = useMemo(() => fileBoundary(source.text), [source.text])
   const right = useMemo(() => fileBoundary(reference.text), [reference.text])
-  const group = nextDifferenceLimit(result) ? '合并段，返回对照可展开后续' : '合并段，请分章核对'
+  const nextLimit = nextDifferenceLimit(result)
+  const group = nextLimit ? '合并段，可展开后续' : '合并段，请分章核对'
+  const single = matches.length === 1 && matches[0].note !== '合并段'
   const buttons = () => list.current?.querySelectorAll<HTMLButtonElement>('button')
+  useLayoutEffect(() => {
+    if (expanding) {
+      restoreSearch.current = true
+      cancel.current?.focus()
+    } else if (restoreSearch.current) {
+      restoreSearch.current = false
+      search.current?.focus()
+    }
+  }, [expanding])
   useLayoutEffect(() => {
     const el = dialog.current!
     el.showModal()
@@ -70,7 +104,21 @@ export function FileCompareDirectory({ work, result, review, close }: Props) {
   }
   function keydown(event: KeyboardEvent<HTMLDialogElement>) {
     const { key, target } = event
-    if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
+    const ime = composing.current || event.nativeEvent.isComposing || event.keyCode === 229
+    // Prevent the browser's repeated, non-cancelable Escape while the IME
+    // still owns the search box. A pending expansion can be cancelled alone.
+    if (key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      if (!event.repeat && !ime) expanding ? onStop() : close()
+      return
+    }
+    if (ime) return
+    if (event.repeat && (key === 'Enter' || key === ' ' && target !== search.current)) {
+      event.preventDefault()
+      return
+    }
+    if (expanding) return
     if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'f') {
       event.preventDefault()
       search.current?.focus()
@@ -78,13 +126,9 @@ export function FileCompareDirectory({ work, result, review, close }: Props) {
       return
     }
     if (event.ctrlKey || event.altKey || event.metaKey) return
-    if (key === 'Escape' || key === 'Enter' || (key === ' ' && target !== search.current)) {
-      if (event.repeat) { event.preventDefault(); return }
-      if (key === 'Escape') { event.preventDefault(); close() }
-      if (key === 'Enter' && target === search.current) {
-        event.preventDefault()
-        if (matches[start]) close(matches[start].index)
-      }
+    if (key === 'Enter' && target === search.current) {
+      event.preventDefault()
+      if (matches[start]) close(matches[start].index)
       return
     }
     if (key === 'PageDown' || key === 'PageUp') {
@@ -101,7 +145,10 @@ export function FileCompareDirectory({ work, result, review, close }: Props) {
   }
 
   return <dialog ref={dialog} className="compare-directory" aria-labelledby={title} aria-describedby={hint}
-    onKeyDownCapture={keydown} onCancel={event => { event.preventDefault(); if (!composing.current) close() }}
+    onKeyDownCapture={keydown} onCancel={event => {
+      event.preventDefault()
+      if (!composing.current) expanding ? onStop() : close()
+    }}
     onCompositionStartCapture={() => { composing.current = true }}
     onCompositionEndCapture={() => { composing.current = false }}
     onPointerDownCapture={event => {
@@ -115,19 +162,23 @@ export function FileCompareDirectory({ work, result, review, close }: Props) {
     }}>
     <header className="compare-head">
       <div><h2 id={title}>差异目录</h2>
-        <p id={hint}>{result.truncated ? '末段已合并，暂不查找其中的文字。' : '按对照顺序编号，重新对照后编号可能变化。'}</p>
+        <p id={hint}>{nextLimit ? '末段已合并。展开后续可继续查找，保留当前筛选。'
+          : result.truncated ? '末段已达到展开上限，请分章核对。' : '按对照顺序编号，重新对照后编号可能变化。'}</p>
       </div>
-      <button type="button" onClick={() => close()}>关闭目录</button>
+      {expanding ? <button type="button" key="cancel" ref={cancel} onClick={onStop}>取消展开</button>
+        : nextLimit && <button type="button" key="more" onClick={onExpand}
+          title={'最多展开到第 ' + nextLimit + ' 处'}>展开后续</button>}
+      <button type="button" disabled={expanding} onClick={() => close()}>关闭目录</button>
     </header>
     <div className="directory-tools">
       <label><Icon name="search" size={17}/>
-        <input type="search" ref={search} aria-label="查找差异" autoComplete="off" spellCheck={false}
+        <input type="search" ref={search} aria-label="查找差异" autoComplete="off" spellCheck={false} disabled={expanding}
           placeholder="改动文字、章名或 #编号" value={query} maxLength={256}
           onChange={event => { setQuery(event.target.value); reset() }}/>
       </label>
       <div role="group" aria-label="筛选状态">
         {(Object.keys(filters) as DirectoryFilter[]).map(key =>
-          <button type="button" key={key} aria-pressed={key === filter} aria-label={filters[key]}
+          <button type="button" key={key} aria-pressed={key === filter} aria-label={filters[key]} disabled={expanding}
             onClick={() => { setFilter(key); reset() }}>{filters[key]} {counts[key]}</button>)}
       </div>
     </div>
@@ -143,7 +194,7 @@ export function FileCompareDirectory({ work, result, review, close }: Props) {
         const before = grouped ? '' : shortMark(source.text, from, end, left)
         const after = grouped ? '' : shortMark(reference.text, otherStart, otherEnd, right)
         const caption = grouped ? group : (note ? note + '，' : '') + '原文' + before + '，外部稿' + after
-        return <button key={index} type="button" className="directory-row" data-row={offset}
+        return <button key={index} type="button" className="directory-row" data-row={offset} disabled={expanding}
           aria-label={'第 ' + (index + 1) + ' 处，' + state + '，' + chapter + '，第 ' + line + ' 行，' + caption}
           aria-current={index === selected ? 'true' : undefined} onClick={() => close(index)}>
           <span className="directory-number">#{index + 1}<small data-kept={kept}>{state}</small></span>
@@ -156,16 +207,20 @@ export function FileCompareDirectory({ work, result, review, close }: Props) {
           </>}
         </button>
       })}
+      {single && <SingleMatch result={result} index={matches[0].index}/>}
       {!matches.length && <div className="compare-center">
         <Icon name="search" size={27}/>
         <h3>没有符合条件的差异</h3>
-        <p>可切换筛选条件，或用 # 加编号查找。</p>
+        <p>{nextLimit ? '还有未展开的差异。点击「展开后续」继续查找。'
+          : result.truncated ? '末段未逐处列出，请缩小选章范围。' : '可切换筛选条件，或用 # 加编号查找。'}</p>
       </div>}
     </div>
+    {error && <p role="alert">{error}</p>}
     <footer>
-      <span role="status">找到 {matches.length} 处{pages > 0 && ' · 第 ' + (page + 1) + ' / ' + pages + ' 页'}</span>
-      <button type="button" disabled={!page} onClick={() => go(start - pageSize)}>上一页</button>
-      <button type="button" disabled={page + 1 >= pages} onClick={() => go(start + pageSize)}>下一页</button>
+      <span role="status">{expanding ? '正在展开后续差异…' : '找到 ' + matches.length + ' 处' +
+        (single ? ' · 选中该行可定位' : pages ? ' · 第 ' + (page + 1) + ' / ' + pages + ' 页' : '')}</span>
+      <button type="button" disabled={expanding || !page} onClick={() => go(start - pageSize)}>上一页</button>
+      <button type="button" disabled={expanding || page + 1 >= pages} onClick={() => go(start + pageSize)}>下一页</button>
     </footer>
   </dialog>
 }

@@ -73,6 +73,16 @@
 .directory-before { color: var(--orange) }
 .directory-after { color: var(--ring) }
 .directory-rows .compare-center { min-height: 100%; color: var(--soft) }
+.directory-sample {
+  height: calc(100% - 52px);
+  min-height: 204px;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.directory-sample .compare-passage { flex: 1 1 0; max-height: none }
+.compare-directory [role=alert] { color: var(--negative); font-size: 12px; padding: 6px 18px }
 .compare-directory footer { padding: 9px 18px; border-top: 1px solid var(--line) }
 .compare-directory footer span { margin-right: auto; color: var(--soft) }
 @media (max-height: 610px), (max-width: 810px) {
@@ -80,6 +90,7 @@
   .directory-tools, .directory-tools [role=group] { gap: 6px }
   .directory-tools button:not(.directory-row) { padding-inline: 8px }
   .directory-columns, .directory-row { padding-inline: 14px; gap: 8px }
+  .directory-sample { padding: 8px 12px; gap: 8px }
 }
 @media (max-width: 620px) {
   .directory-tools { flex-direction: column; align-items: stretch }

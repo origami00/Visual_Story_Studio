@@ -63,7 +63,8 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
   const [proposal, setProposal] = useState<{ edit: AdoptionEdit; mode: 'adopt' | 'rewrite' }>()
   const [directory, setDirectory] = useState(false)
   const focusChoice = useRef(false)
-  const blocked = () => composing.current || !!active.current || !!proposal || directory
+  const busy = () => composing.current || !!active.current || !!proposal
+  const blocked = () => busy() || directory
   const current = (job: Job) => active.current === job && !!dialog.current?.open
   function start(stage: Stage): Job {
     const job = { stage }
@@ -180,7 +181,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
   }
 
   function expand() {
-    if (!result || !nextDifferenceLimit(result) || blocked()) return
+    if (!result || !nextDifferenceLimit(result) || busy()) return
     const job = start('expanding')
     try {
       calculate(job, result, undefined, result)
@@ -234,6 +235,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
   }
 
   function closeDirectory(index?: number) {
+    if (busy()) return
     if (result && index !== undefined && result.ranges[index]) {
       focusChoice.current = true
       setResult({ ...result, review: openDifference(result.review, index) })
@@ -298,7 +300,7 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
             <button type="button" ref={picker} disabled={disabled} onClick={() => void compare()}>重新选择</button>
           </div>
           <FileComparePreview result={result} review={result.review} reuse={keep} work={work}
-            expanding={pending === 'expanding'} onExpand={expand} onStop={stop}
+            expanding={pending === 'expanding' && !directory} onExpand={expand} onStop={stop}
             onChange={review => { setMessage(''); setResult({ ...result, review }) }}
             disabled={disabled} blocked={blocked} onEdit={edit}
             onReview={(edit, mode) => { setError(''); setMessage(''); setProposal({ edit, mode }) }}/>
@@ -330,7 +332,8 @@ export function FileCompareDialog({ project, work, currentId, closeNotice, reche
         : '外部文件只读。')}</p>}
     </div>
   </dialog>
-  {directory && result && <FileCompareDirectory work={work} result={result} review={result.review} close={closeDirectory}/>}
+  {directory && result && <FileCompareDirectory work={work} result={result} review={result.review}
+    expanding={pending === 'expanding'} onExpand={expand} onStop={stop} error={error} close={closeDirectory}/>}
   {proposal && result && <AdoptionDialog edit={proposal.edit} work={work} closeNotice={closeNotice}
     fileName={(result.reused ? '上次选稿副本 · ' : '') + (result.reference.fileName ?? '外部稿')} cancel={() => setProposal(undefined)}
     rewrite={proposal.mode === 'rewrite' ? draft => planFileRewrite(result, result.review.index, draft) : undefined}
