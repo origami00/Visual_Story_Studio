@@ -173,6 +173,12 @@ await runStudio(async context => {
   assert.match(await row(301).getAttribute('aria-label'), /第 203 行/u)
   for (const [excerpt, color] of [[original, '紫'], [suggested, '绿']]) {
     assert.ok((await excerpt.textContent()).includes('第 302 号航标亮起' + color + '光'))
+    // Scrolling either passage must not page the directory or lose the match.
+    for (const key of ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp']) {
+      await excerpt.press(key)
+      assert.ok(await row(301).isVisible())
+      assert.ok(await button('下一页', list).isDisabled())
+    }
   }
   await row(301).click()
   await list.waitFor({ state: 'hidden' })

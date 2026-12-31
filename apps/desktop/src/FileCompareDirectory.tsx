@@ -90,7 +90,7 @@ export function FileCompareDirectory({ work, result, review, expanding, onExpand
   }, [page])
 
   function go(position: number) {
-    if (position < 0 || position >= matches.length) return
+    if (!Number.isInteger(position) || position < 0 || position >= matches.length) return
     const target = Math.floor(position / pageSize)
     if (target === page) buttons()?.[position - start]?.focus()
     else {
@@ -125,7 +125,8 @@ export function FileCompareDirectory({ work, result, review, expanding, onExpand
       search.current?.select()
       return
     }
-    if (event.ctrlKey || event.altKey || event.metaKey) return
+    if (event.ctrlKey || event.altKey || event.metaKey ||
+        target instanceof Element && target.closest('.compare-excerpt')) return
     if (key === 'Enter' && target === search.current) {
       event.preventDefault()
       if (matches[start]) close(matches[start].index)
@@ -135,7 +136,7 @@ export function FileCompareDirectory({ work, result, review, expanding, onExpand
       event.preventDefault()
       go(start + (key === 'PageDown' ? pageSize : -pageSize))
     } else if ((key === 'ArrowDown' || key === 'ArrowUp') && target instanceof HTMLElement) {
-      if (target === search.current || list.current?.contains(target)) {
+      if (target === search.current || target instanceof HTMLButtonElement && target.dataset.row !== undefined) {
         event.preventDefault()
         const offset = Number(target.dataset.row)
         if (target === search.current) go(key === 'ArrowDown' ? start : Math.min(start + pageSize, matches.length) - 1)
