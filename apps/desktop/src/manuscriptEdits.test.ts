@@ -4,6 +4,27 @@ import { ManuscriptEdits } from './manuscriptEdits'
 
 const range = { start: 1, end: 2 }
 
+it('remembers the clipboard line breaks on paste, undo and redo, even in an LF-only view', () => {
+  for (const before of ['雾\r\n深雪', '雾\n深雪', '雾']) {
+    const edits = new ManuscriptEdits()
+    const raw = '首行\r\n次行\r末行\n'
+    const after = edits.apply(before, editorText(raw), { start: 0, end: editorText(before).length }, 'insertFromPaste', raw)
+    expect(after).toBe(raw)
+    expect(edits.apply(after, editorText(before), undefined, 'historyUndo')).toBe(before)
+    expect(edits.apply(before, editorText(raw), undefined, 'historyRedo')).toBe(raw)
+  }
+})
+
+it('tracks raw-only clipboard replacements without recycling a stale paste into another event', () => {
+  const edits = new ManuscriptEdits()
+  const before = '甲\r\n乙', after = '甲\r乙', visible = '甲\n乙'
+  expect(edits.apply(before, visible, range, 'insertFromPaste', after)).toBe(after)
+  expect(edits.apply(after, visible, undefined, 'historyUndo')).toBe(before)
+  expect(edits.apply(before, visible, undefined, 'historyRedo')).toBe(after)
+  expect(edits.apply(after, visible, undefined, 'insertText', before)).toBe(after)
+  expect(edits.apply(after, visible, undefined, 'insertFromPaste', '甲\n错')).toBe(after)
+})
+
 it('restores a deleted CRLF even when no CR remains in the chapter', () => {
   const edits = new ManuscriptEdits()
   const before = '甲\r\n\n乙'

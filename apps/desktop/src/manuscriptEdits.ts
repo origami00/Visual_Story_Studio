@@ -8,7 +8,7 @@ export class ManuscriptEdits {
   private entries: (Patch & { length: number })[] = []
   private cursor = 0
 
-  apply(original: string, value: string, range?: EditorRange, kind?: string): string {
+  apply(original: string, value: string, range?: EditorRange, kind?: string, pasted?: string): string {
     const redo = kind === 'historyRedo'
     const history = redo || kind === 'historyUndo'
     const entry = history && this.entries[redo ? this.cursor : this.cursor - 1]
@@ -26,10 +26,13 @@ export class ManuscriptEdits {
       }
     }
 
-    const next = applyEditorChange(original, value, range)
+    // A paste can introduce CR or CRLF even in a previously LF-only
+    // document. Trust the raw replacement only for this exact DOM edit.
+    const paste = kind === 'insertFromPaste' && pasted !== undefined && editorText(pasted) === value
+    const next = paste ? pasted : applyEditorChange(original, value, range)
     if (next === original) return original
     if (!history) this.entries.splice(this.cursor)
-    if (!this.entries.length && !original.includes('\r')) return next
+    if (!this.entries.length && !original.includes('\r') && !(paste && next.includes('\r'))) return next
     const patch = difference(original, next)
     if (!/[\r\n]/.test(patch.removed) && !/[\r\n]/.test(patch.inserted)) return next
     // Don't try to play through an unrelated undo group or a large paste.

@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, type RefObject } from 'react'
 import { reviewSpanLimit, type AdoptionEdit } from './adoptionEdit'
-import { editorText, type EditorRange } from './lineEndings'
+import { editorText, pasteEditorText, type EditorRange } from './lineEndings'
 import { ManuscriptEdits } from './manuscriptEdits'
 
 interface Props {
@@ -20,6 +20,7 @@ export function RewriteInput({ field, hidden, edit, draft, issue, change, reject
   const hint = useId()
   const history = useRef(new ManuscriptEdits())
   const selection = useRef<EditorRange | undefined>(undefined)
+  const pasted = useRef<string | undefined>(undefined)
   const held = useRef('')
   useLayoutEffect(() => {
     const el = field.current!
@@ -55,19 +56,27 @@ export function RewriteInput({ field, hidden, edit, draft, issue, change, reject
         else if (held.current !== event.key) event.preventDefault()
       }}
       onKeyUp={event => { if (held.current === event.key) held.current = '' }}
-      onBlur={() => { held.current = '' }}
+      onBlur={() => { held.current = ''; pasted.current = undefined }}
       onPaste={event => {
+        pasted.current = undefined
+        const incoming = event.clipboardData.getData('text/plain')
+        if (!incoming) return
         // Refuse an oversized clipboard in full, rather than silently
         // truncating at maxLength or mounting a whole book in the input.
-        if (event.clipboardData.getData('text/plain').length > reviewSpanLimit) {
+        if (incoming.length > reviewSpanLimit) {
           event.preventDefault()
           reject('粘贴内容过长，未粘贴。请缩短后重试。')
+          return
         }
+        const el = event.currentTarget
+        pasted.current = pasteEditorText(draft, el.selectionStart, el.selectionEnd, incoming)
       }}
-      onChange={event => {
+      onInput={event => {
+        // onChange skips a CRLF ↔ LF replacement with the same visible value.
         change(history.current.apply(draft, event.currentTarget.value, selection.current,
-          (event.nativeEvent as InputEvent).inputType))
+          (event.nativeEvent as InputEvent).inputType, pasted.current))
         selection.current = undefined
+        pasted.current = undefined
       }}/>
     <p id={hint} role="status" className={issue ? 'rewrite-issue' : undefined}>
       {issue || '只改标记处。按 Enter 换行，预览后再确认。取消会放弃本次改写。'}
