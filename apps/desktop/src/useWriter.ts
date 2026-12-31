@@ -33,6 +33,50 @@ type ExportSession = ExportSource & { session: Session; origin: HTMLElement | nu
 function active(s: Session) {
   return s.work?.chapters.find(c => c.id === s.chapterId && !c.archived)
 }
+
+type WriterUpdates = {
+  session: { readonly current: Session | null }
+  setWork: (work: Work) => void
+  setProject: (project: Project) => void
+  setSaving: (state: SaveState) => void
+  reportCheckpoint: (state: RecoveryState) => void
+  refreshHistory: (increment: (value: number) => number) => void
+}
+
+function updateWork(updates: WriterUpdates, current: Session, updated: Work) {
+  current.work = updated
+  current.project = { ...current.project, works: current.project.works.map(w => w.documentId === updated.documentId ? updated : w) }
+  updates.setWork(updated)
+  updates.setProject(current.project)
+}
+
+// A fresh saver may be created while the comparison still owns the previous
+// session. Keep its callbacks outside the render scope so they cannot retain
+// that dialog, its manuscript and the chain of earlier savers through it.
+function chapterSaver(updates: WriterUpdates, current: Session, documentId: string, initial: string, revision: number) {
+  const projectId = current.project.id
+  const chapterId = current.chapterId
+  const write = (text: string, expected: number, commandId: string) =>
+    native.save(projectId, documentId, chapterId, text, expected, commandId)
+  const checkReceipt = (text: string, expected: number, commandId: string, previous: string) =>
+    native.checkReceipt(projectId, documentId, chapterId, text, expected, commandId, previous)
+  return new Autosave(initial, revision, write, state => {
+    if (updates.session.current !== current || !current.work) return
+    updates.setSaving(state)
+    if (state.revision !== current.work.revision) {
+      const now = Date.now()
+      updates.refreshHistory(n => n + 1)
+      updateWork(updates, current, { ...current.work, revision: state.revision, updatedAt: now,
+        chapters: current.work.chapters.map(c => c.id === chapterId ? { ...c, updatedAt: now } : c) })
+    }
+  }, checkReceipt, 650, {
+    write: (text, expectedRevision, commandId) => historyApi.stage({
+      projectId, documentId, chapterId, expectedRevision, commandId,
+    }, text),
+    notify: state => { if (updates.session.current === current) updates.reportCheckpoint(state) },
+  })
+}
+
 type Leave = 'quit' | 'library'
 type UpgradeFailure = { upgradeProjectId: string; message: string }
 const fresh: SaveState = { status: 'clean', revision: 0 }
@@ -76,6 +120,7 @@ export function useWriter() {
       ? `${explain(saving.error)} 当前正文仍保留在窗口中，可重试或另存副本。`
       : ''
   const session = useRef<Session | null>(null)
+  const updates = { session, setWork, setProject, setSaving, reportCheckpoint, refreshHistory }
   const field = useRef<HTMLTextAreaElement>(null)
   const composing = useRef(false)
   const transition = useRef(false)
@@ -183,31 +228,7 @@ export function useWriter() {
     setSaving(selected ? { status: 'clean', revision: selected.revision } : fresh)
     if (!selected || !item) return
     rememberChapter(next.id, selected.documentId, item.id)
-    const write = (text:string, revision:number, commandId:string) =>
-      native.save(next.id, selected.documentId, item.id, text, revision, commandId)
-    const checkReceipt = (text:string, revision:number, commandId:string, previous:string) =>
-      native.checkReceipt(next.id, selected.documentId, item.id, text, revision, commandId, previous)
-    current.saver = new Autosave(item.text, selected.revision, write, state => {
-      if (session.current !== current || !current.work) return
-      setSaving(state)
-      if (state.revision !== current.work.revision) {
-        const now = Date.now()
-        refreshHistory(n => n + 1)
-        updateWork(current, { ...current.work, revision: state.revision, updatedAt: now,
-          chapters: current.work.chapters.map(c => c.id === item.id ? {...c,updatedAt:now} : c) })
-      }
-    }, checkReceipt, 650, {
-      write: (text, expectedRevision, commandId) => historyApi.stage({
-        projectId: next.id, documentId: selected.documentId, chapterId: item.id, expectedRevision, commandId,
-      }, text),
-      notify: state => { if (session.current === current) reportCheckpoint(state) },
-    })
-  }
-  function updateWork(current: Session, updated: Work) {
-    current.work = updated
-    current.project = { ...current.project, works: current.project.works.map(w => w.documentId === updated.documentId ? updated : w) }
-    setWork(updated)
-    setProject(current.project)
+    current.saver = chapterSaver(updates, current, selected.documentId, item.text, selected.revision)
   }
   function change(value: string, range?: EditorRange, kind?: string) {
     const current = session.current
@@ -217,7 +238,7 @@ export function useWriter() {
     const text = (current.edits ??= new ManuscriptEdits()).apply(item.text, value, range, kind)
     if (item.text === text) return
     current.adoption = undefined
-    updateWork(current, { ...current.work, chapters:current.work.chapters.map(c=>c.id===item.id ? {...c,text} : c) })
+    updateWork(updates, current, { ...current.work, chapters:current.work.chapters.map(c=>c.id===item.id ? {...c,text} : c) })
     setMessage('')
     current.saver?.change(text)
   }
@@ -713,7 +734,7 @@ export function useWriter() {
   const adoption = session.current?.view === view ? session.current.adoption : undefined
   function applyAdoption(s: Session, result: AdoptionResult, after: Reveal) {
     s.adoption = result.step
-    updateWork(s, result.work)
+    updateWork(updates, s, result.work)
     // Keep CR, LF and CRLF exact even if the LF-only textarea looks identical.
     s.saver!.change(result.target.chapter.text)
     setMessage('')
